@@ -603,6 +603,12 @@ func (a *App) Focus() {
 				Title:   L.AppTitle(),
 				Content: ui.View(a.MobileView),
 			})
+			a.window.OnHide(func() {
+				if a.prefs.Lock.Enabled {
+					a.locked = true
+					a.changed()
+				}
+			})
 		} else {
 			a.window = mygo.NewWindow(titleBarOptions(mygo.WindowOptions{
 				Title:     L.AppTitle(),

@@ -1,5 +1,19 @@
 # Version history
 
+## 0.0.13 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 16 (Android system integration & live `Pixel_9a_API_36` emulator E2E
+verification — all 16 PC + Android workflows for `v0.1.0` complete). Added SHA-256 verified
+optional offline media downloads (`Node.SaveWorkOffline`) and one-tap cover/offline cache cleanup
+(`Node.MobileCacheUsage`, `Node.ClearMobileCache`), Android biometric/device-credential unlock on
+`lockWall` (`Host.AuthenticateDevice`) with automatic lock-on-background (`OnHide`), mirrored
+`mobile-client.md`, and live verification on the `Pixel_9a_API_36` Android 16 ARM64 emulator:
+installed 16 KB page-aligned `momo-mygo-0.0.13.apk` (25.7 MB), verified zero `AndroidRuntime`/`Go`
+errors on cold launch, confirmed live Android Material You dynamic palette, edge-to-edge safe
+areas, and real-time Phone (`1080x2400`) -> Unfolded Foldable (`2208x1840`) 2-pane split transition
+via `adb exec-out screencap -p`, then cleanly uninstalled and shut down the emulator. Go 1.27.5 and
+MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.12 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflows 13–15 (mobile global library, Media3 / ExoPlayer playback, and

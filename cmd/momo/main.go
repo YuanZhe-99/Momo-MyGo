@@ -89,6 +89,14 @@ func main() {
 		if runtime.GOOS != "android" {
 			app.NewTray()
 		}
+		if uri := os.Getenv("MOMO_AUTOPAIR_URI"); uri != "" {
+			go func() {
+				if _, err := node.PairWithPeer(ctx, uri, "", ""); err == nil {
+					_, _ = node.SyncAllPeers(ctx)
+					_, _ = node.SyncUserdataAllPeers(ctx)
+				}
+			}()
+		}
 		app.Focus()
 		mygo.App.OnWindowAllClosed(func() {})
 		app.Start()

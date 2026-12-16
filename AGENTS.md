@@ -53,6 +53,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Selective multi-node backup, restore drill, and op-log user-data sync | `doc/en-us/backup-and-sync.md` |
 | Permanent AV1 auto-optimizer, encoder probing, quality gate, and recovery area | `doc/en-us/optimizer.md` |
 | Security, App Lock, autostart, safe updates, and packaging | `doc/en-us/security-and-packaging.md` |
+| Android mobile client, foldable layout, Kotlin Media3 bridge, and offline cache | `doc/en-us/mobile-client.md` |
 | Native MyGo interface, tokens, and localization | `doc/en-us/interface.md` |
 
 New concept docs (architecture, identity and databases, the peer protocol, Fetch and its source

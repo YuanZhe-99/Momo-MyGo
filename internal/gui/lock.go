@@ -68,6 +68,26 @@ func (a *App) lockWall() {
 				s.Width(s.Fill), s.Padding(8, 14), s.Radius(radiusCtl),
 				s.Background(p.accent), s.TextColor(p.onAccent),
 			).OnClick(func() { a.attemptUnlock() })
+
+			if a.mobile != nil && a.mobile.host != nil {
+				ui.Button(L.MobBiometricUnlock()).Key("lock-bio-btn").Style(
+					s.Width(s.Fill), s.Padding(8, 14), s.Radius(radiusCtl),
+					s.Background(p.subtle), s.TextColor(p.text),
+					s.BorderWidth(1), s.BorderColor(p.border),
+				).OnClick(func() {
+					host := a.mobile.host
+					a.async(func() {
+						ok, _ := host.AuthenticateDevice(a.ctx, L.LockTitle(), L.LockSubtitle())
+						a.later(func() {
+							if ok {
+								a.locked = false
+								a.lockPINBuf = ""
+								a.lockErr = ""
+							}
+						})
+					})
+				})
+			}
 		})
 	})
 }

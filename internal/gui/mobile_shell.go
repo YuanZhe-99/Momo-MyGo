@@ -598,6 +598,33 @@ func (a *App) mobileNodesTab(mc mobileColors) {
 						a.savePrefs(pr)
 					})
 				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					var cacheStr string
+					if a.node != nil {
+						u := a.node.MobileCacheUsage()
+						cacheStr = fmt.Sprintf("%.1f MB (%d offline)", float64(u.TotalBytes)/(1024*1024), u.OfflineFiles)
+					}
+					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+						ui.Text(L.MobCacheStats()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSurface))
+						ui.Text(cacheStr).Style(s.FontSize(fontSmall), s.TextColor(mc.OnSurfaceVariant))
+					})
+					ui.Button(L.MobTapToClear()).Key("mob-clear-cache").Style(
+						s.Background(mc.SurfaceContainer), s.TextColor(mc.OnSurface),
+						s.Radius(mobileChipRadius), s.Padding(5, 12),
+					).OnClick(func() {
+						if a.node == nil {
+							return
+						}
+						a.async(func() {
+							_ = a.node.ClearMobileCache(a.ctx, true)
+							a.later(func() {
+								a.coverBitmaps = map[string]*ui.Bitmap{}
+								ms.notice = L.MobTapToClear()
+								a.Refresh()
+							})
+						})
+					})
+				})
 			})
 		})
 	})
@@ -736,6 +763,23 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 			).Children(func() {
 				ui.Text(L.MobRemoteActions()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					a.mobChip("mact-off", L.MobSaveOffline(), false, mc, func() {
+						if a.node == nil {
+							return
+						}
+						mid := det.Work.MediaID
+						a.async(func() {
+							_, err := a.node.SaveWorkOffline(a.ctx, mid)
+							a.later(func() {
+								if err != nil {
+									ms.notice = err.Error()
+								} else {
+									ms.notice = L.MobSaveOffline()
+								}
+								a.Refresh()
+							})
+						})
+					})
 					a.mobChip("mact-fetch", L.MobTriggerFetch(), false, mc, func() { a.triggerMobileRemoteAction("fetch", det.Work.MediaID) })
 					a.mobChip("mact-bak", L.MobTriggerBackup(), false, mc, func() { a.triggerMobileRemoteAction("backup", det.Work.MediaID) })
 					a.mobChip("mact-av1", L.MobTriggerAV1(), false, mc, func() { a.triggerMobileRemoteAction("av1", det.Work.MediaID) })

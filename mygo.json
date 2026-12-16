@@ -1,0 +1,13 @@
+{
+  "name": "Momo MyGo",
+  "identifier": "com.yuanzhe.momo-mygo",
+  "version": "0.0.0",
+  "copyright": "Copyright (C) 2026 YuanZhe",
+  "main": "./cmd/momo",
+  "out": "build",
+  "i18n": {
+    "dir": "locales",
+    "source": "en"
+  },
+  "description": "Local-first private media manager with peer-to-peer libraries"
+}

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import from Peach &amp; Jellyfin — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body data-page="import">
+<div class="window">
+  <main class="pane">
+    <header class="pane-header">
+      <i data-icon="download" class="ph-icon"></i>
+      <span class="ph-title">Import &amp; migration</span>
+      <span class="ph-sub">Read-only, idempotent merge of Peach, Jellyfin &amp; local files</span>
+      <span class="pill ok"><span class="dot"></span>Read-only to sources</span>
+      <span class="grow"></span>
+      <button class="btn sm"><i data-icon="arrow-left"></i>Back</button>
+      <button class="btn sm primary"><i data-icon="check"></i>Import 1,412 matched works</button>
+    </header>
+    <div class="pane-body">
+      <div class="inner">
+
+        <div class="card" style="padding:14px 18px">
+          <div class="stepper">
+            <span class="st done"><i><i data-icon="check" data-size="12"></i></i>1. Connect sources</span>
+            <span class="ln"></span>
+            <span class="st done"><i><i data-icon="check" data-size="12"></i></i>2. Root path mapping &amp; fields</span>
+            <span class="ln"></span>
+            <span class="st on"><i>3</i>3. Preview matches &amp; conflicts</span>
+            <span class="ln"></span>
+            <span class="st"><i>4</i>4. Apply &amp; report</span>
+          </div>
+        </div>
+
+        <section class="tiles">
+          <div class="stat">
+            <div class="k">Auto-matched works</div>
+            <div class="v t-ok num">1,412</div>
+            <div class="x">Joined by code, external ID &amp; path</div>
+          </div>
+          <div class="stat">
+            <div class="k">Conflicts to review</div>
+            <div class="v t-warn num">38</div>
+            <div class="x">Edition duration or field differences</div>
+          </div>
+          <div class="stat">
+            <div class="k">Unmatched records</div>
+            <div class="v num">19</div>
+            <div class="x">Files not found on mapped roots</div>
+          </div>
+          <div class="stat">
+            <div class="k">Duplicates created</div>
+            <div class="v num">0</div>
+            <div class="x">Re-running updates safely in place</div>
+          </div>
+        </section>
+
+        <section style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px">
+          <div class="card">
+            <div class="row"><span class="card-title">Connected sources &amp; path map</span><span class="grow"></span><span class="capsule ok">Read-only</span></div>
+            <div class="list">
+              <div class="item" style="padding:10px 12px">
+                <span class="tile accent"><i data-icon="database"></i></span>
+                <div class="col grow">
+                  <span class="t">Peach (Database backup)</span>
+                  <span class="s">Titles, studios, performers, tags, covers, favorites</span>
+                </div>
+                <span class="capsule ok">1,390</span>
+              </div>
+              <div class="item" style="padding:10px 12px">
+                <span class="tile accent"><i data-icon="server"></i></span>
+                <div class="col grow">
+                  <span class="t">Jellyfin (Home server · User: Alex)</span>
+                  <span class="s">Favorites, played count, playback progress</span>
+                </div>
+                <span class="capsule ok">1,448</span>
+              </div>
+              <div class="item" style="padding:10px 12px">
+                <span class="tile ok"><i data-icon="drive"></i></span>
+                <div class="col grow">
+                  <span class="t">Root path mapping (auto-inferred)</span>
+                  <span class="s mono">/media/library  ↔  <span data-mac="~/Media/Main">D:\Media\Main</span></span>
+                </div>
+                <button class="btn sm ghost"><i data-icon="pencil"></i></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row"><span class="card-title">Selected fields to import</span><span class="grow"></span><span class="small muted">Existing locked fields are never overwritten</span></div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:13px">
+              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Titles, studio &amp; series (Peach)</span></div>
+              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Favorites (Peach + Jellyfin)</span></div>
+              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Performers &amp; tags (Peach)</span></div>
+              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Watched &amp; play count (Jellyfin)</span></div>
+              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Covers &amp; local NFO links</span></div>
+              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Progress (matching editions only)</span></div>
+            </div>
+            <div class="notice" style="padding:9px 12px;margin-top:2px">
+              <span class="round" style="width:28px;height:28px"><i data-icon="layers" data-size="14"></i></span>
+              <div class="col grow">
+                <span class="s"><b>Timeline protection:</b> Playback progress from Jellyfin is applied only when duration matches the local edition; differing cuts go to Review instead of inheriting the wrong timestamp.</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="section-head"><h2>Match &amp; conflict preview</h2><span class="n">Showing 4 of 1,469</span></div>
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Peach</th>
+              <th>Jellyfin</th>
+              <th>Local file</th>
+              <th>Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="bold">MOMO-104</td>
+              <td>Metadata + Cover + Favorite</td>
+              <td>Watched 68% · 1:58:20</td>
+              <td class="mono small">MOMO-104.mkv (1:58:20)</td>
+              <td><span class="capsule ok">Merge automatically</span></td>
+            </tr>
+            <tr>
+              <td class="bold">HARU-309</td>
+              <td>Metadata + Tags</td>
+              <td>Watched 19% · 1:34:00</td>
+              <td class="mono small">HARU-309.mp4 (1:34:00)</td>
+              <td><span class="capsule ok">Merge automatically</span></td>
+            </tr>
+            <tr>
+              <td class="bold">SORA-042</td>
+              <td>Metadata + Favorite</td>
+              <td>Watched 52% · 1:59:10</td>
+              <td class="mono small">SORA-042_DC.mkv (2:14:05)</td>
+              <td><span class="capsule warn">Hold progress · different edition</span></td>
+            </tr>
+            <tr>
+              <td class="bold">KIRI-091</td>
+              <td>Metadata only</td>
+              <td>Favorited · /mnt/cold/…</td>
+              <td class="muted small">Root not mapped yet</td>
+              <td><span class="capsule">Map path or skip</span></td>
+            </tr>
+          </tbody>
+        </table>
+
+      </div>
+    </div>
+  </main>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

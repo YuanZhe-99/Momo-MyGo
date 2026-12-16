@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fetch &amp; Sources — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body data-page="fetch">
+<div class="window">
+  <main class="pane">
+    <header class="pane-header">
+      <i data-icon="globe" class="ph-icon"></i>
+      <span class="ph-title">Fetch &amp; sources</span>
+      <span class="ph-sub">Authorized metadata sources · Peach full compatibility matrix</span>
+      <span class="grow"></span>
+      <button class="btn sm"><i data-icon="activity"></i>Health check</button>
+      <button class="btn sm primary"><i data-icon="refresh"></i>Fetch missing</button>
+    </header>
+    <div class="pane-body">
+      <div class="inner">
+
+        <section class="card">
+          <div class="row" style="gap:12px;flex-wrap:wrap">
+            <span class="card-title">Library policy</span>
+            <span class="field select" style="min-width:190px;height:30px;font-size:13px"><span>Main Library</span><i data-icon="chevron-down" data-size="14"></i></span>
+            <span class="grow"></span>
+            <span class="row small" style="gap:8px"><span class="muted">Auto-fetch new files</span><span class="switch on"></span></span>
+            <span class="seg">
+              <span class="on">Fill missing only</span>
+              <span>Selected fields</span>
+              <span>Manual full refresh</span>
+            </span>
+          </div>
+          <div class="small muted">User-locked and manually reviewed fields always win. Credentials stay in <span data-mac="macOS Keychain">Windows Credential Manager</span> and never enter peer sync, logs or exports.</div>
+        </section>
+
+        <div class="notice neutral">
+          <span class="round"><i data-icon="shield-check"></i></span>
+          <div class="col grow">
+            <span class="t">Metadata only — within each source's terms</span>
+            <span class="s">Momo MyGo fetches catalog metadata for media you already own. No file downloads, resource searches or access-control bypassing. Paused or restricted sources stop cleanly without breaking other results.</span>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>Source matrix</h2><span class="n">8 categories · drag to reorder priority</span><span class="grow"></span>
+          <span class="seg"><span class="on">All</span><span>Works</span><span>Performers</span><span>Local &amp; Custom</span></span>
+        </div>
+
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Category &amp; Sources</th>
+              <th>Capabilities</th>
+              <th>Access &amp; Auth</th>
+              <th>Status</th>
+              <th>Enabled</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <div class="bold">1. Official studio catalogs</div>
+                <div class="small muted">amane studio adapters · Prestige · FALENO · DAHLIA</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Cover</span><span>Studio</span><span>Series</span></div></td>
+              <td><span class="capsule">Public catalog</span></td>
+              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Healthy · 180 ms</span></td>
+              <td><span class="switch on"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">2. General metadata</div>
+                <div class="small muted">r18.dev · DMM / FANZA · AVBase · JavBus · JavDB</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Cover</span><span>Tags</span><span>Cast</span></div></td>
+              <td><span class="capsule ok">Authorized · Rate capped</span></td>
+              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>4 ready · 1 rate-limited</span></td>
+              <td><span class="switch on"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">3. Category-specific catalogs</div>
+                <div class="small muted">MGStage · 1pondo · AVSOX</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Cover</span><span>Tags</span></div></td>
+              <td><span class="capsule">Namespace matched</span></td>
+              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Healthy</span></td>
+              <td><span class="switch on"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">4. FC2 catalogs</div>
+                <div class="small muted">FC2 product page · FC2CMADB · FC2PPV-DB · JAVten · JavArchive</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Cover</span><span>Creator</span></div></td>
+              <td><span class="capsule">FC2 namespace only</span></td>
+              <td><span class="row small t-warn" style="gap:6px"><span class="dot c-warn"></span>1 source paused (layout changed)</span></td>
+              <td><span class="switch on"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">5. Optional amane sources</div>
+                <div class="small muted">FC2Club · FreeJavBT · AIRAV (off by default, matching Peach)</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Aliases</span></div></td>
+              <td><span class="capsule">Opt-in</span></td>
+              <td><span class="row small muted" style="gap:6px"><span class="dot c-muted"></span>Disabled</span></td>
+              <td><span class="switch"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">6. Regional catalogs</div>
+                <div class="small muted">Vixen Media Group · StashDB · ThePornDB</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Performer</span><span>Cover</span></div></td>
+              <td><span class="capsule warn">API key needed</span></td>
+              <td><span class="row small muted" style="gap:6px"><span class="dot c-hollow"></span>Waiting for key</span></td>
+              <td><span class="switch"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">7. Performers &amp; identities</div>
+                <div class="small muted">素人系総合 Wiki · av_neme · minnano-av · AVWikiDB · Instagram</div>
+              </td>
+              <td><div class="spec"><span>Performer</span><span>Aliases</span><span>Avatar</span></div></td>
+              <td><span class="capsule ok">Ready</span></td>
+              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Healthy</span></td>
+              <td><span class="switch on"></span></td>
+            </tr>
+            <tr>
+              <td>
+                <div class="bold">8. Local &amp; custom sources</div>
+                <div class="small muted">Sidecar NFO · Companion images · Peach / Jellyfin import · Custom API</div>
+              </td>
+              <td><div class="spec"><span>Work</span><span>Local NFO</span><span>Custom</span></div></td>
+              <td><span class="capsule ok">Always offline-safe</span></td>
+              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Active · Highest priority</span></td>
+              <td><span class="switch on"></span></td>
+            </tr>
+          </tbody>
+        </table>
+
+      </div>
+    </div>
+  </main>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

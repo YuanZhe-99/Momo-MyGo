@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Interface Design — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body class="canvas-page" data-shell="none">
+<div class="ov">
+  <div class="row" style="gap:16px;align-items:center;margin-bottom:10px">
+    <span class="mark lg" style="width:52px;height:52px;border-radius:15px"></span>
+    <div class="col grow" style="gap:2px">
+      <h1>Momo MyGo — Interface Design Drafts</h1>
+      <span class="muted">Complete v0.1.0 desktop (Windows / macOS / Linux) and v0.2.0 mobile (Android phone &amp; foldable) screens in the Kyokai / MyGo design language.</span>
+    </div>
+    <a class="btn primary" href="Home.html"><i data-icon="play"></i>Open Home</a>
+    <a class="btn" href="README.md"><i data-icon="file-text"></i>Design spec</a>
+  </div>
+
+  <div class="notice neutral" style="margin:18px 0 6px">
+    <span class="round"><i data-icon="info"></i></span>
+    <div class="col grow">
+      <span class="t">Static reference screens · synthetic sample data only</span>
+      <span class="s">Use the bar at the bottom to switch <b>Win / Mac</b>, <b>Light / Dark</b>, <b>Sidebar / Rail / Tabs</b>, <b>Blue / Peach</b> accent, and <b>Privacy blur</b>. Posters are geometric placeholders — no real covers, titles or personal data appear anywhere.</span>
+    </div>
+  </div>
+
+  <div class="sec-h"><i data-icon="film" data-size="14"></i>Core library &amp; playback · v0.1.0</div>
+  <div class="grid">
+    <a href="Home.html"><b>01 · Home</b><span>Needs-you notices, Continue Watching, Recently Added, local &amp; peer library health.</span><em>Home.html</em></a>
+    <a href="Library.html"><b>02 · Global library (Grid)</b><span>Deduplicated catalog across PCs, node scope filter, facet pills, source dots, offline item state.</span><em>Library.html</em></a>
+    <a href="LibraryList.html"><b>03 · Library (List &amp; bulk)</b><span>Table view with multi-select and floating bulk action bar (Fetch, Organize, Tag, Backup, AV1).</span><em>LibraryList.html</em></a>
+    <a href="WorkDetail.html"><b>04 · Work detail &amp; sources</b><span>Separate Work / Edition / File model, Source Resolver choice, per-field locks, provenance.</span><em>WorkDetail.html</em></a>
+    <a href="Catalog.html"><b>05 · Studios, people &amp; tags</b><span>Independent entity browser for Performers, Studios, Series and Tags with alias &amp; merge panel.</span><em>Catalog.html</em></a>
+    <a href="Favorites.html"><b>06 · Favorites &amp; collections</b><span>Favorites, star ratings, custom lists, user-data sync badge and favorites backup status.</span><em>Favorites.html</em></a>
+    <a href="History.html"><b>07 · Watch history</b><span>Grouped by day with per-edition progress bars, device played on, resume and privacy controls.</span><em>History.html</em></a>
+    <a href="Search.html"><b>08 · Global search (Ctrl+K)</b><span>Instant local Catalog code lookup, federated online node search and quick commands.</span><em>Search.html</em></a>
+    <a href="Player.html"><b>09 · Built-in player</b><span>Direct Play / Direct Stream / Live Transcode switcher, chapters, tracks and timeline check.</span><em>Player.html</em></a>
+  </div>
+
+  <div class="sec-h"><i data-icon="sparkle" data-size="14"></i>Metadata Fetch, organizing &amp; migration · v0.1.0</div>
+  <div class="grid">
+    <a href="Review.html"><b>10 · Review &amp; conflicts</b><span>Pending queue with side-by-side candidate comparison, diff highlights and locked-field shields.</span><em>Review.html</em></a>
+    <a href="Fetch.html"><b>11 · Fetch &amp; source matrix</b><span>Per-library Fetch policy and full Peach source compatibility matrix with capabilities, auth &amp; health.</span><em>Fetch.html</em></a>
+    <a href="Organize.html"><b>12 · Organizer &amp; Dry Run</b><span>Path template tokens, safe Dry Run tree, conflict protection (never overwrite), undo log.</span><em>Organize.html</em></a>
+    <a href="Import.html"><b>13 · Peach &amp; Jellyfin import</b><span>Unified read-only migration wizard: path mapping, field selection, edition-safe conflict preview.</span><em>Import.html</em></a>
+  </div>
+
+  <div class="sec-h"><i data-icon="server" data-size="14"></i>Peer nodes, backup, AV1 &amp; tasks · v0.1.0</div>
+  <div class="grid">
+    <a href="Nodes.html"><b>14 · Nodes &amp; permissions</b><span>This PC server toggle (off by default), peer index freshness, per-library 6-action permission matrix.</span><em>Nodes.html</em></a>
+    <a href="NodesPair.html"><b>15 · Pair a node</b><span>QR code, 6-digit one-time pairing code, LAN discovery and manual / EasyTier / Tailscale address.</span><em>NodesPair.html</em></a>
+    <a href="Backup.html"><b>16 · Backup &amp; user sync</b><span>5 per-library backup modes, non-mirroring deletion safety, storage quotas and restore drills.</span><em>Backup.html</em></a>
+    <a href="Optimizer.html"><b>17 · AV1 optimizer</b><span>Library-level policy (off by default), encoder detection, 5-stage VMAF pipeline, recovery area.</span><em>Optimizer.html</em></a>
+    <a href="Tasks.html"><b>18 · Task center</b><span>Unified queue across Scan, Fetch, Organize, Import, Sync, Backup and AV1 with redacted logs.</span><em>Tasks.html</em></a>
+  </div>
+
+  <div class="sec-h"><i data-icon="shield-check" data-size="14"></i>Settings, privacy, first run &amp; system · v0.1.0</div>
+  <div class="grid">
+    <a href="Settings.html"><b>19 · Settings · General</b><span>Sheet overlay: language, appearance, sidebar/tabs, accent, startup, tray/menu bar close behavior.</span><em>Settings.html</em></a>
+    <a href="SettingsPrivacy.html"><b>20 · Settings · Privacy &amp; updates</b><span>App lock, blur defaults, remote access master switch, zero telemetry, pre-update DB backup, Diagnostics.</span><em>SettingsPrivacy.html</em></a>
+    <a href="AppLock.html"><b>21 · App lock &amp; PIN</b><span>Blurred window lock screen with PIN entry and Windows Hello / Touch ID unlock.</span><em>AppLock.html</em></a>
+    <a href="SetupWelcome.html"><b>22 · Setup 1 · Local library</b><span>First-run tour: isometric illustration, local/NAS folder picker, index-only vs organize mode.</span><em>SetupWelcome.html</em></a>
+    <a href="SetupMore.html"><b>23 · Setup 2 · Import &amp; pair</b><span>Optional read-only Peach/Jellyfin import and PC pairing — skippable for immediate single-PC use.</span><em>SetupMore.html</em></a>
+    <a href="Tray.html"><b>24 · Tray &amp; menu bar</b><span>Windows 11 tray flyout and macOS menu bar popover with node state, privacy toggle and quit node.</span><em>Tray.html</em></a>
+  </div>
+
+  <div class="sec-h"><i data-icon="smartphone" data-size="14"></i>Android client · v0.2.0</div>
+  <div class="grid">
+    <a href="Mobile.html"><b>25 · Android phone &amp; foldable</b><span>Material 3 Expressive: global library, detail &amp; best source, Media3 player, pairing, foldable 2-pane split.</span><em>Mobile.html</em></a>
+  </div>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Built-in Player — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+<style>
+  .cinema {
+    background:
+      radial-gradient(ellipse 65% 55% at 32% 44%, rgba(240, 98, 126, 0.28), transparent 65%),
+      radial-gradient(ellipse 55% 60% at 72% 38%, rgba(59, 130, 246, 0.25), transparent 65%),
+      linear-gradient(160deg, #161822 0%, #0D0F16 55%, #17131D 100%);
+  }
+  .cinema-art {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; opacity: 0.72;
+  }
+  .privacy .cinema-art { filter: blur(26px); }
+  .os-mac .player .ptop { padding-left: 84px; }
+</style>
+</head>
+<body data-shell="none">
+<div class="window">
+  <div class="traffic mac-only"><span></span><span></span><span></span></div>
+  <div class="player">
+    <div class="frame cinema">
+      <div class="cinema-art">
+        <svg viewBox="0 0 960 540" width="960" height="540" fill="none">
+          <rect x="110" y="90" width="740" height="360" rx="18" stroke="rgba(255,255,255,.10)" stroke-width="1.5"/>
+          <circle cx="320" cy="240" r="110" fill="rgba(240,98,126,.16)"/>
+          <circle cx="620" cy="280" r="145" fill="rgba(59,130,246,.14)"/>
+          <path d="M110 370 Q 320 290 480 345 T 850 320 L 850 450 L 110 450 Z" fill="rgba(255,255,255,.04)"/>
+          <text x="480" y="264" text-anchor="middle" fill="rgba(255,255,255,.72)" font-size="22" font-weight="700" letter-spacing="0.16em">MOMO-104</text>
+          <text x="480" y="294" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="13">Synthetic playback canvas · 3840×2160 · AV1 10-bit Hardware Decode</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="scrim-top"></div>
+    <div class="scrim-bot"></div>
+
+    <header class="ptop">
+      <a class="pbtn" href="WorkDetail.html" title="Back to work detail"><i data-icon="arrow-left"></i></a>
+      <div class="col grow" style="min-width:0">
+        <div class="row" style="gap:8px">
+          <span class="bold">MOMO-104</span>
+          <span style="opacity:.85" data-private>Summer Harbor Walk</span>
+          <span class="pchip" style="height:22px;padding:0 9px;font-size:11.5px">Original Release</span>
+        </div>
+      </div>
+      <span class="pchip" style="background:rgba(34,197,94,.22);border:1px solid rgba(34,197,94,.38)">
+        <span class="dot c-ok"></span>
+        <span data-mac="This Mac · Direct Play · 4K AV1">This PC · Direct Play · 4K AV1</span>
+        <i data-icon="chevron-down" data-size="14"></i>
+      </span>
+      <button class="pbtn" title="Open in a window of its own"><i data-icon="window"></i></button>
+      <button class="pbtn" title="Open in external player (MPV / VLC)"><i data-icon="external"></i></button>
+      <button class="pbtn" title="Picture-in-Picture"><i data-icon="pip"></i></button>
+      <div class="winbtns win-only" style="margin-left:4px"><button class="winbtn" style="color:#fff"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" stroke="currentColor"/></svg></button><button class="winbtn" style="color:#fff"><svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor"/></svg></button><button class="winbtn close" style="color:#fff"><svg viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor"/></svg></button></div>
+    </header>
+
+    <div class="pmenu" style="right:24px;top:60px;width:360px">
+      <div class="mh">Playback source · Original Release (1:58:20)</div>
+      <div class="mi on">
+        <span class="dot c-ok"></span>
+        <div class="col grow">
+          <span class="bold" data-mac="This Mac · Direct Play (Best)">This PC · Direct Play (Best)</span>
+          <span class="s">4K AV1 10-bit HDR · Local SSD · HW Decode</span>
+        </div>
+        <i data-icon="check" data-size="16" style="color:#4ADE80"></i>
+      </div>
+      <div class="mi">
+        <span class="dot c-sync"></span>
+        <div class="col grow">
+          <span>Studio-PC · Direct Play (LAN 2 ms)</span>
+          <span class="s">1080p HEVC · HTTP Range · Matching timeline</span>
+        </div>
+      </div>
+      <div class="mi">
+        <span class="dot c-sync"></span>
+        <div class="col grow">
+          <span>Studio-PC · Live Transcode (720p · 6 Mbps)</span>
+          <span class="s">Temporary stream only — never alters original files</span>
+        </div>
+      </div>
+      <div class="ms"></div>
+      <div class="mh">Other edition (separate timeline)</div>
+      <div class="mi" style="opacity:.78">
+        <i data-icon="layers" data-size="15" style="color:#A1A1AA"></i>
+        <div class="col grow">
+          <span>Director's Cut · 2:14:05</span>
+          <span class="s">Starts at its own bookmark (0:00:00)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pbot">
+      <div class="row small" style="justify-content:space-between;opacity:.88">
+        <span class="num">1:20:14</span>
+        <span>Chapter 4 · Afternoon Ferry Crossing</span>
+        <span class="num">1:58:20</span>
+      </div>
+      <div class="seek">
+        <span class="buf" style="width:82%"></span>
+        <span class="done" style="width:68%"></span>
+        <span class="chap" style="left:18%"></span>
+        <span class="chap" style="left:41%"></span>
+        <span class="chap" style="left:62%"></span>
+        <span class="chap" style="left:84%"></span>
+        <span class="knob" style="left:68%"></span>
+      </div>
+      <div class="row" style="gap:6px">
+        <button class="pbtn" title="Back 10s"><i data-icon="skip-back"></i></button>
+        <button class="pbtn big" title="Pause"><i data-icon="pause"></i></button>
+        <button class="pbtn" title="Forward 10s"><i data-icon="skip-fwd"></i></button>
+        <button class="pbtn" title="Volume"><i data-icon="volume"></i></button>
+        <div style="width:76px;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden"><div style="width:78%;height:100%;background:#fff"></div></div>
+        <span class="grow"></span>
+        <span class="pchip">1.0×</span>
+        <span class="pchip"><i data-icon="subtitles" data-size="15"></i>English</span>
+        <span class="pchip"><i data-icon="sliders" data-size="15"></i>Audio: JA 5.1</span>
+        <button class="pbtn" title="Rotate 90°"><i data-icon="rotate"></i></button>
+        <button class="pbtn" title="Fullscreen"><i data-icon="maximize"></i></button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

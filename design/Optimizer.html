@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AV1 Optimizer — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body data-page="optimizer">
+<div class="window">
+  <main class="pane">
+    <header class="pane-header">
+      <i data-icon="zap" class="ph-icon"></i>
+      <span class="ph-title">AV1 Optimizer</span>
+      <span class="ph-sub">Verified permanent AV1 encoding · strictly separate from live playback transcoding</span>
+      <span class="pill sync"><span class="dot"></span>1 encoding on Studio-PC</span>
+      <span class="grow"></span>
+      <button class="btn sm"><i data-icon="pause"></i>Pause queue</button>
+      <button class="btn sm primary"><i data-icon="play"></i>Scan eligible</button>
+    </header>
+    <div class="pane-body">
+      <div class="inner">
+
+        <section class="card">
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <span class="card-title">Active job · TSUKI-088</span>
+            <span class="capsule accent">Encoding on Studio-PC (NVENC AV1)</span>
+            <span class="capsule">10-bit HDR10 · Audio stream copy</span>
+            <span class="grow"></span>
+            <span class="small muted num">64% · ~4 min left</span>
+          </div>
+
+          <div class="pipe">
+            <div class="ps done">
+              <span class="bub"><i data-icon="check"></i></span>
+              <span class="pt">1. Analyze</span>
+              <span class="px">4K HEVC · 8.4 GB</span>
+            </div>
+            <div class="ps done">
+              <span class="bub"><i data-icon="check"></i></span>
+              <span class="pt">2. Trial encode</span>
+              <span class="px">6 scenes · adaptive CQ</span>
+            </div>
+            <div class="ps done">
+              <span class="bub"><i data-icon="check"></i></span>
+              <span class="pt">3. VMAF evaluate</span>
+              <span class="px">VMAF 97.4 · −46% est.</span>
+            </div>
+            <div class="ps on">
+              <span class="bub"><i data-icon="zap"></i></span>
+              <span class="pt">4. Full encode</span>
+              <span class="px">3.8× speed · 64%</span>
+            </div>
+            <div class="ps">
+              <span class="bub"><i data-icon="shield-check"></i></span>
+              <span class="pt">5. Verify &amp; commit</span>
+              <span class="px">Decode, sync &amp; tracks</span>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-top:4px">
+            <div class="stat" style="background:var(--pane)">
+              <div class="k">Trial quality score</div>
+              <div class="gauge"><b class="t-ok">97.4</b><span class="small muted">VMAF (target ≥ 97)</span></div>
+              <div class="x">Min scene 95.8 · SSIM 0.991</div>
+            </div>
+            <div class="stat" style="background:var(--pane)">
+              <div class="k">Estimated savings</div>
+              <div class="gauge"><b class="t-sync">46%</b><span class="small muted">8.4 GB → 4.5 GB</span></div>
+              <div class="x">Clears 20% minimum savings threshold</div>
+            </div>
+            <div class="stat" style="background:var(--pane)">
+              <div class="k">Original safety</div>
+              <div class="gauge"><b style="font-size:18px">Replace</b><span class="small muted">(Recovery area)</span></div>
+              <div class="x">Original kept 14 days after full verify</div>
+            </div>
+          </div>
+        </section>
+
+        <section style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px">
+          <div class="card">
+            <div class="row">
+              <span class="card-title">Library optimization policy</span>
+              <span class="grow"></span>
+              <span class="field select" style="min-width:170px;height:30px;font-size:13px"><span>Main Library</span><i data-icon="chevron-down" data-size="14"></i></span>
+            </div>
+            <div class="list">
+              <div class="srow" style="min-height:46px;padding:8px 12px">
+                <div class="col grow"><span class="t small">Auto-optimize this library</span><span class="s">Off by default for new libraries; single works can lock Original</span></div>
+                <span class="switch on"></span>
+              </div>
+              <div class="srow" style="min-height:46px;padding:8px 12px">
+                <div class="col grow"><span class="t small">Quality profile</span><span class="s">Adaptive quality with VMAF/SSIM check, never blind fixed CRF</span></div>
+                <span class="seg"><span class="on">Visual first</span><span>Archival</span><span>Balanced</span></span>
+              </div>
+              <div class="srow" style="min-height:46px;padding:8px 12px">
+                <div class="col grow"><span class="t small">Original file handling</span><span class="s">Never deletes unverified originals; skips low-gain files (&lt; 20%)</span></div>
+                <span class="seg"><span class="on">Replace</span><span>Keep Both</span><span>Archive</span></span>
+              </div>
+              <div class="srow" style="min-height:46px;padding:8px 12px">
+                <div class="col grow"><span class="t small">Execution &amp; playback priority</span><span class="s">Run while idle &amp; plugged in · pause automatically during playback</span></div>
+                <span class="capsule ok">Studio-PC + Local</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="col" style="gap:12px">
+            <div class="card">
+              <div class="row"><span class="card-title">Detected AV1 encoders</span><span class="grow"></span><span class="small muted">Probed per machine</span></div>
+              <div class="list">
+                <div class="item" style="padding:8px 12px">
+                  <span class="dot c-ok"></span>
+                  <div class="col grow"><span class="bold small">Studio-PC · NVENC AV1 (10-bit)</span><span class="small muted">Hardware · Authorized worker · Idle</span></div>
+                  <span class="capsule ok">Preferred</span>
+                </div>
+                <div class="item" style="padding:8px 12px">
+                  <span class="dot c-ok"></span>
+                  <div class="col grow"><span class="bold small"><span data-mac="This Mac">This PC</span> · SVT-AV1 (10-bit)</span><span class="small muted">Software CPU · 8 threads capped</span></div>
+                  <span class="capsule">Fallback</span>
+                </div>
+                <div class="item" style="padding:8px 12px">
+                  <span class="dot c-muted"></span>
+                  <div class="col grow"><span class="bold small muted">QSV AV1 / AMF AV1</span><span class="small muted">Not available on <span data-mac="this Mac">this PC</span></span></div>
+                  <span class="capsule">Unavailable</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="row"><span class="card-title">Recovery area</span><span class="grow"></span><span class="small muted num">23.4 GB · 3 originals</span></div>
+              <div class="list">
+                <div class="item" style="padding:8px 12px">
+                  <div class="col grow"><span class="bold small">MOMO-104 (Original HEVC · 7.9 GB)</span><span class="small muted">Replaced 3 days ago · 11 days left</span></div>
+                  <button class="btn sm"><i data-icon="undo"></i>Restore</button>
+                </div>
+                <div class="item" style="padding:8px 12px">
+                  <div class="col grow"><span class="bold small">HOSI-064 (Original H.264 · 6.2 GB)</span><span class="small muted">Replaced 6 days ago · 8 days left</span></div>
+                  <button class="btn sm"><i data-icon="undo"></i>Restore</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

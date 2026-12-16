@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Setup 1 · Local Library — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body data-shell="setup" data-step="1">
+<div class="window">
+  <div class="setup-art"></div>
+  <main class="pane">
+    <header class="pane-header">
+      <span class="steps-dots"><i class="on"></i><i></i><i></i></span>
+      <span class="grow"></span>
+      <span class="field select" style="min-width:170px;height:32px"><span>System (English)</span><i data-icon="chevron-down" data-size="14"></i></span>
+    </header>
+    <div class="setup-body">
+      <div class="inner">
+        <span class="mark lg"></span>
+        <h1>Welcome to Momo MyGo</h1>
+        <p class="lead">Manage your private media locally first. Add your folders now — remote access stays off until you turn it on and pair another device.</p>
+
+        <div style="margin-top:4px">
+          <div class="label">First library folder (local disk, external drive or mounted NAS)</div>
+          <div class="row" style="gap:8px">
+            <div class="field focus mono grow" style="height:38px" data-mac="~/Media/Main">D:\Media\Main</div>
+            <button class="btn" style="height:38px"><i data-icon="folder-open"></i>Browse…</button>
+          </div>
+          <div class="hint">You can add more libraries and mounted paths at any time.</div>
+        </div>
+
+        <div>
+          <div class="label">How should Momo MyGo handle files in this library?</div>
+          <div class="row" style="gap:10px;align-items:stretch">
+            <div class="option on">
+              <span class="radio on" style="margin-top:2px"></span>
+              <div class="col" style="gap:3px">
+                <span class="bold">Index only (Recommended to start)</span>
+                <span class="small muted">Read-only on your folders. Never moves or renames any file.</span>
+              </div>
+            </div>
+            <div class="option">
+              <span class="radio" style="margin-top:2px"></span>
+              <div class="col" style="gap:3px">
+                <span class="bold">Organize with templates</span>
+                <span class="small muted">Uses Dry Run previews, conflict protection and undo logs.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row small muted" style="gap:8px;align-items:flex-start">
+          <i data-icon="shield-check" data-size="15" class="t-ok"></i>
+          <span>No central server, no cloud account and no telemetry. Every PC runs the same complete node.</span>
+        </div>
+      </div>
+    </div>
+    <footer class="setup-foot">
+      <a class="btn ghost" href="Home.html">Skip tour</a>
+      <span class="grow"></span>
+      <a class="btn primary" href="SetupMore.html">Continue<i data-icon="arrow-right"></i></a>
+    </footer>
+  </main>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

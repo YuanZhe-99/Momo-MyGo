@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>File Organizer &amp; Dry Run — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body data-page="organize">
+<div class="window">
+  <main class="pane">
+    <header class="pane-header">
+      <i data-icon="folder-tree" class="ph-icon"></i>
+      <span class="ph-title">Organize</span>
+      <span class="ph-sub">Path templates, Dry Run preview, safe moves &amp; undo</span>
+      <span class="grow"></span>
+      <button class="btn sm"><i data-icon="undo"></i>Recovery log (12)</button>
+      <button class="btn sm"><i data-icon="eye"></i>Run Dry Run</button>
+      <button class="btn sm primary"><i data-icon="check"></i>Apply 14 safe moves</button>
+    </header>
+    <div class="pane-body">
+      <div class="inner">
+
+        <section style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px">
+          <div class="card">
+            <div class="row">
+              <span class="card-title">Library mode &amp; path template</span>
+              <span class="grow"></span>
+              <span class="field select" style="min-width:170px;height:30px;font-size:13px"><span>Main Library</span><i data-icon="chevron-down" data-size="14"></i></span>
+            </div>
+            <div class="row" style="gap:10px">
+              <span class="seg">
+                <span>Index only (never move)</span>
+                <span class="on">Organize files</span>
+              </span>
+              <span class="small muted">Cross-volume moves copy, verify hash, commit, then clean up.</span>
+            </div>
+            <div>
+              <div class="label">Template</div>
+              <div class="field focus tpl" style="height:38px">
+                <span><b>{Year}</b>/<b>{Studio}</b>/<b>{Code}</b> - <b>{Title}</b>/<b>{Code}</b>.<b>{Ext}</b></span>
+              </div>
+              <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+                <span class="token">{Year}</span>
+                <span class="token">{Studio}</span>
+                <span class="token">{Code}</span>
+                <span class="token">{Title}</span>
+                <span class="token plain">{Series}</span>
+                <span class="token plain">{Edition}</span>
+                <span class="token plain">{Resolution}</span>
+                <span class="token plain">{Part}</span>
+              </div>
+            </div>
+            <div class="hr"></div>
+            <div class="col" style="gap:8px">
+              <div class="row"><span class="grow small">Move companion NFO, covers &amp; subtitles together</span><span class="switch on"></span></div>
+              <div class="row"><span class="grow small">Clean illegal filename characters &amp; trim long paths</span><span class="switch on"></span></div>
+              <div class="row"><span class="grow small">Never overwrite an existing file with the same name</span><span class="capsule ok">Always enforced</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row"><span class="card-title">Dry Run summary</span><span class="grow"></span><span class="pill ok"><span class="dot"></span>No files changed yet</span></div>
+            <div class="figures">
+              <div class="figure"><div class="k">Ready to move</div><div class="v t-ok">14</div><div class="b"><i style="width:82%;background:var(--success)"></i></div></div>
+              <div class="figure"><div class="k">Cross-volume</div><div class="v t-sync">2</div><div class="b"><i style="width:12%;background:var(--accent)"></i></div></div>
+              <div class="figure"><div class="k">Conflicts skipped</div><div class="v t-warn">1</div><div class="b"><i style="width:6%;background:var(--warn)"></i></div></div>
+            </div>
+            <div class="notice" style="padding:10px 12px">
+              <span class="round" style="width:30px;height:30px"><i data-icon="alert" data-size="15"></i></span>
+              <div class="col grow">
+                <span class="t small">1 same-name conflict protected</span>
+                <span class="s small">TSUKI-088 already exists at destination. Skipped automatically — review whether it is a duplicate or a separate edition.</span>
+              </div>
+            </div>
+            <div class="small muted">Every batch writes a recovery journal before moving a single byte so you can undo an entire batch with one click.</div>
+          </div>
+        </section>
+
+        <div class="section-head">
+          <h2>Dry Run plan preview</h2><span class="n">15 operations</span><span class="grow"></span>
+          <span class="seg"><span class="on">Tree preview</span><span>Recent batches (Undo)</span></span>
+        </div>
+
+        <div class="tree"><span class="m" data-mac="~/Media/Main/">D:\Media\Main\</span>
+├── <span class="m">2026/Kaze Pictures/MOMO-104 - Summer Harbor Walk/</span>
+│   ├── <span class="d">incoming/momo104_4k_av1.mkv</span>  →  <span class="a">MOMO-104.mkv</span>   <span class="m">[Same volume · atomic rename]</span>
+│   ├── <span class="d">incoming/momo104.nfo</span>         →  <span class="a">MOMO-104.nfo</span>   <span class="m">[Companion NFO]</span>
+│   └── <span class="d">incoming/poster.jpg</span>          →  <span class="a">poster.jpg</span>     <span class="m">[Companion cover]</span>
+├── <span class="m">2026/Tsuki Studio/YUKI-117 - Morning Bakery Documentary/</span>
+│   ├── <span class="d" data-mac="/Volumes/Drop/yuki_117_cd1.mp4">E:\Drop\yuki_117_cd1.mp4</span>     →  <span class="a">YUKI-117-cd1.mp4</span>  <span class="m">[Cross-volume · copy → hash verify → commit]</span>
+│   └── <span class="d" data-mac="/Volumes/Drop/yuki_117_cd2.mp4">E:\Drop\yuki_117_cd2.mp4</span>     →  <span class="a">YUKI-117-cd2.mp4</span>  <span class="m">[Multi-part preserved]</span>
+└── <span class="m">2026/Tsuki Studio/TSUKI-088 - Midnight Jazz Studio Session/</span>
+    └── <span class="w">! SKIPPED: TSUKI-088.mkv already exists (different duration: 1:48 vs 2:05 · add {Edition} or review)</span></div>
+
+        <div class="section-head"><h2>Recent batches · undoable</h2><span class="n">Last 30 days</span></div>
+        <div class="list">
+          <div class="item">
+            <span class="tile ok"><i data-icon="circle-check"></i></span>
+            <div class="col grow">
+              <span class="t">Batch #42 · 28 files organized in Main Library</span>
+              <span class="s">Yesterday 18:14 · All hashes verified · Companion NFO &amp; covers moved</span>
+            </div>
+            <button class="btn sm"><i data-icon="undo"></i>Undo batch</button>
+          </div>
+          <div class="item">
+            <span class="tile ok"><i data-icon="circle-check"></i></span>
+            <div class="col grow">
+              <span class="t">Batch #41 · 11 files organized in Main Library</span>
+              <span class="s">3 days ago · 0 conflicts</span>
+            </div>
+            <button class="btn sm"><i data-icon="undo"></i>Undo batch</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

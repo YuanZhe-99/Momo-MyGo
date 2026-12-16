@@ -1,0 +1,16 @@
+/build/
+/.mygo/
+mygo_windows_*.syso
+/.dev/
+# Stray build outputs at the repository root
+/momo
+/momo.exe
+# Databases, caches and media from local runs never live in the repository
+*.db
+*.db-wal
+*.db-shm
+# Signing material never lives in the repository
+*.p12
+*.pfx
+*.key
+*.pem

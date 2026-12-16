@@ -14,6 +14,7 @@ type navShape struct {
 	rail   bool
 	accent string
 	lang   string
+	pg     page
 }
 
 type paneHead struct {
@@ -39,6 +40,11 @@ func (a *App) view() {
 		s.FontSize(fontBody),
 	)
 
+	// Global Ctrl+K / Cmd+K shortcut jumps directly to Library search.
+	ui.Shortcut(ui.Cmd, ui.KeyK, a.act(func() {
+		a.page = pageLibrary
+	}))
+
 	a.region(func() any { return a.showSetup() }, func() {
 		if a.showSetup() {
 			a.setupView()
@@ -50,6 +56,7 @@ func (a *App) view() {
 				rail:   a.prefs.SidebarRail,
 				accent: a.prefs.Accent,
 				lang:   a.prefs.Language,
+				pg:     a.page,
 			}
 		}, func(n navShape) {
 			if n.layout == navTabs {
@@ -126,7 +133,7 @@ func (a *App) pane() {
 			case pagePlayer:
 				a.playerPage()
 			case pageExplore:
-				a.upcomingPage(icCompass, L.NavExplore())
+				a.explorePage()
 			case pageReview:
 				a.upcomingPage(icInbox, L.NavReview())
 			case pageOrganize:

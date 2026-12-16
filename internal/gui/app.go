@@ -6,15 +6,20 @@ package gui
 import (
 	"context"
 	"encoding/json"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -82,10 +87,39 @@ type App struct {
 	rev   *ui.Signal[uint64]
 	prefs Prefs
 
-	page         page
-	libraryScope string // "all", "local", "remote"
-	libraryGrid  bool
-	searchInput  *ui.Signal[string]
+	page           page
+	libraryScope   string // "all", "local", "remote"
+	libraryGrid    bool
+	libraryPageNum int
+	searchInput    *ui.Signal[string]
+
+	activeFilter      storage.WorkFilter
+	activeFilterLabel string
+
+	scanning bool
+	lastScan *scanner.ScanReport
+
+	exploreKind     string
+	exploreSearch   *ui.Signal[string]
+	exploreItems    []storage.EntityItem
+	exploreTotal    int
+	mergeSourceID   string
+	mergeSourceName string
+
+	editingWork    bool
+	editTitle      *ui.Signal[string]
+	editStudio     *ui.Signal[string]
+	editSeries     *ui.Signal[string]
+	editDate       *ui.Signal[string]
+	editPerformers *ui.Signal[string]
+	editTags       *ui.Signal[string]
+	editSynopsis   *ui.Signal[string]
+	editLockFields *ui.Signal[bool]
+	nfoNotice      string
+	nfoConflict    bool
+
+	coverBitmaps map[string]*ui.Bitmap
+	coverLoading map[string]bool
 
 	status      core.NodeStatus
 	libraries   []storage.Library
@@ -94,12 +128,17 @@ type App struct {
 	favorites   []storage.FavoriteRecord
 	history     []storage.WatchHistoryEntry
 
-	selectedWork  identity.MediaID
-	workDetail    *core.WorkDetail
-	selectedEd    identity.EditionID
-	playerMediaID identity.MediaID
-	playerEdID    identity.EditionID
-	playerPopped  bool
+	selectedWork   identity.MediaID
+	workDetail     *core.WorkDetail
+	selectedEd     identity.EditionID
+	playerMediaID  identity.MediaID
+	playerEdID     identity.EditionID
+	playerFilePath string
+	playerErr      string
+	videoPlayer    *ui.VideoPlayer
+	playerRates    []float64
+	playerRateIdx  int
+	playerPopped   bool
 
 	settingsOpen bool
 	settingsTab  int // 0: General, 1: Privacy & Diagnostics
@@ -120,19 +159,34 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		p.PrivacyBlur = true
 	}
 	a := &App{
-		node:         node,
-		apiAddr:      apiAddr,
-		dir:          dir,
-		ctx:          ctx,
-		cancel:       cancel,
-		rev:          ui.NewSignal(uint64(0)),
-		prefs:        p,
-		page:         pageHome,
-		libraryScope: "all",
-		libraryGrid:  true,
-		searchInput:  ui.NewSignal(""),
-		setupName:    ui.NewSignal(L.SetupLibNameDefault()),
-		setupRoot:    ui.NewSignal(""),
+		node:           node,
+		apiAddr:        apiAddr,
+		dir:            dir,
+		ctx:            ctx,
+		cancel:         cancel,
+		rev:            ui.NewSignal(uint64(0)),
+		prefs:          p,
+		page:           pageHome,
+		libraryScope:   "all",
+		libraryGrid:    true,
+		libraryPageNum: 1,
+		searchInput:    ui.NewSignal(""),
+		exploreKind:    storage.EntityPerformer,
+		exploreSearch:  ui.NewSignal(""),
+		editTitle:      ui.NewSignal(""),
+		editStudio:     ui.NewSignal(""),
+		editSeries:     ui.NewSignal(""),
+		editDate:       ui.NewSignal(""),
+		editPerformers: ui.NewSignal(""),
+		editTags:       ui.NewSignal(""),
+		editSynopsis:   ui.NewSignal(""),
+		editLockFields: ui.NewSignal(true),
+		coverBitmaps:   map[string]*ui.Bitmap{},
+		coverLoading:   map[string]bool{},
+		playerRates:    []float64{0.75, 1.0, 1.25, 1.5, 2.0},
+		playerRateIdx:  1,
+		setupName:      ui.NewSignal(L.SetupLibNameDefault()),
+		setupRoot:      ui.NewSignal(""),
 	}
 	a.later = a.onMain
 	a.async = func(fn func()) { go fn() }
@@ -229,23 +283,35 @@ func (a *App) Start() {
 	a.Refresh()
 }
 
-// Stop unsubscribes from node events and cancels background work.
+// Stop unsubscribes from node events, closes any active video player, and
+// cancels background work.
 func (a *App) Stop() {
 	if a.unsub != nil {
 		a.unsub()
 		a.unsub = nil
 	}
+	a.closeVideoPlayer()
 	a.cancel()
 }
 
-// Refresh reloads status, libraries, current catalog page, favorites, history,
-// and active work detail off the UI thread.
+// Refresh reloads status, libraries, current catalog page, entities,
+// favorites, history, and active work detail off the UI thread.
 func (a *App) Refresh() {
 	if a.node == nil {
 		return
 	}
 	scope := a.libraryScope
-	query := a.searchInput.Peek()
+	query := strings.TrimSpace(a.searchInput.Peek())
+	pageNum := a.libraryPageNum
+	if pageNum < 1 {
+		pageNum = 1
+	}
+	filter := a.activeFilter
+	exploreKind := a.exploreKind
+	if exploreKind == "" {
+		exploreKind = storage.EntityPerformer
+	}
+	exploreQuery := strings.TrimSpace(a.exploreSearch.Peek())
 	selWork := a.selectedWork
 	a.async(func() {
 		ctx := a.ctx
@@ -254,12 +320,23 @@ func (a *App) Refresh() {
 			return
 		}
 		libs, _ := a.node.ListLibraries(ctx)
-		cat, _ := a.node.ListCatalogPage(ctx, storage.CatalogQuery{
-			Scope:    scope,
-			Query:    query,
-			Page:     1,
-			PageSize: 48,
-		})
+		var cat core.CatalogSummaryPage
+		hasFacet := filter.StudioID != "" || filter.PerformerID != "" || filter.SeriesID != "" || filter.TagID != ""
+		if hasFacet || (query != "" && scope != "remote") {
+			f := filter
+			f.Query = query
+			f.Page = pageNum
+			f.PageSize = 24
+			cat, _ = a.node.SearchWorks(ctx, f)
+		} else {
+			cat, _ = a.node.ListCatalogPage(ctx, storage.CatalogQuery{
+				Scope:    scope,
+				Query:    query,
+				Page:     pageNum,
+				PageSize: 24,
+			})
+		}
+		entItems, entTotal, _ := a.node.ListEntities(ctx, exploreKind, exploreQuery, 48, 0)
 		cw, _ := a.node.Store().ListContinueWatching(ctx, 8)
 		favs, _, _ := a.node.Store().ListFavorites(ctx, 48, 0)
 		hist, _ := a.node.Store().ListWatchHistory(ctx, 50, 0)
@@ -274,6 +351,8 @@ func (a *App) Refresh() {
 			a.status = st
 			a.libraries = libs
 			a.catalogPage = cat
+			a.exploreItems = entItems
+			a.exploreTotal = entTotal
 			a.continueW = cw
 			a.favorites = favs
 			a.history = hist
@@ -283,6 +362,90 @@ func (a *App) Refresh() {
 			}
 		})
 	})
+}
+
+// triggerScanAll runs an incremental scan of all registered local libraries in
+// the background and refreshes the UI on completion.
+func (a *App) triggerScanAll() {
+	if a.node == nil || a.scanning {
+		return
+	}
+	a.scanning = true
+	a.changed()
+	a.async(func() {
+		rep, err := a.node.ScanAllLibraries(a.ctx)
+		a.later(func() {
+			a.scanning = false
+			if err == nil {
+				r := rep
+				a.lastScan = &r
+			}
+		})
+		a.Refresh()
+	})
+}
+
+// coverBitmapFor returns a cached *ui.Bitmap for assetName, or starts an
+// asynchronous decode off the UI thread and returns nil until ready.
+func (a *App) coverBitmapFor(assetName string) *ui.Bitmap {
+	if assetName == "" || a.prefs.PrivacyBlur || a.node == nil {
+		return nil
+	}
+	if bmp, ok := a.coverBitmaps[assetName]; ok {
+		return bmp
+	}
+	if a.coverLoading[assetName] {
+		return nil
+	}
+	a.coverLoading[assetName] = true
+	a.async(func() {
+		abs, err := a.node.CoverAssetPath(assetName)
+		if err != nil {
+			a.later(func() { delete(a.coverLoading, assetName) })
+			return
+		}
+		f, err := os.Open(abs)
+		if err != nil {
+			a.later(func() { delete(a.coverLoading, assetName) })
+			return
+		}
+		img, _, err := image.Decode(f)
+		_ = f.Close()
+		a.later(func() {
+			delete(a.coverLoading, assetName)
+			if err == nil && img != nil {
+				a.coverBitmaps[assetName] = ui.NewBitmap(img)
+			}
+		})
+	})
+	return nil
+}
+
+func (a *App) filterLibraryByEntity(kind, id, label string) {
+	a.activeFilter = storage.WorkFilter{}
+	switch kind {
+	case storage.EntityStudio:
+		a.activeFilter.StudioID = id
+	case storage.EntityPerformer:
+		a.activeFilter.PerformerID = id
+	case storage.EntitySeries:
+		a.activeFilter.SeriesID = id
+	case storage.EntityTag:
+		a.activeFilter.TagID = id
+	}
+	a.activeFilterLabel = label
+	a.libraryPageNum = 1
+	a.page = pageLibrary
+	a.changed()
+	a.Refresh()
+}
+
+func (a *App) clearLibraryFilter() {
+	a.activeFilter = storage.WorkFilter{}
+	a.activeFilterLabel = ""
+	a.libraryPageNum = 1
+	a.changed()
+	a.Refresh()
 }
 
 // Focus opens or brings the main window to the foreground (main thread).
@@ -326,9 +489,10 @@ func (a *App) handleClose() {
 	a.window.Hide()
 }
 
-// Quit closes all windows and exits the application.
+// Quit closes all windows, releases the video player, and exits the application.
 func (a *App) Quit() {
 	a.quitting = true
+	a.closeVideoPlayer()
 	if a.playerW != nil {
 		a.playerW.Close()
 		a.playerW = nil
@@ -364,53 +528,21 @@ func (a *App) toggleTheme() {
 func (a *App) openWork(mid identity.MediaID) {
 	a.selectedWork = mid
 	a.selectedEd = ""
+	a.editingWork = false
+	a.nfoNotice = ""
+	a.nfoConflict = false
 	a.page = pageWorkDetail
 	a.changed()
 	a.Refresh()
 }
 
-func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
-	a.playerMediaID = mid
-	a.playerEdID = edID
-	if a.prefs.PlayerDetached {
-		a.popOutPlayer()
-		return
-	}
-	a.playerPopped = false
-	a.page = pagePlayer
+func (a *App) openWorkEdition(mid identity.MediaID, edID identity.EditionID) {
+	a.selectedWork = mid
+	a.selectedEd = edID
+	a.editingWork = false
+	a.nfoNotice = ""
+	a.nfoConflict = false
+	a.page = pageWorkDetail
 	a.changed()
-}
-
-func (a *App) popOutPlayer() {
-	a.playerPopped = true
-	if a.window != nil {
-		if a.playerW == nil {
-			a.playerW = mygo.NewWindow(mygo.WindowOptions{
-				Title:     L.PlayerTitle(),
-				Width:     960,
-				Height:    600,
-				MinWidth:  640,
-				MinHeight: 400,
-				Content:   ui.View(a.detachedPlayerView),
-			})
-			a.playerW.OnClose(func(e *mygo.CloseEvent) {
-				a.playerW = nil
-				a.playerPopped = false
-				a.changed()
-			})
-		}
-		a.playerW.Show()
-		a.playerW.Focus()
-	}
-	a.changed()
-}
-
-func (a *App) dockPlayer() {
-	if a.playerW != nil {
-		a.playerW.Close()
-		a.playerW = nil
-	}
-	a.playerPopped = false
-	a.page = pagePlayer
-	a.changed()
+	a.Refresh()
 }

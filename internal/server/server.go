@@ -49,12 +49,19 @@ func New(node *core.Node) *Server {
 	mux.HandleFunc("GET /api/v1/status", s.handleStatus)
 	mux.HandleFunc("GET /api/v1/libraries", s.handleListLibraries)
 	mux.HandleFunc("POST /api/v1/libraries", s.handleCreateLibrary)
+	mux.HandleFunc("POST /api/v1/scan", s.handleScanAll)
+	mux.HandleFunc("POST /api/v1/libraries/{libraryID}/scan", s.handleScanLibrary)
 	mux.HandleFunc("GET /api/v1/catalog", s.handleCatalog)
+	mux.HandleFunc("GET /api/v1/entities", s.handleListEntities)
+	mux.HandleFunc("POST /api/v1/entities/merge", s.handleMergeEntities)
 	mux.HandleFunc("GET /api/v1/works/{mediaID}", s.handleWorkDetail)
+	mux.HandleFunc("PATCH /api/v1/works/{mediaID}", s.handleEditWork)
+	mux.HandleFunc("POST /api/v1/works/{mediaID}/nfo", s.handleExportNFO)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/locks", s.handleFieldLock)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/favorite", s.handleFavorite)
 	mux.HandleFunc("POST /api/v1/editions/{editionID}/progress", s.handleEditionProgress)
 	mux.HandleFunc("GET /api/v1/files/{fileID}/stream", s.handleFileStream)
+	mux.HandleFunc("GET /api/v1/assets/{name}", s.handleAsset)
 	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 
 	s.srv = &http.Server{
@@ -174,6 +181,23 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
 	size, _ := strconv.Atoi(q.Get("pageSize"))
+	if q.Get("studioId") != "" || q.Get("performerId") != "" || q.Get("seriesId") != "" || q.Get("tagId") != "" {
+		res, err := s.node.SearchWorks(r.Context(), storage.WorkFilter{
+			Query:       q.Get("q"),
+			StudioID:    q.Get("studioId"),
+			PerformerID: q.Get("performerId"),
+			SeriesID:    q.Get("seriesId"),
+			TagID:       q.Get("tagId"),
+			Page:        page,
+			PageSize:    size,
+		})
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
 	res, err := s.node.ListCatalogPage(r.Context(), storage.CatalogQuery{
 		Scope:    q.Get("scope"),
 		Query:    q.Get("q"),
@@ -185,6 +209,122 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleScanAll(w http.ResponseWriter, r *http.Request) {
+	rep, err := s.node.ScanAllLibraries(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleScanLibrary(w http.ResponseWriter, r *http.Request) {
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	rep, err := s.node.ScanLibrary(r.Context(), lid)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleListEntities(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kind := q.Get("kind")
+	if kind == "" {
+		kind = storage.EntityPerformer
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	size, _ := strconv.Atoi(q.Get("pageSize"))
+	if size <= 0 || size > 100 {
+		size = 48
+	}
+	items, total, err := s.node.ListEntities(r.Context(), kind, q.Get("q"), size, (page-1)*size)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "page": page, "size": size})
+}
+
+func (s *Server) handleMergeEntities(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Kind     string `json:"kind"`
+		TargetID string `json:"targetId"`
+		SourceID string `json:"sourceId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid merge payload")
+		return
+	}
+	if err := s.node.MergeEntities(r.Context(), body.Kind, body.TargetID, body.SourceID); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleEditWork(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	var in core.EditWorkInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid edit payload")
+		return
+	}
+	d, err := s.node.EditWorkMetadata(r.Context(), mid, in)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleExportNFO(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	var body struct {
+		Overwrite bool `json:"overwrite"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body)
+	if _, err := s.node.ExportWorkNFO(r.Context(), mid, body.Overwrite); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			writeJSONError(w, http.StatusConflict, "nfo already exists")
+			return
+		}
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	abs, err := s.node.CoverAssetPath(name)
+	if errors.Is(err, core.ErrAccessDenied) {
+		writeJSONError(w, http.StatusForbidden, "access denied")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "asset not found")
+		return
+	}
+	http.ServeFile(w, r, abs)
 }
 
 func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {

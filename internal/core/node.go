@@ -15,6 +15,8 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/nfo"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 )
@@ -90,6 +92,8 @@ type CatalogSummary struct {
 	Namespace        string           `json:"namespace"`
 	Code             string           `json:"code"`
 	Title            string           `json:"title"`
+	StudioName       string           `json:"studioName"`
+	CoverAsset       string           `json:"coverAsset"`
 	LocalAvailable   bool             `json:"localAvailable"`
 	OnlinePeerCount  int              `json:"onlinePeerCount"`
 	OfflinePeerCount int              `json:"offlinePeerCount"`
@@ -118,10 +122,26 @@ type EditionDetail struct {
 // field locks, and user state.
 type WorkDetail struct {
 	Work         identity.Work          `json:"work"`
+	Relations    storage.WorkRelations  `json:"relations"`
 	Editions     []EditionDetail        `json:"editions"`
 	Files        []identity.MediaFile   `json:"files"`
 	LockedFields []string               `json:"lockedFields"`
 	Favorite     storage.FavoriteRecord `json:"favorite"`
+}
+
+// EditWorkInput carries user-authored metadata edits applied to a Work.
+type EditWorkInput struct {
+	Title           string   `json:"title"`
+	TranslatedTitle string   `json:"translatedTitle"`
+	StudioName      string   `json:"studioName"`
+	SeriesName      string   `json:"seriesName"`
+	ReleaseDate     string   `json:"releaseDate"`
+	Synopsis        string   `json:"synopsis"`
+	Performers      []string `json:"performers"`
+	ReplacePerfs    bool     `json:"replacePerformers"`
+	Tags            []string `json:"tags"`
+	ReplaceTags     bool     `json:"replaceTags"`
+	LockEdited      bool     `json:"lockEdited"`
 }
 
 // Open initializes a Node from data directory dir, loading or creating node.json
@@ -369,6 +389,7 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 		w := works[it.MediaID]
 		eds, _ := n.store.ListEditions(ctx, it.MediaID)
 		fav, _ := n.store.GetFavorite(ctx, it.MediaID)
+		rel, _ := n.store.GetWorkRelations(ctx, it.MediaID)
 		title := w.Title
 		if title == "" {
 			title = it.Code
@@ -378,6 +399,8 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 			Namespace:        it.Namespace,
 			Code:             it.Code,
 			Title:            title,
+			StudioName:       rel.StudioName,
+			CoverAsset:       w.CoverAsset,
 			LocalAvailable:   it.LocalAvailable,
 			OnlinePeerCount:  it.OnlinePeerCount,
 			OfflinePeerCount: it.OfflinePeerCount,
@@ -427,8 +450,13 @@ func (n *Node) GetWorkDetail(ctx context.Context, mediaID identity.MediaID) (Wor
 	if err != nil {
 		return WorkDetail{}, err
 	}
+	rel, err := n.store.GetWorkRelations(ctx, mediaID)
+	if err != nil {
+		return WorkDetail{}, err
+	}
 	return WorkDetail{
 		Work:         w,
+		Relations:    rel,
 		Editions:     edDetails,
 		Files:        files,
 		LockedFields: locks,
@@ -541,4 +569,264 @@ func (n *Node) ResolveLocalStreamFile(ctx context.Context, fileID identity.FileI
 		ct = "application/octet-stream"
 	}
 	return realFile, ct, nil
+}
+
+// ScanLibrary runs an incremental scan of one registered local library.
+// Inputs: ctx and libraryID.
+// Returns: ScanReport or an error if the library does not exist or scanning fails.
+// Side effects: updates media.db, catalog.db, caches companion posters, and notifies subscribers.
+func (n *Node) ScanLibrary(ctx context.Context, libraryID identity.LibraryID) (scanner.ScanReport, error) {
+	libs, err := n.store.ListLibraries(ctx)
+	if err != nil {
+		return scanner.ScanReport{}, err
+	}
+	for _, lib := range libs {
+		if lib.LibraryID == libraryID {
+			rep, err := scanner.ScanLibrary(ctx, n.store, lib)
+			if err != nil {
+				return rep, err
+			}
+			n.notify()
+			return rep, nil
+		}
+	}
+	return scanner.ScanReport{}, fmt.Errorf("core: library %q not found", libraryID)
+}
+
+// ScanAllLibraries incrementally scans every registered local library in order.
+// Returns: aggregated ScanReport or an error.
+func (n *Node) ScanAllLibraries(ctx context.Context) (scanner.ScanReport, error) {
+	libs, err := n.store.ListLibraries(ctx)
+	if err != nil {
+		return scanner.ScanReport{}, err
+	}
+	var total scanner.ScanReport
+	for _, lib := range libs {
+		rep, err := scanner.ScanLibrary(ctx, n.store, lib)
+		if err != nil {
+			return total, err
+		}
+		total.Add(rep)
+	}
+	n.notify()
+	return total, nil
+}
+
+// SearchWorks queries local works in media.db using full-text search and entity
+// facets (studio, performer, series, tag), then hydrates the matching page with
+// catalog availability and user state.
+func (n *Node) SearchWorks(ctx context.Context, f storage.WorkFilter) (CatalogSummaryPage, error) {
+	page := f.Page
+	if page < 1 {
+		page = 1
+	}
+	size := f.PageSize
+	if size <= 0 || size > 100 {
+		size = 48
+	}
+	ids, total, err := n.store.QueryWorksFiltered(ctx, f)
+	if err != nil {
+		return CatalogSummaryPage{}, err
+	}
+	works, err := n.store.ListWorksByIDs(ctx, ids)
+	if err != nil {
+		return CatalogSummaryPage{}, err
+	}
+	out := make([]CatalogSummary, 0, len(ids))
+	for _, mid := range ids {
+		w := works[mid]
+		eds, _ := n.store.ListEditions(ctx, mid)
+		fav, _ := n.store.GetFavorite(ctx, mid)
+		rel, _ := n.store.GetWorkRelations(ctx, mid)
+		files, _ := n.store.ListMediaFiles(ctx, mid)
+		localAvail := false
+		for _, mf := range files {
+			if mf.Available {
+				localAvail = true
+				break
+			}
+		}
+		title := w.Title
+		if title == "" {
+			title = w.Code
+		}
+		out = append(out, CatalogSummary{
+			MediaID:          mid,
+			Namespace:        w.Namespace,
+			Code:             w.Code,
+			Title:            title,
+			StudioName:       rel.StudioName,
+			CoverAsset:       w.CoverAsset,
+			LocalAvailable:   localAvail,
+			EditionCount:     len(eds),
+			Favored:          fav.Favored,
+			Rating:           fav.Rating,
+			MetadataRevision: w.MetadataRevision,
+			UpdatedAt:        w.UpdatedAt,
+		})
+	}
+	return CatalogSummaryPage{
+		Items: out,
+		Total: total,
+		Page:  page,
+		Size:  size,
+	}, nil
+}
+
+// EditWorkMetadata applies user-authored metadata edits to mediaID, optionally
+// locking each edited field so Fetch and imports never overwrite it.
+// Inputs: ctx, mediaID, and EditWorkInput.
+// Returns: updated WorkDetail or an error.
+func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, in EditWorkInput) (WorkDetail, error) {
+	existing, err := n.store.GetWork(ctx, mediaID)
+	if err != nil {
+		return WorkDetail{}, err
+	}
+	_, err = n.store.UpsertWork(ctx, storage.WorkMetadataUpdate{
+		MediaID:         mediaID,
+		Namespace:       existing.Namespace,
+		Code:            existing.Code,
+		Title:           strings.TrimSpace(in.Title),
+		TranslatedTitle: strings.TrimSpace(in.TranslatedTitle),
+		StudioName:      strings.TrimSpace(in.StudioName),
+		SeriesName:      strings.TrimSpace(in.SeriesName),
+		ReleaseDate:     strings.TrimSpace(in.ReleaseDate),
+		Synopsis:        strings.TrimSpace(in.Synopsis),
+		Performers:      in.Performers,
+		ReplacePerfs:    in.ReplacePerfs,
+		Tags:            in.Tags,
+		ReplaceTags:     in.ReplaceTags,
+		Source:          storage.SourceUser,
+	})
+	if err != nil {
+		return WorkDetail{}, err
+	}
+	if in.LockEdited {
+		lockField := func(field, val string) error {
+			if strings.TrimSpace(val) != "" {
+				return n.store.SetFieldLock(ctx, mediaID, field, true)
+			}
+			return nil
+		}
+		for _, pair := range [][2]string{
+			{"title", in.Title},
+			{"translated_title", in.TranslatedTitle},
+			{"studio_id", in.StudioName},
+			{"series_id", in.SeriesName},
+			{"release_date", in.ReleaseDate},
+			{"synopsis", in.Synopsis},
+		} {
+			if err := lockField(pair[0], pair[1]); err != nil {
+				return WorkDetail{}, err
+			}
+		}
+	}
+	detail, err := n.GetWorkDetail(ctx, mediaID)
+	if err != nil {
+		return WorkDetail{}, err
+	}
+	n.notify()
+	return detail, nil
+}
+
+// ExportWorkNFO writes a Kodi/Jellyfin/Peach-compatible sidecar .nfo next to
+// the work's primary available local media file.
+// Inputs: ctx, mediaID, and overwrite (false by default so existing NFOs are
+// never silently clobbered).
+// Returns: written NFO path or an error (wrapping os.ErrExist when present and
+// overwrite is false).
+func (n *Node) ExportWorkNFO(ctx context.Context, mediaID identity.MediaID, overwrite bool) (string, error) {
+	detail, err := n.GetWorkDetail(ctx, mediaID)
+	if err != nil {
+		return "", err
+	}
+	var primary *identity.MediaFile
+	for i := range detail.Files {
+		if detail.Files[i].Available {
+			primary = &detail.Files[i]
+			break
+		}
+	}
+	if primary == nil {
+		return "", errors.New("core: no available local file for NFO export")
+	}
+	videoAbs, _, err := n.ResolveLocalStreamFile(ctx, primary.FileID)
+	if err != nil {
+		return "", err
+	}
+	ext := filepath.Ext(videoAbs)
+	nfoPath := strings.TrimSuffix(videoAbs, ext) + ".nfo"
+
+	perfs := make([]nfo.Performer, 0, len(detail.Relations.Performers))
+	for _, p := range detail.Relations.Performers {
+		perfs = append(perfs, nfo.Performer{Name: p.Name})
+	}
+	tags := make([]string, 0, len(detail.Relations.Tags))
+	for _, t := range detail.Relations.Tags {
+		tags = append(tags, t.Name)
+	}
+	runtimeMin := int(primary.DurationMs / 60000)
+	meta := nfo.Metadata{
+		Namespace:      detail.Work.Namespace,
+		Code:           detail.Work.Code,
+		Title:          detail.Work.Title,
+		Studio:         detail.Relations.StudioName,
+		Series:         detail.Relations.SeriesName,
+		ReleaseDate:    detail.Work.ReleaseDate,
+		Synopsis:       detail.Work.Synopsis,
+		RuntimeMinutes: runtimeMin,
+		Rating:         float64(detail.Favorite.Rating),
+		Performers:     perfs,
+		Tags:           tags,
+	}
+	if err := nfo.WriteFileAtomic(nfoPath, meta, overwrite); err != nil {
+		return "", err
+	}
+	return nfoPath, nil
+}
+
+// ListEntities returns paginated entities of kind (performer, studio, series,
+// tag) for the Explore view.
+func (n *Node) ListEntities(ctx context.Context, kind, query string, limit, offset int) ([]storage.EntityItem, int, error) {
+	return n.store.ListEntities(ctx, kind, query, limit, offset)
+}
+
+// MergeEntities merges sourceID into targetID for kind, preserving the merged
+// name as an alias and re-indexing affected works.
+func (n *Node) MergeEntities(ctx context.Context, kind, targetID, sourceID string) error {
+	if err := n.store.MergeEntities(ctx, kind, targetID, sourceID); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// CoverAssetPath resolves a cached cover asset filename strictly inside the
+// node's assets/ directory, rejecting any path separators, traversal segments,
+// or symlink escapes.
+// Inputs: asset filename name.
+// Returns: safe absolute file path or ErrAccessDenied / os.ErrNotExist.
+func (n *Node) CoverAssetPath(name string) (string, error) {
+	clean := strings.TrimSpace(name)
+	if clean == "" || clean == "." || clean == ".." || strings.ContainsAny(clean, `/\`) || filepath.Base(clean) != clean {
+		return "", fmt.Errorf("%w: invalid asset name", ErrAccessDenied)
+	}
+	assetsDir, err := filepath.EvalSymlinks(n.store.AssetsDir())
+	if err != nil {
+		assetsDir = filepath.Clean(n.store.AssetsDir())
+	}
+	candidate := filepath.Join(assetsDir, clean)
+	realFile, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(assetsDir, realFile)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%w: asset escape blocked", ErrAccessDenied)
+	}
+	info, err := os.Stat(realFile)
+	if err != nil || info.IsDir() {
+		return "", os.ErrNotExist
+	}
+	return realFile, nil
 }

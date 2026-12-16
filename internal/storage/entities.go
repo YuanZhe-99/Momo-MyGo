@@ -1,0 +1,616 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+)
+
+// Entity kinds managed in media.db.
+const (
+	EntityPerformer = "performer"
+	EntityStudio    = "studio"
+	EntitySeries    = "series"
+	EntityTag       = "tag"
+)
+
+// EntitySummary is a compact (ID, Name) pair attached to a Work.
+type EntitySummary struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// EntityItem is one browsable entity row for the Explore page.
+type EntityItem struct {
+	Kind      string   `json:"kind"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Aliases   []string `json:"aliases"`
+	WorkCount int      `json:"workCount"`
+}
+
+// WorkRelations holds resolved entity names and tags linked to a Work.
+type WorkRelations struct {
+	StudioName string          `json:"studioName"`
+	SeriesName string          `json:"seriesName"`
+	Performers []EntitySummary `json:"performers"`
+	Tags       []EntitySummary `json:"tags"`
+}
+
+// WorkFilter configures full-text search and entity facet filtering across
+// local works in media.db.
+type WorkFilter struct {
+	Query       string
+	StudioID    string
+	PerformerID string
+	SeriesID    string
+	TagID       string
+	Page        int
+	PageSize    int
+}
+
+// GetWorkRelations returns the resolved studio, series, performers, and tags
+// attached to mediaID.
+func (s *Store) GetWorkRelations(ctx context.Context, mediaID identity.MediaID) (WorkRelations, error) {
+	var rel WorkRelations
+	var studioID, seriesID string
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT studio_id, series_id FROM works WHERE media_id = ?`, string(mediaID)).Scan(&studioID, &seriesID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return rel, nil
+		}
+		return rel, err
+	}
+	if studioID != "" {
+		_ = s.mediaDB.QueryRowContext(ctx, `SELECT name FROM studios WHERE studio_id = ?`, studioID).Scan(&rel.StudioName)
+	}
+	if seriesID != "" {
+		_ = s.mediaDB.QueryRowContext(ctx, `SELECT name FROM series WHERE series_id = ?`, seriesID).Scan(&rel.SeriesName)
+	}
+	prows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT p.performer_id, p.name
+		FROM work_performers wp
+		JOIN performers p ON p.performer_id = wp.performer_id
+		WHERE wp.media_id = ?
+		ORDER BY p.name ASC`, string(mediaID))
+	if err != nil {
+		return rel, err
+	}
+	for prows.Next() {
+		var es EntitySummary
+		if err := prows.Scan(&es.ID, &es.Name); err != nil {
+			_ = prows.Close()
+			return rel, err
+		}
+		rel.Performers = append(rel.Performers, es)
+	}
+	_ = prows.Close()
+
+	trows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT t.tag_id, t.name
+		FROM work_tags wt
+		JOIN tags t ON t.tag_id = wt.tag_id
+		WHERE wt.media_id = ?
+		ORDER BY t.name ASC`, string(mediaID))
+	if err != nil {
+		return rel, err
+	}
+	for trows.Next() {
+		var es EntitySummary
+		if err := trows.Scan(&es.ID, &es.Name); err != nil {
+			_ = trows.Close()
+			return rel, err
+		}
+		rel.Tags = append(rel.Tags, es)
+	}
+	_ = trows.Close()
+	return rel, nil
+}
+
+// ListEntities returns paginated entities of kind (performer, studio, series,
+// tag) with work counts and recorded aliases.
+func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, offset int) ([]EntityItem, int, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 48
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var countSQL, listSQL string
+	switch kind {
+	case EntityPerformer:
+		countSQL = `SELECT COUNT(DISTINCT p.performer_id) FROM performers p LEFT JOIN entity_aliases a ON a.entity_kind='performer' AND a.entity_id=p.performer_id WHERE (? = '' OR LOWER(p.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
+		listSQL = `SELECT p.performer_id, p.name, COUNT(DISTINCT wp.media_id) AS cnt
+			FROM performers p
+			LEFT JOIN work_performers wp ON wp.performer_id = p.performer_id
+			LEFT JOIN entity_aliases a ON a.entity_kind='performer' AND a.entity_id=p.performer_id
+			WHERE (? = '' OR LOWER(p.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)
+			GROUP BY p.performer_id, p.name
+			ORDER BY cnt DESC, p.name ASC
+			LIMIT ? OFFSET ?`
+	case EntityStudio:
+		countSQL = `SELECT COUNT(DISTINCT st.studio_id) FROM studios st LEFT JOIN entity_aliases a ON a.entity_kind='studio' AND a.entity_id=st.studio_id WHERE (? = '' OR LOWER(st.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
+		listSQL = `SELECT st.studio_id, st.name, COUNT(DISTINCT w.media_id) AS cnt
+			FROM studios st
+			LEFT JOIN works w ON w.studio_id = st.studio_id
+			LEFT JOIN entity_aliases a ON a.entity_kind='studio' AND a.entity_id=st.studio_id
+			WHERE (? = '' OR LOWER(st.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)
+			GROUP BY st.studio_id, st.name
+			ORDER BY cnt DESC, st.name ASC
+			LIMIT ? OFFSET ?`
+	case EntitySeries:
+		countSQL = `SELECT COUNT(DISTINCT se.series_id) FROM series se LEFT JOIN entity_aliases a ON a.entity_kind='series' AND a.entity_id=se.series_id WHERE (? = '' OR LOWER(se.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
+		listSQL = `SELECT se.series_id, se.name, COUNT(DISTINCT w.media_id) AS cnt
+			FROM series se
+			LEFT JOIN works w ON w.series_id = se.series_id
+			LEFT JOIN entity_aliases a ON a.entity_kind='series' AND a.entity_id=se.series_id
+			WHERE (? = '' OR LOWER(se.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)
+			GROUP BY se.series_id, se.name
+			ORDER BY cnt DESC, se.name ASC
+			LIMIT ? OFFSET ?`
+	case EntityTag:
+		countSQL = `SELECT COUNT(DISTINCT t.tag_id) FROM tags t LEFT JOIN entity_aliases a ON a.entity_kind='tag' AND a.entity_id=t.tag_id WHERE (? = '' OR LOWER(t.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
+		listSQL = `SELECT t.tag_id, t.name, COUNT(DISTINCT wt.media_id) AS cnt
+			FROM tags t
+			LEFT JOIN work_tags wt ON wt.tag_id = t.tag_id
+			LEFT JOIN entity_aliases a ON a.entity_kind='tag' AND a.entity_id=t.tag_id
+			WHERE (? = '' OR LOWER(t.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)
+			GROUP BY t.tag_id, t.name
+			ORDER BY cnt DESC, t.name ASC
+			LIMIT ? OFFSET ?`
+	default:
+		return nil, 0, fmt.Errorf("storage: unknown entity kind %q", kind)
+	}
+
+	q := strings.ToLower(strings.TrimSpace(query))
+	like := "%" + q + "%"
+	var total int
+	if err := s.mediaDB.QueryRowContext(ctx, countSQL, q, like, like).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.mediaDB.QueryContext(ctx, listSQL, q, like, like, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var items []EntityItem
+	for rows.Next() {
+		var it EntityItem
+		it.Kind = kind
+		if err := rows.Scan(&it.ID, &it.Name, &it.WorkCount); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	for i := range items {
+		arows, err := s.mediaDB.QueryContext(ctx, `SELECT alias FROM entity_aliases WHERE entity_kind = ? AND entity_id = ? ORDER BY alias ASC`, kind, items[i].ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for arows.Next() {
+			var al string
+			if err := arows.Scan(&al); err != nil {
+				_ = arows.Close()
+				return nil, 0, err
+			}
+			items[i].Aliases = append(items[i].Aliases, al)
+		}
+		_ = arows.Close()
+	}
+	return items, total, nil
+}
+
+// AddEntityAlias records an alternate name for an entity so future imports and
+// NFO scans map the alias to the canonical entity automatically.
+func (s *Store) AddEntityAlias(ctx context.Context, kind, entityID, alias string) error {
+	alias = strings.TrimSpace(alias)
+	if alias == "" {
+		return nil
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `INSERT OR IGNORE INTO entity_aliases (entity_kind, entity_id, alias) VALUES (?, ?, ?)`, kind, entityID, alias)
+	return err
+}
+
+// MergeEntities safely merges sourceID into targetID for kind, re-pointing all
+// work links, preserving source's name and aliases under targetID, and
+// refreshing FTS entries for affected works.
+func (s *Store) MergeEntities(ctx context.Context, kind, targetID, sourceID string) error {
+	if targetID == "" || sourceID == "" || targetID == sourceID {
+		return errors.New("storage: distinct targetID and sourceID are required")
+	}
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var srcName string
+	var affected []string
+	switch kind {
+	case EntityStudio:
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM studios WHERE studio_id = ?`, sourceID).Scan(&srcName); err != nil {
+			return err
+		}
+		affected = queryIDsTx(ctx, tx, `SELECT media_id FROM works WHERE studio_id = ?`, sourceID)
+		if _, err := tx.ExecContext(ctx, `UPDATE works SET studio_id = ? WHERE studio_id = ?`, targetID, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM studios WHERE studio_id = ?`, sourceID); err != nil {
+			return err
+		}
+	case EntitySeries:
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM series WHERE series_id = ?`, sourceID).Scan(&srcName); err != nil {
+			return err
+		}
+		affected = queryIDsTx(ctx, tx, `SELECT media_id FROM works WHERE series_id = ?`, sourceID)
+		if _, err := tx.ExecContext(ctx, `UPDATE works SET series_id = ? WHERE series_id = ?`, targetID, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM series WHERE series_id = ?`, sourceID); err != nil {
+			return err
+		}
+	case EntityPerformer:
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM performers WHERE performer_id = ?`, sourceID).Scan(&srcName); err != nil {
+			return err
+		}
+		affected = queryIDsTx(ctx, tx, `SELECT media_id FROM work_performers WHERE performer_id = ?`, sourceID)
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) SELECT media_id, ? FROM work_performers WHERE performer_id = ?`, targetID, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM work_performers WHERE performer_id = ?`, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM performers WHERE performer_id = ?`, sourceID); err != nil {
+			return err
+		}
+	case EntityTag:
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM tags WHERE tag_id = ?`, sourceID).Scan(&srcName); err != nil {
+			return err
+		}
+		affected = queryIDsTx(ctx, tx, `SELECT media_id FROM work_tags WHERE tag_id = ?`, sourceID)
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) SELECT media_id, ? FROM work_tags WHERE tag_id = ?`, targetID, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM work_tags WHERE tag_id = ?`, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM tags WHERE tag_id = ?`, sourceID); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("storage: unknown entity kind %q", kind)
+	}
+
+	if srcName != "" {
+		_, _ = tx.ExecContext(ctx, `INSERT OR IGNORE INTO entity_aliases (entity_kind, entity_id, alias) VALUES (?, ?, ?)`, kind, targetID, srcName)
+	}
+	_, _ = tx.ExecContext(ctx, `INSERT OR IGNORE INTO entity_aliases (entity_kind, entity_id, alias) SELECT entity_kind, ?, alias FROM entity_aliases WHERE entity_kind = ? AND entity_id = ?`, targetID, kind, sourceID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM entity_aliases WHERE entity_kind = ? AND entity_id = ?`, kind, sourceID)
+
+	for _, mid := range affected {
+		if err := refreshWorkFTSTx(ctx, tx, mid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// QueryWorksFiltered runs full-text and entity facet filtering against media.db
+// and returns matching MediaIDs for the requested page plus total count.
+func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identity.MediaID, int, error) {
+	page := f.Page
+	if page < 1 {
+		page = 1
+	}
+	size := f.PageSize
+	if size <= 0 {
+		size = 48
+	}
+	if size > 100 {
+		size = 100
+	}
+	offset := (page - 1) * size
+
+	where := []string{"1=1"}
+	var args []any
+	if f.StudioID != "" {
+		where = append(where, `w.studio_id = ?`)
+		args = append(args, f.StudioID)
+	}
+	if f.SeriesID != "" {
+		where = append(where, `w.series_id = ?`)
+		args = append(args, f.SeriesID)
+	}
+	if f.PerformerID != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM work_performers wp WHERE wp.media_id = w.media_id AND wp.performer_id = ?)`)
+		args = append(args, f.PerformerID)
+	}
+	if f.TagID != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM work_tags wt WHERE wt.media_id = w.media_id AND wt.tag_id = ?)`)
+		args = append(args, f.TagID)
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		where = append(where, `(LOWER(w.code) LIKE ? OR LOWER(w.title) LIKE ? OR w.media_id IN (SELECT media_id FROM works_fts WHERE works_fts MATCH ?))`)
+		args = append(args, like, like, ftsQuote(q))
+	}
+
+	whereClause := strings.Join(where, " AND ")
+	var total int
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM works w WHERE `+whereClause, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	pageArgs := append(append([]any{}, args...), size, offset)
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT w.media_id FROM works w
+		WHERE `+whereClause+`
+		ORDER BY w.updated_at DESC, w.code ASC, w.media_id ASC
+		LIMIT ? OFFSET ?`, pageArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var ids []identity.MediaID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, identity.MediaID(id))
+	}
+	return ids, total, rows.Err()
+}
+
+// FindFileByPath looks up an existing local MediaFile by its library, root, and
+// normalized relative path for incremental scan checks.
+func (s *Store) FindFileByPath(ctx context.Context, libraryID identity.LibraryID, rootPath, relPath string) (identity.MediaFile, bool, error) {
+	var f identity.MediaFile
+	var avail int
+	var upd int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
+		FROM media_files
+		WHERE library_id = ? AND root_path = ? AND rel_path = ?`,
+		string(libraryID), filepath.Clean(rootPath), filepath.ToSlash(filepath.Clean(relPath)),
+	).Scan(
+		&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
+		&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
+		&f.Container, &f.Width, &f.Height, &f.OriginFileID, &avail, &upd,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return identity.MediaFile{}, false, nil
+	}
+	if err != nil {
+		return identity.MediaFile{}, false, err
+	}
+	f.NodeID = s.localNode
+	f.Available = avail != 0
+	return f, true, nil
+}
+
+// FindRelinkCandidate finds a previously indexed file in libraryID with the
+// same content hash and size whose old path is no longer present on disk.
+func (s *Store) FindRelinkCandidate(ctx context.Context, libraryID identity.LibraryID, contentHash string, sizeBytes int64) (identity.MediaFile, bool, error) {
+	if contentHash == "" {
+		return identity.MediaFile{}, false, nil
+	}
+	var f identity.MediaFile
+	var avail int
+	var upd int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
+		FROM media_files
+		WHERE library_id = ? AND content_hash = ? AND size_bytes = ?
+		ORDER BY available ASC, updated_at DESC
+		LIMIT 1`,
+		string(libraryID), contentHash, sizeBytes,
+	).Scan(
+		&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
+		&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
+		&f.Container, &f.Width, &f.Height, &f.OriginFileID, &avail, &upd,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return identity.MediaFile{}, false, nil
+	}
+	if err != nil {
+		return identity.MediaFile{}, false, err
+	}
+	f.NodeID = s.localNode
+	f.Available = avail != 0
+	return f, true, nil
+}
+
+// ListLibraryRootFiles returns all MediaFile records currently registered under
+// (libraryID, rootPath).
+func (s *Store) ListLibraryRootFiles(ctx context.Context, libraryID identity.LibraryID, rootPath string) ([]identity.MediaFile, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
+		FROM media_files
+		WHERE library_id = ? AND root_path = ?`,
+		string(libraryID), filepath.Clean(rootPath),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaFile
+	for rows.Next() {
+		var f identity.MediaFile
+		var avail int
+		var upd int64
+		if err := rows.Scan(&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
+			&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
+			&f.Container, &f.Width, &f.Height, &f.OriginFileID, &avail, &upd); err != nil {
+			return nil, err
+		}
+		f.NodeID = s.localNode
+		f.Available = avail != 0
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// SetMediaFileAvailable updates one file's availability and recalculates the
+// work's local catalog availability without deleting the work.
+func (s *Store) SetMediaFileAvailable(ctx context.Context, fileID identity.FileID, available bool) error {
+	var mediaID, libID string
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT media_id, library_id FROM media_files WHERE file_id = ?`, string(fileID)).Scan(&mediaID, &libID); err != nil {
+		return err
+	}
+	if _, err := s.mediaDB.ExecContext(ctx, `UPDATE media_files SET available = ?, updated_at = ? WHERE file_id = ?`, boolInt(available), s.nowUnix(), string(fileID)); err != nil {
+		return err
+	}
+	return s.SyncLocalCatalogAvailability(ctx, identity.MediaID(mediaID), identity.LibraryID(libID))
+}
+
+// SetLibraryRootAvailable marks a root folder and all its files available or
+// offline (for disconnected USB drives or NAS shares) while retaining all works
+// and metadata in media.db and updating catalog.db availability.
+func (s *Store) SetLibraryRootAvailable(ctx context.Context, libraryID identity.LibraryID, rootPath string, available bool) error {
+	clean := filepath.Clean(rootPath)
+	if _, err := s.mediaDB.ExecContext(ctx, `UPDATE library_roots SET available = ? WHERE library_id = ? AND root_path = ?`, boolInt(available), string(libraryID), clean); err != nil {
+		return err
+	}
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT DISTINCT media_id FROM media_files WHERE library_id = ? AND root_path = ?`, string(libraryID), clean)
+	if err != nil {
+		return err
+	}
+	var affected []identity.MediaID
+	for rows.Next() {
+		var mid string
+		if err := rows.Scan(&mid); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		affected = append(affected, identity.MediaID(mid))
+	}
+	_ = rows.Close()
+
+	if _, err := s.mediaDB.ExecContext(ctx, `UPDATE media_files SET available = ?, updated_at = ? WHERE library_id = ? AND root_path = ?`, boolInt(available), s.nowUnix(), string(libraryID), clean); err != nil {
+		return err
+	}
+	for _, mid := range affected {
+		if err := s.SyncLocalCatalogAvailability(ctx, mid, libraryID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SyncLocalCatalogAvailability recomputes catalog.db local availability for
+// (mediaID, libraryID) based on whether any available local file exists.
+func (s *Store) SyncLocalCatalogAvailability(ctx context.Context, mediaID identity.MediaID, libraryID identity.LibraryID) error {
+	var availCount int
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE media_id = ? AND library_id = ? AND available = 1`, string(mediaID), string(libraryID)).Scan(&availCount); err != nil {
+		return err
+	}
+	w, err := s.GetWork(ctx, mediaID)
+	if err != nil {
+		return err
+	}
+	avail := AvailabilityUnavailable
+	if availCount > 0 {
+		avail = AvailabilityAvailable
+	}
+	_, err = s.UpsertLocalCatalogEntry(ctx, mediaID, libraryID, w.Namespace, w.Code, avail, w.MetadataRevision)
+	return err
+}
+
+func resolveEntityTx(ctx context.Context, tx *sql.Tx, kind, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", nil
+	}
+	var table, col string
+	switch kind {
+	case EntityStudio:
+		table, col = "studios", "studio_id"
+	case EntitySeries:
+		table, col = "series", "series_id"
+	case EntityPerformer:
+		table, col = "performers", "performer_id"
+	case EntityTag:
+		table, col = "tags", "tag_id"
+	default:
+		return "", fmt.Errorf("storage: unknown entity kind %q", kind)
+	}
+
+	var id string
+	err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE LOWER(name) = LOWER(?) LIMIT 1`, col, table), name).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT entity_id FROM entity_aliases WHERE entity_kind = ? AND LOWER(alias) = LOWER(?) LIMIT 1`, kind, name).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+
+	id = string(identity.NewFileID())
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s (%s, name) VALUES (?, ?)`, table, col), id, name); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func refreshWorkFTSTx(ctx context.Context, tx *sql.Tx, mediaID string) error {
+	var code, title, trans, studioID, seriesID, synopsis string
+	if err := tx.QueryRowContext(ctx, `SELECT code, title, translated_title, studio_id, series_id, synopsis FROM works WHERE media_id = ?`, mediaID).Scan(
+		&code, &title, &trans, &studioID, &seriesID, &synopsis,
+	); err != nil {
+		return err
+	}
+	var studioName, seriesName string
+	if studioID != "" {
+		_ = tx.QueryRowContext(ctx, `SELECT name FROM studios WHERE studio_id = ?`, studioID).Scan(&studioName)
+	}
+	if seriesID != "" {
+		_ = tx.QueryRowContext(ctx, `SELECT name FROM series WHERE series_id = ?`, seriesID).Scan(&seriesName)
+	}
+	perfs := queryStringsTx(ctx, tx, `SELECT p.name FROM work_performers wp JOIN performers p ON p.performer_id = wp.performer_id WHERE wp.media_id = ?`, mediaID)
+	tags := queryStringsTx(ctx, tx, `SELECT t.name FROM work_tags wt JOIN tags t ON t.tag_id = wt.tag_id WHERE wt.media_id = ?`, mediaID)
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM works_fts WHERE media_id = ?`, mediaID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO works_fts (media_id, code, title, translated_title, studio_name, series_name, performers_text, tags_text, synopsis)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		mediaID, code, title, trans, studioName, seriesName, strings.Join(perfs, " "), strings.Join(tags, " "), synopsis,
+	)
+	return err
+}
+
+func queryIDsTx(ctx context.Context, tx *sql.Tx, q string, arg any) []string {
+	return queryStringsTx(ctx, tx, q, arg)
+}
+
+func queryStringsTx(ctx context.Context, tx *sql.Tx, q string, arg any) []string {
+	rows, err := tx.QueryContext(ctx, q, arg)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if rows.Scan(&s) == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}

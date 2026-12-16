@@ -4,15 +4,17 @@
 
 | 平台 | 架构 | 已实现 | 已验证 |
 |---|---|---|---|
-| Windows 11 | x64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
-| Windows 11 | ARM64 | 工作流 01 基线 | 已实测 `go test`、`CGO_ENABLED=0 go test`、`mygo vet`、`mygo i18n check`、GUI 截图核对及 Peach/Jellyfin/FFmpeg 探针 |
-| macOS | x64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
-| macOS | ARM64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
-| Linux | x64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
-| Linux | ARM64 | 工作流 01 基线 | 已在 WSL2 Debian ARM64 实测 `momo --headless` 启动与 `/api/v1/status`（虚拟化 WSL2 环境，非物理局域网多机） |
+| Windows 11 | x64 | 工作流 01–02 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
+| Windows 11 | ARM64 | 工作流 01–02 | 已实测 `go test`、`CGO_ENABLED=0 go test`、`mygo vet`、`mygo i18n check`、GUI 截图核对及 Peach/Jellyfin/FFmpeg 探针 |
+| macOS | x64 | 工作流 01–02 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
+| macOS | ARM64 | 工作流 01–02 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
+| Linux | x64 | 工作流 01–02 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
+| Linux | ARM64 | 工作流 01–02 | 已在 WSL2 Debian ARM64 实测 `momo --headless` 启动、扫描、实体、NFO 与 `/api/v1/status`（虚拟化 WSL2 环境，非物理局域网多机） |
 | Android | ARM64 | 待 v0.2.0 | — |
 
 ## 记录
+
+2026-12-16 工作流 02（本地媒体库）在 Windows 11 ARM64 上完成验证（`gofmt`、`go vet`、`go test ./...`、`CGO_ENABLED=0 go test -count=1 ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`、`go run ./tools/checkdocs`，以及带真实封面渲染的媒体库、探索、带 NFO 冲突保护的详情页与播放器 PNG 渲染核对），并在 WSL2 Debian ARM64 上实测运行了 `momo --headless` 扫描、实体与 NFO 接口以及 6 目标 `CGO_ENABLED=0` 交叉编译。
 
 2026-12-16 工作流 01（工程与数据基线）在 Windows 11 ARM64 上完成验证（`go vet`、`go test ./...`、`CGO_ENABLED=0 go test ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`、`go run ./tools/checkdocs`，以及首次引导、深浅色首页、Momo 桃红强调色与设置页 PNG 渲染核对），并在 WSL2 Debian ARM64 上实测运行了 `momo --headless`。
 

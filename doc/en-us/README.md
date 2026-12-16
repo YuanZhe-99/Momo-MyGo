@@ -6,14 +6,16 @@ is active it lives only in the repository's `PLAN.md` and `ROADMAP.md`.
 
 Momo MyGo is a local-first private media manager. Every PC runs the same complete node, client and
 server in one Go + MyGo application; paired nodes share a lightweight index and form one global
-library. Workflow 01 (engineering and data baseline) is implemented: unified node core, identity
-and three-database SQLite isolation, loopback local API, four-locale ARB catalogs, and the native
-MyGo 1.0 desktop shell.
+library. Workflows 01–02 (engineering baseline and local media library) are implemented: unified
+node core, identity and three-database SQLite isolation, incremental scanner, pure-Go container
+probing, NFO import/export, entity exploration and merging, loopback local API, four-locale ARB
+catalogs, native MyGo 1.0 desktop shell, and built-in `ui/video` + external playback.
 
 | Document | Covers |
 |---|---|
 | [architecture.md](architecture.md) | Single-node architecture, headless parity, and local API |
 | [identity-and-storage.md](identity-and-storage.md) | Identity model, code normalization, and three-database storage |
+| [library-and-playback.md](library-and-playback.md) | Local library scanning, NFO, container probing, entities, and native playback |
 | [interface.md](interface.md) | Native MyGo 1.0 shell, tokens, privacy blur, and localization |
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |
@@ -34,4 +36,5 @@ at the last check (2026-12-16).
 | MyGo | latest tag | v1.0.0-beta.13 |
 | Peach | fixed reference commit, moved by decision | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0`) |
 | SQLite driver | chosen in Workflow 01 | `modernc.org/sqlite v1.64.0` |
-| Players, FFmpeg, encoders | chosen in their workflows, recorded | pending Workflows 02, 07, 09 |
+| Built-in player | chosen in Workflow 02 | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) + `mygo.Shell.OpenPath` |
+| FFmpeg, encoders | chosen in their workflows, recorded | pending Workflows 07, 09 |

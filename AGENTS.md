@@ -44,6 +44,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Per-package roles | `doc/en-us/functions/INDEX.md` |
 | Single-node architecture and local API | `doc/en-us/architecture.md` |
 | Identity model, code normalization, and three-database storage | `doc/en-us/identity-and-storage.md` |
+| Local library scanning, NFO, container probing, entities, and native playback | `doc/en-us/library-and-playback.md` |
 | Native MyGo interface, tokens, and localization | `doc/en-us/interface.md` |
 
 New concept docs (architecture, identity and databases, the peer protocol, Fetch and its source

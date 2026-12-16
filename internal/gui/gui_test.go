@@ -2,6 +2,8 @@ package gui
 
 import (
 	"context"
+	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
@@ -169,4 +172,139 @@ func TestPagesRenderLocalesThemesAccentsAndPrivacy(t *testing.T) {
 		a.setNav(navTabs, false)
 		tt.Frame()
 	})
+}
+
+func TestWorkflow02ScanExploreEditNFOAndOfflinePlayGuard(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	node, err := core.Open(ctx, t.TempDir(), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Close() })
+
+	root := t.TempDir()
+	workDir := filepath.Join(root, "MOMO-301")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "MOMO-301.mp4"), []byte("synthetic-mp4-301-data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nfoXML := `<?xml version="1.0" encoding="utf-8"?>
+<movie>
+  <num>MOMO-301</num>
+  <title>Harbor Morning</title>
+  <studio>Harbor Films</studio>
+  <set><name>Coastal Collection</name></set>
+  <premiered>2026-09-12</premiered>
+  <plot>Calm coastal sunrise documentary.</plot>
+  <actor><name>Hana Sato</name></actor>
+  <actor><name>Hana S.</name></actor>
+  <tag>Scenic</tag>
+  <tag>HDR</tag>
+</movie>`
+	if err := os.WriteFile(filepath.Join(workDir, "MOMO-301.nfo"), []byte(nfoXML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Generate a valid 160x96 PNG cover poster.
+	img := image.NewNRGBA(image.Rect(0, 0, 160, 96))
+	for y := 0; y < 96; y++ {
+		for x := 0; x < 160; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(180 + x/3), G: uint8(70 + y), B: 120, A: 255})
+		}
+	}
+	pf, err := os.Create(filepath.Join(workDir, "poster.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(pf, img); err != nil {
+		t.Fatal(err)
+	}
+	_ = pf.Close()
+
+	if _, err := node.CreateLibrary(ctx, core.CreateLibraryInput{Name: "Workflow 02 Lib", Roots: []string{root}}); err != nil {
+		t.Fatal(err)
+	}
+
+	a := New(node, "127.0.0.1:41235", t.TempDir())
+	a.later = func(fn func()) {
+		fn()
+		a.changed()
+	}
+	a.async = func(fn func()) { fn() }
+	a.Start()
+	t.Cleanup(func() { a.Stop() })
+
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	// Trigger incremental scan from GUI state.
+	a.triggerScanAll()
+	a.page = pageLibrary
+	a.changed()
+	tt.Frame()
+	// Second frame renders the decoded cover bitmap cached on first frame.
+	tt.Frame()
+
+	if !tt.HasText("Harbor Morning") || !tt.HasText("MOMO-301") {
+		t.Fatal("Library page missing scanned work Harbor Morning / MOMO-301")
+	}
+	if len(a.coverBitmaps) == 0 {
+		t.Fatal("expected companion PNG cover to be decoded and cached in coverBitmaps")
+	}
+	shoot(t, tt, "w02-library-en-light")
+
+	// Explore page: browse performers and merge duplicate.
+	a.page = pageExplore
+	a.exploreKind = storage.EntityPerformer
+	a.Refresh()
+	tt.Frame()
+	if !tt.HasText("Hana Sato") || !tt.HasText("Hana S.") {
+		t.Fatalf("Explore missing scanned performers: %+v", a.exploreItems)
+	}
+	shoot(t, tt, "w02-explore-en-light")
+
+	if err := node.MergeEntities(ctx, storage.EntityPerformer, a.exploreItems[0].ID, a.exploreItems[1].ID); err != nil {
+		t.Fatalf("MergeEntities: %v", err)
+	}
+	a.Refresh()
+	tt.Frame()
+	if a.exploreTotal != 1 {
+		t.Fatalf("exploreTotal after merge = %d, want 1", a.exploreTotal)
+	}
+
+	// Open WorkDetail, verify metadata, NFO export conflict guard, and screenshot.
+	mid := a.catalogPage.Items[0].MediaID
+	a.openWork(mid)
+	tt.Frame()
+	if !tt.HasText("Harbor Films") || !tt.HasText("Coastal Collection") || !tt.HasText("Scenic") {
+		t.Fatal("WorkDetail missing studio, series, or tag")
+	}
+	a.triggerExportNFO(mid, false)
+	tt.Frame()
+	if !a.nfoConflict {
+		t.Fatal("expected NFO export without overwrite to flag nfoConflict when MOMO-301.nfo exists")
+	}
+	shoot(t, tt, "w02-workdetail-en-light")
+
+	// Offline guard: mark root offline and confirm WorkDetail shows Offline instead of Play.
+	if err := node.Store().SetLibraryRootAvailable(ctx, a.libraries[0].LibraryID, root, false); err != nil {
+		t.Fatal(err)
+	}
+	a.Refresh()
+	tt.Frame()
+	if !tt.HasText(L.In("en").BadgeOffline()) {
+		t.Fatal("expected Offline badge on WorkDetail when media file is unavailable")
+	}
+
+	// Player page renders cleanly with empty/unavailable state.
+	a.page = pagePlayer
+	a.changed()
+	tt.Frame()
+	shoot(t, tt, "w02-player-en-light")
 }

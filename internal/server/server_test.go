@@ -131,3 +131,161 @@ func TestServerAuthLoopbackRangeAndSecurity(t *testing.T) {
 		}
 	}
 }
+
+func TestServerWorkflow02ScanEntitiesEditNFOAndAssets(t *testing.T) {
+	ctx := context.Background()
+	node, err := core.Open(ctx, t.TempDir(), func() time.Time { return time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Close() })
+
+	srv := New(node)
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
+
+	base := "http://" + srv.Addr()
+	doReq := func(method, path string, body any) *http.Response {
+		t.Helper()
+		var rdr io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		}
+		req, err := http.NewRequest(method, base+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+srv.Token())
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	// Build a synthetic library with video, NFO, and companion cover.
+	root := t.TempDir()
+	workDir := filepath.Join(root, "MOMO-202")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "MOMO-202.mp4"), []byte("synthetic-mp4-payload-202"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nfoXML := `<?xml version="1.0" encoding="utf-8"?>
+<movie>
+  <num>MOMO-202</num>
+  <title>Harbor Lanterns</title>
+  <studio>North Studio</studio>
+  <set><name>Harbor Series</name></set>
+  <premiered>2026-08-01</premiered>
+  <plot>Original synthetic plot.</plot>
+  <actor><name>Alice A</name></actor>
+  <actor><name>Alice Alias</name></actor>
+  <tag>Calm</tag>
+</movie>`
+	if err := os.WriteFile(filepath.Join(workDir, "MOMO-202.nfo"), []byte(nfoXML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Minimal PNG header bytes as synthetic companion poster.
+	pngBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
+	if err := os.WriteFile(filepath.Join(workDir, "poster.png"), pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	lib, err := node.CreateLibrary(ctx, core.CreateLibraryInput{Name: "Scan API Lib", Roots: []string{root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Trigger scan via POST /api/v1/libraries/{id}/scan.
+	res := doReq(http.MethodPost, "/api/v1/libraries/"+string(lib.LibraryID)+"/scan", nil)
+	var scanRep struct {
+		ScannedFiles int `json:"scannedFiles"`
+		AddedWorks   int `json:"addedWorks"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&scanRep)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || scanRep.ScannedFiles != 1 || scanRep.AddedWorks != 1 {
+		t.Fatalf("scan = %d %+v, want 200 scanned=1 added=1", res.StatusCode, scanRep)
+	}
+
+	// List performers and merge duplicate performer via API.
+	res = doReq(http.MethodGet, "/api/v1/entities?kind=performer", nil)
+	var entResp struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&entResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || entResp.Total != 2 {
+		t.Fatalf("GET entities = %d total=%d, want 2", res.StatusCode, entResp.Total)
+	}
+	res = doReq(http.MethodPost, "/api/v1/entities/merge", map[string]any{
+		"kind": "performer", "targetId": entResp.Items[0].ID, "sourceId": entResp.Items[1].ID,
+	})
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST merge = %d, want 200", res.StatusCode)
+	}
+
+	// Facet query by performerId.
+	res = doReq(http.MethodGet, "/api/v1/catalog?performerId="+entResp.Items[0].ID, nil)
+	var cat core.CatalogSummaryPage
+	_ = json.NewDecoder(res.Body).Decode(&cat)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || cat.Total != 1 || cat.Items[0].CoverAsset == "" {
+		t.Fatalf("facet catalog = %d %+v", res.StatusCode, cat)
+	}
+	mid := cat.Items[0].MediaID
+	cover := cat.Items[0].CoverAsset
+
+	// Serve cached cover asset, and reject traversal attempts.
+	res = doReq(http.MethodGet, "/api/v1/assets/"+cover, nil)
+	gotAsset, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !bytes.Equal(gotAsset, pngBytes) {
+		t.Fatalf("GET asset = %d len=%d", res.StatusCode, len(gotAsset))
+	}
+	res = doReq(http.MethodGet, "/api/v1/assets/..%2fnode.json", nil)
+	res.Body.Close()
+	if res.StatusCode == http.StatusOK {
+		t.Fatalf("path traversal asset request unexpectedly succeeded")
+	}
+
+	// Edit metadata with LockEdited=true.
+	res = doReq(http.MethodPatch, "/api/v1/works/"+string(mid), core.EditWorkInput{
+		Title:      "Harbor Lanterns (Director Cut)",
+		Synopsis:   "Edited synopsis.",
+		LockEdited: true,
+	})
+	var detail core.WorkDetail
+	_ = json.NewDecoder(res.Body).Decode(&detail)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || detail.Work.Title != "Harbor Lanterns (Director Cut)" || len(detail.LockedFields) < 2 {
+		t.Fatalf("PATCH work = %d title=%q locks=%v", res.StatusCode, detail.Work.Title, detail.LockedFields)
+	}
+
+	// Export NFO: first call without overwrite must return 409 Conflict because MOMO-202.nfo exists.
+	res = doReq(http.MethodPost, "/api/v1/works/"+string(mid)+"/nfo", map[string]any{"overwrite": false})
+	res.Body.Close()
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("POST nfo no-overwrite = %d, want 409", res.StatusCode)
+	}
+	// With overwrite=true it succeeds and writes the updated title.
+	res = doReq(http.MethodPost, "/api/v1/works/"+string(mid)+"/nfo", map[string]any{"overwrite": true})
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST nfo overwrite = %d, want 200", res.StatusCode)
+	}
+	rawNFO, err := os.ReadFile(filepath.Join(workDir, "MOMO-202.nfo"))
+	if err != nil || !bytes.Contains(rawNFO, []byte("Harbor Lanterns (Director Cut)")) {
+		t.Fatalf("exported NFO missing edited title: %v %s", err, string(rawNFO))
+	}
+}

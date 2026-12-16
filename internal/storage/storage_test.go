@@ -278,3 +278,52 @@ func TestConsistentSnapshotDuringUncommittedWrite(t *testing.T) {
 		t.Fatalf("snapshot lost committed row during concurrent uncommitted delete: count=%d", count)
 	}
 }
+
+func TestEntitiesAliasesMergeAndFullTextSearch(t *testing.T) {
+	s, _ := newTestStore(t)
+	ctx := context.Background()
+
+	mid1, _ := identity.MediaIDForCode(identity.NamespaceStandard, "MOMO-104")
+	mid2, _ := identity.MediaIDForCode(identity.NamespaceStandard, "KAZE-218")
+	if _, err := s.UpsertWork(ctx, WorkMetadataUpdate{
+		MediaID: mid1, Namespace: identity.NamespaceStandard, Code: "MOMO-104",
+		Title: "Summer Harbor Walk", StudioName: "KAZE Studio", SeriesName: "Seasonal",
+		Performers: []string{"Aoi Sato"}, Tags: []string{"Harbor", "4K"}, Source: SourceUser,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertWork(ctx, WorkMetadataUpdate{
+		MediaID: mid2, Namespace: identity.NamespaceStandard, Code: "KAZE-218",
+		Title: "Evening Train", StudioName: "KAZE Films", SeriesName: "Seasonal",
+		Performers: []string{"Aoi S."}, Tags: []string{"Train"}, Source: SourceUser,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Search by performer name via works_fts.
+	ids, total, err := s.QueryWorksFiltered(ctx, WorkFilter{Query: "Aoi Sato"})
+	if err != nil || total != 1 || ids[0] != mid1 {
+		t.Fatalf("QueryWorksFiltered performer = (%v, %d, %v)", ids, total, err)
+	}
+
+	// Merge duplicate studios ("KAZE Films" -> "KAZE Studio") and confirm alias preservation.
+	studios, stTotal, err := s.ListEntities(ctx, EntityStudio, "", 20, 0)
+	if err != nil || stTotal != 2 {
+		t.Fatalf("ListEntities studios = (%+v, %d, %v)", studios, stTotal, err)
+	}
+	var targetID, sourceID string
+	for _, st := range studios {
+		if st.Name == "KAZE Studio" {
+			targetID = st.ID
+		} else {
+			sourceID = st.ID
+		}
+	}
+	if err := s.MergeEntities(ctx, EntityStudio, targetID, sourceID); err != nil {
+		t.Fatalf("MergeEntities: %v", err)
+	}
+	studios, stTotal, err = s.ListEntities(ctx, EntityStudio, "KAZE Films", 20, 0)
+	if err != nil || stTotal != 1 || studios[0].ID != targetID || studios[0].WorkCount != 2 {
+		t.Fatalf("merged studio lookup by alias = (%+v, %d, %v)", studios, stTotal, err)
+	}
+}

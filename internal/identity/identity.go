@@ -111,6 +111,7 @@ type MediaFile struct {
 	RelPath      string
 	ContentHash  string
 	SizeBytes    int64
+	MtimeNs      int64
 	DurationMs   int64
 	VideoCodec   string
 	AudioCodec   string

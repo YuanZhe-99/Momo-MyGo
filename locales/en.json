@@ -141,5 +141,61 @@
   "SettingsDiagDB": "Databases: catalog.db, media.db, userdata.db",
   "TrayOpen": "Open Momo MyGo",
   "TrayPrivacy": "Toggle privacy blur",
-  "TrayQuit": "Quit Momo MyGo"
+  "TrayQuit": "Quit Momo MyGo",
+  "ActionScanNow": "Scan now",
+  "ActionScanning": "Scanning…",
+  "ScanSummary": "Scanned {scanned} · Added {added} · Updated {updated}",
+  "@ScanSummary": {
+    "placeholders": {
+      "scanned": {"type": "int"},
+      "added": {"type": "int"},
+      "updated": {"type": "int"}
+    }
+  },
+  "ActionPrevPage": "Previous",
+  "ActionNextPage": "Next",
+  "PageIndicator": "Page {page} of {total}",
+  "@PageIndicator": {
+    "placeholders": {
+      "page": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
+  "ActionClearFilter": "Clear filter",
+  "BadgeOffline": "Offline",
+  "ExploreTitle": "Explore",
+  "ExploreTabPerformers": "Performers",
+  "ExploreTabStudios": "Studios",
+  "ExploreTabSeries": "Series",
+  "ExploreTabTags": "Tags",
+  "ExploreEmpty": "No entries in this category yet. Scan a library to index NFO metadata.",
+  "ExploreWorksCount": "{count} works",
+  "@ExploreWorksCount": {"placeholders": {"count": {"type": "int"}}},
+  "ExploreMerge": "Merge duplicate",
+  "ExploreMergeInto": "Merge into this",
+  "ExploreMergeCancel": "Cancel merge",
+  "WorkStudio": "Studio",
+  "WorkSeries": "Series",
+  "WorkReleaseDate": "Release date",
+  "WorkPerformers": "Performers",
+  "WorkTags": "Tags",
+  "WorkSynopsis": "Synopsis",
+  "WorkRating": "Rating",
+  "ActionEditMetadata": "Edit metadata",
+  "ActionSave": "Save",
+  "ActionExportNFO": "Export NFO",
+  "ActionOverwriteNFO": "Overwrite NFO",
+  "NFOExported": "NFO saved beside the media file.",
+  "NFOExistsHint": "An NFO file already exists beside this media file.",
+  "WorkLockEdited": "Lock edited fields against Fetch",
+  "PlayerPlay": "Play",
+  "PlayerPause": "Pause",
+  "PlayerSeekBack": "-10s",
+  "PlayerSeekForward": "+10s",
+  "PlayerMute": "Mute",
+  "PlayerUnmute": "Unmute",
+  "PlayerPiP": "Picture in Picture",
+  "PlayerFullscreen": "Fullscreen",
+  "PlayerExternal": "External player",
+  "PlayerLoadError": "Could not open media in the built-in player. Try the external player."
 }

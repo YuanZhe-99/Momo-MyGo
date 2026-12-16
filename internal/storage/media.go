@@ -50,11 +50,17 @@ type WorkMetadataUpdate struct {
 	Title           string
 	TranslatedTitle string
 	StudioID        string
+	StudioName      string
 	PublisherID     string
 	SeriesID        string
+	SeriesName      string
 	ReleaseDate     string
 	Synopsis        string
 	CoverAsset      string
+	Performers      []string
+	ReplacePerfs    bool
+	Tags            []string
+	ReplaceTags     bool
 	ReviewState     string
 	Source          string
 }
@@ -215,6 +221,31 @@ CREATE VIRTUAL TABLE works_fts USING fts5(
 	synopsis,
 	tokenize = 'unicode61 remove_diacritics 0'
 );
+`,
+	},
+	{
+		version: 2,
+		sql: `
+ALTER TABLE media_files ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_media_files_lib_path ON media_files (library_id, root_path, rel_path);
+CREATE INDEX IF NOT EXISTS idx_media_files_hash ON media_files (library_id, content_hash);
+
+DROP TABLE IF EXISTS works_fts;
+CREATE VIRTUAL TABLE works_fts USING fts5(
+	media_id UNINDEXED,
+	code,
+	title,
+	translated_title,
+	studio_name,
+	series_name,
+	performers_text,
+	tags_text,
+	synopsis,
+	tokenize = 'unicode61 remove_diacritics 0'
+);
+
+INSERT INTO works_fts (media_id, code, title, translated_title, studio_name, series_name, performers_text, tags_text, synopsis)
+SELECT media_id, code, title, translated_title, '', '', '', '', synopsis FROM works;
 `,
 	},
 }
@@ -391,6 +422,20 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 		}
 		*dst = incoming
 	}
+	if u.StudioName != "" && !locks["studio"] {
+		if sid, err := resolveEntityTx(ctx, tx, EntityStudio, u.StudioName); err != nil {
+			return identity.Work{}, err
+		} else if sid != "" {
+			next.StudioID = sid
+		}
+	}
+	if u.SeriesName != "" && !locks["series"] {
+		if sid, err := resolveEntityTx(ctx, tx, EntitySeries, u.SeriesName); err != nil {
+			return identity.Work{}, err
+		} else if sid != "" {
+			next.SeriesID = sid
+		}
+	}
 	applyField("title", u.Title, &next.Title)
 	applyField("translated_title", u.TranslatedTitle, &next.TranslatedTitle)
 	applyField("studio", u.StudioID, &next.StudioID)
@@ -435,11 +480,45 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 		return identity.Work{}, err
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM works_fts WHERE media_id = ?`, string(next.MediaID)); err != nil {
-		return identity.Work{}, err
+	if !locks["performers"] && (u.ReplacePerfs || len(u.Performers) > 0) {
+		if u.ReplacePerfs {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM work_performers WHERE media_id = ?`, string(next.MediaID)); err != nil {
+				return identity.Work{}, err
+			}
+		}
+		for _, pname := range u.Performers {
+			pid, err := resolveEntityTx(ctx, tx, EntityPerformer, pname)
+			if err != nil {
+				return identity.Work{}, err
+			}
+			if pid != "" {
+				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) VALUES (?, ?)`, string(next.MediaID), pid); err != nil {
+					return identity.Work{}, err
+				}
+			}
+		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO works_fts (media_id, code, title, translated_title, synopsis) VALUES (?, ?, ?, ?, ?)`,
-		string(next.MediaID), next.Code, next.Title, next.TranslatedTitle, next.Synopsis); err != nil {
+
+	if !locks["tags"] && (u.ReplaceTags || len(u.Tags) > 0) {
+		if u.ReplaceTags {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM work_tags WHERE media_id = ?`, string(next.MediaID)); err != nil {
+				return identity.Work{}, err
+			}
+		}
+		for _, tname := range u.Tags {
+			tid, err := resolveEntityTx(ctx, tx, EntityTag, tname)
+			if err != nil {
+				return identity.Work{}, err
+			}
+			if tid != "" {
+				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) VALUES (?, ?)`, string(next.MediaID), tid); err != nil {
+					return identity.Work{}, err
+				}
+			}
+		}
+	}
+
+	if err := refreshWorkFTSTx(ctx, tx, string(next.MediaID)); err != nil {
 		return identity.Work{}, err
 	}
 
@@ -587,14 +666,15 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 	f.NodeID = s.localNode
 	f.UpdatedAt = time.Unix(now, 0).UTC()
 	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO media_files (file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO media_files (file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (file_id) DO UPDATE SET
 			edition_id     = excluded.edition_id,
 			root_path      = excluded.root_path,
 			rel_path       = excluded.rel_path,
 			content_hash   = excluded.content_hash,
 			size_bytes     = excluded.size_bytes,
+			mtime_ns       = excluded.mtime_ns,
 			duration_ms    = excluded.duration_ms,
 			video_codec    = excluded.video_codec,
 			audio_codec    = excluded.audio_codec,
@@ -606,7 +686,7 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 			updated_at     = excluded.updated_at`,
 		string(f.FileID), string(f.MediaID), string(f.EditionID), string(f.LibraryID),
 		filepath.Clean(f.RootPath), filepath.ToSlash(filepath.Clean(f.RelPath)),
-		f.ContentHash, f.SizeBytes, f.DurationMs, f.VideoCodec, f.AudioCodec, f.Container,
+		f.ContentHash, f.SizeBytes, f.MtimeNs, f.DurationMs, f.VideoCodec, f.AudioCodec, f.Container,
 		f.Width, f.Height, string(f.OriginFileID), boolInt(f.Available), now,
 	)
 	return f, err

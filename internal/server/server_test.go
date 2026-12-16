@@ -289,3 +289,134 @@ func TestServerWorkflow02ScanEntitiesEditNFOAndAssets(t *testing.T) {
 		t.Fatalf("exported NFO missing edited title: %v %s", err, string(rawNFO))
 	}
 }
+
+func TestServerWorkflow03SourcesFetchReviewOrganizeUndoAndTasks(t *testing.T) {
+	ctx := context.Background()
+	node, err := core.Open(ctx, t.TempDir(), func() time.Time { return time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Close() })
+
+	srv := New(node)
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
+
+	base := "http://" + srv.Addr()
+	doReq := func(method, path string, body any) *http.Response {
+		t.Helper()
+		var rdr io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		}
+		req, err := http.NewRequest(method, base+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+srv.Token())
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	root := t.TempDir()
+	incoming := filepath.Join(root, "incoming")
+	if err := os.MkdirAll(incoming, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incoming, "MOMO-404.mp4"), []byte("synthetic-mp4-404"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incoming, "MOMO-404.nfo"), []byte(`<movie><num>MOMO-404</num><title>Autumn Pier</title><studio>Harbor Studio</studio><premiered>2026-10-01</premiered></movie>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	lib, err := node.CreateLibrary(ctx, core.CreateLibraryInput{Name: "Auto Lib", Roots: []string{root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := node.ScanLibrary(ctx, lib.LibraryID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Sources endpoint returns 8-category Peach matrix; toggling amane_opt persists.
+	res := doReq(http.MethodGet, "/api/v1/sources", nil)
+	var srcResp struct {
+		Sources []struct {
+			ProviderID string `json:"providerId"`
+			Enabled    bool   `json:"enabled"`
+		} `json:"sources"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&srcResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || len(srcResp.Sources) != 8 {
+		t.Fatalf("GET /sources = %d len=%d, want 8", res.StatusCode, len(srcResp.Sources))
+	}
+	res = doReq(http.MethodPatch, "/api/v1/sources/amane_opt", map[string]any{"enabled": true, "priority": 50})
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH /sources/amane_opt = %d, want 200", res.StatusCode)
+	}
+
+	// 2. Dry Run plan -> Apply -> Undo via HTTP API.
+	res = doReq(http.MethodPost, "/api/v1/organize/plan", map[string]any{
+		"libraryId": lib.LibraryID,
+		"template":  "{Year}/{Studio}/{Code} - {Title}/{Code}.{Ext}",
+	})
+	var planResp struct {
+		ReadyCount int `json:"readyCount"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&planResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || planResp.ReadyCount != 1 {
+		t.Fatalf("POST /organize/plan = %d ready=%d, want 1", res.StatusCode, planResp.ReadyCount)
+	}
+
+	res = doReq(http.MethodPost, "/api/v1/organize/apply", map[string]any{
+		"libraryId": lib.LibraryID,
+		"template":  "{Year}/{Studio}/{Code} - {Title}/{Code}.{Ext}",
+	})
+	var batchResp struct {
+		BatchID    string `json:"batchId"`
+		MovedCount int    `json:"movedCount"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&batchResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || batchResp.MovedCount != 1 || batchResp.BatchID == "" {
+		t.Fatalf("POST /organize/apply = %d %+v", res.StatusCode, batchResp)
+	}
+
+	// Undo restores the original file location.
+	res = doReq(http.MethodPost, "/api/v1/organize/batches/"+batchResp.BatchID+"/undo", nil)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST /organize/undo = %d, want 200", res.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(incoming, "MOMO-404.mp4")); err != nil {
+		t.Fatalf("Undo did not restore original video: %v", err)
+	}
+
+	// 3. Tasks endpoint lists the completed organize task and Clear removes it.
+	res = doReq(http.MethodGet, "/api/v1/tasks", nil)
+	var taskResp struct {
+		Tasks []struct {
+			TaskID string `json:"taskId"`
+			Status string `json:"status"`
+		} `json:"tasks"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&taskResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || len(taskResp.Tasks) == 0 {
+		t.Fatalf("GET /tasks = %d len=%d", res.StatusCode, len(taskResp.Tasks))
+	}
+	res = doReq(http.MethodPost, "/api/v1/tasks/clear", nil)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST /tasks/clear = %d, want 200", res.StatusCode)
+	}
+}

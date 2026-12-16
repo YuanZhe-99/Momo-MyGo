@@ -2016,3 +2016,423 @@ func PlayerLoadError() string {
 func (msgs Messages) PlayerLoadError() string {
 	return Catalog.Format(msgs.locale, "PlayerLoadError", nil)
 }
+
+// ReviewTitle says "Review queue"
+// in the language the app shows.
+func ReviewTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewTitle() })
+}
+
+// ReviewTitle says "Review queue"
+// in the language of msgs.
+func (msgs Messages) ReviewTitle() string {
+	return Catalog.Format(msgs.locale, "ReviewTitle", nil)
+}
+
+// ReviewSubtitle says "Locked fields stay protected"
+// in the language the app shows.
+func ReviewSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewSubtitle() })
+}
+
+// ReviewSubtitle says "Locked fields stay protected"
+// in the language of msgs.
+func (msgs Messages) ReviewSubtitle() string {
+	return Catalog.Format(msgs.locale, "ReviewSubtitle", nil)
+}
+
+// ReviewEmpty says "No items waiting for review."
+// in the language the app shows.
+func ReviewEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewEmpty() })
+}
+
+// ReviewEmpty says "No items waiting for review."
+// in the language of msgs.
+func (msgs Messages) ReviewEmpty() string {
+	return Catalog.Format(msgs.locale, "ReviewEmpty", nil)
+}
+
+// ReviewApply says "Apply & lock"
+// in the language the app shows.
+func ReviewApply() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewApply() })
+}
+
+// ReviewApply says "Apply & lock"
+// in the language of msgs.
+func (msgs Messages) ReviewApply() string {
+	return Catalog.Format(msgs.locale, "ReviewApply", nil)
+}
+
+// ReviewDismiss says "Dismiss"
+// in the language the app shows.
+func ReviewDismiss() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewDismiss() })
+}
+
+// ReviewDismiss says "Dismiss"
+// in the language of msgs.
+func (msgs Messages) ReviewDismiss() string {
+	return Catalog.Format(msgs.locale, "ReviewDismiss", nil)
+}
+
+// OrganizeTitle says "Organize"
+// in the language the app shows.
+func OrganizeTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeTitle() })
+}
+
+// OrganizeTitle says "Organize"
+// in the language of msgs.
+func (msgs Messages) OrganizeTitle() string {
+	return Catalog.Format(msgs.locale, "OrganizeTitle", nil)
+}
+
+// OrganizeSubtitle says "Path templates, Dry Run preview, safe moves & undo"
+// in the language the app shows.
+func OrganizeSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeSubtitle() })
+}
+
+// OrganizeSubtitle says "Path templates, Dry Run preview, safe moves & undo"
+// in the language of msgs.
+func (msgs Messages) OrganizeSubtitle() string {
+	return Catalog.Format(msgs.locale, "OrganizeSubtitle", nil)
+}
+
+// OrganizeTemplateLabel says "Path template"
+// in the language the app shows.
+func OrganizeTemplateLabel() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeTemplateLabel() })
+}
+
+// OrganizeTemplateLabel says "Path template"
+// in the language of msgs.
+func (msgs Messages) OrganizeTemplateLabel() string {
+	return Catalog.Format(msgs.locale, "OrganizeTemplateLabel", nil)
+}
+
+// OrganizeRunDryRun says "Run Dry Run"
+// in the language the app shows.
+func OrganizeRunDryRun() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeRunDryRun() })
+}
+
+// OrganizeRunDryRun says "Run Dry Run"
+// in the language of msgs.
+func (msgs Messages) OrganizeRunDryRun() string {
+	return Catalog.Format(msgs.locale, "OrganizeRunDryRun", nil)
+}
+
+// OrganizeApplyMoves says "Apply safe moves"
+// in the language the app shows.
+func OrganizeApplyMoves() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeApplyMoves() })
+}
+
+// OrganizeApplyMoves says "Apply safe moves"
+// in the language of msgs.
+func (msgs Messages) OrganizeApplyMoves() string {
+	return Catalog.Format(msgs.locale, "OrganizeApplyMoves", nil)
+}
+
+// OrganizeReadyCount says "Ready to move"
+// in the language the app shows.
+func OrganizeReadyCount() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeReadyCount() })
+}
+
+// OrganizeReadyCount says "Ready to move"
+// in the language of msgs.
+func (msgs Messages) OrganizeReadyCount() string {
+	return Catalog.Format(msgs.locale, "OrganizeReadyCount", nil)
+}
+
+// OrganizeCrossVolCount says "Cross-volume"
+// in the language the app shows.
+func OrganizeCrossVolCount() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeCrossVolCount() })
+}
+
+// OrganizeCrossVolCount says "Cross-volume"
+// in the language of msgs.
+func (msgs Messages) OrganizeCrossVolCount() string {
+	return Catalog.Format(msgs.locale, "OrganizeCrossVolCount", nil)
+}
+
+// OrganizeConflictCount says "Conflicts skipped"
+// in the language the app shows.
+func OrganizeConflictCount() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeConflictCount() })
+}
+
+// OrganizeConflictCount says "Conflicts skipped"
+// in the language of msgs.
+func (msgs Messages) OrganizeConflictCount() string {
+	return Catalog.Format(msgs.locale, "OrganizeConflictCount", nil)
+}
+
+// OrganizeNoFilesYet says "No files changed yet"
+// in the language the app shows.
+func OrganizeNoFilesYet() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeNoFilesYet() })
+}
+
+// OrganizeNoFilesYet says "No files changed yet"
+// in the language of msgs.
+func (msgs Messages) OrganizeNoFilesYet() string {
+	return Catalog.Format(msgs.locale, "OrganizeNoFilesYet", nil)
+}
+
+// OrganizeRecentBatches says "Recent batches · undoable"
+// in the language the app shows.
+func OrganizeRecentBatches() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeRecentBatches() })
+}
+
+// OrganizeRecentBatches says "Recent batches · undoable"
+// in the language of msgs.
+func (msgs Messages) OrganizeRecentBatches() string {
+	return Catalog.Format(msgs.locale, "OrganizeRecentBatches", nil)
+}
+
+// OrganizeUndoBatch says "Undo batch"
+// in the language the app shows.
+func OrganizeUndoBatch() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeUndoBatch() })
+}
+
+// OrganizeUndoBatch says "Undo batch"
+// in the language of msgs.
+func (msgs Messages) OrganizeUndoBatch() string {
+	return Catalog.Format(msgs.locale, "OrganizeUndoBatch", nil)
+}
+
+// OrganizeBatchUndone says "Undone"
+// in the language the app shows.
+func OrganizeBatchUndone() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeBatchUndone() })
+}
+
+// OrganizeBatchUndone says "Undone"
+// in the language of msgs.
+func (msgs Messages) OrganizeBatchUndone() string {
+	return Catalog.Format(msgs.locale, "OrganizeBatchUndone", nil)
+}
+
+// OrganizeConflictProtected says "Existing files are never overwritten by default."
+// in the language the app shows.
+func OrganizeConflictProtected() string {
+	return i18n.Say(func(l string) string { return In(l).OrganizeConflictProtected() })
+}
+
+// OrganizeConflictProtected says "Existing files are never overwritten by default."
+// in the language of msgs.
+func (msgs Messages) OrganizeConflictProtected() string {
+	return Catalog.Format(msgs.locale, "OrganizeConflictProtected", nil)
+}
+
+// SourcesTitle says "Fetch & sources"
+// in the language the app shows.
+func SourcesTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesTitle() })
+}
+
+// SourcesTitle says "Fetch & sources"
+// in the language of msgs.
+func (msgs Messages) SourcesTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesTitle", nil)
+}
+
+// SourcesSubtitle says "Authorized metadata sources · Peach full compatibility matrix"
+// in the language the app shows.
+func SourcesSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesSubtitle() })
+}
+
+// SourcesSubtitle says "Authorized metadata sources · Peach full compatibility matrix"
+// in the language of msgs.
+func (msgs Messages) SourcesSubtitle() string {
+	return Catalog.Format(msgs.locale, "SourcesSubtitle", nil)
+}
+
+// SourcesFetchMissing says "Fetch missing"
+// in the language the app shows.
+func SourcesFetchMissing() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesFetchMissing() })
+}
+
+// SourcesFetchMissing says "Fetch missing"
+// in the language of msgs.
+func (msgs Messages) SourcesFetchMissing() string {
+	return Catalog.Format(msgs.locale, "SourcesFetchMissing", nil)
+}
+
+// SourcesFullRefresh says "Full refresh"
+// in the language the app shows.
+func SourcesFullRefresh() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesFullRefresh() })
+}
+
+// SourcesFullRefresh says "Full refresh"
+// in the language of msgs.
+func (msgs Messages) SourcesFullRefresh() string {
+	return Catalog.Format(msgs.locale, "SourcesFullRefresh", nil)
+}
+
+// SourcesTermsTitle says "Metadata only — within each source's terms"
+// in the language the app shows.
+func SourcesTermsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesTermsTitle() })
+}
+
+// SourcesTermsTitle says "Metadata only — within each source's terms"
+// in the language of msgs.
+func (msgs Messages) SourcesTermsTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesTermsTitle", nil)
+}
+
+// SourcesTermsBody says "Fetches catalog metadata for media you own. No downloads, resource searches, or access-control bypassing."
+// in the language the app shows.
+func SourcesTermsBody() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesTermsBody() })
+}
+
+// SourcesTermsBody says "Fetches catalog metadata for media you own. No downloads, resource searches, or access-control bypassing."
+// in the language of msgs.
+func (msgs Messages) SourcesTermsBody() string {
+	return Catalog.Format(msgs.locale, "SourcesTermsBody", nil)
+}
+
+// SourcesEnabled says "Enabled"
+// in the language the app shows.
+func SourcesEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesEnabled() })
+}
+
+// SourcesEnabled says "Enabled"
+// in the language of msgs.
+func (msgs Messages) SourcesEnabled() string {
+	return Catalog.Format(msgs.locale, "SourcesEnabled", nil)
+}
+
+// SourcesDisabled says "Disabled"
+// in the language the app shows.
+func SourcesDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).SourcesDisabled() })
+}
+
+// SourcesDisabled says "Disabled"
+// in the language of msgs.
+func (msgs Messages) SourcesDisabled() string {
+	return Catalog.Format(msgs.locale, "SourcesDisabled", nil)
+}
+
+// TasksTitle says "Task center"
+// in the language the app shows.
+func TasksTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TasksTitle() })
+}
+
+// TasksTitle says "Task center"
+// in the language of msgs.
+func (msgs Messages) TasksTitle() string {
+	return Catalog.Format(msgs.locale, "TasksTitle", nil)
+}
+
+// TasksSubtitle says "Scan, Fetch, and Organize activity"
+// in the language the app shows.
+func TasksSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).TasksSubtitle() })
+}
+
+// TasksSubtitle says "Scan, Fetch, and Organize activity"
+// in the language of msgs.
+func (msgs Messages) TasksSubtitle() string {
+	return Catalog.Format(msgs.locale, "TasksSubtitle", nil)
+}
+
+// TasksClearFinished says "Clear finished"
+// in the language the app shows.
+func TasksClearFinished() string {
+	return i18n.Say(func(l string) string { return In(l).TasksClearFinished() })
+}
+
+// TasksClearFinished says "Clear finished"
+// in the language of msgs.
+func (msgs Messages) TasksClearFinished() string {
+	return Catalog.Format(msgs.locale, "TasksClearFinished", nil)
+}
+
+// TasksEmpty says "No background tasks recorded yet."
+// in the language the app shows.
+func TasksEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).TasksEmpty() })
+}
+
+// TasksEmpty says "No background tasks recorded yet."
+// in the language of msgs.
+func (msgs Messages) TasksEmpty() string {
+	return Catalog.Format(msgs.locale, "TasksEmpty", nil)
+}
+
+// TasksFilterAll says "All"
+// in the language the app shows.
+func TasksFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).TasksFilterAll() })
+}
+
+// TasksFilterAll says "All"
+// in the language of msgs.
+func (msgs Messages) TasksFilterAll() string {
+	return Catalog.Format(msgs.locale, "TasksFilterAll", nil)
+}
+
+// TasksFilterRunning says "Running"
+// in the language the app shows.
+func TasksFilterRunning() string {
+	return i18n.Say(func(l string) string { return In(l).TasksFilterRunning() })
+}
+
+// TasksFilterRunning says "Running"
+// in the language of msgs.
+func (msgs Messages) TasksFilterRunning() string {
+	return Catalog.Format(msgs.locale, "TasksFilterRunning", nil)
+}
+
+// TasksFilterAttention says "Needs attention"
+// in the language the app shows.
+func TasksFilterAttention() string {
+	return i18n.Say(func(l string) string { return In(l).TasksFilterAttention() })
+}
+
+// TasksFilterAttention says "Needs attention"
+// in the language of msgs.
+func (msgs Messages) TasksFilterAttention() string {
+	return Catalog.Format(msgs.locale, "TasksFilterAttention", nil)
+}
+
+// TasksFilterDone says "Completed"
+// in the language the app shows.
+func TasksFilterDone() string {
+	return i18n.Say(func(l string) string { return In(l).TasksFilterDone() })
+}
+
+// TasksFilterDone says "Completed"
+// in the language of msgs.
+func (msgs Messages) TasksFilterDone() string {
+	return Catalog.Format(msgs.locale, "TasksFilterDone", nil)
+}
+
+// TasksRedactedHint says "Logs automatically redact credentials, tokens, and private paths."
+// in the language the app shows.
+func TasksRedactedHint() string {
+	return i18n.Say(func(l string) string { return In(l).TasksRedactedHint() })
+}
+
+// TasksRedactedHint says "Logs automatically redact credentials, tokens, and private paths."
+// in the language of msgs.
+func (msgs Messages) TasksRedactedHint() string {
+	return Catalog.Format(msgs.locale, "TasksRedactedHint", nil)
+}

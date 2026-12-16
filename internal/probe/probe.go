@@ -88,6 +88,16 @@ func Analyze(ctx context.Context, path string, computeHash bool) (Info, error) {
 	return info, nil
 }
 
+// HashFile computes the streaming lowercase hex SHA-256 digest of the file at path.
+func HashFile(ctx context.Context, path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return hashFile(ctx, f)
+}
+
 func hashFile(ctx context.Context, f *os.File) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err

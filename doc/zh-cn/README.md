@@ -2,13 +2,14 @@
 
 **本目录文档是对代码行为的权威说明。** `doc/en-us/` 是权威源，`doc/zh-cn/` 逐文件镜像它。开发计划与未完成工作不写入本目录；在计划生效期间，它们仅保存在仓库根目录的 `PLAN.md` 与 `ROADMAP.md`。
 
-Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完整节点，在单个 Go + MyGo 应用中兼具客户端与服务端；已配对节点交换轻量索引，共同组成统一的全局媒体库。当前已完成工作流 01–02（工程基线与本地媒体库）：单节点核心、身份模型与三库 SQLite 隔离、增量扫描、纯 Go 容器探测、NFO 读写、实体探索与合并、回环本地 API、四语言 ARB 目录、原生 MyGo 1.0 桌面外壳以及内置 `ui/video` 与外部播放器支持。
+Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完整节点，在单个 Go + MyGo 应用中兼具客户端与服务端；已配对节点交换轻量索引，共同组成统一的全局媒体库。当前已完成工作流 01–03（工程基线、本地媒体库与自动化管理）：单节点核心、身份模型与三库 SQLite 隔离、增量扫描、纯 Go 容器探测、NFO 读写、实体探索与合并、兼容 Peach 的 Fetch 矩阵与待审核冲突/可撤销溯源、带 Dry Run 与一键撤销的文件整理、文件稳定监听器、任务中心、回环本地 API、四语言 ARB 目录、原生 MyGo 1.0 桌面外壳以及内置 `ui/video` 与外部播放器支持。
 
 | 文档 | 内容 |
 |---|---|
 | [architecture.md](architecture.md) | 单节点架构、无窗口一致性与本地 API |
 | [identity-and-storage.md](identity-and-storage.md) | 身份模型、番号标准化与三库存储隔离 |
 | [library-and-playback.md](library-and-playback.md) | 本地库扫描、NFO、容器探测、实体与本地播放 |
+| [automation-and-fetch.md](automation-and-fetch.md) | 兼容 Peach 的 Fetch、待审核队列、Dry Run / 撤销整理、监听与任务中心 |
 | [interface.md](interface.md) | 原生 MyGo 1.0 外壳、设计令牌、隐私模糊与多语言 |
 | [upstream.md](upstream.md) | 参考项目及其已核验契约 |
 | [third-party.md](third-party.md) | 复用代码与第三方依赖、许可证及义务 |

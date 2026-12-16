@@ -308,3 +308,113 @@ func TestWorkflow02ScanExploreEditNFOAndOfflinePlayGuard(t *testing.T) {
 	tt.Frame()
 	shoot(t, tt, "w02-player-en-light")
 }
+
+func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	node, err := core.Open(ctx, t.TempDir(), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = node.Close() })
+
+	root := t.TempDir()
+	incoming := filepath.Join(root, "incoming")
+	if err := os.MkdirAll(incoming, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incoming, "HARU-309.mp4"), []byte("synthetic-mp4-309"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incoming, "HARU-309.nfo"), []byte(`<movie><num>HARU-309</num><title>Rain Over Kyoto Station</title><studio>Haru Film</studio><premiered>2025-11-18</premiered></movie>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	lib, err := node.CreateLibrary(ctx, core.CreateLibraryInput{Name: "Main Library", Roots: []string{root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := node.ScanLibrary(ctx, lib.LibraryID); err != nil {
+		t.Fatal(err)
+	}
+	cat, _ := node.ListCatalogPage(ctx, storage.CatalogQuery{Page: 1, PageSize: 10})
+	mid := cat.Items[0].MediaID
+
+	// Seed a pending Review conflict item & a Task Center record.
+	_, err = node.Store().UpsertReviewItem(ctx, storage.ReviewItem{
+		MediaID: mid,
+		Kind:    "fetch_conflict",
+		Summary: "Providers disagree on release_date, performers",
+		Candidates: []storage.ReviewCandidate{
+			{Source: "Current", Confidence: 1.0, Fields: map[string]string{"title": "Rain Over Kyoto Station", "studio": "Haru Film"}},
+			{Source: "official", Confidence: 0.98, Fields: map[string]string{"release_date": "2025-11-18", "performers": "Hana Suzuki, Yuki Mori"}},
+			{Source: "general", Confidence: 0.91, Fields: map[string]string{"release_date": "2025-11-21", "performers": "Hana Suzuki"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = node.Store().CreateTask(ctx, storage.TaskRecord{
+		Kind:        "fetch",
+		Title:       "Fetch missing metadata · Main Library",
+		Detail:      "Processed 1 · Updated 1 · Conflicts 1",
+		Status:      "needs_attention",
+		ProgressPct: 100,
+		RedactedLog: "14:18:04 [fetch] HARU-309 token=supersecret C:\\Users\\alice\\secret.mp4",
+	})
+
+	a := New(node, "127.0.0.1:41236", t.TempDir())
+	a.later = func(fn func()) {
+		fn()
+		a.changed()
+	}
+	a.async = func(fn func()) { fn() }
+	a.Start()
+	t.Cleanup(func() { a.Stop() })
+
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+
+	// 1. Review page
+	a.page = pageReview
+	a.changed()
+	tt.Frame()
+	if !tt.HasText("HARU-309") || !tt.HasText("official") {
+		t.Fatal("Review page missing pending conflict HARU-309 or candidate source")
+	}
+	shoot(t, tt, "w03-review-en-light")
+
+	// 2. Organize page with Dry Run preview
+	a.page = pageOrganize
+	a.runOrganizeDryRun()
+	a.changed()
+	tt.Frame()
+	if a.organizePlan == nil || a.organizePlan.ReadyCount != 1 {
+		t.Fatalf("expected Dry Run ReadyCount=1, got %+v", a.organizePlan)
+	}
+	shoot(t, tt, "w03-organize-en-light")
+
+	// 3. Sources page (8-category Peach matrix)
+	a.page = pageSources
+	a.changed()
+	tt.Frame()
+	if !tt.HasText("Official studio catalogs") || !tt.HasText("FC2 catalogs") {
+		t.Fatal("Sources page missing Peach source categories")
+	}
+	shoot(t, tt, "w03-sources-en-light")
+
+	// 4. Tasks page (confirm secrets/paths are redacted!)
+	a.page = pageTasks
+	a.changed()
+	tt.Frame()
+	if tt.HasText("supersecret") || tt.HasText(`C:\Users\alice`) {
+		t.Fatal("Tasks page leaked unredacted token or user path!")
+	}
+	if !tt.HasText("token=[redacted]") {
+		t.Fatal("Tasks page missing redacted token marker")
+	}
+	shoot(t, tt, "w03-tasks-en-light")
+}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/nfo"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
@@ -31,13 +32,14 @@ var ErrAccessDenied = errors.New("core: access denied")
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu     sync.RWMutex
-	dir    string
-	cfg    config.NodeConfig
-	store  *storage.Store
-	clock  func() time.Time
-	subSeq uint64
-	subs   map[uint64]func()
+	mu       sync.RWMutex
+	dir      string
+	cfg      config.NodeConfig
+	store    *storage.Store
+	fetchEng *fetch.Engine
+	clock    func() time.Time
+	subSeq   uint64
+	subs     map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -160,12 +162,18 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	if err != nil {
 		return nil, err
 	}
+	fe, err := fetch.NewEngine(ctx, st)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	return &Node{
-		dir:   dir,
-		cfg:   cfg,
-		store: st,
-		clock: clock,
-		subs:  map[uint64]func(){},
+		dir:      dir,
+		cfg:      cfg,
+		store:    st,
+		fetchEng: fe,
+		clock:    clock,
+		subs:     map[uint64]func(){},
 	}, nil
 }
 

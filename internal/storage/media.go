@@ -248,6 +248,102 @@ INSERT INTO works_fts (media_id, code, title, translated_title, studio_name, ser
 SELECT media_id, code, title, translated_title, '', '', '', '', synopsis FROM works;
 `,
 	},
+	{
+		version: 3,
+		sql: `
+CREATE TABLE fetch_providers (
+	provider_id       TEXT PRIMARY KEY,
+	category          TEXT NOT NULL,
+	name              TEXT NOT NULL,
+	sources_desc      TEXT NOT NULL,
+	capabilities_json TEXT NOT NULL DEFAULT '[]',
+	access_mode       TEXT NOT NULL DEFAULT 'public',
+	enabled           INTEGER NOT NULL DEFAULT 0,
+	priority          INTEGER NOT NULL DEFAULT 100,
+	health_status     TEXT NOT NULL DEFAULT 'ready',
+	last_latency_ms   INTEGER NOT NULL DEFAULT 0,
+	last_error        TEXT NOT NULL DEFAULT '',
+	updated_at        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE fetch_cache (
+	cache_key        TEXT PRIMARY KEY,
+	media_id         TEXT NOT NULL,
+	provider_id      TEXT NOT NULL,
+	provider_version TEXT NOT NULL,
+	status           TEXT NOT NULL,
+	payload_json     TEXT NOT NULL,
+	fetched_at       INTEGER NOT NULL,
+	expires_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fetch_cache_media ON fetch_cache (media_id, provider_id);
+
+CREATE TABLE fetch_provenance (
+	batch_id           TEXT NOT NULL,
+	media_id           TEXT NOT NULL REFERENCES works(media_id) ON DELETE CASCADE,
+	provider_id        TEXT NOT NULL,
+	prev_snapshot_json TEXT NOT NULL,
+	applied_fields_json TEXT NOT NULL,
+	created_at         INTEGER NOT NULL,
+	undone_at          INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (batch_id, media_id)
+);
+
+CREATE TABLE review_items (
+	review_id       TEXT PRIMARY KEY,
+	media_id        TEXT NOT NULL REFERENCES works(media_id) ON DELETE CASCADE,
+	kind            TEXT NOT NULL,
+	summary         TEXT NOT NULL,
+	candidates_json TEXT NOT NULL DEFAULT '[]',
+	status          TEXT NOT NULL DEFAULT 'pending',
+	created_at      INTEGER NOT NULL,
+	resolved_at     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_review_items_status ON review_items (status, created_at DESC);
+
+CREATE TABLE organize_batches (
+	batch_id       TEXT PRIMARY KEY,
+	library_id     TEXT NOT NULL,
+	library_name   TEXT NOT NULL,
+	template       TEXT NOT NULL,
+	status         TEXT NOT NULL DEFAULT 'planned',
+	moved_count    INTEGER NOT NULL DEFAULT 0,
+	conflict_count INTEGER NOT NULL DEFAULT 0,
+	created_at     INTEGER NOT NULL,
+	undone_at      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE organize_ops (
+	op_id           TEXT PRIMARY KEY,
+	batch_id        TEXT NOT NULL REFERENCES organize_batches(batch_id) ON DELETE CASCADE,
+	file_id         TEXT NOT NULL,
+	src_root        TEXT NOT NULL,
+	src_rel         TEXT NOT NULL,
+	dst_root        TEXT NOT NULL,
+	dst_rel         TEXT NOT NULL,
+	cross_volume    INTEGER NOT NULL DEFAULT 0,
+	companions_json TEXT NOT NULL DEFAULT '[]',
+	content_hash    TEXT NOT NULL DEFAULT '',
+	status          TEXT NOT NULL DEFAULT 'pending',
+	reason          TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_organize_ops_batch ON organize_ops (batch_id);
+
+CREATE TABLE tasks (
+	task_id      TEXT PRIMARY KEY,
+	kind         TEXT NOT NULL,
+	title        TEXT NOT NULL,
+	detail       TEXT NOT NULL DEFAULT '',
+	status       TEXT NOT NULL DEFAULT 'queued',
+	library_id   TEXT NOT NULL DEFAULT '',
+	progress_pct INTEGER NOT NULL DEFAULT 0,
+	redacted_log TEXT NOT NULL DEFAULT '',
+	created_at   INTEGER NOT NULL,
+	updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status, updated_at DESC);
+`,
+	},
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.
@@ -766,11 +862,19 @@ func (s *Store) PurgePeerMetadataCache(ctx context.Context, peerNode identity.No
 	return err
 }
 
-// CountReviewPending returns the number of works awaiting user review.
+// CountReviewPending returns the number of pending review items plus any works
+// flagged review_state = 'pending' without an open review_items row.
 func (s *Store) CountReviewPending(ctx context.Context) (int, error) {
-	var n int
-	err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM works WHERE review_state = 'pending'`).Scan(&n)
-	return n, err
+	var openItems int
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_items WHERE status = 'pending'`).Scan(&openItems); err != nil {
+		return 0, err
+	}
+	var legacyWorks int
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM works w
+		WHERE w.review_state = 'pending'
+		  AND NOT EXISTS (SELECT 1 FROM review_items r WHERE r.media_id = w.media_id AND r.status = 'pending')`).Scan(&legacyWorks)
+	return openItems + legacyWorks, err
 }
 
 // ListWorksByIDs fetches full work metadata for a batch of MediaIDs (for page

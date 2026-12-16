@@ -8,14 +8,17 @@ side effects and notes where non-trivial).
 |---|---|---|
 | `cmd/momo` | Unified PC node entry point (desktop GUI and `--headless`) | `main` |
 | `internal/config` | Node data directory and atomic `node.json` configuration | `DefaultDataDir`, `LoadOrCreate`, `Save` |
-| `internal/core` | Single-node engine, scan/search/edit/NFO/entity orchestration, and `FileID` stream guard | `Open`, `Node.Status`, `Node.ScanAllLibraries`, `Node.SearchWorks`, `Node.EditWorkMetadata`, `Node.ExportWorkNFO`, `Node.ResolveLocalStreamFile` |
-| `internal/gui` | Native MyGo 1.0 desktop shell, setup tour, Library, Explore, WorkDetail, `ui/video` Player, Settings, tray | `New`, `App.Focus`, `App.Start`, `ApplyTheme`, `App.NewTray` |
+| `internal/core` | Single-node engine, scan/fetch/review/organize/task orchestration, and `FileID` stream guard | `Open`, `Node.Status`, `Node.ScanAllLibraries`, `Node.RunFetchMissing`, `Node.PlanLibraryOrganize`, `Node.ResolveLocalStreamFile` |
+| `internal/fetch` | Peach-compatible 8-category Fetch engine, TTL cache, lock-respecting merger, conflict review, and undoable provenance | `NewEngine`, `DefaultProviders`, `Engine.FetchWork`, `Engine.UndoBatch` |
+| `internal/gui` | Native MyGo 1.0 desktop shell, setup tour, Library, Explore, WorkDetail, `ui/video` Player, Review, Organize, Sources, Tasks, Settings, tray | `New`, `App.Focus`, `App.Start`, `ApplyTheme`, `App.NewTray` |
 | `internal/identity` | 128-bit hex IDs, code normalization, and Work/Edition/File types | `ValidID`, `ParseCode`, `MediaIDForCode`, `SameTimeline` |
 | `internal/nfo` | Kodi/Jellyfin/Peach `<movie>` XML sidecar parser, non-overwriting atomic writer, companion cover finder | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
+| `internal/organize` | Safe cross-platform path templates, Dry Run planner, conflict protection, journaled moves, and one-click Undo | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/probe` | Pure-Go ISO BMFF/MKV container analyzer, streaming SHA-256, and optional `ffprobe` enrichment | `File`, `HashFile` |
 | `internal/scanner` | Incremental library walker, moved-file relinker, multi-edition splitter, and offline volume retention | `ScanLibrary`, `ScanReport` |
 | `internal/server` | Versioned loopback HTTP + SSE API (`/api/v1/...`) with bearer auth | `New`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
-| `internal/storage` | Three isolated SQLite DBs (`catalog.db`, `media.db`, `userdata.db`), FTS5, entities, and `VACUUM INTO` snapshots | `Open`, `Store.QueryGlobalCatalog`, `Store.QueryWorksFiltered`, `Store.MergeEntities`, `Store.UpsertWork`, `Store.RecordEditionProgress`, `Store.SnapshotAll` |
+| `internal/storage` | Three isolated SQLite DBs (`catalog.db`, `media.db`, `userdata.db`), FTS5, entities, automation tables, and `VACUUM INTO` snapshots | `Open`, `Store.QueryGlobalCatalog`, `Store.QueryWorksFiltered`, `Store.MergeEntities`, `Store.CreateOrganizeBatch`, `Store.RedactLog`, `Store.SnapshotAll` |
 | `internal/version` | Product version | `Version`, `Older` |
+| `internal/watcher` | Debounced filesystem stability watcher for local and NAS library roots | `New`, `Watcher.Run`, `Watcher.Poll` |
 | `locales` | Four-locale ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`) and generated accessors | `In`, `AppTitle` |
 | `tools/checkdocs` | Documentation mirror check | `main` |

@@ -1,5 +1,17 @@
 # Version history
 
+## 0.0.3 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 03 (automated management). Added `media.db` migration v3 (`fetch_providers`,
+`fetch_cache`, `fetch_provenance`, `review_items`, `organize_batches`, `organize_ops`, `tasks` with
+`RedactLog`), `internal/organize` (safe cross-platform path template sanitizer, Dry Run planner,
+same-name conflict protection, journaled same-volume & cross-volume SHA-256 verified moves, and
+one-click Undo), `internal/fetch` (8-category Peach `945ae9b`/amane `0.30.0` source matrix, lock-respecting
+field merger, conflict routing to Review Queue, graceful pause on auth/rate/layout errors, and
+undoable provenance), `internal/watcher` (debounced stability watcher), Workflow 03 `/api/v1/*`
+endpoints, 200-message four-locale ARB catalogs, and native MyGo 1.0 Review, Organize, Fetch & Sources,
+and Task Center views. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.2 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 02 (local media library). Added `internal/nfo` (Kodi/Jellyfin/Peach

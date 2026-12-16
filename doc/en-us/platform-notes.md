@@ -4,15 +4,22 @@ What is implemented and verified on each platform, with the machine and the evid
 
 | Platform | Architecture | Implemented | Verified |
 |---|---|---|---|
-| Windows 11 | x64 | Workflows 01–02 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
-| Windows 11 | ARM64 | Workflows 01–02 | Native `go test`, `CGO_ENABLED=0 go test`, `mygo vet`, `mygo i18n check`, GUI screenshot review, Peach/Jellyfin/FFmpeg probes |
-| macOS | x64 | Workflows 01–02 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
-| macOS | ARM64 | Workflows 01–02 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
-| Linux | x64 | Workflows 01–02 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
-| Linux | ARM64 | Workflows 01–02 | WSL2 Debian ARM64 live `momo --headless` startup, scan, entity, NFO, and `/api/v1/status` verified (virtualized WSL2, not bare-metal LAN) |
+| Windows 11 | x64 | Workflows 01–03 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
+| Windows 11 | ARM64 | Workflows 01–03 | Native `go test`, `CGO_ENABLED=0 go test`, `mygo vet`, `mygo i18n check`, GUI screenshot review, Peach/Jellyfin/FFmpeg probes |
+| macOS | x64 | Workflows 01–03 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
+| macOS | ARM64 | Workflows 01–03 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
+| Linux | x64 | Workflows 01–03 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
+| Linux | ARM64 | Workflows 01–03 | WSL2 Debian ARM64 live `momo --headless`, scanner, organize, fetch, watcher, and server tests verified (virtualized WSL2, not bare-metal LAN) |
 | Android | ARM64 | Pending v0.2.0 | — |
 
 ## Records
+
+2026-12-16 Workflow 03 (automated management) verified on Windows 11 ARM64 (`gofmt`, `go vet`,
+`go test ./...`, `CGO_ENABLED=0 go test -count=1 ./...`, `go tool mygo vet .`,
+`go tool mygo i18n check -generated`, `go run ./tools/checkdocs`, and PNG render review of Review,
+Organize, Fetch & Sources, and Task Center with redacted logs) plus live WSL2 Debian ARM64
+execution (`momo --headless` `0.0.3`, `organize.test`, `fetch.test`, `watcher.test`, `server.test`)
+and 6-target `CGO_ENABLED=0` cross-builds.
 
 2026-12-16 Workflow 02 (local media library) verified on Windows 11 ARM64 (`gofmt`, `go vet`,
 `go test ./...`, `CGO_ENABLED=0 go test -count=1 ./...`, `go tool mygo vet .`,

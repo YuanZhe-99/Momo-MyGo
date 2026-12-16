@@ -135,11 +135,11 @@ func (a *App) pane() {
 			case pageExplore:
 				a.explorePage()
 			case pageReview:
-				a.upcomingPage(icInbox, L.NavReview())
+				a.reviewPage()
 			case pageOrganize:
-				a.upcomingPage(icFolderTree, L.NavOrganize())
+				a.organizePage()
 			case pageSources:
-				a.upcomingPage(icGlobe, L.NavSources())
+				a.sourcesPage()
 			case pageImport:
 				a.upcomingPage(icDownload, L.NavImport())
 			case pageBackup:
@@ -147,7 +147,7 @@ func (a *App) pane() {
 			case pageOptimizer:
 				a.upcomingPage(icZap, L.NavOptimizer())
 			case pageTasks:
-				a.upcomingPage(icActivity, L.NavTasks())
+				a.tasksPage()
 			default:
 				a.homePage()
 			}

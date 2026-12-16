@@ -19,6 +19,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
@@ -121,6 +122,15 @@ type App struct {
 	coverBitmaps map[string]*ui.Bitmap
 	coverLoading map[string]bool
 
+	fetchProviders  []storage.FetchProviderRecord
+	reviewItems     []storage.ReviewItem
+	selectedReview  string
+	organizeTpl     *ui.Signal[string]
+	organizePlan    *organize.Plan
+	organizeBatches []storage.OrganizeBatch
+	tasks           []storage.TaskRecord
+	taskFilter      string // "", "running", "needs_attention", "completed"
+
 	status      core.NodeStatus
 	libraries   []storage.Library
 	catalogPage core.CatalogSummaryPage
@@ -183,6 +193,7 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		editLockFields: ui.NewSignal(true),
 		coverBitmaps:   map[string]*ui.Bitmap{},
 		coverLoading:   map[string]bool{},
+		organizeTpl:    ui.NewSignal(organize.DefaultTemplate),
 		playerRates:    []float64{0.75, 1.0, 1.25, 1.5, 2.0},
 		playerRateIdx:  1,
 		setupName:      ui.NewSignal(L.SetupLibNameDefault()),
@@ -340,6 +351,10 @@ func (a *App) Refresh() {
 		cw, _ := a.node.Store().ListContinueWatching(ctx, 8)
 		favs, _, _ := a.node.Store().ListFavorites(ctx, 48, 0)
 		hist, _ := a.node.Store().ListWatchHistory(ctx, 50, 0)
+		provs, _ := a.node.ListFetchProviders(ctx)
+		revs, _ := a.node.ListReviewItems(ctx, "pending", 50)
+		batches, _ := a.node.ListOrganizeBatches(ctx, "", 20)
+		tasks, _ := a.node.ListTasks(ctx, 50)
 
 		var detail *core.WorkDetail
 		if selWork != "" {
@@ -356,6 +371,13 @@ func (a *App) Refresh() {
 			a.continueW = cw
 			a.favorites = favs
 			a.history = hist
+			a.fetchProviders = provs
+			a.reviewItems = revs
+			a.organizeBatches = batches
+			a.tasks = tasks
+			if a.selectedReview == "" && len(revs) > 0 {
+				a.selectedReview = revs[0].ReviewID
+			}
 			a.workDetail = detail
 			if detail != nil && a.selectedEd == "" && len(detail.Editions) > 0 {
 				a.selectedEd = detail.Editions[0].Edition.EditionID

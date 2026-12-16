@@ -1,5 +1,19 @@
 # Version history
 
+## 0.0.12 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflows 13–15 (mobile global library, Media3 / ExoPlayer playback, and
+authorized remote PC management). Added on-demand mTLS 1.3 remote cover caching
+(`Node.CoverOrRemoteCachePath`), bilateral `POST /peer/v1/userdata/push` (`PushUserdataToPeer`)
+so mobile favorites/ratings/edition progress replicate immediately to paired PCs, permission-gated
+`POST /peer/v1/manage/trigger` (`internal/peer/manage.go`, enforcing `can_edit`/`can_backup`/`can_av1`),
+embedded Media3 / ExoPlayer mobile player (`internal/gui/mobile_player.go`) with loopback mTLS
+Range/Transcode tickets, stream mode switcher (`Direct Play` / `720p Live` / `480p Cellular`), and
+AV1 hardware decode indicators, plus upgraded Mobile Work Detail with separate edition pills and
+authorized remote PC actions. Verified with two-node mTLS tests, `ui.NewTester` screenshots,
+`CGO_ENABLED=0 go test -count=1 ./...`, and `mygo vet`. Go 1.27.5 and MyGo v1.0.0-beta.13 checked,
+unchanged.
+
 ## 0.0.11 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflows 11–12 (Android MyGo shell, Kotlin native bridge, adaptive foldable

@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/androidhost"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
@@ -39,6 +42,15 @@ type mobileState struct {
 	streamMode  string // "direct", "720p", "480p"
 	lockControl bool
 	notice      string
+
+	exo        androidhost.ExoPlayerView
+	exoSub     io.Closer
+	playState  androidhost.PlaybackUpdate
+	activeCand *resolver.Candidate
+	activeURL  string
+	playErr    string
+	lastSaveAt time.Time
+	sources    []resolver.Candidate
 }
 
 func (a *App) ensureMobile() *mobileState {
@@ -107,26 +119,34 @@ func (a *App) MobileView() {
 			return
 		}
 		type mobShape struct {
-			split   bool
-			dark    bool
-			tab     int
-			detail  bool
-			playing bool
-			lang    string
-			blur    bool
-			safe    ui.Insets
+			split     bool
+			dark      bool
+			tab       int
+			detail    bool
+			playing   bool
+			lang      string
+			blur      bool
+			safe      ui.Insets
+			workID    identity.MediaID
+			hasDetail bool
+			srcCount  int
+			notice    string
 		}
 		show(a, func() mobShape {
 			sz := c.Size().Get()
 			return mobShape{
-				split:   isMobileSplitLayout(sz.Width, sz.Height, ms.posture),
-				dark:    c.Theme().Dark,
-				tab:     ms.tab,
-				detail:  ms.detailOpen,
-				playing: ms.playing,
-				lang:    a.prefs.Language,
-				blur:    a.prefs.PrivacyBlur,
-				safe:    c.SafeArea().Get(),
+				split:     isMobileSplitLayout(sz.Width, sz.Height, ms.posture),
+				dark:      c.Theme().Dark,
+				tab:       ms.tab,
+				detail:    ms.detailOpen,
+				playing:   ms.playing,
+				lang:      a.prefs.Language,
+				blur:      a.prefs.PrivacyBlur,
+				safe:      c.SafeArea().Get(),
+				workID:    a.selectedWork,
+				hasDetail: a.workDetail != nil,
+				srcCount:  len(ms.sources),
+				notice:    ms.notice,
 			}
 		}, func(sh mobShape) {
 			mc := resolveMobileColors(sh.dark, ms.palette)
@@ -388,10 +408,10 @@ func (a *App) mobileLibraryTab(mc mobileColors, compact bool) {
 			for i := 0; i < len(items); i += 2 {
 				it0 := items[i]
 				ui.Row().Key(fmt.Sprintf("mob-r-%d", i)).Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-					a.mobPosterCardFromSummary(it0.Code, it0.Title, it0.MediaID, it0.LocalAvailable || it0.OnlinePeerCount > 0, mc)
+					a.mobPosterCardFromSummary(it0.Code, it0.Title, it0.CoverAsset, it0.MediaID, it0.LocalAvailable || it0.OnlinePeerCount > 0, mc)
 					if i+1 < len(items) {
 						it1 := items[i+1]
-						a.mobPosterCardFromSummary(it1.Code, it1.Title, it1.MediaID, it1.LocalAvailable || it1.OnlinePeerCount > 0, mc)
+						a.mobPosterCardFromSummary(it1.Code, it1.Title, it1.CoverAsset, it1.MediaID, it1.LocalAvailable || it1.OnlinePeerCount > 0, mc)
 					} else {
 						ui.Box().Style(s.Grow(1))
 					}
@@ -623,13 +643,61 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 				ui.Text(det.Work.Synopsis).Style(s.FontSize(fontSmall), s.TextColor(mc.OnSurfaceVariant))
 			}
 
-			// Resume / Play primary FAB.
-			ui.Button(L.ActionPlay()).Key("mob-play-btn").Style(
-				s.Width(s.Fill), s.Padding(12, 16), s.Radius(mobilePillRadius),
-				s.Background(mc.Primary), s.TextColor(mc.OnPrimary),
-			).OnClick(a.act(func() { ms.playing = true }))
+			// Resume / Play primary FAB + Favorite toggle (with immediate PC push).
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				playEnabled := len(ms.sources) > 0 || len(det.Files) > 0
+				playBg := mc.Primary
+				if !playEnabled {
+					playBg = mc.SurfaceContainerHigh
+				}
+				ui.Button(L.ActionPlay()).Key("mob-play-btn").Style(
+					s.Grow(1), s.Padding(12, 16), s.Radius(mobilePillRadius),
+					s.Background(playBg), s.TextColor(mc.OnPrimary),
+				).OnClick(func() {
+					if len(ms.sources) > 0 {
+						a.startMobilePlayback(ms.sources[0])
+					} else {
+						ms.playing = true
+						a.changed()
+					}
+				})
+				favLbl := "♡"
+				if det.Favorite.Favored {
+					favLbl = "♥"
+				}
+				ui.Button(favLbl).Key("mob-fav-btn").Style(
+					s.Padding(10, 14), s.Radius(mobilePillRadius),
+					s.Background(mc.PrimaryContainer), s.TextColor(mc.OnPrimaryContainer),
+				).OnClick(func() {
+					if a.node == nil {
+						return
+					}
+					nextFav := !det.Favorite.Favored
+					mid := det.Work.MediaID
+					a.async(func() {
+						_, _ = a.node.Store().SetFavorite(a.ctx, mid, nextFav, det.Favorite.Rating, det.Favorite.Note)
+						_, _ = a.node.PushUserdataAllPeers(a.ctx)
+						a.later(func() { a.Refresh() })
+					})
+				})
+			})
 
-			// Playback sources card with AV1 hardware decode indicator.
+			// Separate edition pills (progress is never shared blindly across cuts).
+			if len(det.Editions) > 0 {
+				ui.Row().Key("mob-ed-pills").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					for _, ed := range det.Editions {
+						e := ed.Edition
+						active := a.selectedEd == e.EditionID || (a.selectedEd == "" && e.EditionID == det.Editions[0].Edition.EditionID)
+						a.mobChip("med-pill-"+string(e.EditionID), e.Label, active, mc, func() {
+							a.selectedEd = e.EditionID
+							a.mobileLoadSources(det.Work.MediaID)
+							a.changed()
+						})
+					}
+				})
+			}
+
+			// Playback sources card with AV1 hardware decode indicator & Best source badge.
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(14), s.Gap(8),
 				s.Radius(mobileCardRadius), s.Background(mc.SurfaceContainerLow),
@@ -642,57 +710,62 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 					ui.Text(L.MobPlaybackSources()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface), s.Grow(1))
 					ui.Text(av1Badge).Style(s.FontSize(fontSmall), s.TextColor(mc.Primary))
 				})
-				for _, ed := range det.Editions {
-					e := ed.Edition
-					ui.Row().Key("med-"+string(e.EditionID)).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(e.Label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						ui.Text(e.CutKind).Style(s.FontSize(fontSmall), s.TextColor(mc.OnSurfaceVariant))
+				for i, cand := range ms.sources {
+					c := cand
+					ui.Row().Key(fmt.Sprintf("msrc-%d", i)).Style(
+						s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center),
+						s.Radius(12), s.Background(mc.SurfaceContainer),
+					).Children(func() {
+						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(mc.Success))
+						ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
+							ui.Text(c.NodeName+" · "+c.Mode).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSurface))
+							ui.Text(fmt.Sprintf("%s · %dms", c.VideoCodec, c.RTTMs)).Style(s.FontSize(fontSmall), s.TextColor(mc.OnSurfaceVariant))
+						})
+						ui.Button(L.ActionPlay()).Key(fmt.Sprintf("msrc-pl-%d", i)).Style(
+							s.Background(mc.PrimaryContainer), s.TextColor(mc.OnPrimaryContainer),
+							s.Radius(mobilePillRadius), s.Padding(4, 10),
+						).OnClick(func() { a.startMobilePlayback(c) })
 					})
+				}
+			})
+
+			// Remote PC actions (authorized) matching Phone 2 in design/Mobile.html.
+			ui.Column().Key("mob-remote-act").Style(
+				s.Width(s.Fill), s.Padding(14), s.Gap(8),
+				s.Radius(mobileCardRadius), s.Background(mc.SurfaceContainerLow),
+			).Children(func() {
+				ui.Text(L.MobRemoteActions()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					a.mobChip("mact-fetch", L.MobTriggerFetch(), false, mc, func() { a.triggerMobileRemoteAction("fetch", det.Work.MediaID) })
+					a.mobChip("mact-bak", L.MobTriggerBackup(), false, mc, func() { a.triggerMobileRemoteAction("backup", det.Work.MediaID) })
+					a.mobChip("mact-av1", L.MobTriggerAV1(), false, mc, func() { a.triggerMobileRemoteAction("av1", det.Work.MediaID) })
+				})
+				if ms.notice != "" {
+					ui.Text(ms.notice).Style(s.FontSize(fontSmall), s.TextColor(mc.Primary))
 				}
 			})
 		})
 	})
 }
 
-func (a *App) mobilePlayerScreen(mc mobileColors, safe ui.Insets) {
+func (a *App) triggerMobileRemoteAction(action string, mid identity.MediaID) {
 	ms := a.ensureMobile()
-	ui.Column().Key("mob-player").Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#090A0F")),
-		s.PaddingTop(safe.Top+8), s.PaddingBottom(safe.Bottom+12), s.PaddingLeft(16), s.PaddingRight(16),
-		s.Gap(12),
-	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-			ui.Button("<-").Key("mob-pl-back").Style(
-				s.Background(s.RGBA(255, 255, 255, 0.14)), s.TextColor(s.Hex("#FFFFFF")),
-				s.Radius(mobilePillRadius), s.Padding(6, 12),
-			).OnClick(a.mobileBack)
-			title := "Media3 / ExoPlayer"
-			if a.workDetail != nil {
-				title = a.workDetail.Work.Code
-			}
-			ui.Text(title).Style(s.FontSize(16), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")), s.Grow(1))
+	if a.node == nil || len(a.peerOverview.Paired) == 0 {
+		ms.notice = L.NodesNoPeers()
+		a.changed()
+		return
+	}
+	targetPeer := a.peerOverview.Paired[0].NodeID
+	a.async(func() {
+		resp, err := a.node.TriggerRemoteManage(a.ctx, targetPeer, peer.ManageTriggerRequest{
+			Action:  action,
+			MediaID: mid,
 		})
-		ui.Column().Style(
-			s.Grow(1), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center),
-			s.Radius(14), s.Background(s.RGBA(255, 255, 255, 0.05)),
-		).Children(func() {
-			ui.Text("MEDIA3 / EXOPLAYER").Style(s.FontSize(15), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")))
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.Center)).Children(func() {
-			for _, m := range []struct{ id, lbl string }{
-				{"direct", L.MobDirectPlay()},
-				{"720p", L.MobLive720p()},
-				{"480p", L.MobCellular480p()},
-			} {
-				mode := m
-				bg := s.RGBA(255, 255, 255, 0.12)
-				if ms.streamMode == mode.id {
-					bg = mc.Primary
-				}
-				ui.Button(mode.lbl).Key("msm-"+mode.id).Style(
-					s.Background(bg), s.TextColor(s.Hex("#FFFFFF")),
-					s.Radius(mobilePillRadius), s.Padding(6, 12),
-				).OnClick(a.act(func() { ms.streamMode = mode.id }))
+		a.later(func() {
+			if err != nil {
+				ms.notice = err.Error()
+			} else {
+				ms.notice = resp.Summary
 			}
 		})
 	})
@@ -726,11 +799,12 @@ func (a *App) openMobileWork(mid identity.MediaID) {
 	ms := a.ensureMobile()
 	a.selectedWork = mid
 	ms.detailOpen = true
+	a.mobileLoadSources(mid)
 	a.changed()
 	a.Refresh()
 }
 
-func (a *App) mobPosterCardFromSummary(code, title string, mid identity.MediaID, online bool, mc mobileColors) {
+func (a *App) mobPosterCardFromSummary(code, title, coverAsset string, mid identity.MediaID, online bool, mc mobileColors) {
 	ms := a.ensureMobile()
 	displayTitle := title
 	if a.prefs.PrivacyBlur {
@@ -743,6 +817,7 @@ func (a *App) mobPosterCardFromSummary(code, title string, mid identity.MediaID,
 	if a.selectedWork == mid {
 		bg = mc.SecondaryContainer
 	}
+	bmp := a.coverBitmapForWork(mid, coverAsset)
 	ui.ButtonBase().Key("mpost-"+string(mid)).Label(code).Style(
 		s.Grow(1), s.Padding(10), s.Radius(mobileCardRadius), s.Background(bg),
 	).Children(func() {
@@ -755,7 +830,11 @@ func (a *App) mobPosterCardFromSummary(code, title string, mid identity.MediaID,
 				s.Width(s.Fill), s.Height(110), s.Radius(12), s.Background(posterBg),
 				s.Justify(s.Center), s.Align(s.Center),
 			).Children(func() {
-				ui.Text(code).Style(s.FontSize(13), s.FontWeight(700), s.TextColor(mc.Primary))
+				if bmp != nil {
+					ui.Image(bmp).Style(s.Width(s.Fill), s.Height(110), s.Radius(12))
+				} else {
+					ui.Text(code).Style(s.FontSize(13), s.FontWeight(700), s.TextColor(mc.Primary))
+				}
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 				dotCol := mc.Success
@@ -770,6 +849,7 @@ func (a *App) mobPosterCardFromSummary(code, title string, mid identity.MediaID,
 	}).OnClick(func() {
 		a.selectedWork = mid
 		ms.detailOpen = true
+		a.mobileLoadSources(mid)
 		a.changed()
 		a.Refresh()
 	})

@@ -36,6 +36,7 @@ func RegisterPeerRoutes(srv *peer.Server, store *storage.Store, resolveFileFn fu
 	srv.HandleAuthenticated("POST /peer/v1/backup/commit/{transferID}", r.handleCommit)
 	srv.HandleAuthenticated("GET /peer/v1/backup/verify/{fileID}", r.handleVerifyFile)
 	srv.HandleAuthenticated("GET /peer/v1/userdata/ops", r.handleUserdataOps)
+	srv.HandleAuthenticated("POST /peer/v1/userdata/push", r.handleUserdataPush)
 }
 
 type receiver struct {
@@ -306,6 +307,57 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ops": ops})
+}
+
+func (r *receiver) handleUserdataPush(w http.ResponseWriter, req *http.Request) {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		Ops []storage.UserdataOp `json:"ops"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4<<20)).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	applied, err := r.store.ApplyPeerUserdataOps(req.Context(), caller.NodeID, body.Ops)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"applied": applied})
+}
+
+// PushUserdataToPeer pushes local userdata_oplog operations to a paired peer
+// over pinned mutual TLS 1.3 so mobile edits replicate immediately.
+func PushUserdataToPeer(ctx context.Context, store *storage.Store, localID peer.Identity, remote storage.PairedPeer) (int, error) {
+	ops, err := store.UserdataOpsSince(ctx, 0, 500)
+	if err != nil || len(ops) == 0 {
+		return 0, err
+	}
+	cli := peer.NewPinnedHTTPClient(localID, remote.CertSHA256, 15*time.Second)
+	raw, _ := json.Marshal(map[string]any{"ops": ops})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+remote.Address+"/peer/v1/userdata/push", bytes.NewReader(raw))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := cli.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("backup: userdata push status %d", resp.StatusCode)
+	}
+	var out struct {
+		Applied int `json:"applied"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return out.Applied, nil
 }
 
 // RunRule executes one selective backup rule over mTLS 1.3 with resumable

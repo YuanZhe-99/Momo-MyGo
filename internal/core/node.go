@@ -195,6 +195,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
 	backup.RegisterPeerRoutes(n.peerSrv, st, n.ResolveLocalStreamFile)
 	optimizer.MountWorkerRoutes(n.peerSrv, st, n.ProbeAV1Encoders)
+	n.peerSrv.RegisterManageRoute(n.handleInboundManageTrigger)
 	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
 	if cfg.RemoteAccessEnabled {
 		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {

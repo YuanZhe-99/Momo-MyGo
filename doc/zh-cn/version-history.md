@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.12 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 13–15（移动全局媒体库、Media3/ExoPlayer 播放与授权远程 PC 管理）：新增按需双向 TLS 1.3 封面拉取缓存（`Node.CoverOrRemoteCachePath`）、双向 `POST /peer/v1/userdata/push`（`PushUserdataToPeer`，手机端收藏/评分/分版本播放进度即时回推至已配对 PC）、严格受 `can_edit`/`can_backup`/`can_av1` 按库权限门控的 `POST /peer/v1/manage/trigger`（`internal/peer/manage.go`）、嵌入式 Media3/ExoPlayer 移动端播放器（`internal/gui/mobile_player.go`，通过回环双向 TLS Range/转码票据播放，支持直连/720p 实时转码/480p 蜂窝省流切换与 AV1 硬解状态展示），以及带分版本切换与授权远程操作按钮的移动端作品详情页。已通过双节点双向 TLS 测试、界面截图检查、`CGO_ENABLED=0` 全量测试与 `mygo vet`。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.11 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 11–12（Android MyGo 外壳、Kotlin 原生桥接、折叠屏/平板自适应分栏与多节点配对；按用户决策取消单独的 `v0.2.0`，Android 工作流 11–16 并入 `v0.1.0`）：新增 `internal/androidhost` Kotlin 原生模块（Material You 动态色、`MediaCodecList` AV1/HEVC/H.264 硬解探测、Jetpack Window 折叠铰链姿态、Android Keystore AES-256-GCM 主密钥、`BiometricPrompt` 与嵌入式 AndroidX Media3 ExoPlayer `native.View`）、`internal/gui/{mobile_theme.go,mobile_shell.go}`（手机端 Material 3 Expressive 悬浮底栏、折叠屏/平板满足 `width >= 600 && height >= 480 && width/height >= 0.82` 时自动切换左侧导航栏 + 双栏视图、预测性返回与多节点扫码/手动/局域网配对）、319 条四语言 ARB 目录、Android 自适应图标（`packaging/android/foreground.png`），并通过 `mygo build -debug -platform android/arm64` 实测构建出 16 KB 页对齐的 `momo-mygo-0.0.11.apk`（25.5 MB）与 `.aab`（13.2 MB）。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

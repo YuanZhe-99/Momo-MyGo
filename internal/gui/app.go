@@ -357,6 +357,7 @@ func (a *App) Stop() {
 		a.unsub = nil
 	}
 	a.closeVideoPlayer()
+	a.closeMobileExo()
 	a.cancel()
 }
 
@@ -486,6 +487,49 @@ func (a *App) triggerScanAll() {
 		})
 		a.Refresh()
 	})
+}
+
+// coverBitmapForWork returns a cached *ui.Bitmap for a local or on-demand
+// remote cover asset, fetching over mTLS 1.3 and caching on disk when needed.
+func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui.Bitmap {
+	if a.prefs.PrivacyBlur || a.node == nil {
+		return nil
+	}
+	key := assetName
+	if key == "" && mediaID != "" {
+		key = "remote:" + string(mediaID)
+	}
+	if key == "" {
+		return nil
+	}
+	if bmp, ok := a.coverBitmaps[key]; ok {
+		return bmp
+	}
+	if a.coverLoading[key] {
+		return nil
+	}
+	a.coverLoading[key] = true
+	a.async(func() {
+		abs, err := a.node.CoverOrRemoteCachePath(a.ctx, mediaID, assetName)
+		if err != nil {
+			a.later(func() { delete(a.coverLoading, key) })
+			return
+		}
+		f, err := os.Open(abs)
+		if err != nil {
+			a.later(func() { delete(a.coverLoading, key) })
+			return
+		}
+		img, _, err := image.Decode(f)
+		_ = f.Close()
+		a.later(func() {
+			delete(a.coverLoading, key)
+			if err == nil && img != nil {
+				a.coverBitmaps[key] = ui.NewBitmap(img)
+			}
+		})
+	})
+	return nil
 }
 
 // coverBitmapFor returns a cached *ui.Bitmap for assetName, or starts an

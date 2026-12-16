@@ -142,8 +142,12 @@ func (n *Node) OpenPlaybackSession(ctx context.Context, cand resolver.Candidate,
 	if err != nil {
 		return PlaybackSession{}, err
 	}
+	mode := cand.Mode
+	if mode == "" {
+		mode = resolver.ModeDirectPlay
+	}
 	tid := n.streams.Issue(streaming.Ticket{
-		Mode:    resolver.ModeDirectPlay,
+		Mode:    mode,
 		IsLocal: false,
 		Peer:    p,
 		FileID:  cand.FileID,

@@ -65,3 +65,35 @@ func TestMobileAdaptiveShellPhoneFoldableTabletAndLocales(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileLibraryDetailPlayerAndRemoteActions(t *testing.T) {
+	a, _ := newTestApp(t, true)
+	a.Refresh()
+	ms := a.ensureMobile()
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.MobileView, 390, 844)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	if len(a.catalogPage.Items) == 0 {
+		t.Fatal("expected seeded catalog items")
+	}
+	// Open work detail on Phone.
+	a.openMobileWork(a.catalogPage.Items[0].MediaID)
+	tt.Frame()
+	if !tt.HasText(L.In("en").MobPlaybackSources()) || !tt.HasText(L.In("en").MobRemoteActions()) {
+		t.Fatal("Mobile detail missing Playback sources or Remote PC actions")
+	}
+	shoot(t, tt, "m02-phone-detail-en")
+
+	// Launch full-screen Mobile Player (Media3 / ExoPlayer view).
+	ms.playing = true
+	a.changed()
+	tt.Frame()
+	if !tt.HasText("MEDIA3 / EXOPLAYER") || !tt.HasText(L.In("en").MobDirectPlay()) {
+		t.Fatal("Mobile player missing Media3 stage or Direct Play switcher")
+	}
+	shoot(t, tt, "m02-phone-player-en")
+}

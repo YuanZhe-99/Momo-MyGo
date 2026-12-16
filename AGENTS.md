@@ -7,10 +7,11 @@ work here. Everything describing what the code *is* or *does* lives in `doc/en-u
 Momo MyGo is a local-first private media manager for media the user owns or is licensed to use:
 libraries on local disks and mounted NAS paths, automatic metadata (Fetch), file organization,
 several PCs that browse and play each other's libraries as one deduplicated global library,
-selective backup between them, and optional AV1 optimization. Every PC runs the same complete
-node — client and server in one Go + MyGo application, with no separate server product and no
-central node. v0.1.0 is the complete PC product (Windows, macOS, Linux); v0.2.0 adds the Android
-client. Treat the user's message as the change request: plan, implement, verify, report.
+selective backup between them, and optional AV1 optimization. Every PC runs the same complete node — client and server in one Go + MyGo application, with no
+separate server product and no central node. Per the user's 2026-12-16 decision, `v0.1.0` delivers
+both the complete PC product (Windows, macOS, Linux) and the Android client (phone, foldable,
+tablet), cancelling a separate `v0.2.0` release. Treat the user's message as the change request:
+plan, implement, verify, report.
 
 ## Reading order
 

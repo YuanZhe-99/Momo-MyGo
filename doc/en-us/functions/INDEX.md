@@ -7,6 +7,7 @@ side effects and notes where non-trivial).
 | Package | Role | Start with |
 |---|---|---|
 | `cmd/momo` | Unified PC node entry point (desktop GUI and `--headless`) | `main` |
+| `internal/androidhost` | MyGo Kotlin native module for Android: Material You palette, MediaCodec AV1/HEVC detection, Jetpack Window hinge posture, Keystore, biometrics, and Media3 ExoPlayer `native.View` | `NewHost`, `NewExoPlayerView` |
 | `internal/backup` | Selective multi-node backup, resumable SHA-256 transfer, restore drill, and bilateral `userdata_oplog` sync | `RunRule`, `RunRestoreDrill`, `SyncUserdataFromPeer`, `MountRoutes` |
 | `internal/config` | Node data directory and atomic `node.json` configuration | `DefaultDataDir`, `LoadOrCreate`, `Save` |
 | `internal/core` | Single-node engine, scan/fetch/review/organize/task orchestration, and `FileID` stream guard | `Open`, `Node.Status`, `Node.ScanAllLibraries`, `Node.RunFetchMissing`, `Node.PlanLibraryOrganize`, `Node.ResolveLocalStreamFile` |

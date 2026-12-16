@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.11 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 11–12（Android MyGo 外壳、Kotlin 原生桥接、折叠屏/平板自适应分栏与多节点配对；按用户决策取消单独的 `v0.2.0`，Android 工作流 11–16 并入 `v0.1.0`）：新增 `internal/androidhost` Kotlin 原生模块（Material You 动态色、`MediaCodecList` AV1/HEVC/H.264 硬解探测、Jetpack Window 折叠铰链姿态、Android Keystore AES-256-GCM 主密钥、`BiometricPrompt` 与嵌入式 AndroidX Media3 ExoPlayer `native.View`）、`internal/gui/{mobile_theme.go,mobile_shell.go}`（手机端 Material 3 Expressive 悬浮底栏、折叠屏/平板满足 `width >= 600 && height >= 480 && width/height >= 0.82` 时自动切换左侧导航栏 + 双栏视图、预测性返回与多节点扫码/手动/局域网配对）、319 条四语言 ARB 目录、Android 自适应图标（`packaging/android/foreground.png`），并通过 `mygo build -debug -platform android/arm64` 实测构建出 16 KB 页对齐的 `momo-mygo-0.0.11.apk`（25.5 MB）与 `.aab`（13.2 MB）。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.10 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 10（PC 产品化——v0.1.0 全部 10 项工作流实现完成）：新增 `internal/privacy`（100,000 轮加盐 HMAC-SHA256 PIN 应用锁、恒定时间比对、5 次失败冷却、空闲锁定与脱敏通知）、`internal/platform`（Windows/Linux/macOS 用户态登录自启动）、`internal/updater`（Ed25519 发布清单验签、安装包 SHA-256 校验与升级前 `VACUUM INTO` 三库备份及 `RollbackUpgrade` 自动回滚）、脱敏诊断接口 `GET /api/v1/diagnostics`（`internal/core/diagnostics.go`）、原生 MyGo 1.0 `lockWall()` 锁屏层（`internal/gui/lock.go`）、`Ctrl+Shift+B`/`Cmd+Shift+B` 一键隐私模糊快捷键、升级版隐私与安全设置页、安全边界审计测试（`internal/server/security_test.go`）、5 万条 `catalog.db` 规模与快照基准测试（`internal/storage/benchmark_test.go`）、295 条四语言 ARB 目录及双语 `security-and-packaging.md`。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

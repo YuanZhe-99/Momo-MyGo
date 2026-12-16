@@ -172,6 +172,8 @@ type App struct {
 	lockErr    string
 	diagNotice string
 
+	mobile *mobileState
+
 	status      core.NodeStatus
 	libraries   []storage.Library
 	catalogPage core.CatalogSummaryPage
@@ -552,14 +554,21 @@ func (a *App) clearLibraryFilter() {
 // Focus opens or brings the main window to the foreground (main thread).
 func (a *App) Focus() {
 	if a.window == nil {
-		a.window = mygo.NewWindow(titleBarOptions(mygo.WindowOptions{
-			Title:     L.AppTitle(),
-			Width:     1240,
-			Height:    800,
-			MinWidth:  920,
-			MinHeight: 620,
-			Content:   ui.View(a.view),
-		}))
+		if runtime.GOOS == "android" {
+			a.window = mygo.NewWindow(mygo.WindowOptions{
+				Title:   L.AppTitle(),
+				Content: ui.View(a.MobileView),
+			})
+		} else {
+			a.window = mygo.NewWindow(titleBarOptions(mygo.WindowOptions{
+				Title:     L.AppTitle(),
+				Width:     1240,
+				Height:    800,
+				MinWidth:  920,
+				MinHeight: 620,
+				Content:   ui.View(a.view),
+			}))
+		}
 		a.window.OnClose(func(e *mygo.CloseEvent) {
 			if a.quitting {
 				a.window = nil

@@ -1,0 +1,127 @@
+// Package androidhost bridges Android OS services for Momo MyGo's mobile client:
+// device info, Android 12+ Material You dynamic palette, MediaCodec AV1/HEVC/H.264
+// hardware decoder detection, Jetpack Window foldable hinge posture, Android
+// Keystore master key, biometric/device-credential authentication, and an
+// embedded AndroidX Media3 / ExoPlayer native video view.
+package androidhost
+
+import (
+	"context"
+	"io"
+
+	"github.com/egoist/mygo/native"
+)
+
+// DeviceInfo describes the Android device, SDK level, and app directories.
+type DeviceInfo struct {
+	AndroidVersion string
+	SDK            int
+	Manufacturer   string
+	Model          string
+	ABIs           string
+	FilesDir       string
+	CacheDir       string
+	HasHingeSensor bool
+}
+
+// DecoderCap describes one video decoder reported by Android MediaCodecList.
+type DecoderCap struct {
+	Codec      string // "av1", "hevc", "h264"
+	Name       string
+	Hardware   bool
+	BitDepth10 bool
+}
+
+// Posture describes a foldable device's current hinge/folding state.
+type Posture struct {
+	HalfOpened  bool
+	Separating  bool
+	Vertical    bool
+	HingeLeft   float64
+	HingeTop    float64
+	HingeRight  float64
+	HingeBottom float64
+}
+
+// MaterialPalette holds Android 12+ Material You tonal color roles as packed
+// 0xAARRGGBB uint32 values. Available is false on older Android versions.
+type MaterialPalette struct {
+	Available                 bool
+	PrimaryLight              uint32
+	OnPrimaryLight            uint32
+	PrimaryContainerLight     uint32
+	OnPrimaryContainerLight   uint32
+	SecondaryContainerLight   uint32
+	OnSecondaryContainerLight uint32
+	SurfaceLight              uint32
+	SurfaceContainerLowLight  uint32
+	SurfaceContainerLight     uint32
+	SurfaceContainerHighLight uint32
+	OnSurfaceLight            uint32
+	OnSurfaceVariantLight     uint32
+	OutlineVariantLight       uint32
+	PrimaryDark               uint32
+	OnPrimaryDark             uint32
+	PrimaryContainerDark      uint32
+	OnPrimaryContainerDark    uint32
+	SecondaryContainerDark    uint32
+	OnSecondaryContainerDark  uint32
+	SurfaceDark               uint32
+	SurfaceContainerLowDark   uint32
+	SurfaceContainerDark      uint32
+	SurfaceContainerHighDark  uint32
+	OnSurfaceDark             uint32
+	OnSurfaceVariantDark      uint32
+	OutlineVariantDark        uint32
+}
+
+// PlaybackUpdate reports live playback state from Media3 ExoPlayer to Go.
+type PlaybackUpdate struct {
+	Playing     bool
+	PositionMs  int64
+	DurationMs  int64
+	BufferedMs  int64
+	VideoWidth  int
+	VideoHeight int
+	Error       string
+}
+
+// Host provides Android platform services to Momo MyGo's mobile UI and core.
+//
+//mygo:native
+type Host interface {
+	// Info returns the Android version, model, and app storage paths.
+	Info() (DeviceInfo, error)
+	// DynamicPalette returns Android 12+ Material You tonal colors when available.
+	DynamicPalette() MaterialPalette
+	// Decoders enumerates AV1, HEVC, and H.264 MediaCodec decoders, hardware first.
+	Decoders() []DecoderCap
+	// WatchPosture observes Jetpack Window FoldingFeature hinge posture changes.
+	WatchPosture(onChange func(Posture)) io.Closer
+	// MasterKey returns or generates a 32-byte base64 key wrapped in Android Keystore.
+	MasterKey() string
+	// AuthenticateDevice prompts for device biometric or screen-lock credentials.
+	AuthenticateDevice(ctx context.Context, title, subtitle string) (bool, error)
+}
+
+// ExoPlayerView embeds an AndroidX Media3 PlayerView backed by ExoPlayer
+// directly inside MyGo's native UI via ui.NativeView.
+//
+//mygo:native
+type ExoPlayerView interface {
+	native.View
+	io.Closer
+	// Load prepares url (e.g. loopback mTLS Range stream or local offline file)
+	// and seeks to startMs before playback begins.
+	Load(url string, startMs int64)
+	// Play starts or resumes Media3 playback.
+	Play()
+	// Pause pauses Media3 playback.
+	Pause()
+	// SeekTo seeks playback to posMs milliseconds.
+	SeekTo(posMs int64)
+	// SetSpeed updates playback speed (e.g. 0.75, 1.0, 1.5, 2.0).
+	SetSpeed(speed float64)
+	// WatchPlayback streams periodic position/duration/playing updates to Go.
+	WatchPlayback(onUpdate func(PlaybackUpdate)) io.Closer
+}

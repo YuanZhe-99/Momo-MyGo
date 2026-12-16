@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -74,7 +75,7 @@ func main() {
 	}
 	mygo.App.SetName(name)
 	mygo.App.SetVersion(version.Version)
-	if !mygo.App.RequestSingleInstanceLock() {
+	if runtime.GOOS != "android" && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 
@@ -85,7 +86,9 @@ func main() {
 	}
 	mygo.App.OnSecondInstance(func([]string, string) { app.Focus() })
 	mygo.App.WhenReady(func() {
-		app.NewTray()
+		if runtime.GOOS != "android" {
+			app.NewTray()
+		}
 		app.Focus()
 		mygo.App.OnWindowAllClosed(func() {})
 		app.Start()

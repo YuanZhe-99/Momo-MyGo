@@ -3576,3 +3576,291 @@ func SettingsSafeUpgrade() string {
 func (msgs Messages) SettingsSafeUpgrade() string {
 	return Catalog.Format(msgs.locale, "SettingsSafeUpgrade", nil)
 }
+
+// MobAllNodes says "All nodes"
+// in the language the app shows.
+func MobAllNodes() string {
+	return i18n.Say(func(l string) string { return In(l).MobAllNodes() })
+}
+
+// MobAllNodes says "All nodes"
+// in the language of msgs.
+func (msgs Messages) MobAllNodes() string {
+	return Catalog.Format(msgs.locale, "MobAllNodes", nil)
+}
+
+// MobAV1Filter says "AV1"
+// in the language the app shows.
+func MobAV1Filter() string {
+	return i18n.Say(func(l string) string { return In(l).MobAV1Filter() })
+}
+
+// MobAV1Filter says "AV1"
+// in the language of msgs.
+func (msgs Messages) MobAV1Filter() string {
+	return Catalog.Format(msgs.locale, "MobAV1Filter", nil)
+}
+
+// MobConnectedNodes says "Connected PC nodes"
+// in the language the app shows.
+func MobConnectedNodes() string {
+	return i18n.Say(func(l string) string { return In(l).MobConnectedNodes() })
+}
+
+// MobConnectedNodes says "Connected PC nodes"
+// in the language of msgs.
+func (msgs Messages) MobConnectedNodes() string {
+	return Catalog.Format(msgs.locale, "MobConnectedNodes", nil)
+}
+
+// MobScanQRPair says "Pair another PC"
+// in the language the app shows.
+func MobScanQRPair() string {
+	return i18n.Say(func(l string) string { return In(l).MobScanQRPair() })
+}
+
+// MobScanQRPair says "Pair another PC"
+// in the language of msgs.
+func (msgs Messages) MobScanQRPair() string {
+	return Catalog.Format(msgs.locale, "MobScanQRPair", nil)
+}
+
+// MobCacheTitle says "Privacy & offline cache"
+// in the language the app shows.
+func MobCacheTitle() string {
+	return i18n.Say(func(l string) string { return In(l).MobCacheTitle() })
+}
+
+// MobCacheTitle says "Privacy & offline cache"
+// in the language of msgs.
+func (msgs Messages) MobCacheTitle() string {
+	return Catalog.Format(msgs.locale, "MobCacheTitle", nil)
+}
+
+// MobBiometricLock says "Biometric app lock"
+// in the language the app shows.
+func MobBiometricLock() string {
+	return i18n.Say(func(l string) string { return In(l).MobBiometricLock() })
+}
+
+// MobBiometricLock says "Biometric app lock"
+// in the language of msgs.
+func (msgs Messages) MobBiometricLock() string {
+	return Catalog.Format(msgs.locale, "MobBiometricLock", nil)
+}
+
+// MobBiometricUnlock says "Unlock with biometrics"
+// in the language the app shows.
+func MobBiometricUnlock() string {
+	return i18n.Say(func(l string) string { return In(l).MobBiometricUnlock() })
+}
+
+// MobBiometricUnlock says "Unlock with biometrics"
+// in the language of msgs.
+func (msgs Messages) MobBiometricUnlock() string {
+	return Catalog.Format(msgs.locale, "MobBiometricUnlock", nil)
+}
+
+// MobLockOnBg says "Lock on background"
+// in the language the app shows.
+func MobLockOnBg() string {
+	return i18n.Say(func(l string) string { return In(l).MobLockOnBg() })
+}
+
+// MobLockOnBg says "Lock on background"
+// in the language of msgs.
+func (msgs Messages) MobLockOnBg() string {
+	return Catalog.Format(msgs.locale, "MobLockOnBg", nil)
+}
+
+// MobCacheStats says "Cached covers & offline media"
+// in the language the app shows.
+func MobCacheStats() string {
+	return i18n.Say(func(l string) string { return In(l).MobCacheStats() })
+}
+
+// MobCacheStats says "Cached covers & offline media"
+// in the language of msgs.
+func (msgs Messages) MobCacheStats() string {
+	return Catalog.Format(msgs.locale, "MobCacheStats", nil)
+}
+
+// MobTapToClear says "Clear cache"
+// in the language the app shows.
+func MobTapToClear() string {
+	return i18n.Say(func(l string) string { return In(l).MobTapToClear() })
+}
+
+// MobTapToClear says "Clear cache"
+// in the language of msgs.
+func (msgs Messages) MobTapToClear() string {
+	return Catalog.Format(msgs.locale, "MobTapToClear", nil)
+}
+
+// MobPlaybackSources says "Playback sources"
+// in the language the app shows.
+func MobPlaybackSources() string {
+	return i18n.Say(func(l string) string { return In(l).MobPlaybackSources() })
+}
+
+// MobPlaybackSources says "Playback sources"
+// in the language of msgs.
+func (msgs Messages) MobPlaybackSources() string {
+	return Catalog.Format(msgs.locale, "MobPlaybackSources", nil)
+}
+
+// MobAV1HWReady says "AV1 HW decode ok"
+// in the language the app shows.
+func MobAV1HWReady() string {
+	return i18n.Say(func(l string) string { return In(l).MobAV1HWReady() })
+}
+
+// MobAV1HWReady says "AV1 HW decode ok"
+// in the language of msgs.
+func (msgs Messages) MobAV1HWReady() string {
+	return Catalog.Format(msgs.locale, "MobAV1HWReady", nil)
+}
+
+// MobAV1SWFallback says "Software / transcode"
+// in the language the app shows.
+func MobAV1SWFallback() string {
+	return i18n.Say(func(l string) string { return In(l).MobAV1SWFallback() })
+}
+
+// MobAV1SWFallback says "Software / transcode"
+// in the language of msgs.
+func (msgs Messages) MobAV1SWFallback() string {
+	return Catalog.Format(msgs.locale, "MobAV1SWFallback", nil)
+}
+
+// MobRemoteActions says "Remote PC actions (authorized)"
+// in the language the app shows.
+func MobRemoteActions() string {
+	return i18n.Say(func(l string) string { return In(l).MobRemoteActions() })
+}
+
+// MobRemoteActions says "Remote PC actions (authorized)"
+// in the language of msgs.
+func (msgs Messages) MobRemoteActions() string {
+	return Catalog.Format(msgs.locale, "MobRemoteActions", nil)
+}
+
+// MobSaveOffline says "Save offline"
+// in the language the app shows.
+func MobSaveOffline() string {
+	return i18n.Say(func(l string) string { return In(l).MobSaveOffline() })
+}
+
+// MobSaveOffline says "Save offline"
+// in the language of msgs.
+func (msgs Messages) MobSaveOffline() string {
+	return Catalog.Format(msgs.locale, "MobSaveOffline", nil)
+}
+
+// MobTriggerFetch says "Trigger Fetch"
+// in the language the app shows.
+func MobTriggerFetch() string {
+	return i18n.Say(func(l string) string { return In(l).MobTriggerFetch() })
+}
+
+// MobTriggerFetch says "Trigger Fetch"
+// in the language of msgs.
+func (msgs Messages) MobTriggerFetch() string {
+	return Catalog.Format(msgs.locale, "MobTriggerFetch", nil)
+}
+
+// MobTriggerBackup says "Back up"
+// in the language the app shows.
+func MobTriggerBackup() string {
+	return i18n.Say(func(l string) string { return In(l).MobTriggerBackup() })
+}
+
+// MobTriggerBackup says "Back up"
+// in the language of msgs.
+func (msgs Messages) MobTriggerBackup() string {
+	return Catalog.Format(msgs.locale, "MobTriggerBackup", nil)
+}
+
+// MobTriggerAV1 says "AV1 Optimize"
+// in the language the app shows.
+func MobTriggerAV1() string {
+	return i18n.Say(func(l string) string { return In(l).MobTriggerAV1() })
+}
+
+// MobTriggerAV1 says "AV1 Optimize"
+// in the language of msgs.
+func (msgs Messages) MobTriggerAV1() string {
+	return Catalog.Format(msgs.locale, "MobTriggerAV1", nil)
+}
+
+// MobStreamMode says "Stream mode"
+// in the language the app shows.
+func MobStreamMode() string {
+	return i18n.Say(func(l string) string { return In(l).MobStreamMode() })
+}
+
+// MobStreamMode says "Stream mode"
+// in the language of msgs.
+func (msgs Messages) MobStreamMode() string {
+	return Catalog.Format(msgs.locale, "MobStreamMode", nil)
+}
+
+// MobNeverEditsOrig says "Never edits original"
+// in the language the app shows.
+func MobNeverEditsOrig() string {
+	return i18n.Say(func(l string) string { return In(l).MobNeverEditsOrig() })
+}
+
+// MobNeverEditsOrig says "Never edits original"
+// in the language of msgs.
+func (msgs Messages) MobNeverEditsOrig() string {
+	return Catalog.Format(msgs.locale, "MobNeverEditsOrig", nil)
+}
+
+// MobDirectPlay says "Direct Play"
+// in the language the app shows.
+func MobDirectPlay() string {
+	return i18n.Say(func(l string) string { return In(l).MobDirectPlay() })
+}
+
+// MobDirectPlay says "Direct Play"
+// in the language of msgs.
+func (msgs Messages) MobDirectPlay() string {
+	return Catalog.Format(msgs.locale, "MobDirectPlay", nil)
+}
+
+// MobLive720p says "720p Live"
+// in the language the app shows.
+func MobLive720p() string {
+	return i18n.Say(func(l string) string { return In(l).MobLive720p() })
+}
+
+// MobLive720p says "720p Live"
+// in the language of msgs.
+func (msgs Messages) MobLive720p() string {
+	return Catalog.Format(msgs.locale, "MobLive720p", nil)
+}
+
+// MobCellular480p says "480p Cellular"
+// in the language the app shows.
+func MobCellular480p() string {
+	return i18n.Say(func(l string) string { return In(l).MobCellular480p() })
+}
+
+// MobCellular480p says "480p Cellular"
+// in the language of msgs.
+func (msgs Messages) MobCellular480p() string {
+	return Catalog.Format(msgs.locale, "MobCellular480p", nil)
+}
+
+// MobSelectWork says "Select a work to inspect editions and playback sources"
+// in the language the app shows.
+func MobSelectWork() string {
+	return i18n.Say(func(l string) string { return In(l).MobSelectWork() })
+}
+
+// MobSelectWork says "Select a work to inspect editions and playback sources"
+// in the language of msgs.
+func (msgs Messages) MobSelectWork() string {
+	return Catalog.Format(msgs.locale, "MobSelectWork", nil)
+}

@@ -47,12 +47,19 @@ func DefaultDataDir(profile string) (string, error) {
 // DefaultDisplayName returns a human-friendly node label for this machine.
 func DefaultDisplayName() string {
 	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
-		return strings.TrimSpace(host)
+		h := strings.TrimSpace(host)
+		if !(runtime.GOOS == "android" && strings.EqualFold(h, "localhost")) {
+			return h
+		}
 	}
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		return "This Mac"
+	case "android":
+		return "Android"
+	default:
+		return "This PC"
 	}
-	return "This PC"
 }
 
 // LoadOrCreate reads node.json from dir, or generates and atomically writes a

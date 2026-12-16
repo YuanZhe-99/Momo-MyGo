@@ -1,7 +1,7 @@
 {
   "name": "Momo MyGo",
-  "identifier": "com.yuanzhe.momo-mygo",
-  "version": "0.0.10",
+  "identifier": "com.yuanzhe.momomygo",
+  "version": "0.0.11",
   "copyright": "Copyright (C) 2026 YuanZhe",
   "main": "./cmd/momo",
   "out": "build",
@@ -9,5 +9,24 @@
     "dir": "locales",
     "source": "en"
   },
-  "description": "Local-first private media manager with peer-to-peer libraries"
+  "description": "Local-first private media manager with peer-to-peer libraries",
+  "android": {
+    "minSdk": 26,
+    "abis": [
+      "arm64"
+    ],
+    "permissions": [
+      "INTERNET",
+      "ACCESS_NETWORK_STATE",
+      "ACCESS_WIFI_STATE",
+      "CHANGE_WIFI_MULTICAST_STATE",
+      "POST_NOTIFICATIONS",
+      "USE_BIOMETRIC"
+    ],
+    "adaptiveIcon": {
+      "foreground": "packaging/android/foreground.png",
+      "background": "#161213"
+    },
+    "splash": "#161213"
+  }
 }

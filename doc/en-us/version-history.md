@@ -1,5 +1,20 @@
 # Version history
 
+## 0.0.11 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflows 11–12 (Android MyGo shell, Kotlin native bridge, adaptive foldable
+split, and multi-node pairing; per user decision, `v0.2.0` is cancelled and Android workflows
+11–16 merge into `v0.1.0`). Added `internal/androidhost` Kotlin native module (Material You dynamic
+palette, `MediaCodecList` AV1/HEVC/H.264 hardware decoder enumeration, Jetpack Window
+`FoldingFeature` hinge posture, Android Keystore AES-256-GCM master key, `BiometricPrompt`, and
+embedded AndroidX Media3 ExoPlayer `native.View`), `internal/gui/{mobile_theme.go,mobile_shell.go}`
+(Material 3 Expressive floating bottom dock on phones, left Navigation Rail + 2-pane split on
+unfolded foldables/tablets when `width >= 600 && height >= 480 && width/height >= 0.82`, predictive
+back, and multi-node QR/manual/LAN pairing), 319-message four-locale ARB catalogs, Android adaptive
+icon (`packaging/android/foreground.png`), and verified `mygo build -debug -platform android/arm64`
+producing 16 KB page-aligned `momo-mygo-0.0.11.apk` (25.5 MB) and `.aab` (13.2 MB). Go 1.27.5 and
+MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.10 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 10 (PC productization — all 10 v0.1.0 workflows implemented). Added

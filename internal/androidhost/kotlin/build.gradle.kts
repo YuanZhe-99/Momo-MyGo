@@ -1,0 +1,17 @@
+// The Kotlin of the native module androidhost: an Android library, which mygo
+// build adds to the app's Gradle build.
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.github.yuanzhe_99.momo_mygo.internal.androidhost"
+}
+
+dependencies {
+    implementation("androidx.window:window:1.4.0")
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
+}

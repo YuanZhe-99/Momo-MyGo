@@ -590,3 +590,46 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	}
 	shoot(t, tt, "w09-optimizer-en-light")
 }
+
+func TestWorkflow10AppLockAndPrivacySettings(t *testing.T) {
+	a, _ := newTestApp(t, true)
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+
+	// 1. Settings -> Privacy & Security view.
+	if err := a.prefs.Lock.SetPIN("135790"); err != nil {
+		t.Fatal(err)
+	}
+	a.settingsOpen = true
+	a.settingsTab = 1
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SettingsAppLock()) || !tt.HasText(L.In("en").SettingsSafeUpgrade()) {
+		t.Fatal("Settings Privacy view missing App Lock or Safe Upgrade badge")
+	}
+	shoot(t, tt, "w10-settings-privacy-en-light")
+
+	// 2. Lock wall overlay blocks library and unlocks only on correct PIN.
+	a.settingsOpen = false
+	a.locked = true
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").LockTitle()) {
+		t.Fatal("Lock wall missing LockTitle")
+	}
+	shoot(t, tt, "w10-applock-en-light")
+
+	a.lockPINBuf = "999999"
+	a.attemptUnlock()
+	if !a.locked {
+		t.Fatal("expected wrong PIN to keep app locked")
+	}
+	a.lockPINBuf = "135790"
+	a.attemptUnlock()
+	if a.locked {
+		t.Fatal("expected correct PIN to unlock app")
+	}
+}

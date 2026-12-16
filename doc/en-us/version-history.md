@@ -1,5 +1,20 @@
 # Version history
 
+## 0.0.10 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 10 (PC productization — all 10 v0.1.0 workflows implemented). Added
+`internal/privacy` (100k-round salted HMAC-SHA256 PIN App Lock with constant-time compare,
+5-attempt cooldown, idle timeout, and redacted notifications), `internal/platform` (user-space
+Windows/Linux/macOS login autostart specs), `internal/updater` (Ed25519 signed release manifest
+verification, SHA-256 artifact check, and pre-upgrade `VACUUM INTO` snapshot + automatic
+`RollbackUpgrade`), `GET /api/v1/diagnostics` redacted bundle (`internal/core/diagnostics.go`),
+native MyGo 1.0 `lockWall()` overlay (`internal/gui/lock.go`), `Ctrl+Shift+B`/`Cmd+Shift+B`
+instant privacy blur shortcut, upgraded Privacy & Security settings, security boundary audit tests
+(`internal/server/security_test.go`), and 50,000-entry `catalog.db` scale & snapshot benchmark
+(`internal/storage/benchmark_test.go`), plus 295-message four-locale ARB catalogs and mirrored
+`security-and-packaging.md`. Verified on Windows 11 ARM64 and WSL2 Debian ARM64 plus 6-target
+`CGO_ENABLED=0` cross-builds. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.9 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 09 (AV1 auto-optimizer). Added `media.db` migration v7

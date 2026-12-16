@@ -100,6 +100,7 @@ func New(node *core.Node) *Server {
 	mux.HandleFunc("GET /api/v1/optimizer/recoveries", s.handleOptimizerRecoveries)
 	mux.HandleFunc("POST /api/v1/optimizer/run", s.handleOptimizerRun)
 	mux.HandleFunc("POST /api/v1/optimizer/restore/{recoveryID}", s.handleOptimizerRestore)
+	mux.HandleFunc("GET /api/v1/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 
 	topMux := http.NewServeMux()

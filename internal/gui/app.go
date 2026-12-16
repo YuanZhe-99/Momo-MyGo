@@ -23,6 +23,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/privacy"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
@@ -59,15 +60,17 @@ const (
 
 // Prefs stores UI-only preferences in gui.json inside the node data dir.
 type Prefs struct {
-	Theme          string `json:"theme"`    // "system", "light", "dark"
-	Language       string `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
-	Accent         string `json:"accent"`   // "" (system) or "peach"
-	NavLayout      string `json:"navLayout"`
-	SidebarRail    bool   `json:"sidebarRail"`
-	PlayerDetached bool   `json:"playerDetached"`
-	CloseQuits     bool   `json:"closeQuits"`
-	PrivacyBlur    bool   `json:"privacyBlur"`
-	SkippedSetup   bool   `json:"skippedSetup"`
+	Theme          string            `json:"theme"`    // "system", "light", "dark"
+	Language       string            `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
+	Accent         string            `json:"accent"`   // "" (system) or "peach"
+	NavLayout      string            `json:"navLayout"`
+	SidebarRail    bool              `json:"sidebarRail"`
+	PlayerDetached bool              `json:"playerDetached"`
+	CloseQuits     bool              `json:"closeQuits"`
+	PrivacyBlur    bool              `json:"privacyBlur"`
+	SkippedSetup   bool              `json:"skippedSetup"`
+	Autostart      bool              `json:"autostart"`
+	Lock           privacy.LockState `json:"lock"`
 }
 
 func defaultPrefs() Prefs {
@@ -163,6 +166,11 @@ type App struct {
 	optJobs       []storage.OptimizerJob
 	optRecoveries []storage.OptimizerRecovery
 	optNotice     string
+
+	locked     bool
+	lockPINBuf string
+	lockErr    string
+	diagNotice string
 
 	status      core.NodeStatus
 	libraries   []storage.Library

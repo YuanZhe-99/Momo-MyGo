@@ -28,6 +28,7 @@ playback.
 | [global-catalog.md](global-catalog.md) | Distributed global catalog, incremental sync, on-demand metadata, and search |
 | [backup-and-sync.md](backup-and-sync.md) | Selective multi-node backup, restore drill, and op-log user-data sync |
 | [optimizer.md](optimizer.md) | Permanent AV1 auto-optimizer, encoder probing, quality gate, and recovery area |
+| [security-and-packaging.md](security-and-packaging.md) | Security, App Lock, autostart, safe updates, and packaging |
 | [interface.md](interface.md) | Native MyGo 1.0 shell, tokens, privacy blur, and localization |
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |

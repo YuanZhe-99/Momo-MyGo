@@ -284,5 +284,17 @@
   "OptRecoveryEmpty": "復元領域に待機中の原本はありません。",
   "OptRestore": "復元",
   "OptRecentJobs": "最近の最適化ジョブ",
-  "OptNoJobs": "AV1 最適化ジョブはまだありません。ポリシーを有効にして「対象をスキャン」を実行してください。"
+  "OptNoJobs": "AV1 最適化ジョブはまだありません。ポリシーを有効にして「対象をスキャン」を実行してください。",
+  "LockTitle": "Momo MyGo はロックされています",
+  "LockSubtitle": "ライブラリを表示するには PIN を入力してください。バックグラウンド同期とバックアップは安全に継続します。",
+  "LockUnlock": "ロック解除",
+  "LockWrongPIN": "PIN が正しくありません。",
+  "LockCooldown": "失敗回数が上限に達しました。しばらく待ってから再試行してください。",
+  "SettingsAppLock": "アプリロック (PIN)",
+  "SettingsAppLockDesc": "アイドル時または手動ロック時に PIN を要求します。ソルト付きハッシュのみを保存します。",
+  "SettingsLockNow": "今すぐロック",
+  "SettingsHideHistory": "ホームで再生履歴を隠す",
+  "SettingsAutostart": "ログイン時にバックグラウンド起動",
+  "SettingsExportDiag": "マスキング済み診断情報を出力",
+  "SettingsSafeUpgrade": "更新前 SQLite バックアップ有効"
 }

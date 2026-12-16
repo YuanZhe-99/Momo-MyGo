@@ -141,6 +141,40 @@ func (a *App) settingsGeneralBody() {
 
 func (a *App) settingsPrivacyBody() {
 	p := a.pal()
+	// App Lock (PIN) row.
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+			ui.Text(L.SettingsAppLock()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+			ui.Text(L.SettingsAppLockDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		})
+		if a.prefs.Lock.Enabled {
+			ui.Button(L.SettingsLockNow()).Key("st-lock-now").Style(
+				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 12),
+			).OnClick(a.act(func() {
+				a.settingsOpen = false
+				a.locked = true
+				a.lockPINBuf = ""
+				a.lockErr = ""
+			}))
+		}
+		pinLbl := L.SourcesEnabled()
+		if !a.prefs.Lock.Enabled {
+			pinLbl = L.SourcesDisabled()
+		}
+		ui.Button(pinLbl).Key("st-lock-toggle").Style(
+			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
+		).OnClick(func() {
+			pr := a.prefs
+			if pr.Lock.Enabled {
+				pr.Lock.ClearPIN()
+			} else {
+				_ = pr.Lock.SetPIN("000000")
+			}
+			a.savePrefs(pr)
+		})
+	})
+
+	// Blur covers row.
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		ui.Text(L.SettingsPrivacyBlur()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
 		lbl := L.NavPrivacyBlur()
@@ -152,14 +186,69 @@ func (a *App) settingsPrivacyBody() {
 		).OnClick(func() { a.togglePrivacy() })
 	})
 
-	ui.Text(L.SettingsZeroTelemetry()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+	// Hide watch history on Home row.
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.Text(L.SettingsHideHistory()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
+		hLbl := L.SourcesDisabled()
+		if a.prefs.Lock.HideHistoryHome {
+			hLbl = L.SourcesEnabled()
+		}
+		ui.Button(hLbl).Key("st-hide-hist").Style(
+			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
+		).OnClick(func() {
+			pr := a.prefs
+			pr.Lock.HideHistoryHome = !pr.Lock.HideHistoryHome
+			a.savePrefs(pr)
+		})
+	})
+
+	// Login autostart row.
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.Text(L.SettingsAutostart()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
+		aLbl := L.SourcesDisabled()
+		if a.prefs.Autostart {
+			aLbl = L.SourcesEnabled()
+		}
+		ui.Button(aLbl).Key("st-autostart").Style(
+			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
+		).OnClick(func() {
+			pr := a.prefs
+			pr.Autostart = !pr.Autostart
+			a.savePrefs(pr)
+		})
+	})
+
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(L.SettingsZeroTelemetry()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1))
+		a.pill(L.SettingsSafeUpgrade(), p.success, p.successBg)
+	})
 
 	// Technical Diagnostics disclosure (only place internal info is shown).
 	ui.Column().Style(
 		s.Width(s.Fill), s.Padding(14), s.Radius(radiusCard),
 		s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(6),
 	).Children(func() {
-		ui.Text(L.SettingsDiagnostics()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(L.SettingsDiagnostics()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			ui.Button(L.SettingsExportDiag()).Key("st-export-diag").Style(
+				s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+				s.BorderWidth(1), s.BorderColor(p.border),
+			).OnClick(func() {
+				if a.node == nil {
+					return
+				}
+				a.async(func() {
+					b, err := a.node.ExportDiagnosticsBundle(a.ctx)
+					a.later(func() {
+						if err != nil {
+							a.diagNotice = err.Error()
+						} else {
+							a.diagNotice = "Exported redacted diagnostics (" + b.ProductVersion + " · " + b.Platform + ")"
+						}
+					})
+				})
+			})
+		})
 		ui.Text(L.SettingsDiagVersion(version.Version, core.ProtocolVersion)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 		addr := a.apiAddr
 		if addr == "" {
@@ -167,6 +256,9 @@ func (a *App) settingsPrivacyBody() {
 		}
 		ui.Text(L.SettingsDiagAPI(addr)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 		ui.Text(L.SettingsDiagDB()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		if a.diagNotice != "" {
+			ui.Text(a.diagNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
+		}
 	})
 }
 

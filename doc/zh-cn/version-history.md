@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.10 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 10（PC 产品化——v0.1.0 全部 10 项工作流实现完成）：新增 `internal/privacy`（100,000 轮加盐 HMAC-SHA256 PIN 应用锁、恒定时间比对、5 次失败冷却、空闲锁定与脱敏通知）、`internal/platform`（Windows/Linux/macOS 用户态登录自启动）、`internal/updater`（Ed25519 发布清单验签、安装包 SHA-256 校验与升级前 `VACUUM INTO` 三库备份及 `RollbackUpgrade` 自动回滚）、脱敏诊断接口 `GET /api/v1/diagnostics`（`internal/core/diagnostics.go`）、原生 MyGo 1.0 `lockWall()` 锁屏层（`internal/gui/lock.go`）、`Ctrl+Shift+B`/`Cmd+Shift+B` 一键隐私模糊快捷键、升级版隐私与安全设置页、安全边界审计测试（`internal/server/security_test.go`）、5 万条 `catalog.db` 规模与快照基准测试（`internal/storage/benchmark_test.go`）、295 条四语言 ARB 目录及双语 `security-and-packaging.md`。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.9 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 09（AV1 自动优化）：新增 `media.db` 迁移 v7（`optimizer_policies`、`optimizer_jobs`、`optimizer_recovery`）、纯 Go 净室实现的 `internal/optimizer`（覆盖 NVENC/QSV/AMF/SVT-AV1/libaom 的真实合成试编探测、带 VMAF/SSIM 画质门槛与 >=20% 节省率门槛的五阶段校验流水线、文件级活动任务锁、带 SHA-256 校验一键还原的 `replace` 恢复区、`keep_both` 与 `archive` 模式，以及受 `can_av1 = 1` 门控的双向 TLS 1.3 工作节点能力路由）、`/api/v1/optimizer/*`、283 条四语言 ARB 目录及原生 MyGo 1.0「AV1 自动优化」界面（`internal/gui/optimizer.go`）。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

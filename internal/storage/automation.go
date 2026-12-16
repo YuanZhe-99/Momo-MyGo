@@ -131,6 +131,7 @@ type TaskRecord struct {
 
 var (
 	reSecretKV   = regexp.MustCompile(`(?i)(token|apikey|api_key|cookie|authorization|password|secret)\s*[:=]\s*[^\s,;]+`)
+	reBearer     = regexp.MustCompile(`(?i)\bBearer\s+[^\s,;"']+`)
 	reWinPath    = regexp.MustCompile(`[A-Za-z]:\\[^\s"']+`)
 	reUnixSecret = regexp.MustCompile(`/(Users|home)/[^\s"']+`)
 )
@@ -139,6 +140,7 @@ var (
 // paths from diagnostic log lines before persisting or displaying them.
 func RedactLog(raw string) string {
 	out := reSecretKV.ReplaceAllString(raw, "$1=[redacted]")
+	out = reBearer.ReplaceAllString(out, "Bearer [redacted]")
 	out = reWinPath.ReplaceAllString(out, "[redacted-path]")
 	out = reUnixSecret.ReplaceAllString(out, "[redacted-path]")
 	return out

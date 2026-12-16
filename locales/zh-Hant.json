@@ -284,5 +284,17 @@
   "OptRecoveryEmpty": "還原區目前沒有待保留的原始檔案。",
   "OptRestore": "還原原件",
   "OptRecentJobs": "最近最佳化工作",
-  "OptNoJobs": "尚無 AV1 最佳化工作。請先啟用媒體庫最佳化原則並點擊「掃描可最佳化檔案」。"
+  "OptNoJobs": "尚無 AV1 最佳化工作。請先啟用媒體庫最佳化原則並點擊「掃描可最佳化檔案」。",
+  "LockTitle": "Momo MyGo 已鎖定",
+  "LockSubtitle": "請輸入 PIN 解鎖媒體庫。鎖定期間背景索引同步與排程備份仍安全運作。",
+  "LockUnlock": "解鎖",
+  "LockWrongPIN": "PIN 不正確，請重試。",
+  "LockCooldown": "失敗次數過多，請稍候再試。",
+  "SettingsAppLock": "應用程式鎖（PIN）",
+  "SettingsAppLockDesc": "閒置逾時或手動鎖定時需輸入 PIN。僅以加鹽雜湊儲存，絕不存明文。",
+  "SettingsLockNow": "立即鎖定",
+  "SettingsHideHistory": "在首頁隱藏觀看紀錄",
+  "SettingsAutostart": "登入時背景自動啟動",
+  "SettingsExportDiag": "匯出脫敏診斷報告",
+  "SettingsSafeUpgrade": "升級前 SQLite 一致性備份已啟用"
 }

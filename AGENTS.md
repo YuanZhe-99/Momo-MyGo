@@ -51,6 +51,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Distributed global catalog, incremental index sync, on-demand metadata cache, and search | `doc/en-us/global-catalog.md` |
 | Selective multi-node backup, restore drill, and op-log user-data sync | `doc/en-us/backup-and-sync.md` |
 | Permanent AV1 auto-optimizer, encoder probing, quality gate, and recovery area | `doc/en-us/optimizer.md` |
+| Security, App Lock, autostart, safe updates, and packaging | `doc/en-us/security-and-packaging.md` |
 | Native MyGo interface, tokens, and localization | `doc/en-us/interface.md` |
 
 New concept docs (architecture, identity and databases, the peer protocol, Fetch and its source

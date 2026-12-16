@@ -315,5 +315,17 @@
   "OptRecoveryEmpty": "No originals waiting in the recovery area.",
   "OptRestore": "Restore",
   "OptRecentJobs": "Recent optimization jobs",
-  "OptNoJobs": "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible."
+  "OptNoJobs": "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible.",
+  "LockTitle": "Momo MyGo is locked",
+  "LockSubtitle": "Enter your PIN to view your library. Background sync and scheduled backups stay safe.",
+  "LockUnlock": "Unlock",
+  "LockWrongPIN": "Incorrect PIN. Try again.",
+  "LockCooldown": "Too many failed attempts. Wait before retrying.",
+  "SettingsAppLock": "App lock (PIN)",
+  "SettingsAppLockDesc": "Require PIN after idle or when locked manually. Stored as salted hash only.",
+  "SettingsLockNow": "Lock now",
+  "SettingsHideHistory": "Hide watch history on Home",
+  "SettingsAutostart": "Start in background on login",
+  "SettingsExportDiag": "Export redacted diagnostics",
+  "SettingsSafeUpgrade": "Pre-update SQLite backup active"
 }

@@ -3432,3 +3432,147 @@ func OptNoJobs() string {
 func (msgs Messages) OptNoJobs() string {
 	return Catalog.Format(msgs.locale, "OptNoJobs", nil)
 }
+
+// LockTitle says "Momo MyGo is locked"
+// in the language the app shows.
+func LockTitle() string {
+	return i18n.Say(func(l string) string { return In(l).LockTitle() })
+}
+
+// LockTitle says "Momo MyGo is locked"
+// in the language of msgs.
+func (msgs Messages) LockTitle() string {
+	return Catalog.Format(msgs.locale, "LockTitle", nil)
+}
+
+// LockSubtitle says "Enter your PIN to view your library. Background sync and scheduled backups stay safe."
+// in the language the app shows.
+func LockSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).LockSubtitle() })
+}
+
+// LockSubtitle says "Enter your PIN to view your library. Background sync and scheduled backups stay safe."
+// in the language of msgs.
+func (msgs Messages) LockSubtitle() string {
+	return Catalog.Format(msgs.locale, "LockSubtitle", nil)
+}
+
+// LockUnlock says "Unlock"
+// in the language the app shows.
+func LockUnlock() string {
+	return i18n.Say(func(l string) string { return In(l).LockUnlock() })
+}
+
+// LockUnlock says "Unlock"
+// in the language of msgs.
+func (msgs Messages) LockUnlock() string {
+	return Catalog.Format(msgs.locale, "LockUnlock", nil)
+}
+
+// LockWrongPIN says "Incorrect PIN. Try again."
+// in the language the app shows.
+func LockWrongPIN() string {
+	return i18n.Say(func(l string) string { return In(l).LockWrongPIN() })
+}
+
+// LockWrongPIN says "Incorrect PIN. Try again."
+// in the language of msgs.
+func (msgs Messages) LockWrongPIN() string {
+	return Catalog.Format(msgs.locale, "LockWrongPIN", nil)
+}
+
+// LockCooldown says "Too many failed attempts. Wait before retrying."
+// in the language the app shows.
+func LockCooldown() string {
+	return i18n.Say(func(l string) string { return In(l).LockCooldown() })
+}
+
+// LockCooldown says "Too many failed attempts. Wait before retrying."
+// in the language of msgs.
+func (msgs Messages) LockCooldown() string {
+	return Catalog.Format(msgs.locale, "LockCooldown", nil)
+}
+
+// SettingsAppLock says "App lock (PIN)"
+// in the language the app shows.
+func SettingsAppLock() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAppLock() })
+}
+
+// SettingsAppLock says "App lock (PIN)"
+// in the language of msgs.
+func (msgs Messages) SettingsAppLock() string {
+	return Catalog.Format(msgs.locale, "SettingsAppLock", nil)
+}
+
+// SettingsAppLockDesc says "Require PIN after idle or when locked manually. Stored as salted hash only."
+// in the language the app shows.
+func SettingsAppLockDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAppLockDesc() })
+}
+
+// SettingsAppLockDesc says "Require PIN after idle or when locked manually. Stored as salted hash only."
+// in the language of msgs.
+func (msgs Messages) SettingsAppLockDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsAppLockDesc", nil)
+}
+
+// SettingsLockNow says "Lock now"
+// in the language the app shows.
+func SettingsLockNow() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLockNow() })
+}
+
+// SettingsLockNow says "Lock now"
+// in the language of msgs.
+func (msgs Messages) SettingsLockNow() string {
+	return Catalog.Format(msgs.locale, "SettingsLockNow", nil)
+}
+
+// SettingsHideHistory says "Hide watch history on Home"
+// in the language the app shows.
+func SettingsHideHistory() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHideHistory() })
+}
+
+// SettingsHideHistory says "Hide watch history on Home"
+// in the language of msgs.
+func (msgs Messages) SettingsHideHistory() string {
+	return Catalog.Format(msgs.locale, "SettingsHideHistory", nil)
+}
+
+// SettingsAutostart says "Start in background on login"
+// in the language the app shows.
+func SettingsAutostart() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAutostart() })
+}
+
+// SettingsAutostart says "Start in background on login"
+// in the language of msgs.
+func (msgs Messages) SettingsAutostart() string {
+	return Catalog.Format(msgs.locale, "SettingsAutostart", nil)
+}
+
+// SettingsExportDiag says "Export redacted diagnostics"
+// in the language the app shows.
+func SettingsExportDiag() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsExportDiag() })
+}
+
+// SettingsExportDiag says "Export redacted diagnostics"
+// in the language of msgs.
+func (msgs Messages) SettingsExportDiag() string {
+	return Catalog.Format(msgs.locale, "SettingsExportDiag", nil)
+}
+
+// SettingsSafeUpgrade says "Pre-update SQLite backup active"
+// in the language the app shows.
+func SettingsSafeUpgrade() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSafeUpgrade() })
+}
+
+// SettingsSafeUpgrade says "Pre-update SQLite backup active"
+// in the language of msgs.
+func (msgs Messages) SettingsSafeUpgrade() string {
+	return Catalog.Format(msgs.locale, "SettingsSafeUpgrade", nil)
+}

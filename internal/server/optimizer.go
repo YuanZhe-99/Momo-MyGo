@@ -80,3 +80,12 @@ func (s *Server) handleOptimizerRestore(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"restored": true})
 }
+
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	b, err := s.node.ExportDiagnosticsBundle(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}

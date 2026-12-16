@@ -44,44 +44,54 @@ func (a *App) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyK, a.act(func() {
 		a.page = pageLibrary
 	}))
-
-	a.region(func() any { return a.showSetup() }, func() {
-		if a.showSetup() {
-			a.setupView()
-			return
-		}
-		show(a, func() navShape {
-			return navShape{
-				layout: a.prefs.NavLayout,
-				rail:   a.prefs.SidebarRail,
-				accent: a.prefs.Accent,
-				lang:   a.prefs.Language,
-				pg:     a.page,
-			}
-		}, func(n navShape) {
-			if n.layout == navTabs {
-				ui.Column().Key("shell-top").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-					a.topBar()
-					ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(0, paneMargin, paneMargin, paneMargin)).Children(a.pane)
-				})
-				return
-			}
-			ui.Row().Key("shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-				if n.rail {
-					a.rail()
-				} else {
-					a.sidebar()
-				}
-				ui.Column().Key("main").Style(
-					s.Grow(1), s.MinWidth(0), s.MinHeight(0),
-					s.Padding(paneMargin, paneMargin, paneMargin, 0),
-					s.PaddingTop(func() float32 { return paneTop(titleRoom()) }),
-				).Children(a.pane)
-			})
-		})
+	// Global Ctrl+Shift+B / Cmd+Shift+B toggles privacy blur instantly.
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyB, func() {
+		a.togglePrivacy()
 	})
 
-	a.settingsSheet()
+	a.region(func() any { return a.locked }, func() {
+		if a.locked {
+			a.lockWall()
+			return
+		}
+		a.region(func() any { return a.showSetup() }, func() {
+			if a.showSetup() {
+				a.setupView()
+				return
+			}
+			show(a, func() navShape {
+				return navShape{
+					layout: a.prefs.NavLayout,
+					rail:   a.prefs.SidebarRail,
+					accent: a.prefs.Accent,
+					lang:   a.prefs.Language,
+					pg:     a.page,
+				}
+			}, func(n navShape) {
+				if n.layout == navTabs {
+					ui.Column().Key("shell-top").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+						a.topBar()
+						ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(0, paneMargin, paneMargin, paneMargin)).Children(a.pane)
+					})
+					return
+				}
+				ui.Row().Key("shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+					if n.rail {
+						a.rail()
+					} else {
+						a.sidebar()
+					}
+					ui.Column().Key("main").Style(
+						s.Grow(1), s.MinWidth(0), s.MinHeight(0),
+						s.Padding(paneMargin, paneMargin, paneMargin, 0),
+						s.PaddingTop(func() float32 { return paneTop(titleRoom()) }),
+					).Children(a.pane)
+				})
+			})
+		})
+
+		a.settingsSheet()
+	})
 }
 
 func (a *App) showSetup() bool {

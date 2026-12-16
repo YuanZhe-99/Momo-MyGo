@@ -143,7 +143,7 @@ func (a *App) pane() {
 			case pageImport:
 				a.importPage()
 			case pageBackup:
-				a.upcomingPage(icArchive, L.NavBackup())
+				a.backupPage()
 			case pageOptimizer:
 				a.upcomingPage(icZap, L.NavOptimizer())
 			case pageTasks:

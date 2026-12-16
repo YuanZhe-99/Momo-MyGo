@@ -115,6 +115,16 @@ CREATE TABLE userdata_oplog (
 );
 `,
 	},
+	{
+		version: 2,
+		sql: `
+CREATE TABLE userdata_peer_cursors (
+	node_id      TEXT PRIMARY KEY,
+	last_seq     INTEGER NOT NULL DEFAULT 0,
+	last_sync_at INTEGER NOT NULL DEFAULT 0
+);
+`,
+	},
 }
 
 // SetFavorite updates a work's favorite flag (preserving explicit unfavorite

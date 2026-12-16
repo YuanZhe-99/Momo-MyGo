@@ -1,0 +1,380 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+)
+
+// Backup modes matching PLAN.md §9 & design/Backup.html.
+const (
+	BackupIndexOnly    = "index_only"
+	BackupMetadataOnly = "metadata_only"
+	BackupFull         = "full"
+	BackupFavorites    = "favorites"
+	BackupRuleBased    = "rule"
+)
+
+// BackupRule configures selective multi-node backup for one local library.
+type BackupRule struct {
+	RuleID        string             `json:"ruleId"`
+	LibraryID     identity.LibraryID `json:"libraryId"`
+	TargetNodeID  identity.NodeID    `json:"targetNodeId"`
+	Mode          string             `json:"mode"`
+	FilterStudio  string             `json:"filterStudio"`
+	FilterTag     string             `json:"filterTag"`
+	QuotaBytes    int64              `json:"quotaBytes"`
+	RateLimitBps  int64              `json:"rateLimitBps"`
+	Enabled       bool               `json:"enabled"`
+	LastRunAt     time.Time          `json:"lastRunAt,omitempty"`
+	VerifiedFiles int                `json:"verifiedFiles"`
+	VerifiedBytes int64              `json:"verifiedBytes"`
+	UpdatedAt     time.Time          `json:"updatedAt"`
+}
+
+// BackupCopy records one verified backup file stored on a target node.
+// Notes: an unverified copy (Verified == false) never counts as a completed backup.
+type BackupCopy struct {
+	CopyID       string             `json:"copyId"`
+	RuleID       string             `json:"ruleId"`
+	MediaID      identity.MediaID   `json:"mediaId"`
+	EditionID    identity.EditionID `json:"editionId"`
+	SrcFileID    identity.FileID    `json:"srcFileId"`
+	TargetNodeID identity.NodeID    `json:"targetNodeId"`
+	RemoteFileID identity.FileID    `json:"remoteFileId"`
+	SizeBytes    int64              `json:"sizeBytes"`
+	ContentHash  string             `json:"contentHash"`
+	Verified     bool               `json:"verified"`
+	VerifiedAt   time.Time          `json:"verifiedAt,omitempty"`
+}
+
+// RestoreDrillRecord stores the outcome of a non-destructive recovery verification.
+type RestoreDrillRecord struct {
+	DrillID      string    `json:"drillId"`
+	CheckedFiles int       `json:"checkedFiles"`
+	PassedFiles  int       `json:"passedFiles"`
+	SnapshotOK   bool      `json:"snapshotOk"`
+	Status       string    `json:"status"` // "passed", "failed"
+	Summary      string    `json:"summary"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+// UserdataOp is one replicated operation from userdata_oplog.
+type UserdataOp struct {
+	Seq        int64           `json:"seq"`
+	EntityKind string          `json:"entityKind"` // "favorite", "edition_progress"
+	EntityID   string          `json:"entityId"`
+	OpJSON     string          `json:"opJson"`
+	DeviceID   identity.NodeID `json:"deviceId"`
+	LogicalRev int64           `json:"logicalRev"`
+	CreatedAt  int64           `json:"createdAt"`
+}
+
+// UpsertBackupRule creates or updates a selective library backup rule.
+func (s *Store) UpsertBackupRule(ctx context.Context, r BackupRule) (BackupRule, error) {
+	if r.RuleID == "" {
+		r.RuleID = string(identity.NewFileID())
+	}
+	if r.Mode == "" {
+		r.Mode = BackupFavorites
+	}
+	now := s.nowUnix()
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO backup_rules (rule_id, library_id, target_node_id, mode, filter_studio, filter_tag, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (rule_id) DO UPDATE SET
+			mode           = excluded.mode,
+			filter_studio  = excluded.filter_studio,
+			filter_tag     = excluded.filter_tag,
+			quota_bytes    = excluded.quota_bytes,
+			rate_limit_bps = excluded.rate_limit_bps,
+			enabled        = excluded.enabled,
+			updated_at     = excluded.updated_at`,
+		r.RuleID, string(r.LibraryID), string(r.TargetNodeID), r.Mode, r.FilterStudio, r.FilterTag,
+		r.QuotaBytes, r.RateLimitBps, boolInt(r.Enabled), 0, r.VerifiedFiles, r.VerifiedBytes, now,
+	)
+	if err != nil {
+		return BackupRule{}, err
+	}
+	r.UpdatedAt = time.Unix(now, 0).UTC()
+	return r, nil
+}
+
+// ListBackupRules returns all configured backup rules with live verified copy counts.
+func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT rule_id, library_id, target_node_id, mode, filter_studio, filter_tag, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at
+		FROM backup_rules ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BackupRule
+	for rows.Next() {
+		var r BackupRule
+		var en int
+		var lastRun, upd int64
+		if err := rows.Scan(&r.RuleID, &r.LibraryID, &r.TargetNodeID, &r.Mode, &r.FilterStudio, &r.FilterTag,
+			&r.QuotaBytes, &r.RateLimitBps, &en, &lastRun, &r.VerifiedFiles, &r.VerifiedBytes, &upd); err != nil {
+			return nil, err
+		}
+		r.Enabled = en != 0
+		if lastRun > 0 {
+			r.LastRunAt = time.Unix(lastRun, 0).UTC()
+		}
+		r.UpdatedAt = time.Unix(upd, 0).UTC()
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// RecordBackupCopy saves a hash-verified backup copy and refreshes rule totals.
+// Notes: unverified copies are never counted in verified_files / verified_bytes.
+func (s *Store) RecordBackupCopy(ctx context.Context, c BackupCopy) error {
+	if c.CopyID == "" {
+		c.CopyID = string(identity.NewFileID())
+	}
+	now := s.nowUnix()
+	verAt := int64(0)
+	if c.Verified {
+		verAt = now
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO backup_copies (copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, remote_file_id, size_bytes, content_hash, verified, verified_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (copy_id) DO UPDATE SET
+			remote_file_id = excluded.remote_file_id,
+			verified       = excluded.verified,
+			verified_at    = excluded.verified_at`,
+		c.CopyID, c.RuleID, string(c.MediaID), string(c.EditionID), string(c.SrcFileID),
+		string(c.TargetNodeID), string(c.RemoteFileID), c.SizeBytes, c.ContentHash, boolInt(c.Verified), verAt,
+	)
+	if err != nil {
+		return err
+	}
+	_, err = s.mediaDB.ExecContext(ctx, `
+		UPDATE backup_rules
+		SET last_run_at    = ?,
+		    verified_files = (SELECT COUNT(*) FROM backup_copies WHERE rule_id = ? AND verified = 1),
+		    verified_bytes = (SELECT COALESCE(SUM(size_bytes), 0) FROM backup_copies WHERE rule_id = ? AND verified = 1),
+		    updated_at     = ?
+		WHERE rule_id = ?`, now, c.RuleID, c.RuleID, now, c.RuleID)
+	return err
+}
+
+// ListVerifiedBackupCopies returns verified backup copies (filtered by ruleID if non-empty).
+func (s *Store) ListVerifiedBackupCopies(ctx context.Context, ruleID string) ([]BackupCopy, error) {
+	var rows *sql.Rows
+	var err error
+	if ruleID == "" {
+		rows, err = s.mediaDB.QueryContext(ctx, `
+			SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, remote_file_id, size_bytes, content_hash, verified, verified_at
+			FROM backup_copies WHERE verified = 1 ORDER BY verified_at DESC`)
+	} else {
+		rows, err = s.mediaDB.QueryContext(ctx, `
+			SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, remote_file_id, size_bytes, content_hash, verified, verified_at
+			FROM backup_copies WHERE rule_id = ? AND verified = 1 ORDER BY verified_at DESC`, ruleID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BackupCopy
+	for rows.Next() {
+		var c BackupCopy
+		var ver int
+		var verAt int64
+		if err := rows.Scan(&c.CopyID, &c.RuleID, &c.MediaID, &c.EditionID, &c.SrcFileID,
+			&c.TargetNodeID, &c.RemoteFileID, &c.SizeBytes, &c.ContentHash, &ver, &verAt); err != nil {
+			return nil, err
+		}
+		c.Verified = ver != 0
+		if verAt > 0 {
+			c.VerifiedAt = time.Unix(verAt, 0).UTC()
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// RecordRestoreDrill persists the result of a non-destructive restore drill.
+func (s *Store) RecordRestoreDrill(ctx context.Context, d RestoreDrillRecord) (RestoreDrillRecord, error) {
+	if d.DrillID == "" {
+		d.DrillID = string(identity.NewFileID())
+	}
+	now := s.nowUnix()
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO restore_drills (drill_id, checked_files, passed_files, snapshot_ok, status, summary, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		d.DrillID, d.CheckedFiles, d.PassedFiles, boolInt(d.SnapshotOK), d.Status, d.Summary, now,
+	)
+	if err != nil {
+		return RestoreDrillRecord{}, err
+	}
+	d.CreatedAt = time.Unix(now, 0).UTC()
+	return d, nil
+}
+
+// LatestRestoreDrill returns the most recent restore drill record, if any.
+func (s *Store) LatestRestoreDrill(ctx context.Context) (*RestoreDrillRecord, error) {
+	var d RestoreDrillRecord
+	var snap int
+	var created int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT drill_id, checked_files, passed_files, snapshot_ok, status, summary, created_at
+		FROM restore_drills ORDER BY created_at DESC LIMIT 1`).Scan(
+		&d.DrillID, &d.CheckedFiles, &d.PassedFiles, &snap, &d.Status, &d.Summary, &created,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.SnapshotOK = snap != 0
+	d.CreatedAt = time.Unix(created, 0).UTC()
+	return &d, nil
+}
+
+// UserdataOpsSince returns incremental userdata_oplog entries with seq > afterSeq.
+func (s *Store) UserdataOpsSince(ctx context.Context, afterSeq int64, limit int) ([]UserdataOp, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	rows, err := s.userdataDB.QueryContext(ctx, `
+		SELECT seq, entity_kind, entity_id, op_json, device_id, logical_rev, created_at
+		FROM userdata_oplog WHERE seq > ? ORDER BY seq ASC LIMIT ?`, afterSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UserdataOp
+	for rows.Next() {
+		var op UserdataOp
+		if err := rows.Scan(&op.Seq, &op.EntityKind, &op.EntityID, &op.OpJSON, &op.DeviceID, &op.LogicalRev, &op.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, op)
+	}
+	return out, rows.Err()
+}
+
+// UserdataPeerCursor returns the last synced userdata_oplog seq for peerNode.
+func (s *Store) UserdataPeerCursor(ctx context.Context, peerNode identity.NodeID) (int64, error) {
+	var seq int64
+	err := s.userdataDB.QueryRowContext(ctx, `SELECT last_seq FROM userdata_peer_cursors WHERE node_id = ?`, string(peerNode)).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
+// ApplyPeerUserdataOps deterministically merges remote userdata_oplog entries
+// using logical versions + device tie-breakers, preserving explicit unfavorite
+// tombstones and rewatch epochs (never blindly taking max(position_ms)).
+func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.NodeID, ops []UserdataOp) (int, error) {
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	applied := 0
+	var maxSeq int64
+	for _, op := range ops {
+		if op.Seq > maxSeq {
+			maxSeq = op.Seq
+		}
+		switch op.EntityKind {
+		case "favorite":
+			var p struct {
+				Favored bool   `json:"favored"`
+				Rating  int    `json:"rating"`
+				Note    string `json:"note"`
+			}
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil {
+				continue
+			}
+			var curRev int64
+			var curDev string
+			err := tx.QueryRowContext(ctx, `SELECT logical_rev, device_id FROM favorites WHERE media_id = ?`, op.EntityID).Scan(&curRev, &curDev)
+			if err == nil && (op.LogicalRev < curRev || (op.LogicalRev == curRev && string(op.DeviceID) <= curDev)) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO favorites (media_id, favored, rating, note, logical_rev, device_id, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (media_id) DO UPDATE SET
+					favored     = excluded.favored,
+					rating      = excluded.rating,
+					note        = excluded.note,
+					logical_rev = excluded.logical_rev,
+					device_id   = excluded.device_id,
+					updated_at  = excluded.updated_at`,
+				op.EntityID, boolInt(p.Favored), p.Rating, p.Note, op.LogicalRev, string(op.DeviceID), op.CreatedAt,
+			); err != nil {
+				return applied, err
+			}
+			applied++
+
+		case "edition_progress":
+			var p struct {
+				MediaID      string `json:"mediaId"`
+				PositionMs   int64  `json:"positionMs"`
+				DurationMs   int64  `json:"durationMs"`
+				Completed    bool   `json:"completed"`
+				RewatchEpoch int    `json:"rewatchEpoch"`
+			}
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil {
+				continue
+			}
+			var curEpoch int
+			var curRev int64
+			var curDev string
+			err := tx.QueryRowContext(ctx, `SELECT rewatch_epoch, logical_rev, device_id FROM edition_progress WHERE edition_id = ?`, op.EntityID).Scan(&curEpoch, &curRev, &curDev)
+			if err == nil {
+				if p.RewatchEpoch < curEpoch {
+					continue
+				}
+				if p.RewatchEpoch == curEpoch && (op.LogicalRev < curRev || (op.LogicalRev == curRev && string(op.DeviceID) <= curDev)) {
+					continue
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO edition_progress (edition_id, media_id, position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, device_id, last_played_at)
+				VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+				ON CONFLICT (edition_id) DO UPDATE SET
+					position_ms    = excluded.position_ms,
+					duration_ms    = excluded.duration_ms,
+					completed      = excluded.completed,
+					rewatch_epoch  = excluded.rewatch_epoch,
+					logical_rev    = excluded.logical_rev,
+					device_id      = excluded.device_id,
+					last_played_at = excluded.last_played_at`,
+				op.EntityID, p.MediaID, p.PositionMs, p.DurationMs, boolInt(p.Completed),
+				p.RewatchEpoch, op.LogicalRev, string(op.DeviceID), op.CreatedAt,
+			); err != nil {
+				return applied, err
+			}
+			applied++
+		}
+	}
+
+	if maxSeq > 0 {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO userdata_peer_cursors (node_id, last_seq, last_sync_at)
+			VALUES (?, ?, ?)
+			ON CONFLICT (node_id) DO UPDATE SET
+				last_seq     = MAX(userdata_peer_cursors.last_seq, excluded.last_seq),
+				last_sync_at = excluded.last_sync_at`,
+			string(peerNode), maxSeq, s.nowUnix(),
+		); err != nil {
+			return applied, err
+		}
+	}
+	return applied, tx.Commit()
+}

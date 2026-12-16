@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -191,6 +192,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
 	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
 	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
+	backup.RegisterPeerRoutes(n.peerSrv, st, n.ResolveLocalStreamFile)
 	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
 	if cfg.RemoteAccessEnabled {
 		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {

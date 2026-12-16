@@ -5,6 +5,7 @@
 | 包 | 职责 | 入口声明 |
 |---|---|---|
 | `cmd/momo` | 统一 PC 节点入口（桌面图形界面与 `--headless` 无窗口模式） | `main` |
+| `internal/backup` | 跨节点选择性备份、可续传 SHA-256 校验传输、恢复演练与双向 `userdata_oplog` 同步 | `RunRule`, `RunRestoreDrill`, `SyncUserdataFromPeer`, `MountRoutes` |
 | `internal/config` | 节点数据目录与 `node.json` 原子读写 | `DefaultDataDir`, `LoadOrCreate`, `Save` |
 | `internal/core` | 单节点核心、扫描/Fetch/审核/整理/任务编排与 `FileID` 串流路径边界校验 | `Open`, `Node.Status`, `Node.ScanAllLibraries`, `Node.RunFetchMissing`, `Node.PlanLibraryOrganize`, `Node.ResolveLocalStreamFile` |
 | `internal/fetch` | 兼容 Peach 的 8 类 Fetch 引擎、TTL 缓存、尊重字段锁定的合并器、冲突审核与可撤销溯源 | `NewEngine`, `DefaultProviders`, `Engine.FetchWork`, `Engine.UndoBatch` |

@@ -383,6 +383,51 @@ CREATE TABLE peer_library_permissions (
 );
 `,
 	},
+	{
+		version: 6,
+		sql: `
+CREATE TABLE backup_rules (
+	rule_id        TEXT PRIMARY KEY,
+	library_id     TEXT NOT NULL,
+	target_node_id TEXT NOT NULL,
+	mode           TEXT NOT NULL DEFAULT 'favorites',
+	filter_studio  TEXT NOT NULL DEFAULT '',
+	filter_tag     TEXT NOT NULL DEFAULT '',
+	quota_bytes    INTEGER NOT NULL DEFAULT 0,
+	rate_limit_bps INTEGER NOT NULL DEFAULT 0,
+	enabled        INTEGER NOT NULL DEFAULT 1,
+	last_run_at    INTEGER NOT NULL DEFAULT 0,
+	verified_files INTEGER NOT NULL DEFAULT 0,
+	verified_bytes INTEGER NOT NULL DEFAULT 0,
+	updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE backup_copies (
+	copy_id        TEXT PRIMARY KEY,
+	rule_id        TEXT NOT NULL REFERENCES backup_rules(rule_id) ON DELETE CASCADE,
+	media_id       TEXT NOT NULL,
+	edition_id     TEXT NOT NULL,
+	src_file_id    TEXT NOT NULL,
+	target_node_id TEXT NOT NULL,
+	remote_file_id TEXT NOT NULL,
+	size_bytes     INTEGER NOT NULL DEFAULT 0,
+	content_hash   TEXT NOT NULL DEFAULT '',
+	verified       INTEGER NOT NULL DEFAULT 0,
+	verified_at    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_backup_copies_rule ON backup_copies (rule_id, verified);
+
+CREATE TABLE restore_drills (
+	drill_id      TEXT PRIMARY KEY,
+	checked_files INTEGER NOT NULL DEFAULT 0,
+	passed_files  INTEGER NOT NULL DEFAULT 0,
+	snapshot_ok   INTEGER NOT NULL DEFAULT 0,
+	status        TEXT NOT NULL,
+	summary       TEXT NOT NULL,
+	created_at    INTEGER NOT NULL
+);
+`,
+	},
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.

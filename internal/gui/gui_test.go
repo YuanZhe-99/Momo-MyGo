@@ -504,3 +504,39 @@ func TestWorkflow05NodesPairingAndPermissions(t *testing.T) {
 	}
 	shoot(t, tt, "w05-pair-en-light")
 }
+
+func TestWorkflow08BackupPageAndRestoreDrill(t *testing.T) {
+	ctx := context.Background()
+	a, nodeA := newTestApp(t, true)
+	libs, _ := nodeA.ListLibraries(ctx)
+	if len(libs) == 0 {
+		t.Fatal("expected seeded library")
+	}
+	if _, err := nodeA.UpsertBackupRule(ctx, storage.BackupRule{
+		LibraryID:     libs[0].LibraryID,
+		TargetNodeID:  "node_backup_peer",
+		Mode:          storage.BackupFavorites,
+		Enabled:       true,
+		VerifiedFiles: 12,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodeA.RunRestoreDrill(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	a.Refresh()
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+	a.page = pageBackup
+	a.changed()
+	tt.Frame()
+
+	if !tt.HasText(L.In("en").BackupBannerTitle()) || !tt.HasText("favorites") {
+		t.Fatal("Backup page missing non-mirror banner or configured favorites rule")
+	}
+	shoot(t, tt, "w08-backup-en-light")
+}

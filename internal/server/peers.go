@@ -150,3 +150,55 @@ func (s *Server) handlePlaybackSession(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, sess)
 }
+
+func (s *Server) handleListBackupRules(w http.ResponseWriter, r *http.Request) {
+	rules, err := s.node.ListBackupRules(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	drill, _ := s.node.LatestRestoreDrill(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "latestDrill": drill})
+}
+
+func (s *Server) handleUpsertBackupRule(w http.ResponseWriter, r *http.Request) {
+	var rule storage.BackupRule
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&rule); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid backup rule payload")
+		return
+	}
+	saved, err := s.node.UpsertBackupRule(r.Context(), rule)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleRunBackupRule(w http.ResponseWriter, r *http.Request) {
+	rid := r.PathValue("ruleID")
+	cnt, err := s.node.RunBackupRule(r.Context(), rid)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"verifiedCopies": cnt})
+}
+
+func (s *Server) handleRestoreDrill(w http.ResponseWriter, r *http.Request) {
+	rec, err := s.node.RunRestoreDrill(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleUserdataSync(w http.ResponseWriter, r *http.Request) {
+	applied, err := s.node.SyncUserdataAllPeers(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"appliedOps": applied})
+}

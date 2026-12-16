@@ -2940,3 +2940,219 @@ func PairDiscoveredTitle() string {
 func (msgs Messages) PairDiscoveredTitle() string {
 	return Catalog.Format(msgs.locale, "PairDiscoveredTitle", nil)
 }
+
+// BackupTitle says "Backup & sync"
+// in the language the app shows.
+func BackupTitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupTitle() })
+}
+
+// BackupTitle says "Backup & sync"
+// in the language of msgs.
+func (msgs Messages) BackupTitle() string {
+	return Catalog.Format(msgs.locale, "BackupTitle", nil)
+}
+
+// BackupSubtitle says "Selective multi-node backup · restore verification · user state sync"
+// in the language the app shows.
+func BackupSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupSubtitle() })
+}
+
+// BackupSubtitle says "Selective multi-node backup · restore verification · user state sync"
+// in the language of msgs.
+func (msgs Messages) BackupSubtitle() string {
+	return Catalog.Format(msgs.locale, "BackupSubtitle", nil)
+}
+
+// BackupBannerTitle says "Backup is not mirroring"
+// in the language the app shows.
+func BackupBannerTitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupBannerTitle() })
+}
+
+// BackupBannerTitle says "Backup is not mirroring"
+// in the language of msgs.
+func (msgs Messages) BackupBannerTitle() string {
+	return Catalog.Format(msgs.locale, "BackupBannerTitle", nil)
+}
+
+// BackupBannerDesc says "Deleting a file at the source never deletes its backup copy. Every transferred file is SHA-256 verified before it cou…"
+// in the language the app shows.
+func BackupBannerDesc() string {
+	return i18n.Say(func(l string) string { return In(l).BackupBannerDesc() })
+}
+
+// BackupBannerDesc says "Deleting a file at the source never deletes its backup copy. Every transferred file is SHA-256 verified before it cou…"
+// in the language of msgs.
+func (msgs Messages) BackupBannerDesc() string {
+	return Catalog.Format(msgs.locale, "BackupBannerDesc", nil)
+}
+
+// BackupStatIndex says "Lightweight index"
+// in the language the app shows.
+func BackupStatIndex() string {
+	return i18n.Say(func(l string) string { return In(l).BackupStatIndex() })
+}
+
+// BackupStatIndex says "Lightweight index"
+// in the language of msgs.
+func (msgs Messages) BackupStatIndex() string {
+	return Catalog.Format(msgs.locale, "BackupStatIndex", nil)
+}
+
+// BackupStatUserdata says "User data sync"
+// in the language the app shows.
+func BackupStatUserdata() string {
+	return i18n.Say(func(l string) string { return In(l).BackupStatUserdata() })
+}
+
+// BackupStatUserdata says "User data sync"
+// in the language of msgs.
+func (msgs Messages) BackupStatUserdata() string {
+	return Catalog.Format(msgs.locale, "BackupStatUserdata", nil)
+}
+
+// BackupStatCopies says "Verified copies"
+// in the language the app shows.
+func BackupStatCopies() string {
+	return i18n.Say(func(l string) string { return In(l).BackupStatCopies() })
+}
+
+// BackupStatCopies says "Verified copies"
+// in the language of msgs.
+func (msgs Messages) BackupStatCopies() string {
+	return Catalog.Format(msgs.locale, "BackupStatCopies", nil)
+}
+
+// BackupStatDrill says "Last restore drill"
+// in the language the app shows.
+func BackupStatDrill() string {
+	return i18n.Say(func(l string) string { return In(l).BackupStatDrill() })
+}
+
+// BackupStatDrill says "Last restore drill"
+// in the language of msgs.
+func (msgs Messages) BackupStatDrill() string {
+	return Catalog.Format(msgs.locale, "BackupStatDrill", nil)
+}
+
+// BackupRulesTitle says "Per-library backup rules"
+// in the language the app shows.
+func BackupRulesTitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupRulesTitle() })
+}
+
+// BackupRulesTitle says "Per-library backup rules"
+// in the language of msgs.
+func (msgs Messages) BackupRulesTitle() string {
+	return Catalog.Format(msgs.locale, "BackupRulesTitle", nil)
+}
+
+// BackupAddRule says "Add backup rule"
+// in the language the app shows.
+func BackupAddRule() string {
+	return i18n.Say(func(l string) string { return In(l).BackupAddRule() })
+}
+
+// BackupAddRule says "Add backup rule"
+// in the language of msgs.
+func (msgs Messages) BackupAddRule() string {
+	return Catalog.Format(msgs.locale, "BackupAddRule", nil)
+}
+
+// BackupRunNow says "Run now"
+// in the language the app shows.
+func BackupRunNow() string {
+	return i18n.Say(func(l string) string { return In(l).BackupRunNow() })
+}
+
+// BackupRunNow says "Run now"
+// in the language of msgs.
+func (msgs Messages) BackupRunNow() string {
+	return Catalog.Format(msgs.locale, "BackupRunNow", nil)
+}
+
+// BackupRunDrill says "Run restore drill"
+// in the language the app shows.
+func BackupRunDrill() string {
+	return i18n.Say(func(l string) string { return In(l).BackupRunDrill() })
+}
+
+// BackupRunDrill says "Run restore drill"
+// in the language of msgs.
+func (msgs Messages) BackupRunDrill() string {
+	return Catalog.Format(msgs.locale, "BackupRunDrill", nil)
+}
+
+// BackupSyncUserdata says "Sync user data"
+// in the language the app shows.
+func BackupSyncUserdata() string {
+	return i18n.Say(func(l string) string { return In(l).BackupSyncUserdata() })
+}
+
+// BackupSyncUserdata says "Sync user data"
+// in the language of msgs.
+func (msgs Messages) BackupSyncUserdata() string {
+	return Catalog.Format(msgs.locale, "BackupSyncUserdata", nil)
+}
+
+// BackupNoRules says "No backup rules configured yet. Pair a PC and add a selective rule to back up favorites, metadata, or full libraries."
+// in the language the app shows.
+func BackupNoRules() string {
+	return i18n.Say(func(l string) string { return In(l).BackupNoRules() })
+}
+
+// BackupNoRules says "No backup rules configured yet. Pair a PC and add a selective rule to back up favorites, metadata, or full libraries."
+// in the language of msgs.
+func (msgs Messages) BackupNoRules() string {
+	return Catalog.Format(msgs.locale, "BackupNoRules", nil)
+}
+
+// BackupDrillPassed says "Passed"
+// in the language the app shows.
+func BackupDrillPassed() string {
+	return i18n.Say(func(l string) string { return In(l).BackupDrillPassed() })
+}
+
+// BackupDrillPassed says "Passed"
+// in the language of msgs.
+func (msgs Messages) BackupDrillPassed() string {
+	return Catalog.Format(msgs.locale, "BackupDrillPassed", nil)
+}
+
+// BackupDrillPending says "Not run yet"
+// in the language the app shows.
+func BackupDrillPending() string {
+	return i18n.Say(func(l string) string { return In(l).BackupDrillPending() })
+}
+
+// BackupDrillPending says "Not run yet"
+// in the language of msgs.
+func (msgs Messages) BackupDrillPending() string {
+	return Catalog.Format(msgs.locale, "BackupDrillPending", nil)
+}
+
+// BackupPolicyTitle says "User data sync policy"
+// in the language the app shows.
+func BackupPolicyTitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupPolicyTitle() })
+}
+
+// BackupPolicyTitle says "User data sync policy"
+// in the language of msgs.
+func (msgs Messages) BackupPolicyTitle() string {
+	return Catalog.Format(msgs.locale, "BackupPolicyTitle", nil)
+}
+
+// BackupPolicyDesc says "Favorites (including explicit removals), ratings, lists, and per-edition progress sync via logical op-log — never a…"
+// in the language the app shows.
+func BackupPolicyDesc() string {
+	return i18n.Say(func(l string) string { return In(l).BackupPolicyDesc() })
+}
+
+// BackupPolicyDesc says "Favorites (including explicit removals), ratings, lists, and per-edition progress sync via logical op-log — never a…"
+// in the language of msgs.
+func (msgs Messages) BackupPolicyDesc() string {
+	return Catalog.Format(msgs.locale, "BackupPolicyDesc", nil)
+}

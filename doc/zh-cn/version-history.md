@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.8 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 08（备份及用户数据同步）：新增 `media.db` 迁移 v6（`backup_rules`、`backup_copies`、`restore_drills`）与 `userdata.db` 迁移 v2（`userdata_peer_cursors`）、`internal/backup`（按库选择性备份模式、受 `can_backup = 1` 保护的双向 TLS 1.3 可续传 `HEAD`/`PUT` 暂存与强制 SHA-256 `POST /commit` 校验、非镜像删除保护、`VACUUM INTO` 一致性快照与远端实时 SHA-256 恢复演练，以及支持取消收藏墓碑与重看纪元保护的双向 `userdata_oplog` 确定性同步）、`/api/v1/backup/*` 与 `/api/v1/userdata/sync`、260 条四语言 ARB 目录及原生 MyGo 1.0「备份与同步」界面（`internal/gui/backup.go`）。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.7 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 07（播放及多来源路由）：新增受按库 `can_play = 1` 与根目录边界保护的双向 TLS 1.3 `GET /peer/v1/files/{fileID}/stream`（`internal/peer/stream.go`）、`internal/resolver`（按 `best`/`fastest`/`quality` 策略的本地与远程多来源排序及基于 `identity.SameTimeline` 的时间轴安全故障切换 `ResolveFailover`）、`internal/streaming`（临时 128 位回环串流票据，支持远程双向 TLS HTTP `206` Range 直播放代理及不触碰原文件的临时 FFmpeg 换封装/实时转码）、`/api/v1/works/{mediaID}/sources`、`/api/v1/playback/sessions`、`/stream/{ticketID}` 与原生播放器多来源切换。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

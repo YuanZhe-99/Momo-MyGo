@@ -153,6 +153,10 @@ type App struct {
 	pairJoinCode *ui.Signal[string]
 	pairErr      string
 
+	backupRules  []storage.BackupRule
+	latestDrill  *storage.RestoreDrillRecord
+	backupNotice string
+
 	status      core.NodeStatus
 	libraries   []storage.Library
 	catalogPage core.CatalogSummaryPage
@@ -395,6 +399,8 @@ func (a *App) Refresh() {
 		tasks, _ := a.node.ListTasks(ctx, 50)
 		impBatches, _ := a.node.ListImportBatches(ctx, 20)
 		peerOv, _ := a.node.ListPeers(ctx)
+		bRules, _ := a.node.ListBackupRules(ctx)
+		bDrill, _ := a.node.LatestRestoreDrill(ctx)
 
 		var detail *core.WorkDetail
 		if selWork != "" {
@@ -417,6 +423,8 @@ func (a *App) Refresh() {
 			a.tasks = tasks
 			a.importBatches = impBatches
 			a.peerOverview = peerOv
+			a.backupRules = bRules
+			a.latestDrill = bDrill
 			if a.selectedPeer == "" && len(peerOv.Paired) > 0 {
 				a.selectedPeer = peerOv.Paired[0].NodeID
 			}

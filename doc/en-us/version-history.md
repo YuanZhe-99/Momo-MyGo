@@ -1,5 +1,18 @@
 # Version history
 
+## 0.0.8 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 08 (backup and user data sync). Added `media.db` migration v6
+(`backup_rules`, `backup_copies`, `restore_drills`) and `userdata.db` migration v2
+(`userdata_peer_cursors`), `internal/backup` (selective per-library backup modes, resumable mTLS 1.3
+`HEAD`/`PUT` staging + mandatory SHA-256 `POST /commit` verification gated by `can_backup = 1`,
+non-mirror delete protection, `VACUUM INTO` snapshot + live remote SHA-256 Restore Drill, and
+deterministic bilateral `userdata_oplog` sync with unfavorite tombstones and rewatch-epoch safety),
+`/api/v1/backup/*` and `/api/v1/userdata/sync`, 260-message four-locale ARB catalogs, and native
+MyGo 1.0 `Backup & sync` view (`internal/gui/backup.go`). Verified on Windows 11 ARM64 and WSL2
+Debian ARM64 plus 6-target `CGO_ENABLED=0` cross-builds. Go 1.27.5 and MyGo v1.0.0-beta.13 checked,
+unchanged.
+
 ## 0.0.7 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 07 (playback and multi-source routing). Added mTLS 1.3

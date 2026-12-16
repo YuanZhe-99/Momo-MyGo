@@ -2652,3 +2652,291 @@ func ImportRecentBatches() string {
 func (msgs Messages) ImportRecentBatches() string {
 	return Catalog.Format(msgs.locale, "ImportRecentBatches", nil)
 }
+
+// NodesSubtitle says "Every PC is a complete node · lightweight index shared on trust"
+// in the language the app shows.
+func NodesSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSubtitle() })
+}
+
+// NodesSubtitle says "Every PC is a complete node · lightweight index shared on trust"
+// in the language of msgs.
+func (msgs Messages) NodesSubtitle() string {
+	return Catalog.Format(msgs.locale, "NodesSubtitle", nil)
+}
+
+// NodesAllowPeers says "Allow paired peers"
+// in the language the app shows.
+func NodesAllowPeers() string {
+	return i18n.Say(func(l string) string { return In(l).NodesAllowPeers() })
+}
+
+// NodesAllowPeers says "Allow paired peers"
+// in the language of msgs.
+func (msgs Messages) NodesAllowPeers() string {
+	return Catalog.Format(msgs.locale, "NodesAllowPeers", nil)
+}
+
+// NodesPairDevice says "Pair a device"
+// in the language the app shows.
+func NodesPairDevice() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPairDevice() })
+}
+
+// NodesPairDevice says "Pair a device"
+// in the language of msgs.
+func (msgs Messages) NodesPairDevice() string {
+	return Catalog.Format(msgs.locale, "NodesPairDevice", nil)
+}
+
+// NodesSyncNow says "Sync index now"
+// in the language the app shows.
+func NodesSyncNow() string {
+	return i18n.Say(func(l string) string { return In(l).NodesSyncNow() })
+}
+
+// NodesSyncNow says "Sync index now"
+// in the language of msgs.
+func (msgs Messages) NodesSyncNow() string {
+	return Catalog.Format(msgs.locale, "NodesSyncNow", nil)
+}
+
+// NodesPairedDevices says "Paired devices"
+// in the language the app shows.
+func NodesPairedDevices() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPairedDevices() })
+}
+
+// NodesPairedDevices says "Paired devices"
+// in the language of msgs.
+func (msgs Messages) NodesPairedDevices() string {
+	return Catalog.Format(msgs.locale, "NodesPairedDevices", nil)
+}
+
+// NodesNoPeers says "No paired devices yet. Enable remote access and pair another PC to form a global library."
+// in the language the app shows.
+func NodesNoPeers() string {
+	return i18n.Say(func(l string) string { return In(l).NodesNoPeers() })
+}
+
+// NodesNoPeers says "No paired devices yet. Enable remote access and pair another PC to form a global library."
+// in the language of msgs.
+func (msgs Messages) NodesNoPeers() string {
+	return Catalog.Format(msgs.locale, "NodesNoPeers", nil)
+}
+
+// NodesTestConn says "Test connection"
+// in the language the app shows.
+func NodesTestConn() string {
+	return i18n.Say(func(l string) string { return In(l).NodesTestConn() })
+}
+
+// NodesTestConn says "Test connection"
+// in the language of msgs.
+func (msgs Messages) NodesTestConn() string {
+	return Catalog.Format(msgs.locale, "NodesTestConn", nil)
+}
+
+// NodesRevoke says "Revoke"
+// in the language the app shows.
+func NodesRevoke() string {
+	return i18n.Say(func(l string) string { return In(l).NodesRevoke() })
+}
+
+// NodesRevoke says "Revoke"
+// in the language of msgs.
+func (msgs Messages) NodesRevoke() string {
+	return Catalog.Format(msgs.locale, "NodesRevoke", nil)
+}
+
+// NodesPermissionsTitle says "Library permissions"
+// in the language the app shows.
+func NodesPermissionsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermissionsTitle() })
+}
+
+// NodesPermissionsTitle says "Library permissions"
+// in the language of msgs.
+func (msgs Messages) NodesPermissionsTitle() string {
+	return Catalog.Format(msgs.locale, "NodesPermissionsTitle", nil)
+}
+
+// NodesPermBrowse says "Browse"
+// in the language the app shows.
+func NodesPermBrowse() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermBrowse() })
+}
+
+// NodesPermBrowse says "Browse"
+// in the language of msgs.
+func (msgs Messages) NodesPermBrowse() string {
+	return Catalog.Format(msgs.locale, "NodesPermBrowse", nil)
+}
+
+// NodesPermPlay says "Play"
+// in the language the app shows.
+func NodesPermPlay() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermPlay() })
+}
+
+// NodesPermPlay says "Play"
+// in the language of msgs.
+func (msgs Messages) NodesPermPlay() string {
+	return Catalog.Format(msgs.locale, "NodesPermPlay", nil)
+}
+
+// NodesPermEdit says "Edit"
+// in the language the app shows.
+func NodesPermEdit() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermEdit() })
+}
+
+// NodesPermEdit says "Edit"
+// in the language of msgs.
+func (msgs Messages) NodesPermEdit() string {
+	return Catalog.Format(msgs.locale, "NodesPermEdit", nil)
+}
+
+// NodesPermBackup says "Backup"
+// in the language the app shows.
+func NodesPermBackup() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermBackup() })
+}
+
+// NodesPermBackup says "Backup"
+// in the language of msgs.
+func (msgs Messages) NodesPermBackup() string {
+	return Catalog.Format(msgs.locale, "NodesPermBackup", nil)
+}
+
+// NodesPermAV1 says "AV1"
+// in the language the app shows.
+func NodesPermAV1() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermAV1() })
+}
+
+// NodesPermAV1 says "AV1"
+// in the language of msgs.
+func (msgs Messages) NodesPermAV1() string {
+	return Catalog.Format(msgs.locale, "NodesPermAV1", nil)
+}
+
+// NodesPermFiles says "Files"
+// in the language the app shows.
+func NodesPermFiles() string {
+	return i18n.Say(func(l string) string { return In(l).NodesPermFiles() })
+}
+
+// NodesPermFiles says "Files"
+// in the language of msgs.
+func (msgs Messages) NodesPermFiles() string {
+	return Catalog.Format(msgs.locale, "NodesPermFiles", nil)
+}
+
+// NodesFileIDHint says "Remote access uses FileIDs only — never raw disk paths."
+// in the language the app shows.
+func NodesFileIDHint() string {
+	return i18n.Say(func(l string) string { return In(l).NodesFileIDHint() })
+}
+
+// NodesFileIDHint says "Remote access uses FileIDs only — never raw disk paths."
+// in the language of msgs.
+func (msgs Messages) NodesFileIDHint() string {
+	return Catalog.Format(msgs.locale, "NodesFileIDHint", nil)
+}
+
+// PairDialogTitle says "Pair another PC or phone"
+// in the language the app shows.
+func PairDialogTitle() string {
+	return i18n.Say(func(l string) string { return In(l).PairDialogTitle() })
+}
+
+// PairDialogTitle says "Pair another PC or phone"
+// in the language of msgs.
+func (msgs Messages) PairDialogTitle() string {
+	return Catalog.Format(msgs.locale, "PairDialogTitle", nil)
+}
+
+// PairDialogSubtitle says "Devices trust each other only after pairing. Nothing is shared until you choose library permissions."
+// in the language the app shows.
+func PairDialogSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).PairDialogSubtitle() })
+}
+
+// PairDialogSubtitle says "Devices trust each other only after pairing. Nothing is shared until you choose library permissions."
+// in the language of msgs.
+func (msgs Messages) PairDialogSubtitle() string {
+	return Catalog.Format(msgs.locale, "PairDialogSubtitle", nil)
+}
+
+// PairNewCode says "New code"
+// in the language the app shows.
+func PairNewCode() string {
+	return i18n.Say(func(l string) string { return In(l).PairNewCode() })
+}
+
+// PairNewCode says "New code"
+// in the language of msgs.
+func (msgs Messages) PairNewCode() string {
+	return Catalog.Format(msgs.locale, "PairNewCode", nil)
+}
+
+// PairCodeHint says "Single-use 6-digit code · expires in 5 minutes"
+// in the language the app shows.
+func PairCodeHint() string {
+	return i18n.Say(func(l string) string { return In(l).PairCodeHint() })
+}
+
+// PairCodeHint says "Single-use 6-digit code · expires in 5 minutes"
+// in the language of msgs.
+func (msgs Messages) PairCodeHint() string {
+	return Catalog.Format(msgs.locale, "PairCodeHint", nil)
+}
+
+// PairJoinAddr says "Peer address (host:port) or momo://pair URI"
+// in the language the app shows.
+func PairJoinAddr() string {
+	return i18n.Say(func(l string) string { return In(l).PairJoinAddr() })
+}
+
+// PairJoinAddr says "Peer address (host:port) or momo://pair URI"
+// in the language of msgs.
+func (msgs Messages) PairJoinAddr() string {
+	return Catalog.Format(msgs.locale, "PairJoinAddr", nil)
+}
+
+// PairJoinCode says "6-digit pairing code"
+// in the language the app shows.
+func PairJoinCode() string {
+	return i18n.Say(func(l string) string { return In(l).PairJoinCode() })
+}
+
+// PairJoinCode says "6-digit pairing code"
+// in the language of msgs.
+func (msgs Messages) PairJoinCode() string {
+	return Catalog.Format(msgs.locale, "PairJoinCode", nil)
+}
+
+// PairJoinBtn says "Pair now"
+// in the language the app shows.
+func PairJoinBtn() string {
+	return i18n.Say(func(l string) string { return In(l).PairJoinBtn() })
+}
+
+// PairJoinBtn says "Pair now"
+// in the language of msgs.
+func (msgs Messages) PairJoinBtn() string {
+	return Catalog.Format(msgs.locale, "PairJoinBtn", nil)
+}
+
+// PairDiscoveredTitle says "Discovered on local network"
+// in the language the app shows.
+func PairDiscoveredTitle() string {
+	return i18n.Say(func(l string) string { return In(l).PairDiscoveredTitle() })
+}
+
+// PairDiscoveredTitle says "Discovered on local network"
+// in the language of msgs.
+func (msgs Messages) PairDiscoveredTitle() string {
+	return Catalog.Format(msgs.locale, "PairDiscoveredTitle", nil)
+}

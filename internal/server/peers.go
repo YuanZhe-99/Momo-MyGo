@@ -1,0 +1,112 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+)
+
+func (s *Server) handlePeerAccess(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled    bool   `json:"enabled"`
+		ListenAddr string `json:"listenAddr"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid peer access payload")
+		return
+	}
+	if err := s.node.SetRemoteAccess(r.Context(), body.Enabled, body.ListenAddr); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":        body.Enabled,
+		"peerListenAddr": s.node.PeerListenAddr(),
+	})
+}
+
+func (s *Server) handleListPeers(w http.ResponseWriter, r *http.Request) {
+	ov, err := s.node.ListPeers(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ov)
+}
+
+func (s *Server) handlePeerInvite(w http.ResponseWriter, r *http.Request) {
+	inv, err := s.node.CreatePairingInvite(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, inv)
+}
+
+func (s *Server) handlePeerPair(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Address    string `json:"address"`
+		Code       string `json:"code"`
+		CertSHA256 string `json:"certSha256"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid pair payload")
+		return
+	}
+	rec, err := s.node.PairWithPeer(r.Context(), body.Address, body.Code, body.CertSHA256)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handlePeerPermissions(w http.ResponseWriter, r *http.Request) {
+	nid := identity.NodeID(r.PathValue("nodeID"))
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(nid)) || !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid nodeId or libraryId")
+		return
+	}
+	var perm storage.PeerLibraryPermission
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&perm); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid permissions payload")
+		return
+	}
+	perm.NodeID = nid
+	perm.LibraryID = lid
+	if err := s.node.SetPeerLibraryPermission(r.Context(), perm); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, perm)
+}
+
+func (s *Server) handlePeerProbe(w http.ResponseWriter, r *http.Request) {
+	nid := identity.NodeID(r.PathValue("nodeID"))
+	if !identity.ValidID(string(nid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid nodeId")
+		return
+	}
+	rtt, err := s.node.ProbePeer(r.Context(), nid)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"online": true, "rttMs": rtt})
+}
+
+func (s *Server) handlePeerRevoke(w http.ResponseWriter, r *http.Request) {
+	nid := identity.NodeID(r.PathValue("nodeID"))
+	if !identity.ValidID(string(nid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid nodeId")
+		return
+	}
+	if err := s.node.RevokePeer(r.Context(), nid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revoked": true})
+}

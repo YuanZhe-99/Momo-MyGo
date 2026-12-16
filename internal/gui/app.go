@@ -21,6 +21,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
@@ -143,6 +144,14 @@ type App struct {
 	importErr       string
 	importBatches   []storage.ImportBatch
 
+	peerOverview core.PeerOverview
+	selectedPeer identity.NodeID
+	pairOpen     bool
+	pairInvite   *peer.PairingInvite
+	pairJoinAddr *ui.Signal[string]
+	pairJoinCode *ui.Signal[string]
+	pairErr      string
+
 	status      core.NodeStatus
 	libraries   []storage.Library
 	catalogPage core.CatalogSummaryPage
@@ -213,6 +222,8 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		importMeta:      ui.NewSignal(true),
 		importFavs:      ui.NewSignal(true),
 		importProg:      ui.NewSignal(true),
+		pairJoinAddr:    ui.NewSignal(""),
+		pairJoinCode:    ui.NewSignal(""),
 		playerRates:     []float64{0.75, 1.0, 1.25, 1.5, 2.0},
 		playerRateIdx:   1,
 		setupName:       ui.NewSignal(L.SetupLibNameDefault()),
@@ -375,6 +386,7 @@ func (a *App) Refresh() {
 		batches, _ := a.node.ListOrganizeBatches(ctx, "", 20)
 		tasks, _ := a.node.ListTasks(ctx, 50)
 		impBatches, _ := a.node.ListImportBatches(ctx, 20)
+		peerOv, _ := a.node.ListPeers(ctx)
 
 		var detail *core.WorkDetail
 		if selWork != "" {
@@ -396,6 +408,10 @@ func (a *App) Refresh() {
 			a.organizeBatches = batches
 			a.tasks = tasks
 			a.importBatches = impBatches
+			a.peerOverview = peerOv
+			if a.selectedPeer == "" && len(peerOv.Paired) > 0 {
+				a.selectedPeer = peerOv.Paired[0].NodeID
+			}
 			if a.selectedReview == "" && len(revs) > 0 {
 				a.selectedReview = revs[0].ReviewID
 			}

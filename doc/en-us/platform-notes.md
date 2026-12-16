@@ -4,15 +4,24 @@ What is implemented and verified on each platform, with the machine and the evid
 
 | Platform | Architecture | Implemented | Verified |
 |---|---|---|---|
-| Windows 11 | x64 | Workflows 01–04 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
-| Windows 11 | ARM64 | Workflows 01–04 | Native `go test`, `CGO_ENABLED=0 go test`, `mygo vet`, `mygo i18n check`, GUI screenshot review, Peach/Jellyfin/FFmpeg probes |
-| macOS | x64 | Workflows 01–04 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
-| macOS | ARM64 | Workflows 01–04 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
-| Linux | x64 | Workflows 01–04 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
-| Linux | ARM64 | Workflows 01–04 | WSL2 Debian ARM64 live `momo --headless`, scanner, organize, fetch, watcher, migrate, and server tests verified (virtualized WSL2, not bare-metal LAN) |
+| Windows 11 | x64 | Workflows 01–05 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
+| Windows 11 | ARM64 | Workflows 01–05 | Native `go test`, `CGO_ENABLED=0 go test`, `mygo vet`, `mygo i18n check`, GUI screenshot review, live two-node mTLS with WSL2 ARM64, Peach/Jellyfin/FFmpeg probes |
+| macOS | x64 | Workflows 01–05 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
+| macOS | ARM64 | Workflows 01–05 | `CGO_ENABLED=0` cross-build verified; native macOS execution pending Mac hardware |
+| Linux | x64 | Workflows 01–05 | `CGO_ENABLED=0` cross-build verified; native x64 execution pending hardware |
+| Linux | ARM64 | Workflows 01–05 | WSL2 Debian ARM64 live two-node mTLS pairing/ping/revocation with Windows 11 ARM64 host + headless/unit tests (virtualized WSL2, not bare-metal two-PC LAN) |
 | Android | ARM64 | Pending v0.2.0 | — |
 
 ## Records
+
+2026-12-16 Workflow 05 (PC peer networking) verified on Windows 11 ARM64 (`gofmt`, `go vet`,
+`go test ./...`, `CGO_ENABLED=0 go test -count=1 ./...`, `go tool mygo vet .`,
+`go tool mygo i18n check -generated`, `go run ./tools/checkdocs`, and PNG render review of Nodes,
+Pair Device, and per-library permissions) plus **real two-node OS process mTLS 1.3 verification**
+between a native Windows 11 ARM64 node and a native WSL2 Debian ARM64 node (single-use 6-digit
+pairing, certificate fingerprint pinning, authenticated ping, and revocation `403`; virtualized
+WSL2 network, physical two-PC LAN still pending second machine) and 6-target `CGO_ENABLED=0`
+cross-builds.
 
 2026-12-16 Workflow 04 (unified data migration) verified on Windows 11 ARM64 (`gofmt`, `go vet`,
 `go test ./...`, `CGO_ENABLED=0 go test -count=1 ./...`, `go tool mygo vet .`,

@@ -47,6 +47,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Local library scanning, NFO, container probing, entities, and native playback | `doc/en-us/library-and-playback.md` |
 | Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, stability watcher, and Task Center | `doc/en-us/automation-and-fetch.md` |
 | Read-only Peach, Jellyfin, and local unified migration | `doc/en-us/migration.md` |
+| PC peer networking, mutual TLS 1.3 pairing, LAN discovery, and per-library authorization | `doc/en-us/peer-network.md` |
 | Native MyGo interface, tokens, and localization | `doc/en-us/interface.md` |
 
 New concept docs (architecture, identity and databases, the peer protocol, Fetch and its source

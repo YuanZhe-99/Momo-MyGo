@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.5 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 05（PC 节点互联）：新增 `media.db` 迁移 v5（`paired_peers`、`peer_library_permissions`）、`internal/peer`（独立于 SQLite 的 Ed25519 TLS 1.3 节点身份、5 次输错自动作废且带证书绑定 HMAC 证明的一次性 6 位配对码与 QR URI、证书指纹固定的双向 TLS 1.3 服务端/客户端、仅在开启远程访问时激活的局域网 UDP 发现、撤销后立即返回 `403` 并清理缓存）、`/api/v1/peers/*` 接口、242 条四语言 ARB 目录、原生 MyGo 1.0 节点管理/配对/按库权限矩阵界面，并完成 Windows 11 ARM64 <-> WSL2 Debian ARM64 双节点双向 TLS 实测。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.4 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 04（联合数据迁移）：新增 `media.db` 迁移 v4（`import_batches` 与 `external_identities` 读写）、`internal/migrate`（自适应 `0060` 与旧结构的严格只读 Peach SQLite 读取器、只读分页 Jellyfin REST 客户端、根路径自动映射、四阶段身份匹配、`identity.SameTimeline` 进度时间轴保护与错版转入待审核、字段锁定保护及 100% 幂等重跑）、`/api/v1/import/*` 接口、218 条四语言 ARB 目录，以及原生 MyGo 1.0 数据迁移与导入视图。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

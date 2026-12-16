@@ -357,6 +357,32 @@ CREATE TABLE import_batches (
 );
 `,
 	},
+	{
+		version: 5,
+		sql: `
+CREATE TABLE paired_peers (
+	node_id      TEXT PRIMARY KEY,
+	display_name TEXT NOT NULL,
+	address      TEXT NOT NULL,
+	cert_sha256  TEXT NOT NULL UNIQUE,
+	platform     TEXT NOT NULL DEFAULT '',
+	paired_at    INTEGER NOT NULL,
+	last_seen_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE peer_library_permissions (
+	node_id    TEXT NOT NULL REFERENCES paired_peers(node_id) ON DELETE CASCADE,
+	library_id TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	can_browse INTEGER NOT NULL DEFAULT 0,
+	can_play   INTEGER NOT NULL DEFAULT 0,
+	can_edit   INTEGER NOT NULL DEFAULT 0,
+	can_backup INTEGER NOT NULL DEFAULT 0,
+	can_av1    INTEGER NOT NULL DEFAULT 0,
+	can_files  INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (node_id, library_id)
+);
+`,
+	},
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.

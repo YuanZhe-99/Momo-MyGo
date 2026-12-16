@@ -13,6 +13,7 @@
 | `internal/migrate` | 只读 Peach SQLite 与 Jellyfin REST 连接器、根路径映射、时间轴保护合并与幂等导入 | `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/nfo` | 兼容 Kodi/Jellyfin/Peach 的 `<movie>` XML 读写、防静默覆盖原子写入与伴随封面发现 | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
 | `internal/organize` | 跨平台安全路径模板、Dry Run 预览、同名冲突保护、日志化移动与一键撤销 | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
+| `internal/peer` | Ed25519 双向 TLS 1.3 节点身份、一次性 6 位配对码、证书指纹固定传输与可选局域网发现 | `LoadOrCreateIdentity`, `NewServer`, `PairWithPeer`, `PingPeer`, `NewDiscovery` |
 | `internal/probe` | 纯 Go ISO BMFF/MKV 容器头解析、流式 SHA-256 与可选 `ffprobe` 补充 | `File`, `HashFile` |
 | `internal/scanner` | 增量媒体库遍历、移动文件重关联、同番号多版本拆分与离线卷保留 | `ScanLibrary`, `ScanReport` |
 | `internal/server` | 版本化回环 HTTP + SSE API（`/api/v1/...`）与会话令牌鉴权 | `New`, `Server.Start`, `Server.Shutdown`, `Server.Token` |

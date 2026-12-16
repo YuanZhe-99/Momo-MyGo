@@ -1,5 +1,16 @@
 # Version history
 
+## 0.0.5 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 05 (PC peer networking). Added `media.db` migration v5 (`paired_peers`,
+`peer_library_permissions`), `internal/peer` (Ed25519 TLS 1.3 identity outside SQLite, single-use
+6-digit pairing codes + QR URI with 5-attempt brute-force invalidation and TLS cert-bound HMAC
+proof, pinned mutual-TLS 1.3 peer server/client, opt-in UDP LAN discovery active only while remote
+access is enabled, immediate `403` and cache purge on revocation), `/api/v1/peers/*` endpoints,
+242-message four-locale ARB catalogs, native MyGo 1.0 Nodes + Pair Device + per-library permission
+matrix views, and live two-node Windows 11 ARM64 <-> WSL2 Debian ARM64 mTLS verification. Go 1.27.5
+and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.4 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 04 (unified data migration). Added `media.db` migration v4

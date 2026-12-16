@@ -685,28 +685,6 @@ func (a *App) historyPage() {
 	})
 }
 
-func (a *App) nodesPage() {
-	p := a.pal()
-	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(icServer).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
-		title: L.NavNodes(),
-		badge: func() { a.pill(L.StatusRemoteOff(), p.muted, p.subtle) },
-	})
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(20), s.Gap(14)).Children(func() {
-		ui.Column().Style(
-			s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
-			s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(6),
-		).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.success))
-				ui.Text(a.machineName()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				ui.Text(L.StatusOnline()).Style(s.FontSize(fontSmall), s.TextColor(p.success))
-			})
-			ui.Text(L.NodesLocalCard()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-		})
-	})
-}
-
 func (a *App) upcomingPage(ic *ui.SVG, title string) {
 	p := a.pal()
 	a.paneHeader(paneHead{

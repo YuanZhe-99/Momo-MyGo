@@ -22,6 +22,7 @@ type NodeConfig struct {
 	DisplayName         string          `json:"displayName"`
 	RemoteAccessEnabled bool            `json:"remoteAccessEnabled"`
 	ListenAddr          string          `json:"listenAddr"`
+	PeerListenAddr      string          `json:"peerListenAddr"`
 	PrivacyBlur         bool            `json:"privacyBlur"`
 	HideTitles          bool            `json:"hideTitles"`
 	PlayerInWindow      bool            `json:"playerInWindow"`
@@ -79,6 +80,9 @@ func LoadOrCreate(dir string) (NodeConfig, error) {
 		if cfg.ListenAddr == "" {
 			cfg.ListenAddr = "127.0.0.1:0"
 		}
+		if cfg.PeerListenAddr == "" {
+			cfg.PeerListenAddr = "0.0.0.0:0"
+		}
 		return cfg, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -89,6 +93,7 @@ func LoadOrCreate(dir string) (NodeConfig, error) {
 		DisplayName:         DefaultDisplayName(),
 		RemoteAccessEnabled: false,
 		ListenAddr:          "127.0.0.1:0",
+		PeerListenAddr:      "0.0.0.0:0",
 	}
 	if err := Save(dir, cfg); err != nil {
 		return NodeConfig{}, err

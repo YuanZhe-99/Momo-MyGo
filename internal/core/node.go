@@ -17,6 +17,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/nfo"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
@@ -32,14 +33,17 @@ var ErrAccessDenied = errors.New("core: access denied")
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu       sync.RWMutex
-	dir      string
-	cfg      config.NodeConfig
-	store    *storage.Store
-	fetchEng *fetch.Engine
-	clock    func() time.Time
-	subSeq   uint64
-	subs     map[uint64]func()
+	mu        sync.RWMutex
+	dir       string
+	cfg       config.NodeConfig
+	store     *storage.Store
+	fetchEng  *fetch.Engine
+	peerID    peer.Identity
+	peerSrv   *peer.Server
+	discovery *peer.Discovery
+	clock     func() time.Time
+	subSeq    uint64
+	subs      map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -167,18 +171,42 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		_ = st.Close()
 		return nil, err
 	}
-	return &Node{
+	pid, err := peer.LoadOrCreateIdentity(dir, cfg.NodeID)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	n := &Node{
 		dir:      dir,
 		cfg:      cfg,
 		store:    st,
 		fetchEng: fe,
+		peerID:   pid,
 		clock:    clock,
 		subs:     map[uint64]func(){},
-	}, nil
+	}
+	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
+	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
+	if cfg.RemoteAccessEnabled {
+		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {
+			_ = n.discovery.Start(ctx)
+		}
+	}
+	return n, nil
 }
 
-// Close closes the node's databases.
-func (n *Node) Close() error { return n.store.Close() }
+// Close stops peer networking and closes the node's databases.
+func (n *Node) Close() error {
+	if n.discovery != nil {
+		n.discovery.Stop()
+	}
+	if n.peerSrv != nil {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = n.peerSrv.Stop(shutCtx)
+		cancel()
+	}
+	return n.store.Close()
+}
 
 // Config returns a copy of the current node configuration.
 func (n *Node) Config() config.NodeConfig {

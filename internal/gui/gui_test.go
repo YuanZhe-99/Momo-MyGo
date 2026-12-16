@@ -450,3 +450,57 @@ func TestWorkflow04UnifiedMigrationPreviewApplyAndTimelineGuard(t *testing.T) {
 	}
 	shoot(t, tt, "w04-import-en-light")
 }
+
+func TestWorkflow05NodesPairingAndPermissions(t *testing.T) {
+	ctx := context.Background()
+	a, nodeA := newTestApp(t, true)
+	nodeB, err := core.Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = nodeB.Close() })
+
+	// Enable remote access on Node A, issue pairing code, and pair Node B -> Node A over mTLS 1.3.
+	if err := nodeA.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := nodeA.CreatePairingInvite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodeB.PairWithPeer(ctx, inv.URI, "", ""); err != nil {
+		t.Fatalf("PairWithPeer: %v", err)
+	}
+	// Grant Browse + Play on Node A's library to Node B.
+	libs, _ := nodeA.ListLibraries(ctx)
+	if err := nodeA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
+		NodeID: nodeB.Config().NodeID, LibraryID: libs[0].LibraryID, CanBrowse: true, CanPlay: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	a.Refresh()
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+	a.page = pageNodes
+	a.changed()
+	tt.Frame()
+
+	if !tt.HasText("Synthetic Local") || !tt.HasText(L.In("en").NodesPermissionsTitle()) {
+		t.Fatal("Nodes page missing paired device or library permission matrix")
+	}
+	shoot(t, tt, "w05-nodes-en-light")
+
+	// Open Pair dialog and issue a fresh 6-digit code.
+	a.pairOpen = true
+	a.issuePairingCode()
+	a.changed()
+	tt.Frame()
+	if a.pairInvite == nil || len(a.pairInvite.Code) != 6 {
+		t.Fatal("expected 6-digit pairing invite in Pair dialog")
+	}
+	shoot(t, tt, "w05-pair-en-light")
+}

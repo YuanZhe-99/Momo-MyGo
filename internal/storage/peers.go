@@ -1,0 +1,249 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+)
+
+// PairedPeer represents one mutually trusted PC or mobile node authenticated
+// via its pinned Ed25519 TLS 1.3 certificate SHA-256 fingerprint.
+// Notes: no secret key or plaintext bearer token is stored here.
+type PairedPeer struct {
+	NodeID      identity.NodeID `json:"nodeId"`
+	DisplayName string          `json:"displayName"`
+	Address     string          `json:"address"`
+	CertSHA256  string          `json:"certSha256"`
+	Platform    string          `json:"platform"`
+	PairedAt    time.Time       `json:"pairedAt"`
+	LastSeenAt  time.Time       `json:"lastSeenAt,omitempty"`
+	Online      bool            `json:"online"`
+	LastSeq     int64           `json:"lastSeq"`
+	SyncedWorks int             `json:"syncedWorks"`
+}
+
+// PeerLibraryPermission specifies per-library, per-operation authorization
+// granted to one paired peer node.
+type PeerLibraryPermission struct {
+	NodeID    identity.NodeID    `json:"nodeId"`
+	LibraryID identity.LibraryID `json:"libraryId"`
+	CanBrowse bool               `json:"canBrowse"`
+	CanPlay   bool               `json:"canPlay"`
+	CanEdit   bool               `json:"canEdit"`
+	CanBackup bool               `json:"canBackup"`
+	CanAV1    bool               `json:"canAv1"`
+	CanFiles  bool               `json:"canFiles"`
+}
+
+// UpsertPairedPeer records or updates a paired peer node in media.db and
+// initializes its peer_cursors row in catalog.db.
+func (s *Store) UpsertPairedPeer(ctx context.Context, p PairedPeer) error {
+	now := s.nowUnix()
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO paired_peers (node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (node_id) DO UPDATE SET
+			display_name = excluded.display_name,
+			address      = CASE WHEN excluded.address != '' THEN excluded.address ELSE paired_peers.address END,
+			cert_sha256  = excluded.cert_sha256,
+			platform     = CASE WHEN excluded.platform != '' THEN excluded.platform ELSE paired_peers.platform END,
+			last_seen_at = excluded.last_seen_at`,
+		string(p.NodeID), p.DisplayName, strings.TrimSpace(p.Address), strings.ToLower(p.CertSHA256), p.Platform, now, now,
+	)
+	if err != nil {
+		return err
+	}
+	return s.SetPeerOnline(ctx, p.NodeID, p.Online)
+}
+
+// GetPairedPeer loads one paired peer by NodeID.
+func (s *Store) GetPairedPeer(ctx context.Context, nodeID identity.NodeID) (PairedPeer, error) {
+	var p PairedPeer
+	var pairedAt, lastSeen int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at
+		FROM paired_peers WHERE node_id = ?`, string(nodeID)).Scan(
+		&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &pairedAt, &lastSeen,
+	)
+	if err != nil {
+		return PairedPeer{}, err
+	}
+	p.PairedAt = time.Unix(pairedAt, 0).UTC()
+	if lastSeen > 0 {
+		p.LastSeenAt = time.Unix(lastSeen, 0).UTC()
+	}
+	s.hydratePeerCatalogStats(ctx, &p)
+	return p, nil
+}
+
+// GetPairedPeerByCert looks up a paired peer by its pinned TLS certificate
+// SHA-256 fingerprint (used on every inbound mTLS peer request).
+func (s *Store) GetPairedPeerByCert(ctx context.Context, certSHA256 string) (PairedPeer, error) {
+	var p PairedPeer
+	var pairedAt, lastSeen int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at
+		FROM paired_peers WHERE cert_sha256 = ?`, strings.ToLower(strings.TrimSpace(certSHA256))).Scan(
+		&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &pairedAt, &lastSeen,
+	)
+	if err != nil {
+		return PairedPeer{}, err
+	}
+	p.PairedAt = time.Unix(pairedAt, 0).UTC()
+	if lastSeen > 0 {
+		p.LastSeenAt = time.Unix(lastSeen, 0).UTC()
+	}
+	return p, nil
+}
+
+// ListPairedPeers returns all paired peers hydrated with live online state and
+// synced catalog work counts from catalog.db.
+func (s *Store) ListPairedPeers(ctx context.Context) ([]PairedPeer, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at
+		FROM paired_peers ORDER BY paired_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PairedPeer
+	for rows.Next() {
+		var p PairedPeer
+		var pairedAt, lastSeen int64
+		if err := rows.Scan(&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &pairedAt, &lastSeen); err != nil {
+			return nil, err
+		}
+		p.PairedAt = time.Unix(pairedAt, 0).UTC()
+		if lastSeen > 0 {
+			p.LastSeenAt = time.Unix(lastSeen, 0).UTC()
+		}
+		s.hydratePeerCatalogStats(ctx, &p)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) hydratePeerCatalogStats(ctx context.Context, p *PairedPeer) {
+	var onlineInt int
+	var lastSeq int64
+	if err := s.catalogDB.QueryRowContext(ctx, `SELECT online, last_seq FROM peer_cursors WHERE node_id = ?`, string(p.NodeID)).Scan(&onlineInt, &lastSeq); err == nil {
+		p.Online = onlineInt != 0
+		p.LastSeq = lastSeq
+	}
+	_ = s.catalogDB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT media_id) FROM catalog_entries WHERE node_id = ? AND deleted = 0`, string(p.NodeID)).Scan(&p.SyncedWorks)
+}
+
+// TouchPeerSeen updates a peer's last_seen_at timestamp and optional address.
+func (s *Store) TouchPeerSeen(ctx context.Context, nodeID identity.NodeID, addr string) error {
+	now := s.nowUnix()
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE paired_peers
+		SET last_seen_at = ?, address = CASE WHEN ? != '' THEN ? ELSE address END
+		WHERE node_id = ?`, now, strings.TrimSpace(addr), strings.TrimSpace(addr), string(nodeID))
+	return err
+}
+
+// RemovePairedPeer deletes a peer's trust record, its per-library permissions,
+// and purges all its cached catalog entries, cursors, and metadata cache.
+func (s *Store) RemovePairedPeer(ctx context.Context, peerNode identity.NodeID) error {
+	if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM paired_peers WHERE node_id = ?`, string(peerNode)); err != nil {
+		return err
+	}
+	return s.RevokePeer(ctx, peerNode)
+}
+
+// SetPeerLibraryPermission upserts per-library, per-operation permissions for a
+// paired peer node.
+func (s *Store) SetPeerLibraryPermission(ctx context.Context, perm PeerLibraryPermission) error {
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO peer_library_permissions (node_id, library_id, can_browse, can_play, can_edit, can_backup, can_av1, can_files)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (node_id, library_id) DO UPDATE SET
+			can_browse = excluded.can_browse,
+			can_play   = excluded.can_play,
+			can_edit   = excluded.can_edit,
+			can_backup = excluded.can_backup,
+			can_av1    = excluded.can_av1,
+			can_files  = excluded.can_files`,
+		string(perm.NodeID), string(perm.LibraryID),
+		boolInt(perm.CanBrowse), boolInt(perm.CanPlay), boolInt(perm.CanEdit),
+		boolInt(perm.CanBackup), boolInt(perm.CanAV1), boolInt(perm.CanFiles),
+	)
+	return err
+}
+
+// GetPeerLibraryPermission returns the permission row for (peerNode, libraryID),
+// defaulting to all false (deny-by-default) when no row exists.
+func (s *Store) GetPeerLibraryPermission(ctx context.Context, peerNode identity.NodeID, libraryID identity.LibraryID) (PeerLibraryPermission, error) {
+	p := PeerLibraryPermission{NodeID: peerNode, LibraryID: libraryID}
+	var b, pl, ed, bk, av, fl int
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT can_browse, can_play, can_edit, can_backup, can_av1, can_files
+		FROM peer_library_permissions WHERE node_id = ? AND library_id = ?`,
+		string(peerNode), string(libraryID)).Scan(&b, &pl, &ed, &bk, &av, &fl)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	p.CanBrowse = b != 0
+	p.CanPlay = pl != 0
+	p.CanEdit = ed != 0
+	p.CanBackup = bk != 0
+	p.CanAV1 = av != 0
+	p.CanFiles = fl != 0
+	return p, nil
+}
+
+// ListPeerLibraryPermissions returns all configured library permissions for peerNode.
+func (s *Store) ListPeerLibraryPermissions(ctx context.Context, peerNode identity.NodeID) ([]PeerLibraryPermission, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT node_id, library_id, can_browse, can_play, can_edit, can_backup, can_av1, can_files
+		FROM peer_library_permissions WHERE node_id = ?`, string(peerNode))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PeerLibraryPermission
+	for rows.Next() {
+		var p PeerLibraryPermission
+		var b, pl, ed, bk, av, fl int
+		if err := rows.Scan(&p.NodeID, &p.LibraryID, &b, &pl, &ed, &bk, &av, &fl); err != nil {
+			return nil, err
+		}
+		p.CanBrowse = b != 0
+		p.CanPlay = pl != 0
+		p.CanEdit = ed != 0
+		p.CanBackup = bk != 0
+		p.CanAV1 = av != 0
+		p.CanFiles = fl != 0
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AllowedBrowseLibraryIDs returns the set of local LibraryIDs that peerNode is
+// explicitly authorized to browse.
+func (s *Store) AllowedBrowseLibraryIDs(ctx context.Context, peerNode identity.NodeID) (map[identity.LibraryID]bool, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT library_id FROM peer_library_permissions
+		WHERE node_id = ? AND can_browse = 1`, string(peerNode))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	allowed := map[identity.LibraryID]bool{}
+	for rows.Next() {
+		var lid string
+		if err := rows.Scan(&lid); err != nil {
+			return nil, err
+		}
+		allowed[identity.LibraryID(lid)] = true
+	}
+	return allowed, rows.Err()
+}

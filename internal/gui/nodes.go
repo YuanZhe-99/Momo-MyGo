@@ -31,6 +31,11 @@ func (a *App) nodesPage() {
 			}
 		},
 		actions: func() {
+			ui.Button(L.NodesSyncNow()).Key("nodes-sync-now").Style(
+				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+			).OnClick(func() {
+				a.async(func() { _, _ = a.node.SyncAllPeers(a.ctx) })
+			})
 			ui.Button(L.NodesPairDevice()).Key("nodes-pair-open").Style(
 				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
 			).OnClick(func() {

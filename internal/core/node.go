@@ -186,6 +186,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		subs:     map[uint64]func(){},
 	}
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
+	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
 	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
 	if cfg.RemoteAccessEnabled {
 		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {
@@ -421,12 +422,30 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 	}
 
 	out := make([]CatalogSummary, 0, len(page.Items))
+	var remoteNeedsHydrate []identity.MediaID
 	for _, it := range page.Items {
-		w := works[it.MediaID]
+		w, hasLocal := works[it.MediaID]
 		eds, _ := n.store.ListEditions(ctx, it.MediaID)
 		fav, _ := n.store.GetFavorite(ctx, it.MediaID)
 		rel, _ := n.store.GetWorkRelations(ctx, it.MediaID)
 		title := w.Title
+		studio := rel.StudioName
+		edCount := len(eds)
+		if !hasLocal || title == "" {
+			if cached, ok := n.lookupCachedRemoteSummary(ctx, it.MediaID, it.MetadataRevision); ok {
+				if title == "" {
+					title = cached.Title
+				}
+				if studio == "" {
+					studio = cached.StudioName
+				}
+				if edCount == 0 {
+					edCount = cached.EditionCount
+				}
+			} else if it.OnlinePeerCount > 0 {
+				remoteNeedsHydrate = append(remoteNeedsHydrate, it.MediaID)
+			}
+		}
 		if title == "" {
 			title = it.Code
 		}
@@ -435,17 +454,20 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 			Namespace:        it.Namespace,
 			Code:             it.Code,
 			Title:            title,
-			StudioName:       rel.StudioName,
+			StudioName:       studio,
 			CoverAsset:       w.CoverAsset,
 			LocalAvailable:   it.LocalAvailable,
 			OnlinePeerCount:  it.OnlinePeerCount,
 			OfflinePeerCount: it.OfflinePeerCount,
-			EditionCount:     len(eds),
+			EditionCount:     edCount,
 			Favored:          fav.Favored,
 			Rating:           fav.Rating,
 			MetadataRevision: it.MetadataRevision,
 			UpdatedAt:        it.UpdatedAt,
 		})
+	}
+	if len(remoteNeedsHydrate) > 0 {
+		n.hydrateRemoteSummaries(ctx, remoteNeedsHydrate, out)
 	}
 	return CatalogSummaryPage{
 		Items: out,
@@ -456,10 +478,15 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 }
 
 // GetWorkDetail loads a work's metadata, separate editions with independent
-// progress, local media files, locked fields, and favorite state.
+// progress, local media files, locked fields, and favorite state. If the work
+// is absent locally but advertised by an online peer, full metadata is fetched
+// on demand over mTLS 1.3 (never exposing remote disk paths).
 func (n *Node) GetWorkDetail(ctx context.Context, mediaID identity.MediaID) (WorkDetail, error) {
 	w, err := n.store.GetWork(ctx, mediaID)
 	if err != nil {
+		if remote, rerr := n.fetchRemoteWorkDetail(ctx, mediaID); rerr == nil {
+			return remote, nil
+		}
 		return WorkDetail{}, err
 	}
 	eds, err := n.store.ListEditions(ctx, mediaID)

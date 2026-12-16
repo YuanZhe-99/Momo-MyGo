@@ -71,6 +71,7 @@ func New(node *core.Node) *Server {
 	mux.HandleFunc("GET /api/v1/peers", s.handleListPeers)
 	mux.HandleFunc("POST /api/v1/peers/invite", s.handlePeerInvite)
 	mux.HandleFunc("POST /api/v1/peers/pair", s.handlePeerPair)
+	mux.HandleFunc("POST /api/v1/peers/sync", s.handlePeerSync)
 	mux.HandleFunc("PUT /api/v1/peers/{nodeID}/permissions/{libraryID}", s.handlePeerPermissions)
 	mux.HandleFunc("POST /api/v1/peers/{nodeID}/probe", s.handlePeerProbe)
 	mux.HandleFunc("DELETE /api/v1/peers/{nodeID}", s.handlePeerRevoke)

@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.6 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 06（分布式全局媒体库）：在 `internal/peer/sync.go` 新增受按库 `can_browse = 1` 权限保护的双向 TLS 1.3 `/peer/v1/catalog/changes`、`/peer/v1/metadata/summaries`、`/peer/v1/works/{mediaID}`（仅返回 `FileID` 与技术规格，零远程路径）、`/peer/v1/works/{mediaID}/cover` 与 `/peer/v1/search`；在 `internal/core/global.go` 实现 `SyncPeer`/`SyncAllPeers`、按页按需元数据摘要与 `peer_metadata_cache` TTL 缓存、远程 `GetWorkDetail` 合并及并发分布式搜索 `SearchGlobalWorks`；接入 `POST /api/v1/peers/sync` 与原生界面「立即同步索引」。在 Windows 11 ARM64 与 WSL2 Debian ARM64 上完成跨节点去重、私有库隔离、离线保留、增量 `afterSeq` 追赶及撤销清理验证。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.5 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 05（PC 节点互联）：新增 `media.db` 迁移 v5（`paired_peers`、`peer_library_permissions`）、`internal/peer`（独立于 SQLite 的 Ed25519 TLS 1.3 节点身份、5 次输错自动作废且带证书绑定 HMAC 证明的一次性 6 位配对码与 QR URI、证书指纹固定的双向 TLS 1.3 服务端/客户端、仅在开启远程访问时激活的局域网 UDP 发现、撤销后立即返回 `403` 并清理缓存）、`/api/v1/peers/*` 接口、242 条四语言 ARB 目录、原生 MyGo 1.0 节点管理/配对/按库权限矩阵界面，并完成 Windows 11 ARM64 <-> WSL2 Debian ARM64 双节点双向 TLS 实测。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

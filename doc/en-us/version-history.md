@@ -1,5 +1,17 @@
 # Version history
 
+## 0.0.6 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 06 (distributed global catalog). Added mTLS 1.3 `/peer/v1/catalog/changes`,
+`/peer/v1/metadata/summaries`, `/peer/v1/works/{mediaID}` (strictly `FileID` specs, zero remote disk
+paths), `/peer/v1/works/{mediaID}/cover`, and `/peer/v1/search` in `internal/peer/sync.go`,
+strictly gated by `can_browse = 1` per library; added `SyncPeer`/`SyncAllPeers`, page-scoped
+on-demand metadata hydration & `peer_metadata_cache` TTL caching, remote `GetWorkDetail` merging,
+and concurrent distributed `SearchGlobalWorks` in `internal/core/global.go`; wired `POST /api/v1/peers/sync`
+and `Sync index now` in the native UI. Verified two-node deduplication, private library isolation,
+offline retention, incremental `afterSeq` catch-up, and revocation purge on Windows 11 ARM64 and
+WSL2 Debian ARM64. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.5 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 05 (PC peer networking). Added `media.db` migration v5 (`paired_peers`,

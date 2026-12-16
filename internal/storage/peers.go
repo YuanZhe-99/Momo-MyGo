@@ -247,3 +247,57 @@ func (s *Store) AllowedBrowseLibraryIDs(ctx context.Context, peerNode identity.N
 	}
 	return allowed, rows.Err()
 }
+
+// GetCachedPeerMetadata returns a fresh (unexpired, revision >= minRev) cached
+// remote metadata summary JSON for (peerNode, mediaID) from media.db.
+func (s *Store) GetCachedPeerMetadata(ctx context.Context, peerNode identity.NodeID, mediaID identity.MediaID, minRevision int64) (string, bool, error) {
+	var summaryJSON string
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT summary_json FROM peer_metadata_cache
+		WHERE node_id = ? AND media_id = ? AND metadata_revision >= ? AND expires_at > ?`,
+		string(peerNode), string(mediaID), minRevision, s.nowUnix(),
+	).Scan(&summaryJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return summaryJSON, true, nil
+}
+
+// ListPeerNodesForMedia returns the remote NodeIDs (online first) that
+// currently advertise mediaID in catalog.db.
+func (s *Store) ListPeerNodesForMedia(ctx context.Context, mediaID identity.MediaID) ([]identity.NodeID, error) {
+	rows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT DISTINCT ce.node_id
+		FROM catalog_entries ce
+		LEFT JOIN peer_cursors pc ON pc.node_id = ce.node_id
+		WHERE ce.media_id = ? AND ce.node_id != ? AND ce.deleted = 0 AND ce.availability = 1
+		ORDER BY COALESCE(pc.online, 0) DESC, ce.updated_at DESC`,
+		string(mediaID), string(s.localNode),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.NodeID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, identity.NodeID(id))
+	}
+	return out, rows.Err()
+}
+
+// PeerCursor returns the last synced sequence number for peerNode in catalog.db.
+func (s *Store) PeerCursor(ctx context.Context, peerNode identity.NodeID) (int64, error) {
+	var seq int64
+	err := s.catalogDB.QueryRowContext(ctx, `SELECT last_seq FROM peer_cursors WHERE node_id = ?`, string(peerNode)).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}

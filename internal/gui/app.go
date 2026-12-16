@@ -368,7 +368,11 @@ func (a *App) Refresh() {
 			f.Query = query
 			f.Page = pageNum
 			f.PageSize = 24
-			cat, _ = a.node.SearchWorks(ctx, f)
+			if hasFacet || scope == "local" {
+				cat, _ = a.node.SearchWorks(ctx, f)
+			} else {
+				cat, _ = a.node.SearchGlobalWorks(ctx, f)
+			}
 		} else {
 			cat, _ = a.node.ListCatalogPage(ctx, storage.CatalogQuery{
 				Scope:    scope,

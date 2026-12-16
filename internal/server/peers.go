@@ -110,3 +110,12 @@ func (s *Server) handlePeerRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": true})
 }
+
+func (s *Server) handlePeerSync(w http.ResponseWriter, r *http.Request) {
+	sum, err := s.node.SyncAllPeers(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}

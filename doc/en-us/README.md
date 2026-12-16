@@ -6,14 +6,15 @@ is active it lives only in the repository's `PLAN.md` and `ROADMAP.md`.
 
 Momo MyGo is a local-first private media manager. Every PC runs the same complete node, client and
 server in one Go + MyGo application; paired nodes share a lightweight index and form one global
-library. Workflows 01–05 (engineering baseline, local media library, automated management,
-unified Peach/Jellyfin/local migration, and PC peer networking) are implemented: unified node
-core, identity and three-database SQLite isolation, incremental scanner, pure-Go container
-probing, NFO import/export, entity exploration and merging, Peach-compatible Fetch matrix with
-conflict review and undoable provenance, Dry Run / Undo file organizer, stability watcher, Task
-Center, read-only idempotent Peach + Jellyfin migration with timeline protection, mutual TLS 1.3
-Ed25519 peer pairing with per-library authorization and LAN discovery, loopback local API,
-four-locale ARB catalogs, native MyGo 1.0 desktop shell, and built-in `ui/video` + external
+library. Workflows 01–06 (engineering baseline, local media library, automated management,
+unified Peach/Jellyfin/local migration, PC peer networking, and distributed global catalog) are
+implemented: unified node core, identity and three-database SQLite isolation, incremental scanner,
+pure-Go container probing, NFO import/export, entity exploration and merging, Peach-compatible
+Fetch matrix with conflict review and undoable provenance, Dry Run / Undo file organizer, stability
+watcher, Task Center, read-only idempotent Peach + Jellyfin migration with timeline protection,
+mutual TLS 1.3 Ed25519 peer pairing with per-library authorization and LAN discovery, incremental
+lightweight catalog sync with on-demand metadata caching and distributed search, loopback local
+API, four-locale ARB catalogs, native MyGo 1.0 desktop shell, and built-in `ui/video` + external
 playback.
 
 | Document | Covers |
@@ -24,6 +25,7 @@ playback.
 | [automation-and-fetch.md](automation-and-fetch.md) | Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, watcher, and Task Center |
 | [migration.md](migration.md) | Read-only Peach, Jellyfin, and local unified migration |
 | [peer-network.md](peer-network.md) | PC peer networking, mutual TLS 1.3 pairing, and per-library authorization |
+| [global-catalog.md](global-catalog.md) | Distributed global catalog, incremental sync, on-demand metadata, and search |
 | [interface.md](interface.md) | Native MyGo 1.0 shell, tokens, privacy blur, and localization |
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |

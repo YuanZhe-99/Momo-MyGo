@@ -4,15 +4,17 @@
 
 | 平台 | 架构 | 已实现 | 已验证 |
 |---|---|---|---|
-| Windows 11 | x64 | 工作流 01–05 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
-| Windows 11 | ARM64 | 工作流 01–05 | 已实测 `go test`、`CGO_ENABLED=0 go test`、`mygo vet`、`mygo i18n check`、GUI 截图核对、与 WSL2 ARM64 双节点双向 TLS 实测及 Peach/Jellyfin/FFmpeg 探针 |
-| macOS | x64 | 工作流 01–05 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
-| macOS | ARM64 | 工作流 01–05 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
-| Linux | x64 | 工作流 01–05 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
-| Linux | ARM64 | 工作流 01–05 | 已在 WSL2 Debian ARM64 与 Windows 11 ARM64 宿主完成真实双节点双向 TLS 配对/探活/撤销实测及单元测试（虚拟化 WSL2 环境，非双实体机局域网） |
+| Windows 11 | x64 | 工作流 01–06 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
+| Windows 11 | ARM64 | 工作流 01–06 | 已实测 `go test`、`CGO_ENABLED=0 go test`、`mygo vet`、`mygo i18n check`、GUI 截图核对、与 WSL2 ARM64 双节点双向 TLS 实测及 Peach/Jellyfin/FFmpeg 探针 |
+| macOS | x64 | 工作流 01–06 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
+| macOS | ARM64 | 工作流 01–06 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
+| Linux | x64 | 工作流 01–06 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
+| Linux | ARM64 | 工作流 01–06 | 已在 WSL2 Debian ARM64 与 Windows 11 ARM64 宿主完成真实双节点双向 TLS 配对/探活/撤销与全局媒体库去重/搜索实测（虚拟化 WSL2 环境，非双实体机局域网） |
 | Android | ARM64 | 待 v0.2.0 | — |
 
 ## 记录
+
+2026-12-16 工作流 06（分布式全局媒体库）在 Windows 11 ARM64 与 WSL2 Debian ARM64 上完成验证（`gofmt`、`go vet`、`go test ./...`、`CGO_ENABLED=0 go test -count=1 ./...`、`mygo vet`、`mygo i18n check -generated`、`checkdocs`，以及覆盖跨节点去重、私有库隔离、按需元数据缓存、零路径远程详情、分布式全文搜索、离线保留、增量 `afterSeq` 追赶与撤销清理的 `TestGlobalCatalogSyncDedupPermissionsOfflineAndRevoke`）及 6 目标 `CGO_ENABLED=0` 交叉编译。
 
 2026-12-16 工作流 05（PC 节点互联）在 Windows 11 ARM64 上完成验证（`gofmt`、`go vet`、`go test ./...`、`CGO_ENABLED=0 go test -count=1 ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`、`go run ./tools/checkdocs`，以及节点管理、配对弹窗与按库权限矩阵 PNG 渲染核对），并完成了 **Windows 11 ARM64 原生进程与 WSL2 Debian ARM64 原生进程的真实双节点双向 TLS 1.3 实测**（一次性 6 位配对码、证书指纹固定、认证探活与撤销后立即 `403`；属 WSL2 虚拟化网络，双实体 PC 局域网仍待第二台真机）以及 6 目标 `CGO_ENABLED=0` 交叉编译。
 

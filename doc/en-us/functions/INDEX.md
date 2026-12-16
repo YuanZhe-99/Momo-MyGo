@@ -17,9 +17,11 @@ side effects and notes where non-trivial).
 | `internal/organize` | Safe cross-platform path templates, Dry Run planner, conflict protection, journaled moves, and one-click Undo | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/peer` | Ed25519 mutual TLS 1.3 peer identity, single-use 6-digit pairing, pinned HTTPS transport, and opt-in LAN discovery | `LoadOrCreateIdentity`, `NewServer`, `PairWithPeer`, `PingPeer`, `NewDiscovery` |
 | `internal/probe` | Pure-Go ISO BMFF/MKV container analyzer, streaming SHA-256, and optional `ffprobe` enrichment | `File`, `HashFile` |
+| `internal/resolver` | Multi-source playback scorer (`best`/`fastest`/`quality`) and timeline-safe failover | `ResolveCandidates`, `ResolveFailover` |
 | `internal/scanner` | Incremental library walker, moved-file relinker, multi-edition splitter, and offline volume retention | `ScanLibrary`, `ScanReport` |
 | `internal/server` | Versioned loopback HTTP + SSE API (`/api/v1/...`) with bearer auth | `New`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
 | `internal/storage` | Three isolated SQLite DBs (`catalog.db`, `media.db`, `userdata.db`), FTS5, entities, automation tables, and `VACUUM INTO` snapshots | `Open`, `Store.QueryGlobalCatalog`, `Store.QueryWorksFiltered`, `Store.MergeEntities`, `Store.CreateOrganizeBatch`, `Store.RedactLog`, `Store.SnapshotAll` |
+| `internal/streaming` | Ephemeral 128-bit loopback tickets for remote mTLS Range proxy and temporary FFmpeg remux/transcode | `NewManager`, `CanLiveTranscode`, `Manager.Issue`, `Manager.ServeHTTP` |
 | `internal/version` | Product version | `Version`, `Older` |
 | `internal/watcher` | Debounced filesystem stability watcher for local and NAS library roots | `New`, `Watcher.Run`, `Watcher.Poll` |
 | `locales` | Four-locale ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`) and generated accessors | `In`, `AppTitle` |

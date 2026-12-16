@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
@@ -118,4 +119,34 @@ func (s *Server) handlePeerSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) handleWorkSources(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	edID := identity.EditionID(r.URL.Query().Get("editionId"))
+	policy := r.URL.Query().Get("policy")
+	cands, err := s.node.ResolvePlaybackSources(r.Context(), mid, edID, policy)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sources": cands})
+}
+
+func (s *Server) handlePlaybackSession(w http.ResponseWriter, r *http.Request) {
+	var cand resolver.Candidate
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&cand); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid playback candidate")
+		return
+	}
+	sess, err := s.node.OpenPlaybackSession(r.Context(), cand, s.Addr())
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
 }

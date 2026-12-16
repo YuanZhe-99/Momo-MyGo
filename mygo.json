@@ -1,7 +1,7 @@
 {
   "name": "Momo MyGo",
   "identifier": "com.yuanzhe.momo-mygo",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "copyright": "Copyright (C) 2026 YuanZhe",
   "main": "./cmd/momo",
   "out": "build",

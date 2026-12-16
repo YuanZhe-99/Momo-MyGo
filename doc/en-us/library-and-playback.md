@@ -46,3 +46,17 @@ overwriting source files.
   play/pause, ±10s seek, playback speed (`0.75×`–`2.0×`), mute, Picture-in-Picture, fullscreen,
   external player launch (`mygo.Shell.OpenPath`), and per-edition progress resume/completion.
   Offline editions disable Play and show an **Offline** badge.
+
+## Multi-source routing, remote Direct Play, and live streaming
+
+- `internal/resolver` ranks local and online authorized remote sources by `PolicyBestOverall`,
+  `PolicyFastestStart`, or `PolicyHighestQuality`, excluding offline peers and peers lacking
+  `can_play = 1`.
+- `GET /peer/v1/files/{fileID}/stream` serves root-bounded, symlink-safe HTTP `200`/`206` Range
+  streams over mutual TLS 1.3 strictly by `FileID` (never accepting remote paths).
+- `internal/streaming` issues ephemeral 128-bit loopback stream tickets (`GET /stream/{ticketID}`)
+  for remote mTLS Direct Play Range proxying, lossless FFmpeg remux (`direct_stream`), and
+  temporary on-demand FFmpeg live transcoding (`live_transcode`) — never modifying original files.
+- `ResolveFailover` automatically resumes at the current timestamp only when the fallback source
+  belongs to the same edition or passes `identity.SameTimeline`.
+

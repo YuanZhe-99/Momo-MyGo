@@ -22,6 +22,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
@@ -165,6 +166,9 @@ type App struct {
 	playerMediaID  identity.MediaID
 	playerEdID     identity.EditionID
 	playerFilePath string
+	playerStream   string
+	playerSources  []resolver.Candidate
+	playerActive   *resolver.Candidate
 	playerErr      string
 	videoPlayer    *ui.VideoPlayer
 	playerRates    []float64

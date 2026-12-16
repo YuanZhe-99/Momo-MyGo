@@ -20,6 +20,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 )
 
@@ -41,6 +42,7 @@ type Node struct {
 	peerID    peer.Identity
 	peerSrv   *peer.Server
 	discovery *peer.Discovery
+	streams   *streaming.Manager
 	clock     func() time.Time
 	subSeq    uint64
 	subs      map[uint64]func()
@@ -182,11 +184,13 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		store:    st,
 		fetchEng: fe,
 		peerID:   pid,
+		streams:  streaming.NewManager(pid),
 		clock:    clock,
 		subs:     map[uint64]func(){},
 	}
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
 	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
+	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
 	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
 	if cfg.RemoteAccessEnabled {
 		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {

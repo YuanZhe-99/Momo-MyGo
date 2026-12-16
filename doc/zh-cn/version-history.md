@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.7 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 07（播放及多来源路由）：新增受按库 `can_play = 1` 与根目录边界保护的双向 TLS 1.3 `GET /peer/v1/files/{fileID}/stream`（`internal/peer/stream.go`）、`internal/resolver`（按 `best`/`fastest`/`quality` 策略的本地与远程多来源排序及基于 `identity.SameTimeline` 的时间轴安全故障切换 `ResolveFailover`）、`internal/streaming`（临时 128 位回环串流票据，支持远程双向 TLS HTTP `206` Range 直播放代理及不触碰原文件的临时 FFmpeg 换封装/实时转码）、`/api/v1/works/{mediaID}/sources`、`/api/v1/playback/sessions`、`/stream/{ticketID}` 与原生播放器多来源切换。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.6 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 06（分布式全局媒体库）：在 `internal/peer/sync.go` 新增受按库 `can_browse = 1` 权限保护的双向 TLS 1.3 `/peer/v1/catalog/changes`、`/peer/v1/metadata/summaries`、`/peer/v1/works/{mediaID}`（仅返回 `FileID` 与技术规格，零远程路径）、`/peer/v1/works/{mediaID}/cover` 与 `/peer/v1/search`；在 `internal/core/global.go` 实现 `SyncPeer`/`SyncAllPeers`、按页按需元数据摘要与 `peer_metadata_cache` TTL 缓存、远程 `GetWorkDetail` 合并及并发分布式搜索 `SearchGlobalWorks`；接入 `POST /api/v1/peers/sync` 与原生界面「立即同步索引」。在 Windows 11 ARM64 与 WSL2 Debian ARM64 上完成跨节点去重、私有库隔离、离线保留、增量 `afterSeq` 追赶及撤销清理验证。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

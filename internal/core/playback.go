@@ -1,0 +1,156 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
+)
+
+// PlaybackSession describes a resolved local or remote playback target.
+type PlaybackSession struct {
+	Candidate resolver.Candidate `json:"candidate"`
+	LocalPath string             `json:"localPath,omitempty"`
+	TicketID  string             `json:"ticketId,omitempty"`
+	StreamURL string             `json:"streamUrl,omitempty"`
+}
+
+// StreamManager returns the node's ephemeral loopback stream ticket manager.
+func (n *Node) StreamManager() *streaming.Manager { return n.streams }
+
+// ResolvePlaybackSources aggregates all available local files and online
+// paired-peer sources for mediaID, ranking them via internal/resolver.
+func (n *Node) ResolvePlaybackSources(ctx context.Context, mediaID identity.MediaID, editionID identity.EditionID, policy string) ([]resolver.Candidate, error) {
+	var raw []resolver.Candidate
+	cfg := n.Config()
+
+	// 1. Local candidates.
+	if files, err := n.store.ListMediaFiles(ctx, mediaID); err == nil {
+		eds, _ := n.store.ListEditions(ctx, mediaID)
+		edByID := map[identity.EditionID]identity.Edition{}
+		for _, ed := range eds {
+			edByID[ed.EditionID] = ed
+		}
+		for _, f := range files {
+			if !f.Available {
+				continue
+			}
+			if editionID != "" && f.EditionID != editionID {
+				continue
+			}
+			ed := edByID[f.EditionID]
+			raw = append(raw, resolver.Candidate{
+				MediaID:        mediaID,
+				EditionID:      f.EditionID,
+				EditionLabel:   ed.Label,
+				CutKind:        ed.CutKind,
+				FileID:         f.FileID,
+				NodeID:         cfg.NodeID,
+				NodeName:       cfg.DisplayName,
+				IsLocal:        true,
+				Online:         true,
+				AuthorizedPlay: true,
+				VideoCodec:     f.VideoCodec,
+				AudioCodec:     f.AudioCodec,
+				Container:      f.Container,
+				Width:          f.Width,
+				Height:         f.Height,
+				DurationMs:     f.DurationMs,
+				RTTMs:          0,
+			})
+		}
+	}
+
+	// 2. Online remote peer candidates (fetched on demand via mTLS 1.3).
+	if peerIDs, err := n.store.ListPeerNodesForMedia(ctx, mediaID); err == nil {
+		for _, pid := range peerIDs {
+			p, err := n.store.GetPairedPeer(ctx, pid)
+			if err != nil || !p.Online || p.Address == "" {
+				continue
+			}
+			rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			remote, err := peer.FetchRemoteWorkDetail(rctx, n.peerID, p, mediaID)
+			cancel()
+			if err != nil {
+				continue
+			}
+			edByID := map[identity.EditionID]identity.Edition{}
+			for _, ed := range remote.Editions {
+				edByID[ed.EditionID] = ed
+			}
+			for _, rf := range remote.Files {
+				if !rf.Available {
+					continue
+				}
+				ed := edByID[rf.EditionID]
+				raw = append(raw, resolver.Candidate{
+					MediaID:        mediaID,
+					EditionID:      rf.EditionID,
+					EditionLabel:   ed.Label,
+					CutKind:        ed.CutKind,
+					FileID:         rf.FileID,
+					NodeID:         p.NodeID,
+					NodeName:       p.DisplayName,
+					IsLocal:        false,
+					Online:         true,
+					AuthorizedPlay: true,
+					VideoCodec:     rf.VideoCodec,
+					AudioCodec:     rf.AudioCodec,
+					Container:      rf.Container,
+					Width:          rf.Width,
+					Height:         rf.Height,
+					DurationMs:     rf.DurationMs,
+					RTTMs:          10,
+				})
+			}
+		}
+	}
+
+	return resolver.ResolveCandidates(raw, policy, streaming.CanLiveTranscode()), nil
+}
+
+// OpenPlaybackSession prepares either a direct local file path or a short-lived
+// loopback stream ticket for remote mTLS Direct Play / live remux / transcode.
+func (n *Node) OpenPlaybackSession(ctx context.Context, cand resolver.Candidate, localAPIAddr string) (PlaybackSession, error) {
+	sess := PlaybackSession{Candidate: cand}
+	if cand.IsLocal {
+		absPath, _, err := n.ResolveLocalStreamFile(ctx, cand.FileID)
+		if err != nil {
+			return PlaybackSession{}, err
+		}
+		sess.LocalPath = absPath
+		if cand.Mode == resolver.ModeDirectStream || cand.Mode == resolver.ModeLiveTranscode {
+			tid := n.streams.Issue(streaming.Ticket{
+				Mode:      cand.Mode,
+				IsLocal:   true,
+				LocalPath: absPath,
+				FileID:    cand.FileID,
+			}, 2*time.Hour)
+			sess.TicketID = tid
+			if localAPIAddr != "" {
+				sess.StreamURL = fmt.Sprintf("http://%s/stream/%s", localAPIAddr, tid)
+			}
+		}
+		return sess, nil
+	}
+
+	p, err := n.store.GetPairedPeer(ctx, cand.NodeID)
+	if err != nil {
+		return PlaybackSession{}, err
+	}
+	tid := n.streams.Issue(streaming.Ticket{
+		Mode:    resolver.ModeDirectPlay,
+		IsLocal: false,
+		Peer:    p,
+		FileID:  cand.FileID,
+	}, 2*time.Hour)
+	sess.TicketID = tid
+	if localAPIAddr != "" {
+		sess.StreamURL = fmt.Sprintf("http://%s/stream/%s", localAPIAddr, tid)
+	}
+	return sess, nil
+}

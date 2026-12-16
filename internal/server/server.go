@@ -79,6 +79,8 @@ func New(node *core.Node) *Server {
 	mux.HandleFunc("GET /api/v1/entities", s.handleListEntities)
 	mux.HandleFunc("POST /api/v1/entities/merge", s.handleMergeEntities)
 	mux.HandleFunc("GET /api/v1/works/{mediaID}", s.handleWorkDetail)
+	mux.HandleFunc("GET /api/v1/works/{mediaID}/sources", s.handleWorkSources)
+	mux.HandleFunc("POST /api/v1/playback/sessions", s.handlePlaybackSession)
 	mux.HandleFunc("PATCH /api/v1/works/{mediaID}", s.handleEditWork)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/nfo", s.handleExportNFO)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/locks", s.handleFieldLock)
@@ -88,8 +90,12 @@ func New(node *core.Node) *Server {
 	mux.HandleFunc("GET /api/v1/assets/{name}", s.handleAsset)
 	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 
+	topMux := http.NewServeMux()
+	topMux.HandleFunc("GET /stream/{ticketID}", s.node.StreamManager().ServeHTTP)
+	topMux.Handle("/", s.authMiddleware(mux))
+
 	s.srv = &http.Server{
-		Handler:           s.authMiddleware(mux),
+		Handler:           topMux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return s

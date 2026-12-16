@@ -1,5 +1,18 @@
 # Version history
 
+## 0.0.7 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 07 (playback and multi-source routing). Added mTLS 1.3
+`GET /peer/v1/files/{fileID}/stream` (`internal/peer/stream.go`, strictly gated by `can_play = 1`
+and root-bounded `FileID` resolution), `internal/resolver` (local/remote multi-source ranking by
+`best`/`fastest`/`quality` and timeline-safe `ResolveFailover` via `identity.SameTimeline`),
+`internal/streaming` (ephemeral 128-bit loopback stream tickets for remote mTLS HTTP `206` Range
+Direct Play proxying and temporary FFmpeg live remux/transcode without altering originals),
+`/api/v1/works/{mediaID}/sources`, `/api/v1/playback/sessions`, `/stream/{ticketID}`, and
+multi-source switching in `internal/gui/player.go`. Verified on Windows 11 ARM64 and WSL2 Debian
+ARM64 plus 6-target `CGO_ENABLED=0` cross-builds. Go 1.27.5 and MyGo v1.0.0-beta.13 checked,
+unchanged.
+
 ## 0.0.6 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 06 (distributed global catalog). Added mTLS 1.3 `/peer/v1/catalog/changes`,

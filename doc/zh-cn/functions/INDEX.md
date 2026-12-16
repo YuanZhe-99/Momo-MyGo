@@ -15,9 +15,11 @@
 | `internal/organize` | 跨平台安全路径模板、Dry Run 预览、同名冲突保护、日志化移动与一键撤销 | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/peer` | Ed25519 双向 TLS 1.3 节点身份、一次性 6 位配对码、证书指纹固定传输与可选局域网发现 | `LoadOrCreateIdentity`, `NewServer`, `PairWithPeer`, `PingPeer`, `NewDiscovery` |
 | `internal/probe` | 纯 Go ISO BMFF/MKV 容器头解析、流式 SHA-256 与可选 `ffprobe` 补充 | `File`, `HashFile` |
+| `internal/resolver` | 多来源播放评分（`best`/`fastest`/`quality`）与时间轴安全故障切换 | `ResolveCandidates`, `ResolveFailover` |
 | `internal/scanner` | 增量媒体库遍历、移动文件重关联、同番号多版本拆分与离线卷保留 | `ScanLibrary`, `ScanReport` |
 | `internal/server` | 版本化回环 HTTP + SSE API（`/api/v1/...`）与会话令牌鉴权 | `New`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
 | `internal/storage` | 三库隔离 SQLite 存储（`catalog.db`、`media.db`、`userdata.db`）、FTS5、实体管理、自动化表与 `VACUUM INTO` 快照 | `Open`, `Store.QueryGlobalCatalog`, `Store.QueryWorksFiltered`, `Store.MergeEntities`, `Store.CreateOrganizeBatch`, `Store.RedactLog`, `Store.SnapshotAll` |
+| `internal/streaming` | 临时 128 位回环串流票据（远程双向 TLS Range 代理与临时 FFmpeg 换封装/实时转码） | `NewManager`, `CanLiveTranscode`, `Manager.Issue`, `Manager.ServeHTTP` |
 | `internal/version` | 产品版本号 | `Version`, `Older` |
 | `internal/watcher` | 面向本地与 NAS 根目录的防抖文件稳定监听器 | `New`, `Watcher.Run`, `Watcher.Poll` |
 | `locales` | 四语言 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`）与生成访问器 | `In`, `AppTitle` |

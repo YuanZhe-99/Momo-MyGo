@@ -10,11 +10,14 @@ import (
 	"github.com/egoist/mygo/ui/video"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
-// openPlayer loads the primary available local file for (mid, edID) into the
-// built-in native MyGo video player, resuming per-edition playback progress.
+// openPlayer resolves the best local or authorized remote playback source for
+// (mid, edID), opens it in the built-in native MyGo video player (video.Open
+// for local Direct Play, video.OpenURL for remote mTLS Direct Play / remux /
+// live transcode), and resumes per-edition playback progress.
 func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
 	a.savePlayerProgress()
 	a.closeVideoPlayer()
@@ -22,6 +25,9 @@ func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
 	a.playerMediaID = mid
 	a.playerEdID = edID
 	a.playerFilePath = ""
+	a.playerStream = ""
+	a.playerSources = nil
+	a.playerActive = nil
 	a.playerErr = ""
 	a.playerRateIdx = 1
 
@@ -37,45 +43,43 @@ func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
 		return
 	}
 	a.async(func() {
-		detail, err := a.node.GetWorkDetail(a.ctx, mid)
-		if err != nil {
-			a.later(func() { a.playerErr = L.PlayerLoadError() })
-			return
-		}
-		var chosen *identity.MediaFile
-		for i := range detail.Files {
-			f := &detail.Files[i]
-			if !f.Available {
-				continue
-			}
-			if edID == "" || f.EditionID == edID {
-				chosen = f
-				break
-			}
-		}
-		if chosen == nil {
+		sources, err := a.node.ResolvePlaybackSources(a.ctx, mid, edID, resolver.PolicyBestOverall)
+		if err != nil || len(sources) == 0 {
 			a.later(func() { a.playerErr = L.PlayerNoMedia() })
 			return
 		}
-		if edID == "" {
-			edID = chosen.EditionID
-		}
-		absPath, _, err := a.node.ResolveLocalStreamFile(a.ctx, chosen.FileID)
+		a.later(func() { a.playerSources = sources })
+		a.startCandidateSession(sources[0])
+	})
+}
+
+func (a *App) startCandidateSession(cand resolver.Candidate) {
+	a.async(func() {
+		sess, err := a.node.OpenPlaybackSession(a.ctx, cand, a.apiAddr)
 		if err != nil {
 			a.later(func() { a.playerErr = L.PlayerLoadError() })
 			return
 		}
 		var resumeMs int64
-		for _, ed := range detail.Editions {
-			if ed.Edition.EditionID == edID && !ed.Progress.Completed && ed.Progress.PositionMs > 0 {
-				resumeMs = ed.Progress.PositionMs
-				break
-			}
+		if prog, err := a.node.Store().GetEditionProgress(a.ctx, cand.EditionID); err == nil && !prog.Completed && prog.PositionMs > 0 {
+			resumeMs = prog.PositionMs
 		}
 		a.later(func() {
-			a.playerEdID = edID
-			a.playerFilePath = absPath
-			vp, openErr := video.Open(absPath)
+			a.closeVideoPlayer()
+			cp := cand
+			a.playerActive = &cp
+			a.playerEdID = cand.EditionID
+			a.playerFilePath = sess.LocalPath
+			a.playerStream = sess.StreamURL
+			a.playerErr = ""
+
+			var vp *ui.VideoPlayer
+			var openErr error
+			if sess.StreamURL != "" {
+				vp, openErr = video.OpenURL(sess.StreamURL)
+			} else {
+				vp, openErr = video.Open(sess.LocalPath)
+			}
 			if openErr != nil {
 				a.playerErr = L.PlayerLoadError()
 				return
@@ -316,16 +320,44 @@ func (a *App) playerSurface(detached bool) {
 				}
 			})
 
-			if a.playerFilePath != "" {
+			if a.playerFilePath != "" || a.playerStream != "" {
 				path := a.playerFilePath
+				streamURL := a.playerStream
 				ui.Button(L.PlayerExternal()).Key("pl-ext").Style(
 					s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 				).OnClick(func() {
 					a.savePlayerProgress()
-					_ = mygo.Shell.OpenPath(path)
+					if path != "" {
+						_ = mygo.Shell.OpenPath(path)
+					} else if streamURL != "" {
+						_ = mygo.Shell.OpenExternal(streamURL)
+					}
 				})
 			}
 		})
+
+		// Active source pill & multi-source switcher matching design/Player.html.
+		if len(a.playerSources) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				for i, src := range a.playerSources {
+					cand := src
+					active := a.playerActive != nil && a.playerActive.SourceID == cand.SourceID
+					bg, fg := p.subtle, p.text
+					if active {
+						bg, fg = p.tint, p.accentText
+					}
+					lbl := fmt.Sprintf("%s · %s · %s", cand.NodeName, cand.Mode, cand.VideoCodec)
+					ui.ButtonBase().Key(fmt.Sprintf("pl-src-%d", i)).Label(lbl).Style(
+						s.Padding(4, 10), s.Radius(999), s.Background(bg),
+					).Children(func() {
+						ui.Text(lbl).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
+					}).OnClick(func() {
+						a.savePlayerProgress()
+						a.startCandidateSession(cand)
+					})
+				}
+			})
+		}
 	})
 }
 

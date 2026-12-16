@@ -19,6 +19,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
@@ -131,6 +132,17 @@ type App struct {
 	tasks           []storage.TaskRecord
 	taskFilter      string // "", "running", "needs_attention", "completed"
 
+	importPeachPath *ui.Signal[string]
+	importJFURL     *ui.Signal[string]
+	importJFUser    *ui.Signal[string]
+	importJFToken   *ui.Signal[string]
+	importMeta      *ui.Signal[bool]
+	importFavs      *ui.Signal[bool]
+	importProg      *ui.Signal[bool]
+	importPreview   *migrate.PreviewReport
+	importErr       string
+	importBatches   []storage.ImportBatch
+
 	status      core.NodeStatus
 	libraries   []storage.Library
 	catalogPage core.CatalogSummaryPage
@@ -169,35 +181,42 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		p.PrivacyBlur = true
 	}
 	a := &App{
-		node:           node,
-		apiAddr:        apiAddr,
-		dir:            dir,
-		ctx:            ctx,
-		cancel:         cancel,
-		rev:            ui.NewSignal(uint64(0)),
-		prefs:          p,
-		page:           pageHome,
-		libraryScope:   "all",
-		libraryGrid:    true,
-		libraryPageNum: 1,
-		searchInput:    ui.NewSignal(""),
-		exploreKind:    storage.EntityPerformer,
-		exploreSearch:  ui.NewSignal(""),
-		editTitle:      ui.NewSignal(""),
-		editStudio:     ui.NewSignal(""),
-		editSeries:     ui.NewSignal(""),
-		editDate:       ui.NewSignal(""),
-		editPerformers: ui.NewSignal(""),
-		editTags:       ui.NewSignal(""),
-		editSynopsis:   ui.NewSignal(""),
-		editLockFields: ui.NewSignal(true),
-		coverBitmaps:   map[string]*ui.Bitmap{},
-		coverLoading:   map[string]bool{},
-		organizeTpl:    ui.NewSignal(organize.DefaultTemplate),
-		playerRates:    []float64{0.75, 1.0, 1.25, 1.5, 2.0},
-		playerRateIdx:  1,
-		setupName:      ui.NewSignal(L.SetupLibNameDefault()),
-		setupRoot:      ui.NewSignal(""),
+		node:            node,
+		apiAddr:         apiAddr,
+		dir:             dir,
+		ctx:             ctx,
+		cancel:          cancel,
+		rev:             ui.NewSignal(uint64(0)),
+		prefs:           p,
+		page:            pageHome,
+		libraryScope:    "all",
+		libraryGrid:     true,
+		libraryPageNum:  1,
+		searchInput:     ui.NewSignal(""),
+		exploreKind:     storage.EntityPerformer,
+		exploreSearch:   ui.NewSignal(""),
+		editTitle:       ui.NewSignal(""),
+		editStudio:      ui.NewSignal(""),
+		editSeries:      ui.NewSignal(""),
+		editDate:        ui.NewSignal(""),
+		editPerformers:  ui.NewSignal(""),
+		editTags:        ui.NewSignal(""),
+		editSynopsis:    ui.NewSignal(""),
+		editLockFields:  ui.NewSignal(true),
+		coverBitmaps:    map[string]*ui.Bitmap{},
+		coverLoading:    map[string]bool{},
+		organizeTpl:     ui.NewSignal(organize.DefaultTemplate),
+		importPeachPath: ui.NewSignal(""),
+		importJFURL:     ui.NewSignal(""),
+		importJFUser:    ui.NewSignal(""),
+		importJFToken:   ui.NewSignal(""),
+		importMeta:      ui.NewSignal(true),
+		importFavs:      ui.NewSignal(true),
+		importProg:      ui.NewSignal(true),
+		playerRates:     []float64{0.75, 1.0, 1.25, 1.5, 2.0},
+		playerRateIdx:   1,
+		setupName:       ui.NewSignal(L.SetupLibNameDefault()),
+		setupRoot:       ui.NewSignal(""),
 	}
 	a.later = a.onMain
 	a.async = func(fn func()) { go fn() }
@@ -355,6 +374,7 @@ func (a *App) Refresh() {
 		revs, _ := a.node.ListReviewItems(ctx, "pending", 50)
 		batches, _ := a.node.ListOrganizeBatches(ctx, "", 20)
 		tasks, _ := a.node.ListTasks(ctx, 50)
+		impBatches, _ := a.node.ListImportBatches(ctx, 20)
 
 		var detail *core.WorkDetail
 		if selWork != "" {
@@ -375,6 +395,7 @@ func (a *App) Refresh() {
 			a.reviewItems = revs
 			a.organizeBatches = batches
 			a.tasks = tasks
+			a.importBatches = impBatches
 			if a.selectedReview == "" && len(revs) > 0 {
 				a.selectedReview = revs[0].ReviewID
 			}

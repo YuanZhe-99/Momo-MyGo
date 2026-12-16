@@ -15,6 +15,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -417,4 +418,35 @@ func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
 		t.Fatal("Tasks page missing redacted token marker")
 	}
 	shoot(t, tt, "w03-tasks-en-light")
+}
+
+func TestWorkflow04UnifiedMigrationPreviewApplyAndTimelineGuard(t *testing.T) {
+	a, _ := newTestApp(t, true)
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+
+	a.page = pageImport
+	a.importPreview = &migrate.PreviewReport{
+		PeachCount:     3,
+		JellyfinCount:  2,
+		MatchedCount:   2,
+		ConflictCount:  1,
+		UnmatchedCount: 1,
+		DuplicateCount: 0,
+		Rows: []migrate.PreviewRow{
+			{Code: "MOMO-104", PeachSummary: "Metadata + Favorite", JellyfinSummary: "Watched 68% · 118m", LocalSummary: "MOMO-104.mkv (118m)", Decision: "merge", Reason: "Merge automatically"},
+			{Code: "SORA-042", PeachSummary: "Metadata + Favorite", JellyfinSummary: "Watched 50% · 120m", LocalSummary: "SORA-042_DC.mkv (134m)", Decision: "hold_edition", Reason: "Hold progress · different edition duration"},
+			{Code: "KIRI-091", PeachSummary: "Metadata", JellyfinSummary: "—", LocalSummary: "Root not mapped yet", Decision: "unmapped_skip", Reason: "No matching local media file found"},
+		},
+	}
+	a.changed()
+	tt.Frame()
+
+	if !tt.HasText("MOMO-104") || !tt.HasText("SORA-042") || !tt.HasText("Hold progress · different edition duration") {
+		t.Fatal("Import page missing preview rows or timeline guard decision")
+	}
+	shoot(t, tt, "w04-import-en-light")
 }

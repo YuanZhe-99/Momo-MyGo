@@ -1,5 +1,15 @@
 # Version history
 
+## 0.0.4 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 04 (unified data migration). Added `media.db` migration v4
+(`import_batches` + `external_identities` helpers), `internal/migrate` (strictly read-only Peach
+SQLite reader adaptive to `0060` & legacy schemas, read-only paginated Jellyfin REST client,
+auto-inferred root path mapping, 4-stage identity matching, `identity.SameTimeline` playback
+progress protection routing mismatched cuts to Review, `field_locks` preservation, and 100%
+idempotent re-runs), `/api/v1/import/*` endpoints, 218-message four-locale ARB catalogs, and
+native MyGo 1.0 Import & Migration view. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.3 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 03 (automated management). Added `media.db` migration v3 (`fetch_providers`,

@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.4 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 04（联合数据迁移）：新增 `media.db` 迁移 v4（`import_batches` 与 `external_identities` 读写）、`internal/migrate`（自适应 `0060` 与旧结构的严格只读 Peach SQLite 读取器、只读分页 Jellyfin REST 客户端、根路径自动映射、四阶段身份匹配、`identity.SameTimeline` 进度时间轴保护与错版转入待审核、字段锁定保护及 100% 幂等重跑）、`/api/v1/import/*` 接口、218 条四语言 ARB 目录，以及原生 MyGo 1.0 数据迁移与导入视图。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.3 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 03（自动化管理）：新增 `media.db` 迁移 v3（`fetch_providers`、`fetch_cache`、`fetch_provenance`、`review_items`、`organize_batches`、`organize_ops` 与带 `RedactLog` 脱敏的 `tasks`）、`internal/organize`（跨平台安全路径模板清洗、Dry Run 预览、同名冲突保护、日志化同卷/跨卷 SHA-256 校验移动与一键撤销）、`internal/fetch`（兼容 Peach `945ae9b`/amane `0.30.0` 的 8 类来源矩阵、尊重字段锁定的合并器、冲突进入待审核队列、鉴权/限流/结构变化自动暂停与可撤销溯源）、`internal/watcher`（防抖文件稳定监听器）、工作流 03 `/api/v1/*` 接口、200 条四语言 ARB 目录，以及原生 MyGo 1.0 待审核、文件整理、元数据来源与任务中心视图。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

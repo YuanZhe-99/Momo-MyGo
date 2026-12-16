@@ -6,12 +6,13 @@ is active it lives only in the repository's `PLAN.md` and `ROADMAP.md`.
 
 Momo MyGo is a local-first private media manager. Every PC runs the same complete node, client and
 server in one Go + MyGo application; paired nodes share a lightweight index and form one global
-library. Workflows 01–03 (engineering baseline, local media library, and automated management) are
-implemented: unified node core, identity and three-database SQLite isolation, incremental scanner,
-pure-Go container probing, NFO import/export, entity exploration and merging, Peach-compatible
-Fetch matrix with conflict review and undoable provenance, Dry Run / Undo file organizer, stability
-watcher, Task Center, loopback local API, four-locale ARB catalogs, native MyGo 1.0 desktop shell,
-and built-in `ui/video` + external playback.
+library. Workflows 01–04 (engineering baseline, local media library, automated management, and
+unified Peach/Jellyfin/local migration) are implemented: unified node core, identity and
+three-database SQLite isolation, incremental scanner, pure-Go container probing, NFO import/export,
+entity exploration and merging, Peach-compatible Fetch matrix with conflict review and undoable
+provenance, Dry Run / Undo file organizer, stability watcher, Task Center, read-only idempotent
+Peach + Jellyfin migration with timeline protection, loopback local API, four-locale ARB catalogs,
+native MyGo 1.0 desktop shell, and built-in `ui/video` + external playback.
 
 | Document | Covers |
 |---|---|
@@ -19,6 +20,7 @@ and built-in `ui/video` + external playback.
 | [identity-and-storage.md](identity-and-storage.md) | Identity model, code normalization, and three-database storage |
 | [library-and-playback.md](library-and-playback.md) | Local library scanning, NFO, container probing, entities, and native playback |
 | [automation-and-fetch.md](automation-and-fetch.md) | Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, watcher, and Task Center |
+| [migration.md](migration.md) | Read-only Peach, Jellyfin, and local unified migration |
 | [interface.md](interface.md) | Native MyGo 1.0 shell, tokens, privacy blur, and localization |
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |

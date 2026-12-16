@@ -7,6 +7,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
@@ -252,6 +253,27 @@ func (n *Node) ClearFinishedTasks(ctx context.Context) error {
 	}
 	n.notify()
 	return nil
+}
+
+// PreviewMigration computes a read-only unified Peach + Jellyfin + Local
+// migration preview without modifying any database or source system.
+func (n *Node) PreviewMigration(ctx context.Context, req migrate.Request) (migrate.PreviewReport, error) {
+	return migrate.Preview(ctx, n.store, req)
+}
+
+// ApplyMigration runs the idempotent unified migration and notifies subscribers.
+func (n *Node) ApplyMigration(ctx context.Context, req migrate.Request) (migrate.PreviewReport, storage.ImportBatch, error) {
+	rep, batch, err := migrate.Apply(ctx, n.store, req)
+	if err != nil {
+		return rep, batch, err
+	}
+	n.notify()
+	return rep, batch, nil
+}
+
+// ListImportBatches returns recent completed migration batches.
+func (n *Node) ListImportBatches(ctx context.Context, limit int) ([]storage.ImportBatch, error) {
+	return n.store.ListImportBatches(ctx, limit)
 }
 
 func (n *Node) findLibrary(ctx context.Context, libraryID identity.LibraryID) (storage.Library, error) {

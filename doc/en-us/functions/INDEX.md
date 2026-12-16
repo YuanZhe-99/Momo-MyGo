@@ -12,6 +12,7 @@ side effects and notes where non-trivial).
 | `internal/fetch` | Peach-compatible 8-category Fetch engine, TTL cache, lock-respecting merger, conflict review, and undoable provenance | `NewEngine`, `DefaultProviders`, `Engine.FetchWork`, `Engine.UndoBatch` |
 | `internal/gui` | Native MyGo 1.0 desktop shell, setup tour, Library, Explore, WorkDetail, `ui/video` Player, Review, Organize, Sources, Tasks, Settings, tray | `New`, `App.Focus`, `App.Start`, `ApplyTheme`, `App.NewTray` |
 | `internal/identity` | 128-bit hex IDs, code normalization, and Work/Edition/File types | `ValidID`, `ParseCode`, `MediaIDForCode`, `SameTimeline` |
+| `internal/migrate` | Read-only Peach SQLite & Jellyfin REST connectors, root path mapping, timeline-safe merge, and idempotent import | `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/nfo` | Kodi/Jellyfin/Peach `<movie>` XML sidecar parser, non-overwriting atomic writer, companion cover finder | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
 | `internal/organize` | Safe cross-platform path templates, Dry Run planner, conflict protection, journaled moves, and one-click Undo | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/probe` | Pure-Go ISO BMFF/MKV container analyzer, streaming SHA-256, and optional `ffprobe` enrichment | `File`, `HashFile` |

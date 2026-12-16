@@ -2436,3 +2436,219 @@ func TasksRedactedHint() string {
 func (msgs Messages) TasksRedactedHint() string {
 	return Catalog.Format(msgs.locale, "TasksRedactedHint", nil)
 }
+
+// ImportTitle says "Import & migration"
+// in the language the app shows.
+func ImportTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ImportTitle() })
+}
+
+// ImportTitle says "Import & migration"
+// in the language of msgs.
+func (msgs Messages) ImportTitle() string {
+	return Catalog.Format(msgs.locale, "ImportTitle", nil)
+}
+
+// ImportSubtitle says "Read-only, idempotent merge of Peach, Jellyfin & local files"
+// in the language the app shows.
+func ImportSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).ImportSubtitle() })
+}
+
+// ImportSubtitle says "Read-only, idempotent merge of Peach, Jellyfin & local files"
+// in the language of msgs.
+func (msgs Messages) ImportSubtitle() string {
+	return Catalog.Format(msgs.locale, "ImportSubtitle", nil)
+}
+
+// ImportReadOnlyPill says "Read-only to sources"
+// in the language the app shows.
+func ImportReadOnlyPill() string {
+	return i18n.Say(func(l string) string { return In(l).ImportReadOnlyPill() })
+}
+
+// ImportReadOnlyPill says "Read-only to sources"
+// in the language of msgs.
+func (msgs Messages) ImportReadOnlyPill() string {
+	return Catalog.Format(msgs.locale, "ImportReadOnlyPill", nil)
+}
+
+// ImportPreviewBtn says "Preview matches"
+// in the language the app shows.
+func ImportPreviewBtn() string {
+	return i18n.Say(func(l string) string { return In(l).ImportPreviewBtn() })
+}
+
+// ImportPreviewBtn says "Preview matches"
+// in the language of msgs.
+func (msgs Messages) ImportPreviewBtn() string {
+	return Catalog.Format(msgs.locale, "ImportPreviewBtn", nil)
+}
+
+// ImportApplyBtn says "Import matched works"
+// in the language the app shows.
+func ImportApplyBtn() string {
+	return i18n.Say(func(l string) string { return In(l).ImportApplyBtn() })
+}
+
+// ImportApplyBtn says "Import matched works"
+// in the language of msgs.
+func (msgs Messages) ImportApplyBtn() string {
+	return Catalog.Format(msgs.locale, "ImportApplyBtn", nil)
+}
+
+// ImportPeachPath says "Peach SQLite database path"
+// in the language the app shows.
+func ImportPeachPath() string {
+	return i18n.Say(func(l string) string { return In(l).ImportPeachPath() })
+}
+
+// ImportPeachPath says "Peach SQLite database path"
+// in the language of msgs.
+func (msgs Messages) ImportPeachPath() string {
+	return Catalog.Format(msgs.locale, "ImportPeachPath", nil)
+}
+
+// ImportJellyfinURL says "Jellyfin server URL"
+// in the language the app shows.
+func ImportJellyfinURL() string {
+	return i18n.Say(func(l string) string { return In(l).ImportJellyfinURL() })
+}
+
+// ImportJellyfinURL says "Jellyfin server URL"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinURL() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinURL", nil)
+}
+
+// ImportJellyfinUser says "Jellyfin User ID"
+// in the language the app shows.
+func ImportJellyfinUser() string {
+	return i18n.Say(func(l string) string { return In(l).ImportJellyfinUser() })
+}
+
+// ImportJellyfinUser says "Jellyfin User ID"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinUser() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinUser", nil)
+}
+
+// ImportJellyfinToken says "Jellyfin API token (not saved)"
+// in the language the app shows.
+func ImportJellyfinToken() string {
+	return i18n.Say(func(l string) string { return In(l).ImportJellyfinToken() })
+}
+
+// ImportJellyfinToken says "Jellyfin API token (not saved)"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinToken() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinToken", nil)
+}
+
+// ImportFieldMetadata says "Titles, studio, performers & tags"
+// in the language the app shows.
+func ImportFieldMetadata() string {
+	return i18n.Say(func(l string) string { return In(l).ImportFieldMetadata() })
+}
+
+// ImportFieldMetadata says "Titles, studio, performers & tags"
+// in the language of msgs.
+func (msgs Messages) ImportFieldMetadata() string {
+	return Catalog.Format(msgs.locale, "ImportFieldMetadata", nil)
+}
+
+// ImportFieldFavorites says "Favorites & ratings"
+// in the language the app shows.
+func ImportFieldFavorites() string {
+	return i18n.Say(func(l string) string { return In(l).ImportFieldFavorites() })
+}
+
+// ImportFieldFavorites says "Favorites & ratings"
+// in the language of msgs.
+func (msgs Messages) ImportFieldFavorites() string {
+	return Catalog.Format(msgs.locale, "ImportFieldFavorites", nil)
+}
+
+// ImportFieldProgress says "Progress (matching editions only)"
+// in the language the app shows.
+func ImportFieldProgress() string {
+	return i18n.Say(func(l string) string { return In(l).ImportFieldProgress() })
+}
+
+// ImportFieldProgress says "Progress (matching editions only)"
+// in the language of msgs.
+func (msgs Messages) ImportFieldProgress() string {
+	return Catalog.Format(msgs.locale, "ImportFieldProgress", nil)
+}
+
+// ImportTimelineGuard says "Timeline protection: playback progress applies only when duration matches the local edition; differing cuts go to Rev…"
+// in the language the app shows.
+func ImportTimelineGuard() string {
+	return i18n.Say(func(l string) string { return In(l).ImportTimelineGuard() })
+}
+
+// ImportTimelineGuard says "Timeline protection: playback progress applies only when duration matches the local edition; differing cuts go to Rev…"
+// in the language of msgs.
+func (msgs Messages) ImportTimelineGuard() string {
+	return Catalog.Format(msgs.locale, "ImportTimelineGuard", nil)
+}
+
+// ImportStatMatched says "Auto-matched works"
+// in the language the app shows.
+func ImportStatMatched() string {
+	return i18n.Say(func(l string) string { return In(l).ImportStatMatched() })
+}
+
+// ImportStatMatched says "Auto-matched works"
+// in the language of msgs.
+func (msgs Messages) ImportStatMatched() string {
+	return Catalog.Format(msgs.locale, "ImportStatMatched", nil)
+}
+
+// ImportStatConflicts says "Conflicts to review"
+// in the language the app shows.
+func ImportStatConflicts() string {
+	return i18n.Say(func(l string) string { return In(l).ImportStatConflicts() })
+}
+
+// ImportStatConflicts says "Conflicts to review"
+// in the language of msgs.
+func (msgs Messages) ImportStatConflicts() string {
+	return Catalog.Format(msgs.locale, "ImportStatConflicts", nil)
+}
+
+// ImportStatUnmatched says "Unmatched records"
+// in the language the app shows.
+func ImportStatUnmatched() string {
+	return i18n.Say(func(l string) string { return In(l).ImportStatUnmatched() })
+}
+
+// ImportStatUnmatched says "Unmatched records"
+// in the language of msgs.
+func (msgs Messages) ImportStatUnmatched() string {
+	return Catalog.Format(msgs.locale, "ImportStatUnmatched", nil)
+}
+
+// ImportStatDuplicates says "Duplicates created"
+// in the language the app shows.
+func ImportStatDuplicates() string {
+	return i18n.Say(func(l string) string { return In(l).ImportStatDuplicates() })
+}
+
+// ImportStatDuplicates says "Duplicates created"
+// in the language of msgs.
+func (msgs Messages) ImportStatDuplicates() string {
+	return Catalog.Format(msgs.locale, "ImportStatDuplicates", nil)
+}
+
+// ImportRecentBatches says "Recent import batches"
+// in the language the app shows.
+func ImportRecentBatches() string {
+	return i18n.Say(func(l string) string { return In(l).ImportRecentBatches() })
+}
+
+// ImportRecentBatches says "Recent import batches"
+// in the language of msgs.
+func (msgs Messages) ImportRecentBatches() string {
+	return Catalog.Format(msgs.locale, "ImportRecentBatches", nil)
+}

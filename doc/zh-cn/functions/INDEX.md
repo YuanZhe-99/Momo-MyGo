@@ -10,6 +10,7 @@
 | `internal/fetch` | 兼容 Peach 的 8 类 Fetch 引擎、TTL 缓存、尊重字段锁定的合并器、冲突审核与可撤销溯源 | `NewEngine`, `DefaultProviders`, `Engine.FetchWork`, `Engine.UndoBatch` |
 | `internal/gui` | 原生 MyGo 1.0 桌面外壳、首次引导、媒体库、探索、详情、`ui/video` 播放器、审核、整理、来源、任务中心、设置页与托盘 | `New`, `App.Focus`, `App.Start`, `ApplyTheme`, `App.NewTray` |
 | `internal/identity` | 128 位十六进制标识、番号标准化与作品/版本/文件分离类型 | `ValidID`, `ParseCode`, `MediaIDForCode`, `SameTimeline` |
+| `internal/migrate` | 只读 Peach SQLite 与 Jellyfin REST 连接器、根路径映射、时间轴保护合并与幂等导入 | `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/nfo` | 兼容 Kodi/Jellyfin/Peach 的 `<movie>` XML 读写、防静默覆盖原子写入与伴随封面发现 | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
 | `internal/organize` | 跨平台安全路径模板、Dry Run 预览、同名冲突保护、日志化移动与一键撤销 | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/probe` | 纯 Go ISO BMFF/MKV 容器头解析、流式 SHA-256 与可选 `ffprobe` 补充 | `File`, `HashFile` |

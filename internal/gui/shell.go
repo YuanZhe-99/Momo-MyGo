@@ -141,7 +141,7 @@ func (a *App) pane() {
 			case pageSources:
 				a.sourcesPage()
 			case pageImport:
-				a.upcomingPage(icDownload, L.NavImport())
+				a.importPage()
 			case pageBackup:
 				a.upcomingPage(icArchive, L.NavBackup())
 			case pageOptimizer:

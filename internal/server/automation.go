@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
 func (s *Server) handleLibraryPolicy(w http.ResponseWriter, r *http.Request) {
@@ -184,4 +186,41 @@ func (s *Server) handleClearTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleImportPreview(w http.ResponseWriter, r *http.Request) {
+	var req migrate.Request
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid import preview payload")
+		return
+	}
+	rep, err := s.node.PreviewMigration(r.Context(), req)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleImportApply(w http.ResponseWriter, r *http.Request) {
+	var req migrate.Request
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid import apply payload")
+		return
+	}
+	rep, batch, err := s.node.ApplyMigration(r.Context(), req)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"report": rep, "batch": batch})
+}
+
+func (s *Server) handleImportBatches(w http.ResponseWriter, r *http.Request) {
+	batches, err := s.node.ListImportBatches(r.Context(), 20)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"batches": batches})
 }

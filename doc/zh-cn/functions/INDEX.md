@@ -13,6 +13,7 @@
 | `internal/identity` | 128 位十六进制标识、番号标准化与作品/版本/文件分离类型 | `ValidID`, `ParseCode`, `MediaIDForCode`, `SameTimeline` |
 | `internal/migrate` | 只读 Peach SQLite 与 Jellyfin REST 连接器、根路径映射、时间轴保护合并与幂等导入 | `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/nfo` | 兼容 Kodi/Jellyfin/Peach 的 `<movie>` XML 读写、防静默覆盖原子写入与伴随封面发现 | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
+| `internal/optimizer` | 运行时 AV1 编码器探测、五阶段校验优化流水线、恢复区一键还原与双向 TLS `can_av1` 工作节点路由 | `ProbeEncoders`, `OptimizeFile`, `RestoreOriginal`, `MountWorkerRoutes` |
 | `internal/organize` | 跨平台安全路径模板、Dry Run 预览、同名冲突保护、日志化移动与一键撤销 | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/peer` | Ed25519 双向 TLS 1.3 节点身份、一次性 6 位配对码、证书指纹固定传输与可选局域网发现 | `LoadOrCreateIdentity`, `NewServer`, `PairWithPeer`, `PingPeer`, `NewDiscovery` |
 | `internal/probe` | 纯 Go ISO BMFF/MKV 容器头解析、流式 SHA-256 与可选 `ffprobe` 补充 | `File`, `HashFile` |

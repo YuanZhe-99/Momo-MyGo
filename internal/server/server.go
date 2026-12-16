@@ -93,6 +93,13 @@ func New(node *core.Node) *Server {
 	mux.HandleFunc("POST /api/v1/editions/{editionID}/progress", s.handleEditionProgress)
 	mux.HandleFunc("GET /api/v1/files/{fileID}/stream", s.handleFileStream)
 	mux.HandleFunc("GET /api/v1/assets/{name}", s.handleAsset)
+	mux.HandleFunc("GET /api/v1/optimizer/encoders", s.handleOptimizerEncoders)
+	mux.HandleFunc("GET /api/v1/optimizer/policies/{libraryID}", s.handleOptimizerPolicy)
+	mux.HandleFunc("PUT /api/v1/optimizer/policies/{libraryID}", s.handleOptimizerPolicy)
+	mux.HandleFunc("GET /api/v1/optimizer/jobs", s.handleOptimizerJobs)
+	mux.HandleFunc("GET /api/v1/optimizer/recoveries", s.handleOptimizerRecoveries)
+	mux.HandleFunc("POST /api/v1/optimizer/run", s.handleOptimizerRun)
+	mux.HandleFunc("POST /api/v1/optimizer/restore/{recoveryID}", s.handleOptimizerRestore)
 	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 
 	topMux := http.NewServeMux()

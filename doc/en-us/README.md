@@ -27,6 +27,7 @@ playback.
 | [peer-network.md](peer-network.md) | PC peer networking, mutual TLS 1.3 pairing, and per-library authorization |
 | [global-catalog.md](global-catalog.md) | Distributed global catalog, incremental sync, on-demand metadata, and search |
 | [backup-and-sync.md](backup-and-sync.md) | Selective multi-node backup, restore drill, and op-log user-data sync |
+| [optimizer.md](optimizer.md) | Permanent AV1 auto-optimizer, encoder probing, quality gate, and recovery area |
 | [interface.md](interface.md) | Native MyGo 1.0 shell, tokens, privacy blur, and localization |
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |

@@ -540,3 +540,53 @@ func TestWorkflow08BackupPageAndRestoreDrill(t *testing.T) {
 	}
 	shoot(t, tt, "w08-backup-en-light")
 }
+
+func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
+	ctx := context.Background()
+	a, nodeA := newTestApp(t, true)
+	libs, _ := nodeA.ListLibraries(ctx)
+	pol := storage.DefaultOptimizerPolicy(libs[0].LibraryID)
+	pol.Enabled = true
+	if _, err := nodeA.UpsertOptimizerPolicy(ctx, pol); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = nodeA.Store().CreateOptimizerJob(ctx, storage.OptimizerJob{
+		LibraryID:     libs[0].LibraryID,
+		MediaID:       identity.MediaID("0123456789abcdef0123456789abcdef"),
+		SrcEditionID:  identity.NewEditionID(),
+		SrcFileID:     identity.NewFileID(),
+		Encoder:       "libsvtav1",
+		Stage:         "completed",
+		QualityMetric: "vmaf",
+		QualityScore:  97.4,
+		EstSavingsPct: 46.0,
+		Detail:        "Verified AV1 committed; original kept in recovery area for 14 days",
+	})
+	_, _ = nodeA.Store().RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
+		JobID:        "job1",
+		LibraryID:    libs[0].LibraryID,
+		MediaID:      identity.MediaID("0123456789abcdef0123456789abcdef"),
+		OrigFileID:   identity.NewFileID(),
+		OrigRootPath: libs[0].Roots[0],
+		OrigRelPath:  "MOMO-104.mkv",
+		RecoveryPath: filepath.Join(libs[0].Roots[0], ".momo-recovery", "MOMO-104.mkv"),
+		OrigSHA256:   "0123456789abcdef",
+		OrigBytes:    7900000000,
+		OrigCodec:    "hevc",
+	})
+
+	a.Refresh()
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+	a.page = pageOptimizer
+	a.changed()
+	tt.Frame()
+
+	if !tt.HasText(L.In("en").OptPipelineTitle()) || !tt.HasText("MOMO-104.mkv (hevc)") {
+		t.Fatal("Optimizer page missing pipeline card or recovery-area original entry")
+	}
+	shoot(t, tt, "w09-optimizer-en-light")
+}

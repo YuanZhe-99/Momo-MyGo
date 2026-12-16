@@ -428,6 +428,63 @@ CREATE TABLE restore_drills (
 );
 `,
 	},
+	{
+		version: 7,
+		sql: `
+CREATE TABLE optimizer_policies (
+	library_id           TEXT PRIMARY KEY REFERENCES libraries(library_id) ON DELETE CASCADE,
+	enabled              INTEGER NOT NULL DEFAULT 0,
+	profile              TEXT NOT NULL DEFAULT 'visual_first',
+	replace_mode         TEXT NOT NULL DEFAULT 'replace',
+	min_savings_pct      INTEGER NOT NULL DEFAULT 20,
+	retention_days       INTEGER NOT NULL DEFAULT 14,
+	allow_remote_workers INTEGER NOT NULL DEFAULT 0,
+	updated_at           INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE optimizer_jobs (
+	job_id          TEXT PRIMARY KEY,
+	library_id      TEXT NOT NULL,
+	media_id        TEXT NOT NULL,
+	src_edition_id  TEXT NOT NULL,
+	src_file_id     TEXT NOT NULL,
+	worker_node_id  TEXT NOT NULL DEFAULT '',
+	encoder         TEXT NOT NULL DEFAULT '',
+	stage           TEXT NOT NULL DEFAULT 'queued',
+	quality_metric  TEXT NOT NULL DEFAULT '',
+	quality_score   REAL NOT NULL DEFAULT 0,
+	est_savings_pct REAL NOT NULL DEFAULT 0,
+	orig_bytes      INTEGER NOT NULL DEFAULT 0,
+	out_bytes       INTEGER NOT NULL DEFAULT 0,
+	out_file_id     TEXT NOT NULL DEFAULT '',
+	recovery_id     TEXT NOT NULL DEFAULT '',
+	detail          TEXT NOT NULL DEFAULT '',
+	created_at      INTEGER NOT NULL,
+	updated_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_optimizer_jobs_stage ON optimizer_jobs (stage, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_optimizer_jobs_file ON optimizer_jobs (src_file_id, stage);
+
+CREATE TABLE optimizer_recovery (
+	recovery_id         TEXT PRIMARY KEY,
+	job_id              TEXT NOT NULL,
+	library_id          TEXT NOT NULL,
+	media_id            TEXT NOT NULL,
+	orig_file_id        TEXT NOT NULL,
+	replaced_by_file_id TEXT NOT NULL DEFAULT '',
+	orig_root_path      TEXT NOT NULL,
+	orig_rel_path       TEXT NOT NULL,
+	recovery_path       TEXT NOT NULL,
+	orig_sha256         TEXT NOT NULL,
+	orig_bytes          INTEGER NOT NULL DEFAULT 0,
+	orig_codec          TEXT NOT NULL DEFAULT '',
+	expires_at          INTEGER NOT NULL DEFAULT 0,
+	restored_at         INTEGER NOT NULL DEFAULT 0,
+	created_at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_optimizer_recovery_active ON optimizer_recovery (restored_at, created_at DESC);
+`,
+	},
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.

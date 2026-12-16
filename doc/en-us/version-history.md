@@ -1,5 +1,17 @@
 # Version history
 
+## 0.0.9 · 2026-12-16
+
+2026-12-16 v0.1.0 Workflow 09 (AV1 auto-optimizer). Added `media.db` migration v7
+(`optimizer_policies`, `optimizer_jobs`, `optimizer_recovery`), pure-Go clean-room
+`internal/optimizer` (runtime synthetic-encode AV1 capability probing across NVENC/QSV/AMF/SVT-AV1/libaom,
+5-stage verified pipeline with VMAF/SSIM quality gate and >=20% minimum savings gate, file-level
+active-job lock, `replace` recovery area with SHA-256 verified `RestoreOriginal`, `keep_both`,
+`archive`, and mTLS 1.3 `can_av1`-gated worker capability routes), `/api/v1/optimizer/*`,
+283-message four-locale ARB catalogs, and native MyGo 1.0 `AV1 Optimizer` view
+(`internal/gui/optimizer.go`). Verified on Windows 11 ARM64 and WSL2 Debian ARM64 plus 6-target
+`CGO_ENABLED=0` cross-builds. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.8 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 08 (backup and user data sync). Added `media.db` migration v6

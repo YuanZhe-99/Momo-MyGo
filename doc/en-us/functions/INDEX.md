@@ -15,6 +15,7 @@ side effects and notes where non-trivial).
 | `internal/identity` | 128-bit hex IDs, code normalization, and Work/Edition/File types | `ValidID`, `ParseCode`, `MediaIDForCode`, `SameTimeline` |
 | `internal/migrate` | Read-only Peach SQLite & Jellyfin REST connectors, root path mapping, timeline-safe merge, and idempotent import | `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/nfo` | Kodi/Jellyfin/Peach `<movie>` XML sidecar parser, non-overwriting atomic writer, companion cover finder | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
+| `internal/optimizer` | Runtime AV1 encoder prober, 5-stage verified pipeline, recovery-area restore, and mTLS `can_av1` worker routes | `ProbeEncoders`, `OptimizeFile`, `RestoreOriginal`, `MountWorkerRoutes` |
 | `internal/organize` | Safe cross-platform path templates, Dry Run planner, conflict protection, journaled moves, and one-click Undo | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/peer` | Ed25519 mutual TLS 1.3 peer identity, single-use 6-digit pairing, pinned HTTPS transport, and opt-in LAN discovery | `LoadOrCreateIdentity`, `NewServer`, `PairWithPeer`, `PingPeer`, `NewDiscovery` |
 | `internal/probe` | Pure-Go ISO BMFF/MKV container analyzer, streaming SHA-256, and optional `ffprobe` enrichment | `File`, `HashFile` |

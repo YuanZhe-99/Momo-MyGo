@@ -3156,3 +3156,279 @@ func BackupPolicyDesc() string {
 func (msgs Messages) BackupPolicyDesc() string {
 	return Catalog.Format(msgs.locale, "BackupPolicyDesc", nil)
 }
+
+// OptTitle says "AV1 Optimizer"
+// in the language the app shows.
+func OptTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OptTitle() })
+}
+
+// OptTitle says "AV1 Optimizer"
+// in the language of msgs.
+func (msgs Messages) OptTitle() string {
+	return Catalog.Format(msgs.locale, "OptTitle", nil)
+}
+
+// OptSubtitle says "Verified permanent AV1 encoding · strictly separate from live playback transcoding"
+// in the language the app shows.
+func OptSubtitle() string {
+	return i18n.Say(func(l string) string { return In(l).OptSubtitle() })
+}
+
+// OptSubtitle says "Verified permanent AV1 encoding · strictly separate from live playback transcoding"
+// in the language of msgs.
+func (msgs Messages) OptSubtitle() string {
+	return Catalog.Format(msgs.locale, "OptSubtitle", nil)
+}
+
+// OptScanEligible says "Scan eligible"
+// in the language the app shows.
+func OptScanEligible() string {
+	return i18n.Say(func(l string) string { return In(l).OptScanEligible() })
+}
+
+// OptScanEligible says "Scan eligible"
+// in the language of msgs.
+func (msgs Messages) OptScanEligible() string {
+	return Catalog.Format(msgs.locale, "OptScanEligible", nil)
+}
+
+// OptProbeEncoders says "Probe encoders"
+// in the language the app shows.
+func OptProbeEncoders() string {
+	return i18n.Say(func(l string) string { return In(l).OptProbeEncoders() })
+}
+
+// OptProbeEncoders says "Probe encoders"
+// in the language of msgs.
+func (msgs Messages) OptProbeEncoders() string {
+	return Catalog.Format(msgs.locale, "OptProbeEncoders", nil)
+}
+
+// OptPipelineTitle says "5-stage verified AV1 pipeline"
+// in the language the app shows.
+func OptPipelineTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OptPipelineTitle() })
+}
+
+// OptPipelineTitle says "5-stage verified AV1 pipeline"
+// in the language of msgs.
+func (msgs Messages) OptPipelineTitle() string {
+	return Catalog.Format(msgs.locale, "OptPipelineTitle", nil)
+}
+
+// OptPipelineDesc says "Analyze -> Trial encode -> VMAF/SSIM & >=20% savings gate -> Full encode -> Decode verify & recovery-area commit."
+// in the language the app shows.
+func OptPipelineDesc() string {
+	return i18n.Say(func(l string) string { return In(l).OptPipelineDesc() })
+}
+
+// OptPipelineDesc says "Analyze -> Trial encode -> VMAF/SSIM & >=20% savings gate -> Full encode -> Decode verify & recovery-area commit."
+// in the language of msgs.
+func (msgs Messages) OptPipelineDesc() string {
+	return Catalog.Format(msgs.locale, "OptPipelineDesc", nil)
+}
+
+// OptPolicyTitle says "Library optimization policy"
+// in the language the app shows.
+func OptPolicyTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OptPolicyTitle() })
+}
+
+// OptPolicyTitle says "Library optimization policy"
+// in the language of msgs.
+func (msgs Messages) OptPolicyTitle() string {
+	return Catalog.Format(msgs.locale, "OptPolicyTitle", nil)
+}
+
+// OptAutoEnable says "Auto-optimize this library"
+// in the language the app shows.
+func OptAutoEnable() string {
+	return i18n.Say(func(l string) string { return In(l).OptAutoEnable() })
+}
+
+// OptAutoEnable says "Auto-optimize this library"
+// in the language of msgs.
+func (msgs Messages) OptAutoEnable() string {
+	return Catalog.Format(msgs.locale, "OptAutoEnable", nil)
+}
+
+// OptAutoEnableDesc says "Off by default for new libraries; single works can lock Original"
+// in the language the app shows.
+func OptAutoEnableDesc() string {
+	return i18n.Say(func(l string) string { return In(l).OptAutoEnableDesc() })
+}
+
+// OptAutoEnableDesc says "Off by default for new libraries; single works can lock Original"
+// in the language of msgs.
+func (msgs Messages) OptAutoEnableDesc() string {
+	return Catalog.Format(msgs.locale, "OptAutoEnableDesc", nil)
+}
+
+// OptProfile says "Quality profile"
+// in the language the app shows.
+func OptProfile() string {
+	return i18n.Say(func(l string) string { return In(l).OptProfile() })
+}
+
+// OptProfile says "Quality profile"
+// in the language of msgs.
+func (msgs Messages) OptProfile() string {
+	return Catalog.Format(msgs.locale, "OptProfile", nil)
+}
+
+// OptProfileVisual says "Visual first"
+// in the language the app shows.
+func OptProfileVisual() string {
+	return i18n.Say(func(l string) string { return In(l).OptProfileVisual() })
+}
+
+// OptProfileVisual says "Visual first"
+// in the language of msgs.
+func (msgs Messages) OptProfileVisual() string {
+	return Catalog.Format(msgs.locale, "OptProfileVisual", nil)
+}
+
+// OptProfileBalanced says "Balanced"
+// in the language the app shows.
+func OptProfileBalanced() string {
+	return i18n.Say(func(l string) string { return In(l).OptProfileBalanced() })
+}
+
+// OptProfileBalanced says "Balanced"
+// in the language of msgs.
+func (msgs Messages) OptProfileBalanced() string {
+	return Catalog.Format(msgs.locale, "OptProfileBalanced", nil)
+}
+
+// OptProfileArchival says "Archival"
+// in the language the app shows.
+func OptProfileArchival() string {
+	return i18n.Say(func(l string) string { return In(l).OptProfileArchival() })
+}
+
+// OptProfileArchival says "Archival"
+// in the language of msgs.
+func (msgs Messages) OptProfileArchival() string {
+	return Catalog.Format(msgs.locale, "OptProfileArchival", nil)
+}
+
+// OptReplaceMode says "Original file handling"
+// in the language the app shows.
+func OptReplaceMode() string {
+	return i18n.Say(func(l string) string { return In(l).OptReplaceMode() })
+}
+
+// OptReplaceMode says "Original file handling"
+// in the language of msgs.
+func (msgs Messages) OptReplaceMode() string {
+	return Catalog.Format(msgs.locale, "OptReplaceMode", nil)
+}
+
+// OptModeReplace says "Replace"
+// in the language the app shows.
+func OptModeReplace() string {
+	return i18n.Say(func(l string) string { return In(l).OptModeReplace() })
+}
+
+// OptModeReplace says "Replace"
+// in the language of msgs.
+func (msgs Messages) OptModeReplace() string {
+	return Catalog.Format(msgs.locale, "OptModeReplace", nil)
+}
+
+// OptModeKeepBoth says "Keep Both"
+// in the language the app shows.
+func OptModeKeepBoth() string {
+	return i18n.Say(func(l string) string { return In(l).OptModeKeepBoth() })
+}
+
+// OptModeKeepBoth says "Keep Both"
+// in the language of msgs.
+func (msgs Messages) OptModeKeepBoth() string {
+	return Catalog.Format(msgs.locale, "OptModeKeepBoth", nil)
+}
+
+// OptModeArchive says "Archive"
+// in the language the app shows.
+func OptModeArchive() string {
+	return i18n.Say(func(l string) string { return In(l).OptModeArchive() })
+}
+
+// OptModeArchive says "Archive"
+// in the language of msgs.
+func (msgs Messages) OptModeArchive() string {
+	return Catalog.Format(msgs.locale, "OptModeArchive", nil)
+}
+
+// OptEncodersTitle says "Detected AV1 encoders"
+// in the language the app shows.
+func OptEncodersTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OptEncodersTitle() })
+}
+
+// OptEncodersTitle says "Detected AV1 encoders"
+// in the language of msgs.
+func (msgs Messages) OptEncodersTitle() string {
+	return Catalog.Format(msgs.locale, "OptEncodersTitle", nil)
+}
+
+// OptRecoveryTitle says "Recovery area"
+// in the language the app shows.
+func OptRecoveryTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OptRecoveryTitle() })
+}
+
+// OptRecoveryTitle says "Recovery area"
+// in the language of msgs.
+func (msgs Messages) OptRecoveryTitle() string {
+	return Catalog.Format(msgs.locale, "OptRecoveryTitle", nil)
+}
+
+// OptRecoveryEmpty says "No originals waiting in the recovery area."
+// in the language the app shows.
+func OptRecoveryEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).OptRecoveryEmpty() })
+}
+
+// OptRecoveryEmpty says "No originals waiting in the recovery area."
+// in the language of msgs.
+func (msgs Messages) OptRecoveryEmpty() string {
+	return Catalog.Format(msgs.locale, "OptRecoveryEmpty", nil)
+}
+
+// OptRestore says "Restore"
+// in the language the app shows.
+func OptRestore() string {
+	return i18n.Say(func(l string) string { return In(l).OptRestore() })
+}
+
+// OptRestore says "Restore"
+// in the language of msgs.
+func (msgs Messages) OptRestore() string {
+	return Catalog.Format(msgs.locale, "OptRestore", nil)
+}
+
+// OptRecentJobs says "Recent optimization jobs"
+// in the language the app shows.
+func OptRecentJobs() string {
+	return i18n.Say(func(l string) string { return In(l).OptRecentJobs() })
+}
+
+// OptRecentJobs says "Recent optimization jobs"
+// in the language of msgs.
+func (msgs Messages) OptRecentJobs() string {
+	return Catalog.Format(msgs.locale, "OptRecentJobs", nil)
+}
+
+// OptNoJobs says "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible."
+// in the language the app shows.
+func OptNoJobs() string {
+	return i18n.Say(func(l string) string { return In(l).OptNoJobs() })
+}
+
+// OptNoJobs says "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible."
+// in the language of msgs.
+func (msgs Messages) OptNoJobs() string {
+	return Catalog.Format(msgs.locale, "OptNoJobs", nil)
+}

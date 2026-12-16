@@ -1,0 +1,294 @@
+package gui
+
+import (
+	"fmt"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+)
+
+// optimizerPage renders the permanent AV1 auto-optimizer view matching
+// design/Optimizer.html: 5-stage pipeline card, per-library policy, probed
+// encoders, recent jobs, and recovery area with one-click Restore.
+func (a *App) optimizerPage() {
+	p := a.pal()
+	a.paneHeader(paneHead{
+		lead:  func() { ui.Icon(icZap).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
+		title: L.OptTitle(),
+		sub:   L.OptSubtitle(),
+		actions: func() {
+			ui.Button(L.OptProbeEncoders()).Key("opt-probe").Style(
+				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+			).OnClick(func() { a.probeAV1Encoders() })
+			ui.Button(L.OptScanEligible()).Key("opt-scan").Style(
+				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
+			).OnClick(func() { a.runOptimizerEligible() })
+		},
+	})
+
+	ui.ScrollView().Key("opt-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
+			// 5-stage verified pipeline card.
+			ui.Column().Key("opt-pipe").Style(
+				s.Width(s.Fill), s.Padding(16), s.Gap(8),
+				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+			).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Icon(icZap).Style(s.Width(16), s.Height(16), s.TextColor(p.accentText))
+					ui.Text(L.OptPipelineTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					if a.optProbe != nil && a.optProbe.Preferred != "" {
+						a.pill(a.optProbe.Preferred, p.success, p.successBg)
+					}
+				})
+				ui.Text(L.OptPipelineDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			})
+
+			if a.optNotice != "" {
+				ui.Row().Key("opt-notice").Style(
+					s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
+					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+				).Children(func() {
+					ui.Text(a.optNotice).Style(s.FontSize(fontSmall), s.TextColor(p.text))
+				})
+			}
+
+			// Per-library policy card.
+			pol := a.optPolicy
+			if pol.LibraryID == "" && len(a.libraries) > 0 {
+				pol = storage.DefaultOptimizerPolicy(a.libraries[0].LibraryID)
+			}
+			ui.Column().Key("opt-policy").Style(
+				s.Width(s.Fill), s.Padding(16), s.Gap(12),
+				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+			).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					ui.Text(L.OptPolicyTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					enLbl := L.SourcesDisabled()
+					enBg, enFg := p.pane, p.text
+					if pol.Enabled {
+						enLbl = L.SourcesEnabled()
+						enBg, enFg = p.tint, p.accentText
+					}
+					ui.Button(enLbl).Key("opt-toggle-en").Style(
+						s.Background(enBg), s.TextColor(enFg), s.Radius(radiusCtl), s.Padding(5, 12),
+					).OnClick(func() {
+						next := pol
+						next.Enabled = !pol.Enabled
+						a.saveOptimizerPolicy(next)
+					})
+				})
+				ui.Text(L.OptAutoEnableDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+
+				// Profile selector.
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.OptProfile()).Style(s.FontSize(fontBody), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					a.optSegBtn("prof-vis", L.OptProfileVisual(), pol.Profile == storage.OptProfileVisualFirst, func() {
+						next := pol
+						next.Profile = storage.OptProfileVisualFirst
+						a.saveOptimizerPolicy(next)
+					})
+					a.optSegBtn("prof-bal", L.OptProfileBalanced(), pol.Profile == storage.OptProfileBalanced, func() {
+						next := pol
+						next.Profile = storage.OptProfileBalanced
+						a.saveOptimizerPolicy(next)
+					})
+					a.optSegBtn("prof-arc", L.OptProfileArchival(), pol.Profile == storage.OptProfileArchival, func() {
+						next := pol
+						next.Profile = storage.OptProfileArchival
+						a.saveOptimizerPolicy(next)
+					})
+				})
+
+				// Replace mode selector.
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.OptReplaceMode()).Style(s.FontSize(fontBody), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					a.optSegBtn("mode-rep", L.OptModeReplace(), pol.ReplaceMode == storage.OptModeReplace, func() {
+						next := pol
+						next.ReplaceMode = storage.OptModeReplace
+						a.saveOptimizerPolicy(next)
+					})
+					a.optSegBtn("mode-keep", L.OptModeKeepBoth(), pol.ReplaceMode == storage.OptModeKeepBoth, func() {
+						next := pol
+						next.ReplaceMode = storage.OptModeKeepBoth
+						a.saveOptimizerPolicy(next)
+					})
+					a.optSegBtn("mode-arc", L.OptModeArchive(), pol.ReplaceMode == storage.OptModeArchive, func() {
+						next := pol
+						next.ReplaceMode = storage.OptModeArchive
+						a.saveOptimizerPolicy(next)
+					})
+				})
+			})
+
+			// Detected encoders card.
+			ui.Column().Key("opt-encoders").Style(
+				s.Width(s.Fill), s.Padding(16), s.Gap(8),
+				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+			).Children(func() {
+				ui.Text(L.OptEncodersTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				if a.optProbe == nil {
+					ui.Text(L.OptProbeEncoders()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				} else {
+					for _, enc := range a.optProbe.Encoders {
+						e := enc
+						ui.Row().Key("enc-"+e.Name).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							dotCol := p.muted
+							if e.Available {
+								dotCol = p.success
+							}
+							ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotCol))
+							ui.Text(e.DisplayName).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text))
+							if e.Reason != "" {
+								ui.Text(e.Reason).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							}
+							ui.Box().Style(s.Grow(1))
+							if e.Available {
+								a.pill(e.Name, p.success, p.successBg)
+							}
+						})
+					}
+				}
+			})
+
+			// Recovery area card.
+			ui.Column().Key("opt-recovery").Style(
+				s.Width(s.Fill), s.Padding(16), s.Gap(8),
+				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+			).Children(func() {
+				ui.Text(L.OptRecoveryTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				if len(a.optRecoveries) == 0 {
+					ui.Text(L.OptRecoveryEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				} else {
+					for _, rec := range a.optRecoveries {
+						r := rec
+						ui.Row().Key("rec-"+r.RecoveryID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+							ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+								ui.Text(fmt.Sprintf("%s (%s)", r.OrigRelPath, r.OrigCodec)).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text))
+								ui.Text(fmt.Sprintf("%d bytes", r.OrigBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							})
+							ui.Button(L.OptRestore()).Key("rec-rst-"+r.RecoveryID).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+								s.BorderWidth(1), s.BorderColor(p.border),
+							).OnClick(func() { a.restoreOptimized(r.RecoveryID) })
+						})
+					}
+				}
+			})
+
+			// Recent jobs card.
+			ui.Column().Key("opt-jobs").Style(
+				s.Width(s.Fill), s.Padding(16), s.Gap(8),
+				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+			).Children(func() {
+				ui.Text(L.OptRecentJobs()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				if len(a.optJobs) == 0 {
+					ui.Text(L.OptNoJobs()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				} else {
+					for _, job := range a.optJobs {
+						j := job
+						ui.Row().Key("job-"+j.JobID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							a.pill(j.Stage, p.accentText, p.tint)
+							if j.Encoder != "" {
+								ui.Text(j.Encoder).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.text))
+							}
+							if j.QualityMetric != "" {
+								ui.Text(fmt.Sprintf("%s %.2f · -%.1f%%", j.QualityMetric, j.QualityScore, j.EstSavingsPct)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							}
+							ui.Box().Style(s.Grow(1))
+							ui.Text(j.Detail).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						})
+					}
+				}
+			})
+		})
+	})
+}
+
+func (a *App) optSegBtn(key, label string, active bool, fn func()) {
+	p := a.pal()
+	bg, fg := p.pane, p.text
+	if active {
+		bg, fg = p.tint, p.accentText
+	}
+	ui.Button(label).Key(key).Style(
+		s.Background(bg), s.TextColor(fg), s.Radius(radiusCtl), s.Padding(4, 10),
+		s.BorderWidth(1), s.BorderColor(p.border),
+	).OnClick(fn)
+}
+
+func (a *App) probeAV1Encoders() {
+	if a.node == nil {
+		return
+	}
+	a.async(func() {
+		rep := a.node.ProbeAV1Encoders(a.ctx)
+		a.later(func() {
+			a.optProbe = &rep
+			if rep.Preferred != "" {
+				a.optNotice = "Preferred AV1 encoder: " + rep.Preferred
+			} else {
+				a.optNotice = "No working AV1 encoder detected on this machine"
+			}
+			a.changed()
+		})
+	})
+}
+
+func (a *App) saveOptimizerPolicy(pol storage.OptimizerPolicy) {
+	if a.node == nil || pol.LibraryID == "" {
+		return
+	}
+	a.async(func() {
+		out, err := a.node.UpsertOptimizerPolicy(a.ctx, pol)
+		a.later(func() {
+			if err != nil {
+				a.optNotice = err.Error()
+			} else {
+				a.optPolicy = out
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) runOptimizerEligible() {
+	if a.node == nil || len(a.libraries) == 0 {
+		return
+	}
+	libID := a.libraries[0].LibraryID
+	a.async(func() {
+		jobs, err := a.node.OptimizeLibraryEligible(a.ctx, libID, 5)
+		a.later(func() {
+			if err != nil {
+				a.optNotice = err.Error()
+			} else {
+				a.optNotice = fmt.Sprintf("Processed %d AV1 optimization job(s)", len(jobs))
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) restoreOptimized(recoveryID string) {
+	if a.node == nil {
+		return
+	}
+	a.async(func() {
+		err := a.node.RestoreOptimizedOriginal(a.ctx, recoveryID)
+		a.later(func() {
+			if err != nil {
+				a.optNotice = err.Error()
+			} else {
+				a.optNotice = "Original file restored and SHA-256 verified"
+			}
+			a.Refresh()
+		})
+	})
+}

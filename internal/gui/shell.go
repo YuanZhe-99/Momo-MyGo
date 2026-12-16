@@ -145,7 +145,7 @@ func (a *App) pane() {
 			case pageBackup:
 				a.backupPage()
 			case pageOptimizer:
-				a.upcomingPage(icZap, L.NavOptimizer())
+				a.optimizerPage()
 			case pageTasks:
 				a.tasksPage()
 			default:

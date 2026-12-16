@@ -20,6 +20,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
@@ -156,6 +157,12 @@ type App struct {
 	backupRules  []storage.BackupRule
 	latestDrill  *storage.RestoreDrillRecord
 	backupNotice string
+
+	optProbe      *optimizer.ProbeReport
+	optPolicy     storage.OptimizerPolicy
+	optJobs       []storage.OptimizerJob
+	optRecoveries []storage.OptimizerRecovery
+	optNotice     string
 
 	status      core.NodeStatus
 	libraries   []storage.Library
@@ -401,6 +408,12 @@ func (a *App) Refresh() {
 		peerOv, _ := a.node.ListPeers(ctx)
 		bRules, _ := a.node.ListBackupRules(ctx)
 		bDrill, _ := a.node.LatestRestoreDrill(ctx)
+		oJobs, _ := a.node.ListOptimizerJobs(ctx, 20)
+		oRecs, _ := a.node.ListOptimizerRecoveries(ctx)
+		var oPol storage.OptimizerPolicy
+		if len(libs) > 0 {
+			oPol, _ = a.node.GetOptimizerPolicy(ctx, libs[0].LibraryID)
+		}
 
 		var detail *core.WorkDetail
 		if selWork != "" {
@@ -425,6 +438,11 @@ func (a *App) Refresh() {
 			a.peerOverview = peerOv
 			a.backupRules = bRules
 			a.latestDrill = bDrill
+			a.optJobs = oJobs
+			a.optRecoveries = oRecs
+			if oPol.LibraryID != "" {
+				a.optPolicy = oPol
+			}
 			if a.selectedPeer == "" && len(peerOv.Paired) > 0 {
 				a.selectedPeer = peerOv.Paired[0].NodeID
 			}

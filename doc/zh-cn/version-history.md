@@ -1,5 +1,9 @@
 # 版本历史
 
+## 0.0.9 · 2026-12-16
+
+2026-12-16 完成 v0.1.0 工作流 09（AV1 自动优化）：新增 `media.db` 迁移 v7（`optimizer_policies`、`optimizer_jobs`、`optimizer_recovery`）、纯 Go 净室实现的 `internal/optimizer`（覆盖 NVENC/QSV/AMF/SVT-AV1/libaom 的真实合成试编探测、带 VMAF/SSIM 画质门槛与 >=20% 节省率门槛的五阶段校验流水线、文件级活动任务锁、带 SHA-256 校验一键还原的 `replace` 恢复区、`keep_both` 与 `archive` 模式，以及受 `can_av1 = 1` 门控的双向 TLS 1.3 工作节点能力路由）、`/api/v1/optimizer/*`、283 条四语言 ARB 目录及原生 MyGo 1.0「AV1 自动优化」界面（`internal/gui/optimizer.go`）。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.8 · 2026-12-16
 
 2026-12-16 完成 v0.1.0 工作流 08（备份及用户数据同步）：新增 `media.db` 迁移 v6（`backup_rules`、`backup_copies`、`restore_drills`）与 `userdata.db` 迁移 v2（`userdata_peer_cursors`）、`internal/backup`（按库选择性备份模式、受 `can_backup = 1` 保护的双向 TLS 1.3 可续传 `HEAD`/`PUT` 暂存与强制 SHA-256 `POST /commit` 校验、非镜像删除保护、`VACUUM INTO` 一致性快照与远端实时 SHA-256 恢复演练，以及支持取消收藏墓碑与重看纪元保护的双向 `userdata_oplog` 确定性同步）、`/api/v1/backup/*` 与 `/api/v1/userdata/sync`、260 条四语言 ARB 目录及原生 MyGo 1.0「备份与同步」界面（`internal/gui/backup.go`）。已在 Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过并完成 6 目标 `CGO_ENABLED=0` 交叉编译。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

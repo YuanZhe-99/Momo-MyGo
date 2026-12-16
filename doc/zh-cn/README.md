@@ -1,29 +1,30 @@
 # Momo MyGo 文档
 
-**本文档是代码的权威描述。** `doc/en-us/` 为源文本；`doc/zh-cn/` 逐文件镜像。计划与未完成的工作不写在
-这里；计划进行期间，它只存在于仓库根目录的 `PLAN.md` 与 `ROADMAP.md`。
+**本目录文档是对代码行为的权威说明。** `doc/en-us/` 是权威源，`doc/zh-cn/` 逐文件镜像它。开发计划与未完成工作不写入本目录；在计划生效期间，它们仅保存在仓库根目录的 `PLAN.md` 与 `ROADMAP.md`。
 
-Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完整节点，Client 与 Server 合一于一个
-Go + MyGo 应用；配对的节点交换轻量索引，组成一个全局媒体库。目前尚无实现：仓库中是计划、工程约定与
-`design/` 中的界面稿。
+Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完整节点，在单个 Go + MyGo 应用中兼具客户端与服务端；已配对节点交换轻量索引，共同组成统一的全局媒体库。当前已完成工作流 01（工程与数据基线）：单节点核心、身份模型与三库 SQLite 隔离、回环本地 API、四语言 ARB 目录及原生 MyGo 1.0 桌面外壳。
 
 | 文档 | 内容 |
 |---|---|
-| [upstream.md](upstream.md) | 参考项目及已核验的内容 |
-| [third-party.md](third-party.md) | 复用的代码与依赖、许可证及义务 |
-| [platform-notes.md](platform-notes.md) | 各平台已实现与已验证的内容 |
-| [development.md](development.md) | 环境、命令与开发流程 |
-| [translation-guide.md](translation-guide.md) | 镜像规则与术语表 |
-| [version-history.md](version-history.md) | 各版本及其使用的上游版本 |
-| [functions/INDEX.md](functions/INDEX.md) | 各包的职责与关键声明 |
+| [architecture.md](architecture.md) | 单节点架构、无窗口一致性与本地 API |
+| [identity-and-storage.md](identity-and-storage.md) | 身份模型、番号标准化与三库存储隔离 |
+| [interface.md](interface.md) | 原生 MyGo 1.0 外壳、设计令牌、隐私模糊与多语言 |
+| [upstream.md](upstream.md) | 参考项目及其已核验契约 |
+| [third-party.md](third-party.md) | 复用代码与第三方依赖、许可证及义务 |
+| [platform-notes.md](platform-notes.md) | 各平台已实现与已实测记录 |
+| [development.md](development.md) | 开发环境、常用命令与开发循环 |
+| [translation-guide.md](translation-guide.md) | 文档镜像规则与术语表 |
+| [version-history.md](version-history.md) | 版本历史与上游版本记录 |
+| [functions/INDEX.md](functions/INDEX.md) | 各包职责与入口声明 |
 
 ## 上游版本
 
-Go 与 MyGo 不固定版本：始终跟随最新发布。下表为上次检查（2026-12-16）时的最新版本。
+Go 与 MyGo 不固定旧版本，始终跟进最新稳定发布。下表记录最近一次检查时的最新版本（2026-12-16）。
 
-| 组件 | 策略 | 上次检查时的最新版本 |
+| 组件 | 策略 | 最近检查版本 |
 |---|---|---|
-| Go | 最新发布 | 1.27.5 |
+| Go | 最新稳定版 | 1.27.5 |
 | MyGo | 最新标签 | v1.0.0-beta.13 |
-| Peach | 固定参考 commit，经决定后移动 | 尚未选定 |
-| SQLite 驱动、播放器、FFmpeg、编码器 | 在各自工作流中选定并记录 | 尚未选定 |
+| Peach | 固定参考提交，按决策推进 | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0`） |
+| SQLite 驱动 | 在工作流 01 选定 | `modernc.org/sqlite v1.64.0` |
+| 播放器、FFmpeg、编码器 | 在各自工作流选定并记录 | 待工作流 02、07、09 选定 |

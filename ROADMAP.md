@@ -10,42 +10,44 @@
 |---|---|
 | 工程初始化（AGENTS、PLAN、ROADMAP、双语文档、Go 模块、版本、文档镜像检查） | 已完成 |
 | 界面设计稿（`design/`，PC 与移动端静态 HTML） | 已完成，3 项界面决策已确认（见 `design/README.md`） |
-| 开工核验（见下节） | 未开始 |
-| v0.1.0 工作流 01–10 | 未开始 |
+| 开工核验（见下节） | 当前环境可完成项已全部完成，详见 [核验记录](doc/zh-cn/upstream.md) 与 [许可](doc/zh-cn/third-party.md) |
+| v0.1.0 工作流 01（工程与数据基线） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过；x64 与 macOS 已验证 `CGO_ENABLED=0` 交叉编译，待真机实测） |
+| v0.1.0 工作流 02–10 | 待开始 |
 
 ## 开工核验（工作流 01 之前）
 
 Coding Agent 开工要求：核对参考仓库实际结构、许可证、Peach 来源及数据格式、Jellyfin API、MyGo
-视频渲染、MyVideoComp 和 FFmpeg 跨架构能力；结果写入 `doc/en-us/upstream.md`、
-`doc/en-us/third-party.md` 并更新本文件。不得未经验证锁定性能阈值、协议细节或复用方案。
+视频渲染、MyVideoComp（实际仓库名 MyVidComp）和 FFmpeg 跨架构能力；结果写入
+`doc/en-us/upstream.md`、`doc/en-us/third-party.md` 并更新本文件。不得未经验证锁定性能阈值、
+协议细节或复用方案。
 
 | 核验项 | 内容 | 结果 |
 |---|---|---|
-| Peach | 固定参考 commit；SOURCES.md 与实际源码（含 amane 厂商适配器）的来源能力矩阵；Schema、API、用户状态字段、NFO 格式；许可证 | 未核验 |
-| Jellyfin | API 权限、用户数据字段（IsFavorite、Played、PlayCount、PlaybackPositionTicks）、路径可见性；许可证 | 未核验 |
-| Kyokai | 可复用的平台工程、托盘、自动更新、权限、移动适配与网络连接代码及其边界 | 未核验 |
-| MyAnime | 多来源匹配、元数据合并、增量扫描、整理模板与播放进度的可复用部分；许可证 | 未核验 |
-| MyVideoComp | 编码器能力检测、参数管理、任务调度的实际代码与可复用模块；许可证 | 未核验 |
-| MyGo | 视频渲染（libmpv 嵌入或纹理输出）、硬件解码、全屏/画中画在三平台的可行性 | 未核验 |
-| FFmpeg / 编码器 | SVT-AV1、libaom、NVENC、QSV、AMF 及 VMAF 在 Windows/macOS/Linux × x64/ARM64 的可用性与分发方式 | 未核验 |
-| SQLite | modernc.org/sqlite 的 FTS5、性能与一致性快照；索引记录体积基准 | 未核验 |
+| Peach | 固定参考 commit；SOURCES.md 与实际源码（含 amane 厂商适配器）的来源能力矩阵；Schema、API、用户状态字段、NFO 格式；许可证 | 固定 `945ae9b`（amane `0.30.0` `b8cd4ff`）。已实测完整 `0000`–`0060` 61 份 SQLite 迁移（58 张表）与多资产/用户偏好/观看事件查询，确认来源矩阵、Gfriends 与许可；逐来源 Go 适配器与导入在工作流 03/04 验收 |
+| Jellyfin | API 权限、用户数据字段（IsFavorite、Played、PlayCount、PlaybackPositionTicks）、路径可见性；许可证 | 已在隔离临时 Jellyfin 12.4.0 实例实测通过（管理员/非管理员权限、跨用户 `403`、分页、用户观看状态、路径可见性与幂等重查），临时环境已清理 |
+| Kyokai | 可复用的平台工程、托盘、自动更新、权限、移动适配与网络连接代码及其边界 | 已确认边界：采用 Go/MyGo 1.0 外壳、托盘与平台工程模式（AGPL-3.0-only）；不引入 Rust `kyokai-core` 与提权辅助程序，保持纯用户态 Go |
+| MyAnime | 多来源匹配、元数据合并、增量扫描、整理模板与播放进度的可复用部分；许可证 | 已源码确认（Dart，GPL-3.0，仅参考行为）：匹配、合并、进度与折叠屏断点可参考；无通用磁盘增量扫描与路径模板引擎 |
+| MyVidComp（计划写作 MyVideoComp） | 编码器能力检测、参数管理、任务调度的实际代码与可复用模块；许可证 | 已源码核对归档版 `0.5.0`（`98bfc37`）；决定采用纯 Go 独立净室实现，不复制 Rust 源码 |
+| MyGo | 视频渲染（libmpv 嵌入或纹理输出）、硬件解码、全屏/画中画在三平台的可行性 | 已实测 Windows ARM64 播放与跳转通过，定位 `TestReaderFrames` 失败根因（`reader_windows.go` B 帧重排与编辑列表偏移）；libmpv、硬解与三平台全屏/画中画留待工作流 02/07 |
+| FFmpeg / 编码器 | SVT-AV1、libaom、NVENC、QSV、AMF 及 VMAF 在 Windows/macOS/Linux × x64/ARM64 的可用性与分发方式 | 已实测 Windows 11 ARM64（FFmpeg 7.1.4：`libsvtav1` 通过、`av1_amf` 缺 DLL 失败、无 `libvmaf`）与 WSL2 Debian ARM64（FFmpeg 7.1.6：`libaom-av1`/`libsvtav1` 通过、`av1_nvenc` 缺 CUDA 失败）；x64、macOS、独显硬编与 VMAF 分发留待工作流 09 |
+| SQLite | modernc.org/sqlite 的 FTS5、性能与一致性快照；索引记录体积基准 | 已实测并选定 `modernc.org/sqlite v1.64.0`（`CGO_ENABLED=0`、WAL、FTS5、并发 `VACUUM INTO` 快照与 5 万条基准），已在工作流 01 落地三库隔离 |
 
 ## v0.1.0 · 完整 PC 端
 
 所有核心功能交付后再开始移动端。
 
-| 工作流 | 交付内容 |
-|---|---|
-| 01 工程与数据基线 | Kyokai/MyGo 工程、Go Core、SQLite、身份模型、双层数据库、API、构建矩阵。 |
-| 02 本地媒体库 | 扫描、完整元数据、搜索、标签、厂家、人物、收藏、NFO、本地播放。 |
-| 03 自动化管理 | Peach 全来源 Fetch 兼容、文件监听、模板重命名、批量整理、任务中心、安全撤销。 |
-| 04 数据迁移 | Peach / Jellyfin / 本地文件联合导入、自动番号匹配、路径映射、字段合并、幂等。 |
-| 05 PC 节点互联 | Client/Server 合一、发现、配对、安全连接、权限、后台运行。 |
-| 06 全局媒体库 | 轻量索引增量交换、按需完整信息、缓存、跨节点去重、分布式查询。 |
-| 07 播放及路由 | 本地/远程多来源选择、直播放、换封装、按需转码、兼容版本故障恢复。 |
-| 08 备份及同步 | 多节点选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 |
-| 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 |
-| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 |
+| 工作流 | 交付内容 | 状态 |
+|---|---|---|
+| 01 工程与数据基线 | Kyokai/MyGo 工程、Go Core、SQLite、身份模型、双层数据库、API、构建矩阵。 | 已完成（Win11 ARM64 / WSL2 ARM64 实测通过；x64 / macOS 交叉编译通过待真机实测） |
+| 02 本地媒体库 | 扫描、完整元数据、搜索、标签、厂家、人物、收藏、NFO、本地播放。 | 待开始 |
+| 03 自动化管理 | Peach 全来源 Fetch 兼容、文件监听、模板重命名、批量整理、任务中心、安全撤销。 | 待开始 |
+| 04 数据迁移 | Peach / Jellyfin / 本地文件联合导入、自动番号匹配、路径映射、字段合并、幂等。 | 待开始 |
+| 05 PC 节点互联 | Client/Server 合一、发现、配对、安全连接、权限、后台运行。 | 待开始 |
+| 06 全局媒体库 | 轻量索引增量交换、按需完整信息、缓存、跨节点去重、分布式查询。 | 待开始 |
+| 07 播放及路由 | 本地/远程多来源选择、直播放、换封装、按需转码、兼容版本故障恢复。 | 待开始 |
+| 08 备份及同步 | 多节点选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 | 待开始 |
+| 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 | 待开始 |
+| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | 待开始 |
 
 ### v0.1.0 退出条件
 

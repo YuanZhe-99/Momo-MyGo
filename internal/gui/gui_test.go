@@ -1,0 +1,172 @@
+package gui
+
+import (
+	"context"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+)
+
+func newTestApp(t *testing.T, withData bool) (*App, *core.Node) {
+	t.Helper()
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	node, err := core.Open(context.Background(), t.TempDir(), func() time.Time { return now })
+	if err != nil {
+		t.Fatalf("core.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = node.Close() })
+
+	if withData {
+		root := t.TempDir()
+		lib, err := node.CreateLibrary(context.Background(), core.CreateLibraryInput{
+			Name:  "Synthetic Local",
+			Roots: []string{root},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w1, ed1, _, err := node.RegisterWork(context.Background(), core.RegisterWorkInput{
+			LibraryID: lib.LibraryID, RawCode: "MOMO-104.mp4", Title: "Summer Harbor Walk",
+			EditionLabel: "Original", CutKind: identity.CutStandard, DurationMs: 7080_000,
+			RootPath: root, RelPath: "MOMO-104.mp4", VideoCodec: "av1", Container: "mp4", Width: 3840, Height: 2160,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, _, err = node.RegisterWork(context.Background(), core.RegisterWorkInput{
+			LibraryID: lib.LibraryID, RawCode: "SORA-042.mp4", Title: "Winter Observatory",
+			EditionLabel: "Director's Cut", CutKind: identity.CutDirectorsCut, DurationMs: 8040_000,
+			RootPath: root, RelPath: "SORA-042.mp4", VideoCodec: "hevc", Container: "mkv", Width: 1920, Height: 1080,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = node.UpdateEditionProgress(context.Background(), w1.MediaID, ed1.EditionID, 1800_000, 7080_000, false)
+	}
+
+	a := New(node, "127.0.0.1:41234", t.TempDir())
+	a.later = func(fn func()) {
+		fn()
+		a.changed()
+	}
+	a.async = func(fn func()) { fn() }
+	a.Start()
+	t.Cleanup(func() { a.Stop() })
+	return a, node
+}
+
+func shoot(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	dir := os.Getenv("SCREENSHOT_DIR")
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFirstRunSetupAndLibraryCreation(t *testing.T) {
+	a, node := newTestApp(t, false)
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.Frame()
+	if !tt.HasText(L.SetupTitle()) {
+		t.Fatalf("expected first-run setup title %q", L.SetupTitle())
+	}
+	shoot(t, tt, "setup-welcome")
+
+	a.setupRoot.Set(t.TempDir())
+	a.submitSetup()
+	tt.Frame()
+
+	libs, err := node.ListLibraries(context.Background())
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("expected 1 library after setup submit, got %d err=%v", len(libs), err)
+	}
+	if !tt.HasText(L.NavHome()) {
+		t.Fatal("expected transition to Home after creating library")
+	}
+}
+
+func TestPagesRenderLocalesThemesAccentsAndPrivacy(t *testing.T) {
+	for _, lang := range []string{"en", "zh-Hans", "zh-Hant", "ja"} {
+		t.Run("locale-"+lang, func(t *testing.T) {
+			a, node := newTestApp(t, true)
+			tt := ui.NewTester(a.view, 1240, 800)
+			i18n.SetLocaleFunc(func() string { return lang })
+			defer i18n.SetLocaleFunc(nil)
+			tt.SetLocale(lang)
+			a.changed()
+			tt.Frame()
+
+			want := L.In(lang).NavHome()
+			if !tt.HasText(want) {
+				t.Fatalf("locale %s missing %q", lang, want)
+			}
+			// Main views must never surface raw 32-hex NodeID.
+			if tt.HasText(string(node.Config().NodeID)) {
+				t.Fatalf("main view leaked raw NodeID %q", node.Config().NodeID)
+			}
+			if lang == "en" {
+				shoot(t, tt, "home-en-light")
+				tt.SetDark(true)
+				a.setAccent(accentPeach)
+				tt.Frame()
+				shoot(t, tt, "home-en-dark-peach")
+
+				a.settingsOpen = true
+				a.changed()
+				tt.Frame()
+				if !tt.HasText(L.In(lang).SettingsAccentPeach()) {
+					t.Fatal("settings sheet missing Momo Peach accent option")
+				}
+				shoot(t, tt, "settings-en-dark-peach")
+				a.settingsOpen = false
+			}
+		})
+	}
+
+	t.Run("nav-layouts-and-privacy-blur", func(t *testing.T) {
+		a, _ := newTestApp(t, true)
+		tt := ui.NewTester(a.view, 1240, 800)
+		a.page = pageLibrary
+		a.changed()
+		tt.Frame()
+		if !tt.HasText("Summer Harbor Walk") {
+			t.Fatal("expected work title before privacy blur")
+		}
+
+		// Enable Privacy blur: raw title must be hidden immediately.
+		a.togglePrivacy()
+		tt.Frame()
+		if tt.HasText("Summer Harbor Walk") {
+			t.Fatal("work title leaked while privacy blur is enabled")
+		}
+		if !tt.HasText(L.PrivacyHiddenTitle()) {
+			t.Fatal("expected privacy hidden label")
+		}
+
+		// Exercise Rail and Top tabs layouts across frames without panic.
+		a.setNav(navSidebar, true)
+		tt.Frame()
+		a.setNav(navTabs, false)
+		tt.Frame()
+	})
+}

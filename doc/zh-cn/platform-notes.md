@@ -1,20 +1,21 @@
 # 平台说明
 
-各平台已实现与已验证的内容，以及所用机器和证据。目前尚无实现。
+记录每个平台上已实现与已实测的内容，以及对应的机器与证据。
 
 | 平台 | 架构 | 已实现 | 已验证 |
 |---|---|---|---|
-| Windows 11 | x64 | — | — |
-| Windows 11 | ARM64 | — | — |
-| macOS | x64 | — | — |
-| macOS | ARM64 | — | — |
-| Linux | x64 | — | — |
-| Linux | ARM64 | — | — |
-| Android | ARM64 | — | — |
+| Windows 11 | x64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
+| Windows 11 | ARM64 | 工作流 01 基线 | 已实测 `go test`、`CGO_ENABLED=0 go test`、`mygo vet`、`mygo i18n check`、GUI 截图核对及 Peach/Jellyfin/FFmpeg 探针 |
+| macOS | x64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
+| macOS | ARM64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；macOS 真机运行待测 |
+| Linux | x64 | 工作流 01 基线 | 已验证 `CGO_ENABLED=0` 交叉编译；x64 真机运行待测 |
+| Linux | ARM64 | 工作流 01 基线 | 已在 WSL2 Debian ARM64 实测 `momo --headless` 启动与 `/api/v1/status`（虚拟化 WSL2 环境，非物理局域网多机） |
+| Android | ARM64 | 待 v0.2.0 | — |
 
 ## 记录
 
-`design/` 中的全部 26 份界面稿于 2026-12-16 在 Windows 11 ARM64 的 Chromium 中完成验证：全部页面零
-控制台错误与未渲染图标，Windows/macOS、浅色/深色、侧栏/窄栏/顶栏、蓝/桃红强调色及隐私模糊模式下侧
-栏与窗格均无溢出，并对桌面、托盘、播放器、首次向导、应用锁及 Android 手机/折叠屏视图完成了截图目视
-检查。它们是示意图，不是应用。
+2026-12-16 工作流 01（工程与数据基线）在 Windows 11 ARM64 上完成验证（`go vet`、`go test ./...`、`CGO_ENABLED=0 go test ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`、`go run ./tools/checkdocs`，以及首次引导、深浅色首页、Momo 桃红强调色与设置页 PNG 渲染核对），并在 WSL2 Debian ARM64 上实测运行了 `momo --headless`。
+
+2026-12-16 [上游核验](upstream.md)在 Windows 11 ARM64（SQLite `v1.64.0`、MyGo 视频与 `reader_windows.go` 根因分析、FFmpeg `7.1.4` `libsvtav1`/`av1_amf` 与隔离的 Jellyfin `12.4.0` 实测服务）和 Debian WSL2 ARM64（Peach `0000`–`0060` 全部 61 份迁移与 FFmpeg `7.1.6`）上完成。尚未进行 macOS 真机或双实体 PC 局域网测试。
+
+2026-12-16 在 Windows 11 ARM64 的 Chromium 中核查了 `design/` 全部 26 份界面稿：所有页面无控制台报错与未渲染图标，在 Windows/macOS、浅色/深色、侧栏/窄栏/顶栏、系统蓝/桃红及隐私模糊模式下均无溢出，并完成了桌面、托盘、播放器、首次引导、应用锁与 Android 手机/折叠屏视图的截图检查。

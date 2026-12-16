@@ -1,0 +1,97 @@
+// Command momo is Momo MyGo's unified PC node binary (client + server in one
+// Go + MyGo application). Pass --headless to run the exact same core and local
+// API server without opening a desktop window.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/gui"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/server"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
+	_ "github.com/YuanZhe-99/Momo-MyGo/locales"
+)
+
+// main launches Momo MyGo as either a headless single-node daemon (--headless)
+// or a native desktop application with decoupled tray and background API.
+func main() {
+	headless := flag.Bool("headless", false, "run without GUI window (same PC node core and API)")
+	profile := flag.String("profile", os.Getenv("MOMO_MYGO_PROFILE"), "isolated config/data profile name")
+	listen := flag.String("listen", "", "override loopback API listen address (e.g. 127.0.0.1:0)")
+	flag.Parse()
+
+	dir, err := config.DefaultDataDir(*profile)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	node, err := core.Open(ctx, dir, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer node.Close()
+
+	addr := node.Config().ListenAddr
+	if *listen != "" {
+		addr = *listen
+	}
+	srv := server.New(node)
+	if err := srv.Start(addr); err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutCancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	if *headless {
+		fmt.Printf("momo %s headless ready addr=%s remoteAccess=%v\n",
+			version.Version, srv.Addr(), node.Config().RemoteAccessEnabled)
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		<-sigCh
+		return
+	}
+
+	name := "Momo-MyGo"
+	if *profile != "" {
+		name += "-" + *profile
+	}
+	mygo.App.SetName(name)
+	mygo.App.SetVersion(version.Version)
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
+	app := gui.New(node, srv.Addr(), dir)
+	gui.ApplyTheme(app.Prefs().Theme)
+	if lang := app.Prefs().Language; lang != "" {
+		mygo.App.SetLocale(lang)
+	}
+	mygo.App.OnSecondInstance(func([]string, string) { app.Focus() })
+	mygo.App.WhenReady(func() {
+		app.NewTray()
+		app.Focus()
+		mygo.App.OnWindowAllClosed(func() {})
+		app.Start()
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+	app.Stop()
+}

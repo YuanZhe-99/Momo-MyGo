@@ -2,24 +2,32 @@
 
 ## Requirements
 
-- The latest Go release, named in `go.mod` (an older Go downloads it automatically). MyGo is a Go
-  tool dependency (`go tool mygo …`) at its latest tag.
+- The latest Go release, named in `go.mod` (`1.27.5`). MyGo is a Go tool dependency
+  (`go tool mygo …`) at its latest tag (`v1.0.0-beta.13`).
 - A browser for the interface drafts in `design/` (`file://` works).
 
 ## Commands
 
 ```bash
-gofmt -l cmd internal tools
+gofmt -l cmd internal tools locales
 go vet ./...
 go test ./...
 CGO_ENABLED=0 go test ./...
+go tool mygo generate
 go tool mygo vet .
-go tool mygo i18n check
+go tool mygo i18n check -generated
 go run ./tools/checkdocs           # doc/en-us and doc/zh-cn mirror each other
 ```
 
-`go tool mygo vet .` and `go tool mygo i18n check` apply once the interface and its catalogs
-exist. Build, run and packaging commands join this page with the first application code.
+## Running the node
+
+```bash
+# Desktop GUI (isolated development profile)
+MOMO_MYGO_PROFILE=dev go run ./cmd/momo
+
+# Headless single-node daemon (same Go Core and loopback /api/v1 server)
+MOMO_MYGO_PROFILE=dev go run ./cmd/momo --headless --listen 127.0.0.1:0
+```
 
 ## Interface drafts
 

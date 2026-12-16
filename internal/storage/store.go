@@ -1,0 +1,187 @@
+// Package storage owns Momo MyGo's three physically isolated SQLite databases
+// (catalog.db, media.db, userdata.db) and the local assets directory.
+//
+// Separation contract:
+//   - catalog.db holds only lightweight identity and availability records for
+//     peer exchange; it never stores titles, covers, synopses, or file paths.
+//   - media.db holds full local metadata, libraries, editions, media files,
+//     field locks, external identities, and short-lived peer metadata caches.
+//   - userdata.db holds private user state (favorites, ratings, per-edition
+//     playback progress, watch history, custom lists, and the sync oplog).
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+)
+
+// Store manages the node's three SQLite databases and assets directory.
+type Store struct {
+	dir       string
+	assetsDir string
+	localNode identity.NodeID
+	clock     func() time.Time
+
+	catalogDB  *sql.DB
+	mediaDB    *sql.DB
+	userdataDB *sql.DB
+}
+
+// migration is a single forward SQLite schema step.
+type migration struct {
+	version int
+	sql     string
+}
+
+// Open initializes the node's db/ and assets/ directories, opens catalog.db,
+// media.db, and userdata.db in WAL mode with foreign keys enabled, and applies
+// pending schema migrations.
+// Inputs: ctx, data directory dir, localNode ID, and optional clock (nil uses
+// time.Now UTC).
+// Returns: an initialized Store or an error.
+// Side effects: creates <dir>/db and <dir>/assets and runs SQLite migrations.
+func Open(ctx context.Context, dir string, localNode identity.NodeID, clock func() time.Time) (*Store, error) {
+	if !identity.ValidID(string(localNode)) {
+		return nil, fmt.Errorf("storage: invalid local node ID %q", localNode)
+	}
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	dbDir := filepath.Join(dir, "db")
+	assetsDir := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		return nil, fmt.Errorf("storage: create db dir: %w", err)
+	}
+	if err := os.MkdirAll(assetsDir, 0o700); err != nil {
+		return nil, fmt.Errorf("storage: create assets dir: %w", err)
+	}
+
+	s := &Store{
+		dir:       dir,
+		assetsDir: assetsDir,
+		localNode: localNode,
+		clock:     clock,
+	}
+
+	var err error
+	if s.catalogDB, err = openSQLite(ctx, filepath.Join(dbDir, "catalog.db"), catalogMigrations, s.nowUnix); err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("storage: open catalog.db: %w", err)
+	}
+	if s.mediaDB, err = openSQLite(ctx, filepath.Join(dbDir, "media.db"), mediaMigrations, s.nowUnix); err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("storage: open media.db: %w", err)
+	}
+	if s.userdataDB, err = openSQLite(ctx, filepath.Join(dbDir, "userdata.db"), userdataMigrations, s.nowUnix); err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("storage: open userdata.db: %w", err)
+	}
+	return s, nil
+}
+
+// Close closes all three SQLite database handles.
+func (s *Store) Close() error {
+	var errs []error
+	for _, db := range []*sql.DB{s.catalogDB, s.mediaDB, s.userdataDB} {
+		if db != nil {
+			if err := db.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Dir returns the root data directory of the store.
+func (s *Store) Dir() string { return s.dir }
+
+// AssetsDir returns the local filesystem directory for cached covers and assets.
+func (s *Store) AssetsDir() string { return s.assetsDir }
+
+// LocalNode returns the NodeID that owns local records in this store.
+func (s *Store) LocalNode() identity.NodeID { return s.localNode }
+
+// DBPaths returns the absolute paths of catalog.db, media.db, and userdata.db
+// for diagnostics display.
+func (s *Store) DBPaths() (catalog, media, userdata string) {
+	dbDir := filepath.Join(s.dir, "db")
+	return filepath.Join(dbDir, "catalog.db"),
+		filepath.Join(dbDir, "media.db"),
+		filepath.Join(dbDir, "userdata.db")
+}
+
+func (s *Store) nowUnix() int64 { return s.clock().UTC().Unix() }
+
+func openSQLite(ctx context.Context, path string, migs []migration, nowUnix func() int64) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	// Single writer pool avoids SQLITE_BUSY under concurrent Go tests while
+	// still allowing WAL readers from separate connections (e.g. VACUUM INTO).
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(2)
+
+	pragmas := []string{
+		"PRAGMA journal_mode = WAL;",
+		"PRAGMA synchronous = NORMAL;",
+		"PRAGMA foreign_keys = ON;",
+		"PRAGMA busy_timeout = 5000;",
+	}
+	for _, p := range pragmas {
+		if _, err := db.ExecContext(ctx, p); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("pragma %q: %w", p, err)
+		}
+	}
+	if err := applyMigrations(ctx, db, migs, nowUnix); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func applyMigrations(ctx context.Context, db *sql.DB, migs []migration, nowUnix func() int64) error {
+	if _, err := db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			version    INTEGER PRIMARY KEY,
+			applied_at INTEGER NOT NULL
+		);`); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	for _, m := range migs {
+		var exists int
+		err := db.QueryRowContext(ctx, `SELECT 1 FROM schema_migrations WHERE version = ?`, m.version).Scan(&exists)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("check migration %d: %w", m.version, err)
+		}
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin migration %d: %w", m.version, err)
+		}
+		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply migration %d: %w", m.version, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, m.version, nowUnix()); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record migration %d: %w", m.version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %d: %w", m.version, err)
+		}
+	}
+	return nil
+}

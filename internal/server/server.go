@@ -1,0 +1,352 @@
+// Package server exposes Momo MyGo's versioned HTTP and SSE API over a single
+// node. When remote access is disabled (the default), it refuses to bind any
+// non-loopback address and requires a per-process bearer token on every route.
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+)
+
+// Server serves Momo MyGo's /api/v1 endpoints backed by core.Node.
+type Server struct {
+	node  *core.Node
+	token string
+	srv   *http.Server
+	ln    net.Listener
+}
+
+// New creates a versioned API Server with a fresh random 256-bit bearer token.
+// Inputs: node, the backing core.Node.
+// Returns: an unstarted Server.
+func New(node *core.Node) *Server {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic(fmt.Sprintf("server: crypto/rand failed: %v", err))
+	}
+	s := &Server{
+		node:  node,
+		token: hex.EncodeToString(raw[:]),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/status", s.handleStatus)
+	mux.HandleFunc("GET /api/v1/libraries", s.handleListLibraries)
+	mux.HandleFunc("POST /api/v1/libraries", s.handleCreateLibrary)
+	mux.HandleFunc("GET /api/v1/catalog", s.handleCatalog)
+	mux.HandleFunc("GET /api/v1/works/{mediaID}", s.handleWorkDetail)
+	mux.HandleFunc("POST /api/v1/works/{mediaID}/locks", s.handleFieldLock)
+	mux.HandleFunc("POST /api/v1/works/{mediaID}/favorite", s.handleFavorite)
+	mux.HandleFunc("POST /api/v1/editions/{editionID}/progress", s.handleEditionProgress)
+	mux.HandleFunc("GET /api/v1/files/{fileID}/stream", s.handleFileStream)
+	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
+
+	s.srv = &http.Server{
+		Handler:           s.authMiddleware(mux),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	return s
+}
+
+// Token returns the in-memory session bearer token required by the API.
+// Notes: never log or persist this token to plaintext files.
+func (s *Server) Token() string { return s.token }
+
+// Addr returns the bound listener address (empty before Start).
+func (s *Server) Addr() string {
+	if s.ln == nil {
+		return ""
+	}
+	return s.ln.Addr().String()
+}
+
+// Start binds addr and begins serving requests in a background goroutine.
+// Inputs: addr (host:port); must be loopback when RemoteAccessEnabled is false.
+// Returns: nil on successful bind, or an error refusing non-loopback binds.
+func (s *Server) Start(addr string) error {
+	if addr == "" {
+		addr = "127.0.0.1:0"
+	}
+	if !s.node.Config().RemoteAccessEnabled {
+		if err := requireLoopback(addr); err != nil {
+			return err
+		}
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	s.ln = ln
+	go func() {
+		_ = s.srv.Serve(ln)
+	}()
+	return nil
+}
+
+// Shutdown gracefully drains active HTTP requests.
+func (s *Server) Shutdown(ctx context.Context) error {
+	if s.srv == nil {
+		return nil
+	}
+	return s.srv.Shutdown(ctx)
+}
+
+func requireLoopback(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("server: invalid listen address %q: %w", addr, err)
+	}
+	if host == "localhost" {
+		return nil
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsLoopback() {
+		return fmt.Errorf("server: refusing non-loopback bind %q while remote access is disabled", addr)
+	}
+	return nil
+}
+
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimSpace(r.Header.Get("X-Momo-Token"))
+		if got == "" {
+			if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+				got = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+			}
+		}
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	st, err := s.node.Status(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleListLibraries(w http.ResponseWriter, r *http.Request) {
+	libs, err := s.node.ListLibraries(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"libraries": libs})
+}
+
+func (s *Server) handleCreateLibrary(w http.ResponseWriter, r *http.Request) {
+	var in core.CreateLibraryInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	lib, err := s.node.CreateLibrary(r.Context(), in)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, lib)
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	size, _ := strconv.Atoi(q.Get("pageSize"))
+	res, err := s.node.ListCatalogPage(r.Context(), storage.CatalogQuery{
+		Scope:    q.Get("scope"),
+		Query:    q.Get("q"),
+		Page:     page,
+		PageSize: size,
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	detail, err := s.node.GetWorkDetail(r.Context(), mid)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSONError(w, http.StatusNotFound, "work not found")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) handleFieldLock(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	var body struct {
+		Field  string `json:"field"`
+		Locked bool   `json:"locked"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || strings.TrimSpace(body.Field) == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid field lock payload")
+		return
+	}
+	if err := s.node.SetFieldLock(r.Context(), mid, body.Field, body.Locked); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleFavorite(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	var body struct {
+		Favored bool   `json:"favored"`
+		Rating  int    `json:"rating"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid favorite payload")
+		return
+	}
+	rec, err := s.node.SetFavorite(r.Context(), mid, body.Favored, body.Rating, body.Note)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleEditionProgress(w http.ResponseWriter, r *http.Request) {
+	edID := identity.EditionID(r.PathValue("editionID"))
+	if !identity.ValidID(string(edID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid editionId")
+		return
+	}
+	var body struct {
+		MediaID    identity.MediaID `json:"mediaId"`
+		PositionMs int64            `json:"positionMs"`
+		DurationMs int64            `json:"durationMs"`
+		Completed  bool             `json:"completed"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || !identity.ValidID(string(body.MediaID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid progress payload")
+		return
+	}
+	p, err := s.node.UpdateEditionProgress(r.Context(), body.MediaID, edID, body.PositionMs, body.DurationMs, body.Completed)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleFileStream(w http.ResponseWriter, r *http.Request) {
+	fid := identity.FileID(r.PathValue("fileID"))
+	if !identity.ValidID(string(fid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid fileId")
+		return
+	}
+	absPath, contentType, err := s.node.ResolveLocalStreamFile(r.Context(), fid)
+	if errors.Is(err, core.ErrAccessDenied) {
+		writeJSONError(w, http.StatusForbidden, "access denied")
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
+		writeJSONError(w, http.StatusNotFound, "file not found")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "stream error")
+		return
+	}
+
+	f, err := os.Open(absPath)
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "file not readable")
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "stat error")
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSONError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := make(chan struct{}, 1)
+	unsub := s.node.Subscribe(func() {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	})
+	defer unsub()
+
+	_, _ = fmt.Fprint(w, "event: ready\ndata: {\"protocolVersion\":1}\n\n")
+	flusher.Flush()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ch:
+			_, _ = fmt.Fprint(w, "event: changed\ndata: {\"type\":\"changed\"}\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

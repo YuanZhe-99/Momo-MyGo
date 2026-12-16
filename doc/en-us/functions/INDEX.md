@@ -6,5 +6,13 @@ side effects and notes where non-trivial).
 
 | Package | Role | Start with |
 |---|---|---|
+| `cmd/momo` | Unified PC node entry point (desktop GUI and `--headless`) | `main` |
+| `internal/config` | Node data directory and atomic `node.json` configuration | `DefaultDataDir`, `LoadOrCreate`, `Save` |
+| `internal/core` | Single-node engine, coordinated writes, and `FileID` stream guard | `Open`, `Node.Status`, `Node.CreateLibrary`, `Node.RegisterWork`, `Node.ResolveLocalStreamFile` |
+| `internal/gui` | Native MyGo 1.0 desktop shell, setup tour, views, Settings, tray | `New`, `App.Focus`, `App.Start`, `ApplyTheme`, `App.NewTray` |
+| `internal/identity` | 128-bit hex IDs, code normalization, and Work/Edition/File types | `ValidID`, `ParseCode`, `MediaIDForCode`, `SameTimeline` |
+| `internal/server` | Versioned loopback HTTP + SSE API (`/api/v1/...`) with bearer auth | `New`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
+| `internal/storage` | Three isolated SQLite DBs (`catalog.db`, `media.db`, `userdata.db`) and `VACUUM INTO` snapshots | `Open`, `Store.QueryGlobalCatalog`, `Store.UpsertWork`, `Store.RecordEditionProgress`, `Store.RevokePeer`, `Store.SnapshotAll` |
 | `internal/version` | Product version | `Version`, `Older` |
+| `locales` | Four-locale ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`) and generated accessors | `In`, `AppTitle` |
 | `tools/checkdocs` | Documentation mirror check | `main` |

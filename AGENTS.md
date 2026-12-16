@@ -42,6 +42,9 @@ about to change, verify against the code, then fix the docs in the same commit.
 | English→Chinese terminology | `doc/en-us/translation-guide.md` |
 | Past releases and upstream versions | `doc/en-us/version-history.md` |
 | Per-package roles | `doc/en-us/functions/INDEX.md` |
+| Single-node architecture and local API | `doc/en-us/architecture.md` |
+| Identity model, code normalization, and three-database storage | `doc/en-us/identity-and-storage.md` |
+| Native MyGo interface, tokens, and localization | `doc/en-us/interface.md` |
 
 New concept docs (architecture, identity and databases, the peer protocol, Fetch and its source
 matrix, organizing, migration, playback and the source resolver, backup and sync, the optimizer,

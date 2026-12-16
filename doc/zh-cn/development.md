@@ -1,28 +1,33 @@
-# 开发
+# 开发指南
 
 ## 环境要求
 
-- `go.mod` 中指定的最新 Go 版本（较旧的 Go 会自动下载）。MyGo 是 Go 工具依赖（`go tool mygo …`），
-  使用其最新标签。
-- 浏览器，用于查看 `design/` 中的界面稿（`file://` 即可）。
+- `go.mod` 中指定的最新 Go 稳定版（`1.27.5`）。MyGo 以 Go tool 依赖形式管理（`go tool mygo …`），保持最新标签（`v1.0.0-beta.13`）。
+- 任意现代浏览器，用于查看 `design/` 静态界面稿（支持 `file://` 直接打开）。
 
-## 命令
+## 常用命令
 
 ```bash
-gofmt -l cmd internal tools
+gofmt -l cmd internal tools locales
 go vet ./...
 go test ./...
 CGO_ENABLED=0 go test ./...
+go tool mygo generate
 go tool mygo vet .
-go tool mygo i18n check
+go tool mygo i18n check -generated
 go run ./tools/checkdocs           # doc/en-us and doc/zh-cn mirror each other
 ```
 
-`go tool mygo vet .` 与 `go tool mygo i18n check` 在界面与其字符串目录存在后适用。构建、运行与
-打包命令随第一批应用代码加入本页。
+## 运行节点
 
-## 界面稿
+```bash
+# Desktop GUI (isolated development profile)
+MOMO_MYGO_PROFILE=dev go run ./cmd/momo
 
-在浏览器中打开 `design/index.html`。每个界面是独立的 HTML，共用 `design/momo.css` 与
-`design/frame.js`；页面底部的评审栏可切换页面、系统、主题、导航方式、强调色与隐私模糊。界面稿是布
-局、措辞与状态的参考，不是代码。
+# Headless single-node daemon (same Go Core and loopback /api/v1 server)
+MOMO_MYGO_PROFILE=dev go run ./cmd/momo --headless --listen 127.0.0.1:0
+```
+
+## 界面设计稿
+
+在浏览器中打开 `design/index.html`。每个页面均为共享 `design/momo.css` 与 `design/frame.js` 的独立 HTML，底部预览栏可切换页面、系统样式、深浅色、导航布局、强调色与隐私模糊。设计稿仅作视觉、布局、措辞与状态参考，而非正式代码。

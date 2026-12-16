@@ -1,0 +1,23 @@
+# 身份识别与三库存储
+
+Momo MyGo 将**作品**（`MediaID`）、**版本**（`EditionID`）与**媒体文件**（`FileID`）严格分离，并通过三个物理独立的 SQLite 数据库（纯 Go `modernc.org/sqlite`，`CGO_ENABLED=0`）与本地 `assets/` 目录隔离数据。
+
+## 标识与番号标准化
+
+- 所有标识（`MediaID`、`EditionID`、`FileID`、`NodeID`、`LibraryID`）均为 32 位小写十六进制字符串，在 API 与节点边界通过 `identity.ValidID` 校验。
+- `identity.ParseCode` 折叠全角 ASCII 字符、剥离括号标签与分段后缀（`-CD1`、`_pt2`），并将番号归入标准命名空间（`std`、`fc2`、`uncensored`、`local`）。
+- 具备标准 `(namespace, normalizedCode)` 的作品通过 `identity.MediaIDForCode` 计算确定性 `MediaID`，使独立节点无需中心服务器即可去重合并；无番号文件分配随机 `MediaID`（`identity.NewLocalMediaID`）。
+- 相同 `MediaID` 绝不代表相同时间轴：`identity.SameTimeline` 校验版本标识、剪辑类型、分段数与时长一致性。
+
+## 三库隔离边界
+
+| 数据库 | 存储内容 | 边界约束 |
+|---|---|---|
+| `catalog.db` | `catalog_entries`、`peer_cursors`、`node_seq`、`catalog_fts` | 仅保存身份与可用状态；不含片名、封面、简介或文件路径列 |
+| `media.db` | `libraries`、`library_roots`、`works`、`field_locks`、`editions`、`media_files`、实体、`external_identities`、`peer_metadata_cache`、`works_fts` | 完整本地元数据；用户锁定字段优先于自动 Fetch/导入更新 |
+| `userdata.db` | `favorites`、`edition_progress`、`watch_history`、`custom_lists`、`userdata_oplog` | 私有用户状态；进度严格按 `EditionID` 存储；取消收藏保留显式标记 |
+
+## 快照与撤销授权
+
+- `Store.SnapshotAll` 使用 `VACUUM INTO` 生成三库一致性快照并对每个输出文件执行 `PRAGMA integrity_check`，绝不直接复制运行中的 `.db` 文件。
+- `Store.RevokePeer` 同时清理被撤销节点在 `catalog.db` 中的索引与游标以及 `media.db` 中的远程元数据缓存。

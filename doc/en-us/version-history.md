@@ -1,6 +1,13 @@
 # Version history
 
-## 0.0.14 · 2026-12-16 (macOS, Windows & Android verification updates · 2026-12-17)
+## 0.0.15 · 2026-12-17
+
+2026-12-17 Milestone release `0.0.15` (leaving `v0.0.14` intact on `6964f1b`; `v0.1.0` stays pending
+final acceptance). Releases the 2026-12-17 macOS, Windows, and Android remediation, verification,
+and release signing updates below (`e9e7d7b` and `001248c`), including a release-signed Android
+ARM64 `0.0.14` APK (`24.71 MB`) and AAB (`12.85 MB`) verified with `zipalign -c -P 16 4` and
+`apksigner verify --print-certs` (private signing material lives strictly outside this repository).
+Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 2026-12-17 Windows 11 ARM64, WSL2 Linux ARM64 `-race`, and Android 16 ARM64 emulator
 re-verification and cross-platform fixes on top of `e9e7d7b`: fixed a `peer.Server` Start/Stop
@@ -21,8 +28,7 @@ window (`1240×800`, 96 DPI), 10 core/backend packages with `-race` on WSL2 Debi
 FFmpeg transcode, `.mkv` offline save, foldable split, landscape grid, and revoke purge). Also added
 Kyokai-aligned release signing configuration (`updates.publicKey` in `mygo.json`,
 `.github/workflows/release.yml`, and mirrored signing docs in `security-and-packaging.md`; private
-keys live strictly outside this repository). Version stays at `0.0.14` pending final `v0.1.0`
-confirmation. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+keys live strictly outside this repository). Shipped in `0.0.15`. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 2026-12-17 Second-review P0 fixes (P0-1 symmetric userdata sync auth + `userdata.db` v4 cursors,
 P0-2 allow-listed single-library `metadata_only` export/restore, P0-3 hash-verified AV1 crash
@@ -37,8 +43,9 @@ LaunchAgent `plutil -lint`, real FFmpeg 9.1 (VideoToolbox H.264/HEVC, `libsvtav1
 goroutines, `ReviewState == "reviewed"` protection, deterministic cross-node search pagination),
 Peach-referenced Fetch hardening (29 amane studios, FC2 numeric IDs, AVBase `__NEXT_DATA__`,
 StashDB/ThePornDB credential fallback, cached Gfriends index, performer propagation), and 6-target
-desktop cross-builds. Version stays at `0.0.14` pending Windows/Android re-verification and final
-`v0.1.0` acceptance. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+desktop cross-builds. Shipped in `0.0.15` after Windows/Android re-verification. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
+## 0.0.14 · 2026-12-16
 
 2026-12-16 Comprehensive remediation of the [0.0.13 review](implementation-review.md) plus full
 Android and desktop visual/UX polish (aligned plan, interface drafts and platform matrix with the

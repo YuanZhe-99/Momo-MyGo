@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 )
 
 // Performer represents one cast member listed in an NFO file.
@@ -270,9 +271,23 @@ func WriteFileAtomic(path string, m Metadata, overwrite bool) error {
 	}
 	buf.WriteByte('\n')
 
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+	tmpFile, tmp, err := safefs.CreateTempExclusive(filepath.Dir(path), filepath.Base(path)+".tmp-")
+	if err != nil {
 		return err
+	}
+	_, werr := tmpFile.Write(buf.Bytes())
+	serr := tmpFile.Sync()
+	cerr := tmpFile.Close()
+	if err := errors.Join(werr, serr, cerr); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if !overwrite {
+		if err := safefs.LinkOrMoveNoOverwrite(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		return nil
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)

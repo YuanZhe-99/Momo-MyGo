@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,16 +15,20 @@ import (
 // via its pinned Ed25519 TLS 1.3 certificate SHA-256 fingerprint.
 // Notes: no secret key or plaintext bearer token is stored here.
 type PairedPeer struct {
-	NodeID      identity.NodeID `json:"nodeId"`
-	DisplayName string          `json:"displayName"`
-	Address     string          `json:"address"`
-	CertSHA256  string          `json:"certSha256"`
-	Platform    string          `json:"platform"`
-	PairedAt    time.Time       `json:"pairedAt"`
-	LastSeenAt  time.Time       `json:"lastSeenAt,omitempty"`
-	Online      bool            `json:"online"`
-	LastSeq     int64           `json:"lastSeq"`
-	SyncedWorks int             `json:"syncedWorks"`
+	NodeID             identity.NodeID `json:"nodeId"`
+	DisplayName        string          `json:"displayName"`
+	Address            string          `json:"address"`
+	CertSHA256         string          `json:"certSha256"`
+	Platform           string          `json:"platform"`
+	CanSyncUserdata    bool            `json:"canSyncUserdata"`
+	UserID             string          `json:"userId"`
+	GrantedPermVersion int64           `json:"grantedPermVersion"`
+	LastRTTMs          int             `json:"lastRttMs"`
+	PairedAt           time.Time       `json:"pairedAt"`
+	LastSeenAt         time.Time       `json:"lastSeenAt,omitempty"`
+	Online             bool            `json:"online"`
+	LastSeq            int64           `json:"lastSeq"`
+	SyncedWorks        int             `json:"syncedWorks"`
 }
 
 // PeerLibraryPermission specifies per-library, per-operation authorization
@@ -63,15 +68,17 @@ func (s *Store) UpsertPairedPeer(ctx context.Context, p PairedPeer) error {
 // GetPairedPeer loads one paired peer by NodeID.
 func (s *Store) GetPairedPeer(ctx context.Context, nodeID identity.NodeID) (PairedPeer, error) {
 	var p PairedPeer
+	var canUD int
 	var pairedAt, lastSeen int64
 	err := s.mediaDB.QueryRowContext(ctx, `
-		SELECT node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at
+		SELECT node_id, display_name, address, cert_sha256, platform, can_sync_userdata, user_id, granted_perm_version, last_rtt_ms, paired_at, last_seen_at
 		FROM paired_peers WHERE node_id = ?`, string(nodeID)).Scan(
-		&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &pairedAt, &lastSeen,
+		&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &canUD, &p.UserID, &p.GrantedPermVersion, &p.LastRTTMs, &pairedAt, &lastSeen,
 	)
 	if err != nil {
 		return PairedPeer{}, err
 	}
+	p.CanSyncUserdata = canUD != 0
 	p.PairedAt = time.Unix(pairedAt, 0).UTC()
 	if lastSeen > 0 {
 		p.LastSeenAt = time.Unix(lastSeen, 0).UTC()
@@ -84,15 +91,17 @@ func (s *Store) GetPairedPeer(ctx context.Context, nodeID identity.NodeID) (Pair
 // SHA-256 fingerprint (used on every inbound mTLS peer request).
 func (s *Store) GetPairedPeerByCert(ctx context.Context, certSHA256 string) (PairedPeer, error) {
 	var p PairedPeer
+	var canUD int
 	var pairedAt, lastSeen int64
 	err := s.mediaDB.QueryRowContext(ctx, `
-		SELECT node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at
+		SELECT node_id, display_name, address, cert_sha256, platform, can_sync_userdata, user_id, granted_perm_version, last_rtt_ms, paired_at, last_seen_at
 		FROM paired_peers WHERE cert_sha256 = ?`, strings.ToLower(strings.TrimSpace(certSHA256))).Scan(
-		&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &pairedAt, &lastSeen,
+		&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &canUD, &p.UserID, &p.GrantedPermVersion, &p.LastRTTMs, &pairedAt, &lastSeen,
 	)
 	if err != nil {
 		return PairedPeer{}, err
 	}
+	p.CanSyncUserdata = canUD != 0
 	p.PairedAt = time.Unix(pairedAt, 0).UTC()
 	if lastSeen > 0 {
 		p.LastSeenAt = time.Unix(lastSeen, 0).UTC()
@@ -104,7 +113,7 @@ func (s *Store) GetPairedPeerByCert(ctx context.Context, certSHA256 string) (Pai
 // synced catalog work counts from catalog.db.
 func (s *Store) ListPairedPeers(ctx context.Context) ([]PairedPeer, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT node_id, display_name, address, cert_sha256, platform, paired_at, last_seen_at
+		SELECT node_id, display_name, address, cert_sha256, platform, can_sync_userdata, user_id, granted_perm_version, last_rtt_ms, paired_at, last_seen_at
 		FROM paired_peers ORDER BY paired_at DESC`)
 	if err != nil {
 		return nil, err
@@ -113,10 +122,12 @@ func (s *Store) ListPairedPeers(ctx context.Context) ([]PairedPeer, error) {
 	var out []PairedPeer
 	for rows.Next() {
 		var p PairedPeer
+		var canUD int
 		var pairedAt, lastSeen int64
-		if err := rows.Scan(&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &pairedAt, &lastSeen); err != nil {
+		if err := rows.Scan(&p.NodeID, &p.DisplayName, &p.Address, &p.CertSHA256, &p.Platform, &canUD, &p.UserID, &p.GrantedPermVersion, &p.LastRTTMs, &pairedAt, &lastSeen); err != nil {
 			return nil, err
 		}
+		p.CanSyncUserdata = canUD != 0
 		p.PairedAt = time.Unix(pairedAt, 0).UTC()
 		if lastSeen > 0 {
 			p.LastSeenAt = time.Unix(lastSeen, 0).UTC()
@@ -125,6 +136,25 @@ func (s *Store) ListPairedPeers(ctx context.Context) ([]PairedPeer, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// SetPeerUserdataPermission toggles the independent user-data sync grant for
+// peerNode (deny-by-default).
+func (s *Store) SetPeerUserdataPermission(ctx context.Context, nodeID identity.NodeID, allowed bool) error {
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE paired_peers
+		SET can_sync_userdata = ?, granted_perm_version = granted_perm_version + 1
+		WHERE node_id = ?`, boolInt(allowed), string(nodeID))
+	return err
+}
+
+// SetPeerRTT stores the most recent measured round-trip time in milliseconds.
+func (s *Store) SetPeerRTT(ctx context.Context, nodeID identity.NodeID, rttMs int) error {
+	if rttMs < 0 {
+		rttMs = 0
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `UPDATE paired_peers SET last_rtt_ms = ? WHERE node_id = ?`, rttMs, string(nodeID))
+	return err
 }
 
 func (s *Store) hydratePeerCatalogStats(ctx context.Context, p *PairedPeer) {
@@ -153,13 +183,20 @@ func (s *Store) RemovePairedPeer(ctx context.Context, peerNode identity.NodeID) 
 	if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM paired_peers WHERE node_id = ?`, string(peerNode)); err != nil {
 		return err
 	}
+	_, _ = s.userdataDB.ExecContext(ctx, `DELETE FROM userdata_peer_cursors WHERE node_id = ?`, string(peerNode))
 	return s.RevokePeer(ctx, peerNode)
 }
 
 // SetPeerLibraryPermission upserts per-library, per-operation permissions for a
-// paired peer node.
+// paired peer node and bumps granted_perm_version so peers detect additions or
+// revocations immediately on their next sync.
 func (s *Store) SetPeerLibraryPermission(ctx context.Context, perm PeerLibraryPermission) error {
-	_, err := s.mediaDB.ExecContext(ctx, `
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO peer_library_permissions (node_id, library_id, can_browse, can_play, can_edit, can_backup, can_av1, can_files)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (node_id, library_id) DO UPDATE SET
@@ -172,8 +209,13 @@ func (s *Store) SetPeerLibraryPermission(ctx context.Context, perm PeerLibraryPe
 		string(perm.NodeID), string(perm.LibraryID),
 		boolInt(perm.CanBrowse), boolInt(perm.CanPlay), boolInt(perm.CanEdit),
 		boolInt(perm.CanBackup), boolInt(perm.CanAV1), boolInt(perm.CanFiles),
-	)
-	return err
+	); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE paired_peers SET granted_perm_version = granted_perm_version + 1 WHERE node_id = ?`, string(perm.NodeID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetPeerLibraryPermission returns the permission row for (peerNode, libraryID),
@@ -246,6 +288,69 @@ func (s *Store) AllowedBrowseLibraryIDs(ctx context.Context, peerNode identity.N
 		allowed[identity.LibraryID(lid)] = true
 	}
 	return allowed, rows.Err()
+}
+
+// AllowedLibraryIDSlice converts an allowed library map into a sorted slice.
+func AllowedLibraryIDSlice(m map[identity.LibraryID]bool) []identity.LibraryID {
+	out := make([]identity.LibraryID, 0, len(m))
+	for id, ok := range m {
+		if ok {
+			out = append(out, id)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// AllowedPlayLibraryIDs returns the set of local LibraryIDs that peerNode is
+// explicitly authorized to play (stream).
+func (s *Store) AllowedPlayLibraryIDs(ctx context.Context, peerNode identity.NodeID) (map[identity.LibraryID]bool, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT library_id FROM peer_library_permissions
+		WHERE node_id = ? AND can_play = 1`, string(peerNode))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	allowed := map[identity.LibraryID]bool{}
+	for rows.Next() {
+		var lid string
+		if err := rows.Scan(&lid); err != nil {
+			return nil, err
+		}
+		allowed[identity.LibraryID(lid)] = true
+	}
+	return allowed, rows.Err()
+}
+
+// MediaLibraryIDs returns the distinct local library IDs containing mediaID
+// (from media_files, falling back to active local catalog_entries for fileless works).
+func (s *Store) MediaLibraryIDs(ctx context.Context, mediaID identity.MediaID) ([]identity.LibraryID, error) {
+	seen := map[identity.LibraryID]bool{}
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT DISTINCT library_id FROM media_files WHERE media_id = ?`, string(mediaID))
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var lid string
+		if rows.Scan(&lid) == nil && lid != "" {
+			seen[identity.LibraryID(lid)] = true
+		}
+	}
+	_ = rows.Close()
+	if len(seen) == 0 {
+		crows, err := s.catalogDB.QueryContext(ctx, `SELECT DISTINCT library_id FROM catalog_entries WHERE node_id = ? AND media_id = ? AND deleted = 0 AND library_id != ''`, string(s.localNode), string(mediaID))
+		if err == nil {
+			for crows.Next() {
+				var lid string
+				if crows.Scan(&lid) == nil && lid != "" {
+					seen[identity.LibraryID(lid)] = true
+				}
+			}
+			_ = crows.Close()
+		}
+	}
+	return AllowedLibraryIDSlice(seen), nil
 }
 
 // GetCachedPeerMetadata returns a fresh (unexpired, revision >= minRev) cached

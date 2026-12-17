@@ -2,11 +2,10 @@ package core
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
@@ -45,7 +44,7 @@ func (n *Node) SetRemoteAccess(ctx context.Context, enabled bool, listenAddr str
 		cfg.PeerListenAddr = strings.TrimSpace(listenAddr)
 	}
 	if cfg.PeerListenAddr == "" {
-		cfg.PeerListenAddr = "0.0.0.0:0"
+		cfg.PeerListenAddr = config.DefaultPeerListenAddr
 	}
 	cfg.RemoteAccessEnabled = enabled
 	if err := config.Save(n.dir, cfg); err != nil {
@@ -129,7 +128,17 @@ func (n *Node) SetPeerLibraryPermission(ctx context.Context, perm storage.PeerLi
 	return nil
 }
 
-// ProbePeer tests live mTLS connectivity to peerNodeID and updates its online state.
+// SetPeerUserdataPermission toggles the independent user-data sync grant for
+// peerNodeID (deny-by-default).
+func (n *Node) SetPeerUserdataPermission(ctx context.Context, peerNodeID identity.NodeID, allowed bool) error {
+	if err := n.store.SetPeerUserdataPermission(ctx, peerNodeID, allowed); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// ProbePeer tests live mTLS connectivity to peerNodeID and updates its online state and RTT.
 func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, error) {
 	rec, err := n.store.GetPairedPeer(ctx, peerNodeID)
 	if err != nil {
@@ -142,26 +151,96 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 		return 0, err
 	}
 	_ = n.store.TouchPeerSeen(ctx, peerNodeID, "")
+	_ = n.store.SetPeerRTT(ctx, peerNodeID, rttMs)
 	_ = n.store.SetPeerOnline(ctx, peerNodeID, true)
 	n.notify()
 	return rttMs, nil
 }
 
 // RevokePeer removes trust for peerNodeID, purges all of its catalog entries,
-// cursors, cached remote metadata, and cached peer cover assets.
+// cursors, cached remote metadata, active stream tickets, and cached peer cover
+// assets (both in assets/ and cache/covers/).
 func (n *Node) RevokePeer(ctx context.Context, peerNodeID identity.NodeID) error {
 	if err := n.store.RemovePairedPeer(ctx, peerNodeID); err != nil {
 		return err
 	}
-	// Purge any cached peer cover assets on disk.
-	prefix := "peer-" + string(peerNodeID) + "-"
-	if entries, err := os.ReadDir(n.store.AssetsDir()); err == nil {
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), prefix) {
-				_ = os.Remove(filepath.Join(n.store.AssetsDir(), e.Name()))
-			}
-		}
+	if n.streams != nil {
+		n.streams.RevokePeer(peerNodeID)
 	}
+	n.purgePeerCoverCache(peerNodeID, nil)
 	n.notify()
 	return nil
+}
+
+// RefreshPeerAddresses updates stored addresses of paired peers whose NodeID
+// and pinned TLS certificate fingerprint match a freshly discovered LAN node
+// with a new host:port (for example after a DHCP change or port restart).
+func (n *Node) RefreshPeerAddresses(ctx context.Context) int {
+	if n.discovery == nil {
+		return 0
+	}
+	disc := n.discovery.List()
+	if len(disc) == 0 {
+		return 0
+	}
+	paired, err := n.store.ListPairedPeers(ctx)
+	if err != nil {
+		return 0
+	}
+	byID := make(map[identity.NodeID]storage.PairedPeer, len(paired))
+	for _, p := range paired {
+		byID[p.NodeID] = p
+	}
+	updated := 0
+	for _, d := range disc {
+		p, ok := byID[d.NodeID]
+		if !ok || d.PeerAddr == "" || p.Address == d.PeerAddr {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(d.CertSHA256), strings.TrimSpace(p.CertSHA256)) {
+			continue
+		}
+		if err := n.store.TouchPeerSeen(ctx, d.NodeID, d.PeerAddr); err == nil {
+			updated++
+		}
+	}
+	return updated
+}
+
+// SyncCycle runs one maintenance round: refreshes discovered LAN addresses,
+// reconciles paired peer catalogs, and runs bidirectional user-data sync for
+// online peers with CanSyncUserdata enabled.
+func (n *Node) SyncCycle(ctx context.Context) {
+	n.RefreshPeerAddresses(ctx)
+	peers, err := n.store.ListPairedPeers(ctx)
+	if err != nil || len(peers) == 0 {
+		return
+	}
+	_, _ = n.SyncAllPeers(ctx)
+	for _, p := range peers {
+		if !p.CanSyncUserdata || p.Address == "" {
+			continue
+		}
+		fresh, err := n.store.GetPairedPeer(ctx, p.NodeID)
+		if err != nil || !fresh.Online || fresh.Address == "" {
+			continue
+		}
+		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, _ = backup.SyncUserdataFromPeer(sctx, n.store, n.peerID, fresh)
+		_, _ = backup.PushUserdataToPeer(sctx, n.store, n.peerID, fresh)
+		cancel()
+	}
+}
+
+func (n *Node) runBackgroundSyncLoop(ctx context.Context) {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			n.SyncCycle(ctx)
+		}
+	}
 }

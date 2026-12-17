@@ -24,28 +24,53 @@ const (
 	ModeLiveTranscode = "live_transcode"
 )
 
+// ClientCaps describes the playback client's native codec and container decode
+// support used to decide between Direct Play, Direct Stream, and Live Transcode.
+type ClientCaps struct {
+	SupportsAV1  bool
+	SupportsHEVC bool
+	SupportsH264 bool
+	SupportsVP9  bool
+	SupportsMKV  bool
+}
+
+// DefaultClientCaps returns permissive desktop decoder capabilities matching
+// prior resolver behavior when explicit hardware probe data is unavailable.
+func DefaultClientCaps() ClientCaps {
+	return ClientCaps{
+		SupportsAV1:  true,
+		SupportsHEVC: true,
+		SupportsH264: true,
+		SupportsVP9:  true,
+		SupportsMKV:  false,
+	}
+}
+
 // Candidate describes one playable local or remote media file option.
 type Candidate struct {
-	SourceID       string             `json:"sourceId"`
-	MediaID        identity.MediaID   `json:"mediaId"`
-	EditionID      identity.EditionID `json:"editionId"`
-	EditionLabel   string             `json:"editionLabel"`
-	CutKind        string             `json:"cutKind"`
-	FileID         identity.FileID    `json:"fileId"`
-	NodeID         identity.NodeID    `json:"nodeId"`
-	NodeName       string             `json:"nodeName"`
-	IsLocal        bool               `json:"isLocal"`
-	Online         bool               `json:"online"`
-	AuthorizedPlay bool               `json:"authorizedPlay"`
-	Mode           string             `json:"mode"`
-	VideoCodec     string             `json:"videoCodec"`
-	AudioCodec     string             `json:"audioCodec"`
-	Container      string             `json:"container"`
-	Width          int                `json:"width"`
-	Height         int                `json:"height"`
-	DurationMs     int64              `json:"durationMs"`
-	RTTMs          int                `json:"rttMs"`
-	Score          int                `json:"score"`
+	SourceID           string             `json:"sourceId"`
+	MediaID            identity.MediaID   `json:"mediaId"`
+	EditionID          identity.EditionID `json:"editionId"`
+	EditionLabel       string             `json:"editionLabel"`
+	CutKind            string             `json:"cutKind"`
+	FileID             identity.FileID    `json:"fileId"`
+	NodeID             identity.NodeID    `json:"nodeId"`
+	NodeName           string             `json:"nodeName"`
+	IsLocal            bool               `json:"isLocal"`
+	Online             bool               `json:"online"`
+	AuthorizedPlay     bool               `json:"authorizedPlay"`
+	SourceCanTranscode bool               `json:"sourceCanTranscode,omitempty"`
+	Mode               string             `json:"mode"`
+	MaxHeight          int                `json:"maxHeight,omitempty"`
+	MaxBitrateKbps     int                `json:"maxBitrateKbps,omitempty"`
+	VideoCodec         string             `json:"videoCodec"`
+	AudioCodec         string             `json:"audioCodec"`
+	Container          string             `json:"container"`
+	Width              int                `json:"width"`
+	Height             int                `json:"height"`
+	DurationMs         int64              `json:"durationMs"`
+	RTTMs              int                `json:"rttMs"`
+	Score              int                `json:"score"`
 }
 
 // FailoverDecision reports the chosen fallback candidate after an active
@@ -59,8 +84,15 @@ type FailoverDecision struct {
 
 // ResolveCandidates filters out offline or unauthorized candidates, assigns
 // delivery modes (Direct Play -> Direct Stream -> Live Transcode), and sorts
-// candidates from highest to lowest score according to policy.
+// candidates from highest to lowest score according to policy using default caps.
 func ResolveCandidates(raw []Candidate, policy string, canTranscode bool) []Candidate {
+	return ResolveCandidatesWithCaps(raw, policy, canTranscode, DefaultClientCaps())
+}
+
+// ResolveCandidatesWithCaps ranks candidates using explicit client decoder
+// capabilities and per-source transcode availability (for remote sources, live
+// transcoding executes on the authorized source node).
+func ResolveCandidatesWithCaps(raw []Candidate, policy string, canTranscode bool, caps ClientCaps) []Candidate {
 	if policy == "" {
 		policy = PolicyBestOverall
 	}
@@ -69,15 +101,23 @@ func ResolveCandidates(raw []Candidate, policy string, canTranscode bool) []Cand
 		if !c.Online || (!c.IsLocal && !c.AuthorizedPlay) {
 			continue
 		}
-		if c.Mode == "" {
-			c.Mode = selectDeliveryMode(c.Container, c.VideoCodec, canTranscode)
+		effectiveTranscode := canTranscode
+		if !c.IsLocal && c.SourceCanTranscode {
+			effectiveTranscode = true
 		}
-		if c.Mode == ModeLiveTranscode && !canTranscode {
+		if c.Mode == "" {
+			c.Mode = selectDeliveryModeWithCaps(c.Container, c.VideoCodec, effectiveTranscode, caps)
+		}
+		if c.Mode == ModeLiveTranscode && !effectiveTranscode {
 			continue
 		}
 		c.Score = scoreCandidate(c, policy)
 		if c.SourceID == "" {
-			c.SourceID = string(c.NodeID) + ":" + string(c.FileID) + ":" + c.Mode
+			sid := string(c.NodeID) + ":" + string(c.FileID) + ":" + c.Mode
+			if c.MaxHeight > 0 {
+				sid += ":" + itoa(c.MaxHeight) + "p"
+			}
+			c.SourceID = sid
 		}
 		out = append(out, c)
 	}
@@ -147,11 +187,25 @@ func isTimelineCompatible(active identity.Edition, cand Candidate) bool {
 	return identity.SameTimeline(active, candEd)
 }
 
-func selectDeliveryMode(container, codec string, canTranscode bool) string {
+func selectDeliveryModeWithCaps(container, codec string, canTranscode bool, caps ClientCaps) string {
 	c := strings.ToLower(strings.TrimSpace(container))
 	v := strings.ToLower(strings.TrimSpace(codec))
-	nativeContainer := c == "" || c == "mp4" || c == "m4v" || c == "mov" || c == "webm"
-	nativeCodec := v == "" || v == "h264" || v == "avc1" || v == "hevc" || v == "h265" || v == "av1" || v == "av01" || v == "vp9"
+	nativeContainer := c == "" || c == "mp4" || c == "m4v" || c == "mov" || c == "webm" || (caps.SupportsMKV && (c == "mkv" || c == "matroska"))
+	var nativeCodec bool
+	switch v {
+	case "":
+		nativeCodec = true
+	case "h264", "avc1":
+		nativeCodec = caps.SupportsH264
+	case "hevc", "h265", "hvc1", "hev1":
+		nativeCodec = caps.SupportsHEVC
+	case "av1", "av01":
+		nativeCodec = caps.SupportsAV1
+	case "vp9":
+		nativeCodec = caps.SupportsVP9
+	default:
+		nativeCodec = false
+	}
 	if nativeContainer && nativeCodec {
 		return ModeDirectPlay
 	}
@@ -162,6 +216,28 @@ func selectDeliveryMode(container, codec string, canTranscode bool) string {
 		return ModeLiveTranscode
 	}
 	return ModeDirectPlay
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 func scoreCandidate(c Candidate, policy string) int {

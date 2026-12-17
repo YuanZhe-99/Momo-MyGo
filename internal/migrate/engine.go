@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -25,7 +26,7 @@ type Request struct {
 	ImportProgress   bool              `json:"importProgress"`
 }
 
-// PreviewRow describes the computed merge decision for one work.
+// PreviewRow describes the computed merge decision for one work or candidate.
 type PreviewRow struct {
 	Code            string           `json:"code"`
 	MediaID         identity.MediaID `json:"mediaId"`
@@ -34,6 +35,7 @@ type PreviewRow struct {
 	LocalSummary    string           `json:"localSummary"`
 	Decision        string           `json:"decision"` // "merge", "hold_edition", "unmapped_skip"
 	Reason          string           `json:"reason"`
+	Evidence        string           `json:"evidence,omitempty"`
 }
 
 // PreviewReport is the non-destructive Dry Run summary shown before Apply.
@@ -48,16 +50,37 @@ type PreviewReport struct {
 	Rows             []PreviewRow      `json:"rows"`
 }
 
+type resolvedSourceItem struct {
+	provider        string // "peach" or "jellyfin"
+	instance        string
+	externalID      string
+	peach           *PeachRecord
+	jellyfin        *JellyfinRecord
+	code            string
+	namespace       string
+	filePath        string
+	durationMs      int64
+	positionMs      int64
+	played          bool
+	playCount       int
+	favored         bool
+	rating          int
+	localWork       *identity.Work
+	matchedEdID     identity.EditionID
+	editionMismatch bool
+	matchedBy       string
+	mappedPath      string
+	confidence      float64
+	mismatchReason  string
+}
+
 type mergedCandidate struct {
 	key             string
 	code            string
 	namespace       string
-	peach           *PeachRecord
-	jellyfin        *JellyfinRecord
+	items           []*resolvedSourceItem
 	localWork       *identity.Work
-	localEditions   []identity.Edition
 	localFiles      []identity.MediaFile
-	matchedEdID     identity.EditionID
 	editionMismatch bool
 	unmatched       bool
 }
@@ -71,9 +94,11 @@ func Preview(ctx context.Context, store *storage.Store, req Request) (PreviewRep
 }
 
 // Apply executes the unified idempotent migration: commits metadata to
-// media.db (respecting field_locks), records external_identities, syncs
-// catalog.db, merges userdata.db favorites & timeline-verified playback
-// progress, routes edition mismatches to review_items, and logs the batch.
+// media.db (respecting field_locks), records external_identities with matching
+// evidence and edition bindings, publishes catalog.db revisions, merges
+// userdata.db favorites & timeline-verified playback progress without regressing
+// newer local state or duplicating watch history, routes edition mismatches to
+// review_items, and logs the batch.
 func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewReport, storage.ImportBatch, error) {
 	if !req.ImportMetadata && !req.ImportFavorites && !req.ImportProgress {
 		req.ImportMetadata = true
@@ -85,118 +110,152 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		return rep, storage.ImportBatch{}, err
 	}
 
-	peachInstance := strings.TrimSpace(req.PeachDBPath)
-	jfInstance := strings.TrimRight(strings.TrimSpace(req.JellyfinURL), "/")
-
 	for _, c := range cands {
-		if c.unmatched {
+		if c.unmatched || c.localWork == nil {
 			continue
 		}
-		var mid identity.MediaID
-		if c.localWork != nil {
-			mid = c.localWork.MediaID
-		} else if c.namespace != "" && c.code != "" {
-			mid, _ = identity.MediaIDForCode(c.namespace, c.code)
-		} else {
-			continue
-		}
+		mid := c.localWork.MediaID
 
 		// 1. Metadata merge (Peach takes priority over Jellyfin; existing field_locks always win).
 		if req.ImportMetadata {
 			upd := storage.WorkMetadataUpdate{
 				MediaID:   mid,
-				Namespace: c.namespace,
-				Code:      c.code,
+				Namespace: c.localWork.Namespace,
+				Code:      c.localWork.Code,
 				Source:    storage.SourceImport,
 			}
-			if c.peach != nil {
-				upd.Title = c.peach.Title
-				upd.StudioName = c.peach.Studio
-				upd.SeriesName = c.peach.Series
-				upd.ReleaseDate = c.peach.ReleaseDate
-				upd.Synopsis = c.peach.Synopsis
-				upd.Performers = c.peach.Performers
-				upd.Tags = c.peach.Tags
-			}
-			if c.jellyfin != nil {
+			for _, it := range c.items {
+				if it.peach == nil {
+					continue
+				}
 				if upd.Title == "" {
-					upd.Title = c.jellyfin.Title
+					upd.Title = it.peach.Title
 				}
 				if upd.StudioName == "" {
-					upd.StudioName = c.jellyfin.Studio
+					upd.StudioName = it.peach.Studio
+				}
+				if upd.SeriesName == "" {
+					upd.SeriesName = it.peach.Series
 				}
 				if upd.ReleaseDate == "" {
-					upd.ReleaseDate = c.jellyfin.ReleaseDate
+					upd.ReleaseDate = it.peach.ReleaseDate
 				}
 				if upd.Synopsis == "" {
-					upd.Synopsis = c.jellyfin.Synopsis
+					upd.Synopsis = it.peach.Synopsis
 				}
 				if len(upd.Performers) == 0 {
-					upd.Performers = c.jellyfin.Performers
+					upd.Performers = it.peach.Performers
 				}
 				if len(upd.Tags) == 0 {
-					upd.Tags = c.jellyfin.Tags
+					upd.Tags = it.peach.Tags
+				}
+			}
+			for _, it := range c.items {
+				if it.jellyfin == nil {
+					continue
+				}
+				if upd.Title == "" {
+					upd.Title = it.jellyfin.Title
+				}
+				if upd.StudioName == "" {
+					upd.StudioName = it.jellyfin.Studio
+				}
+				if upd.ReleaseDate == "" {
+					upd.ReleaseDate = it.jellyfin.ReleaseDate
+				}
+				if upd.Synopsis == "" {
+					upd.Synopsis = it.jellyfin.Synopsis
+				}
+				if len(upd.Performers) == 0 {
+					upd.Performers = it.jellyfin.Performers
+				}
+				if len(upd.Tags) == 0 {
+					upd.Tags = it.jellyfin.Tags
 				}
 			}
 			w, err := store.UpsertWork(ctx, upd)
 			if err != nil {
 				return rep, storage.ImportBatch{}, err
 			}
-			if len(c.localFiles) > 0 {
-				_ = store.SyncLocalCatalogAvailability(ctx, w.MediaID, c.localFiles[0].LibraryID)
+			_ = store.PublishWorkCatalogRevision(ctx, w.MediaID)
+		}
+
+		// 2. Record external identities per individual source record (never overwriting siblings!).
+		for _, it := range c.items {
+			if it.externalID == "" {
+				continue
 			}
+			evBytes, _ := json.Marshal(map[string]any{
+				"source":     it.provider,
+				"matchedBy":  it.matchedBy,
+				"mappedPath": it.mappedPath,
+				"durationMs": it.durationMs,
+			})
+			_ = store.UpsertExternalIdentity(ctx, it.provider, it.instance, it.externalID, mid, it.matchedEdID, it.confidence, string(evBytes))
 		}
 
-		// 2. Record external identities for strict idempotency on repeat runs.
-		if c.peach != nil && c.peach.ExternalID != "" {
-			_ = store.UpsertExternalIdentity(ctx, "peach", peachInstance, c.peach.ExternalID, mid, c.matchedEdID, 0.98, `{"source":"peach"}`)
-		}
-		if c.jellyfin != nil && c.jellyfin.ExternalID != "" {
-			_ = store.UpsertExternalIdentity(ctx, "jellyfin", jfInstance, c.jellyfin.ExternalID, mid, c.matchedEdID, 0.98, `{"source":"jellyfin"}`)
-		}
-
-		// 3. Favorites & ratings merge into userdata.db.
+		// 3. Favorites & ratings merge into userdata.db (monotonic union, no spurious writes).
 		if req.ImportFavorites {
 			curFav, _ := store.GetFavorite(ctx, mid)
 			favored := curFav.Favored
 			rating := curFav.Rating
-			if c.peach != nil {
-				favored = favored || c.peach.Favored
-				if c.peach.Rating > rating {
-					rating = c.peach.Rating
+			for _, it := range c.items {
+				if it.favored {
+					favored = true
 				}
-			}
-			if c.jellyfin != nil {
-				favored = favored || c.jellyfin.Favored
+				if it.rating > rating {
+					rating = it.rating
+				}
 			}
 			if favored != curFav.Favored || rating != curFav.Rating {
 				_, _ = store.SetFavorite(ctx, mid, favored, rating, curFav.Note)
 			}
 		}
 
-		// 4. Playback progress — ONLY when edition timeline matches; otherwise hold & queue review!
+		// 4. Playback progress — ONLY when edition timeline is verified (or exact file/external identity)!
+		//    Uses ImportEditionProgress so repeat imports never regress newer local progress or duplicate history.
 		if req.ImportProgress {
-			srcPos, srcDur, srcPlayed := pickSourceProgress(c.peach, c.jellyfin)
-			if srcPos > 0 || srcPlayed {
-				if c.editionMismatch || c.matchedEdID == "" {
-					// Deterministic reviewID per (mediaID, "edition_mismatch") so repeat Apply is idempotent!
+			// Process Jellyfin before Peach per matched edition so richer playback ticks lead,
+			// while each distinct (provider, externalID) tracks its own watermark.
+			ordered := make([]*resolvedSourceItem, len(c.items))
+			copy(ordered, c.items)
+			sort.SliceStable(ordered, func(i, j int) bool {
+				if ordered[i].provider != ordered[j].provider {
+					return ordered[i].provider == "jellyfin"
+				}
+				return ordered[i].externalID < ordered[j].externalID
+			})
+			for _, it := range ordered {
+				if it.positionMs <= 0 && !it.played {
+					continue
+				}
+				if it.editionMismatch || it.matchedEdID == "" {
 					revID := "edmis-" + string(mid)
+					if len(ordered) > 1 && it.durationMs > 0 {
+						// Only split review IDs if distinct durations mismatch on the same work;
+						// matching durations collapse to one deterministic review item per work.
+						revID = fmt.Sprintf("edmis-%s-%d", string(mid), it.durationMs/1000)
+					}
+					summary := it.mismatchReason
+					if summary == "" {
+						summary = fmt.Sprintf("Progress held: source duration %dm differs from local edition", it.durationMs/60000)
+					}
 					_, _ = store.UpsertReviewItem(ctx, storage.ReviewItem{
 						ReviewID: revID,
 						MediaID:  mid,
 						Kind:     "edition_mismatch",
-						Summary:  fmt.Sprintf("Progress held: source duration %dm differs from local edition", srcDur/60000),
+						Summary:  summary,
 						Candidates: []storage.ReviewCandidate{
-							{Source: "Imported progress", Confidence: 0.7, Fields: map[string]string{
-								"duration": fmt.Sprintf("%d min", srcDur/60000),
-								"position": fmt.Sprintf("%d min", srcPos/60000),
+							{Source: "Imported progress (" + it.provider + ")", Confidence: 0.7, Fields: map[string]string{
+								"duration": fmt.Sprintf("%d min", it.durationMs/60000),
+								"position": fmt.Sprintf("%d min", it.positionMs/60000),
 							}},
 						},
 						Status: "pending",
 					})
-				} else {
-					_, _ = store.RecordEditionProgress(ctx, mid, c.matchedEdID, srcPos, srcDur, srcPlayed)
+					continue
 				}
+				_, _ = store.ImportEditionProgress(ctx, it.provider, it.instance, it.externalID, mid, it.matchedEdID, it.positionMs, it.durationMs, it.played, it.playCount)
 			}
 		}
 	}
@@ -227,6 +286,18 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 	return rep, batch, nil
 }
 
+func normNamespace(ns string) string {
+	s := strings.ToLower(strings.TrimSpace(ns))
+	if s == "" || s == "standard" {
+		return identity.NamespaceStandard
+	}
+	return s
+}
+
+func normSlashPath(p string) string {
+	return strings.ToLower(strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/"), "/"))
+}
+
 func buildPlan(ctx context.Context, store *storage.Store, req Request) (PreviewReport, []*mergedCandidate, error) {
 	rep := PreviewReport{
 		InferredMappings: map[string]string{},
@@ -255,22 +326,27 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request) (PreviewR
 		rep.JellyfinCount = len(jfRecs)
 	}
 
-	// Build local lookup indices (by MediaID, code, and filename).
+	// Build local lookup indices by MediaID, (namespace, code), full normalized path, and basename slice.
 	localByID := map[identity.MediaID]*identity.Work{}
-	localByCode := map[string]*identity.Work{}
-	localFilesByBase := map[string]identity.MediaFile{}
+	localByNSCode := map[string][]*identity.Work{}
+	localFilesByFull := map[string]identity.MediaFile{}
+	localFilesByBase := map[string][]identity.MediaFile{}
 	libs, _ := store.ListLibraries(ctx)
 	for _, lib := range libs {
 		for _, root := range lib.Roots {
 			files, _ := store.ListLibraryRootFiles(ctx, lib.LibraryID, root)
 			for _, mf := range files {
-				localFilesByBase[strings.ToLower(filepath.Base(mf.RelPath))] = mf
+				fullKey := normSlashPath(filepath.Join(mf.RootPath, filepath.FromSlash(mf.RelPath)))
+				localFilesByFull[fullKey] = mf
+				base := strings.ToLower(filepath.Base(mf.RelPath))
+				localFilesByBase[base] = append(localFilesByBase[base], mf)
 				if _, seen := localByID[mf.MediaID]; !seen {
 					if w, err := store.GetWork(ctx, mf.MediaID); err == nil {
 						wc := w
 						localByID[w.MediaID] = &wc
 						if w.Code != "" {
-							localByCode[strings.ToUpper(w.Code)] = &wc
+							k := normNamespace(w.Namespace) + ":" + strings.ToUpper(w.Code)
+							localByNSCode[k] = append(localByNSCode[k], &wc)
 						}
 					}
 				}
@@ -278,22 +354,174 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request) (PreviewR
 		}
 	}
 
-	// Infer root path mappings from matching basenames.
+	// Sort explicit RootMappings longest-prefix-first for deterministic matching.
+	type rootMap struct {
+		srcPrefix string
+		dstRoot   string
+	}
+	var mappings []rootMap
+	for src, dst := range req.RootMappings {
+		ns := normSlashPath(src)
+		nd := strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(dst), `\`, "/"), "/")
+		if ns != "" && nd != "" {
+			mappings = append(mappings, rootMap{ns, nd})
+		}
+	}
+	sort.Slice(mappings, func(i, j int) bool { return len(mappings[i].srcPrefix) > len(mappings[j].srcPrefix) })
+
+	applyRootMapping := func(srcPath string) (identity.MediaFile, string, bool) {
+		if srcPath == "" || len(mappings) == 0 {
+			return identity.MediaFile{}, "", false
+		}
+		normSrc := normSlashPath(srcPath)
+		for _, m := range mappings {
+			if normSrc == m.srcPrefix || strings.HasPrefix(normSrc, m.srcPrefix+"/") {
+				rel := strings.TrimPrefix(normSrc, m.srcPrefix)
+				rel = strings.TrimPrefix(rel, "/")
+				cand := normSlashPath(m.dstRoot + "/" + rel)
+				if mf, ok := localFilesByFull[cand]; ok {
+					return mf, m.dstRoot + "/" + rel, true
+				}
+			}
+		}
+		return identity.MediaFile{}, "", false
+	}
+
 	inferMapping := func(srcPath string) {
 		if srcPath == "" {
 			return
 		}
 		norm := strings.ReplaceAll(srcPath, `\`, "/")
 		base := strings.ToLower(filepath.Base(norm))
-		if mf, ok := localFilesByBase[base]; ok {
-			srcDir := filepath.ToSlash(filepath.Dir(norm))
-			if srcDir != "." && srcDir != "" && mf.RootPath != "" {
-				rep.InferredMappings[srcDir] = mf.RootPath
+		matches := localFilesByBase[base]
+		if len(matches) != 1 {
+			return
+		}
+		mf := matches[0]
+		relSlash := filepath.ToSlash(filepath.Clean(mf.RelPath))
+		lowNorm := strings.ToLower(norm)
+		lowRel := "/" + strings.ToLower(relSlash)
+		if strings.HasSuffix(lowNorm, lowRel) {
+			prefix := norm[:len(norm)-len(lowRel)]
+			if prefix != "" && mf.RootPath != "" {
+				rep.InferredMappings[prefix] = mf.RootPath
 			}
 		}
 	}
 
-	// Group Peach & Jellyfin records by canonical code (or external ID fallback).
+	peachInstance := strings.TrimSpace(req.PeachDBPath)
+	jfInstance := strings.TrimRight(strings.TrimSpace(req.JellyfinURL), "/")
+
+	var allItems []*resolvedSourceItem
+	for i := range peachRecs {
+		pr := &peachRecs[i]
+		inferMapping(pr.FilePath)
+		allItems = append(allItems, &resolvedSourceItem{
+			provider:   "peach",
+			instance:   peachInstance,
+			externalID: pr.ExternalID,
+			peach:      pr,
+			code:       strings.ToUpper(strings.TrimSpace(pr.Code)),
+			namespace:  normNamespace(pr.Namespace),
+			filePath:   pr.FilePath,
+			durationMs: pr.DurationMs,
+			positionMs: pr.PositionMs,
+			played:     pr.PlayCount > 0 && pr.PositionMs == 0,
+			playCount:  pr.PlayCount,
+			favored:    pr.Favored,
+			rating:     pr.Rating,
+		})
+	}
+	for i := range jfRecs {
+		jr := &jfRecs[i]
+		inferMapping(jr.FilePath)
+		allItems = append(allItems, &resolvedSourceItem{
+			provider:   "jellyfin",
+			instance:   jfInstance,
+			externalID: jr.ExternalID,
+			jellyfin:   jr,
+			code:       strings.ToUpper(strings.TrimSpace(jr.Code)),
+			namespace:  normNamespace(jr.Namespace),
+			filePath:   jr.FilePath,
+			durationMs: jr.DurationMs,
+			positionMs: jr.PositionMs,
+			played:     jr.Played,
+			playCount:  jr.PlayCount,
+			favored:    jr.Favored,
+		})
+	}
+
+	// Resolve each source item independently BEFORE grouping so multiple items
+	// from the same provider sharing a code never overwrite one another.
+	edCache := map[identity.MediaID][]identity.Edition{}
+	getEditions := func(mid identity.MediaID) []identity.Edition {
+		if eds, ok := edCache[mid]; ok {
+			return eds
+		}
+		eds, _ := store.ListEditions(ctx, mid)
+		edCache[mid] = eds
+		return eds
+	}
+
+	for _, it := range allItems {
+		var exactEdID identity.EditionID
+		// Stage 1: Existing external identity (preserving stored edition_id!).
+		if it.externalID != "" {
+			if mid, storedEd, ok, _ := store.LookupExternalIdentity(ctx, it.provider, it.instance, it.externalID); ok {
+				if w, err := store.GetWork(ctx, mid); err == nil {
+					wc := w
+					it.localWork = &wc
+					exactEdID = storedEd
+					it.matchedBy = "external_id"
+					it.confidence = 1.0
+				}
+			}
+		}
+		// Stage 2: Explicit RootMappings exact file path match.
+		if mf, mapped, ok := applyRootMapping(it.filePath); ok {
+			if w, exists := localByID[mf.MediaID]; exists {
+				if it.localWork == nil || it.localWork.MediaID == w.MediaID {
+					it.localWork = w
+					if exactEdID == "" {
+						exactEdID = mf.EditionID
+					}
+					if it.matchedBy == "" {
+						it.matchedBy = "root_mapping"
+						it.confidence = 0.99
+					}
+					it.mappedPath = mapped
+				}
+			}
+		}
+		// Stage 3: Canonical (namespace, code) match.
+		if it.localWork == nil && it.code != "" {
+			k := it.namespace + ":" + it.code
+			if matches := localByNSCode[k]; len(matches) == 1 {
+				it.localWork = matches[0]
+				it.matchedBy = "namespace_code"
+				it.confidence = 0.95
+			}
+		}
+		// Stage 4: Unique basename fallback (only when exactly 1 local file shares that name).
+		if it.localWork == nil && it.filePath != "" {
+			base := strings.ToLower(filepath.Base(strings.ReplaceAll(it.filePath, `\`, "/")))
+			if matches := localFilesByBase[base]; len(matches) == 1 {
+				if w, ok := localByID[matches[0].MediaID]; ok {
+					it.localWork = w
+					it.matchedBy = "unique_basename"
+					it.confidence = 0.85
+				}
+			}
+		}
+
+		if it.localWork == nil {
+			continue
+		}
+		eds := getEditions(it.localWork.MediaID)
+		resolveItemEdition(it, eds, exactEdID)
+	}
+
+	// Group resolved items by target MediaID (or unmatched code/externalID) without dropping any item.
 	byKey := map[string]*mergedCandidate{}
 	var order []string
 	getOrCreate := func(key, ns, code string) *mergedCandidate {
@@ -305,80 +533,50 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request) (PreviewR
 		order = append(order, key)
 		return c
 	}
-
-	for i := range peachRecs {
-		pr := &peachRecs[i]
-		inferMapping(pr.FilePath)
-		key := strings.ToUpper(pr.Code)
-		if key == "" {
-			key = "PEACH:" + pr.ExternalID
+	for _, it := range allItems {
+		var key string
+		if it.localWork != nil {
+			key = "MID:" + string(it.localWork.MediaID)
+		} else if it.code != "" {
+			key = "UNM:" + it.namespace + ":" + it.code
+		} else {
+			key = "UNM:" + it.provider + ":" + it.externalID
 		}
-		c := getOrCreate(key, pr.Namespace, pr.Code)
-		c.peach = pr
-	}
-	for i := range jfRecs {
-		jr := &jfRecs[i]
-		inferMapping(jr.FilePath)
-		key := strings.ToUpper(jr.Code)
-		if key == "" {
-			key = "JF:" + jr.ExternalID
+		c := getOrCreate(key, it.namespace, it.code)
+		if c.localWork == nil && it.localWork != nil {
+			c.localWork = it.localWork
 		}
-		c := getOrCreate(key, jr.Namespace, jr.Code)
-		c.jellyfin = jr
+		c.items = append(c.items, it)
+		if it.editionMismatch {
+			c.editionMismatch = true
+		}
 	}
 	sort.Strings(order)
-
-	peachInstance := strings.TrimSpace(req.PeachDBPath)
-	jfInstance := strings.TrimRight(strings.TrimSpace(req.JellyfinURL), "/")
 
 	var cands []*mergedCandidate
 	for _, k := range order {
 		c := byKey[k]
-		// Stage 1: Existing external identity lookup.
-		if c.peach != nil {
-			if mid, _, ok, _ := store.LookupExternalIdentity(ctx, "peach", peachInstance, c.peach.ExternalID); ok {
-				if w, err := store.GetWork(ctx, mid); err == nil {
-					wc := w
-					c.localWork = &wc
-				}
+		var peachSum, jfSum, ev []string
+		for _, it := range c.items {
+			if it.peach != nil {
+				peachSum = append(peachSum, summarizePeach(it.peach))
+			}
+			if it.jellyfin != nil {
+				jfSum = append(jfSum, summarizeJellyfin(it.jellyfin))
+			}
+			if it.matchedBy != "" {
+				ev = append(ev, it.provider+":"+it.matchedBy)
 			}
 		}
-		if c.localWork == nil && c.jellyfin != nil {
-			if mid, _, ok, _ := store.LookupExternalIdentity(ctx, "jellyfin", jfInstance, c.jellyfin.ExternalID); ok {
-				if w, err := store.GetWork(ctx, mid); err == nil {
-					wc := w
-					c.localWork = &wc
-				}
-			}
-		}
-		// Stage 2: Canonical code match against local works.
-		if c.localWork == nil && c.code != "" {
-			if w, ok := localByCode[strings.ToUpper(c.code)]; ok {
-				c.localWork = w
-			}
-		}
-		// Stage 3: Filename / mapped path match.
-		if c.localWork == nil {
-			for _, sp := range []string{firstPath(c.peach, c.jellyfin)} {
-				if sp == "" {
-					continue
-				}
-				base := strings.ToLower(filepath.Base(strings.ReplaceAll(sp, `\`, "/")))
-				if mf, ok := localFilesByBase[base]; ok {
-					c.localWork = localByID[mf.MediaID]
-				}
-			}
-		}
-
 		row := PreviewRow{
 			Code:            c.code,
-			PeachSummary:    summarizePeach(c.peach),
-			JellyfinSummary: summarizeJellyfin(c.jellyfin),
+			PeachSummary:    joinOrDash(peachSum),
+			JellyfinSummary: joinOrDash(jfSum),
+			Evidence:        strings.Join(ev, ", "),
 		}
 		if row.Code == "" {
 			row.Code = c.key
 		}
-
 		if c.localWork == nil {
 			c.unmatched = true
 			row.LocalSummary = "Root not mapped yet"
@@ -387,34 +585,13 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request) (PreviewR
 			rep.UnmatchedCount++
 		} else {
 			row.MediaID = c.localWork.MediaID
-			c.localEditions, _ = store.ListEditions(ctx, c.localWork.MediaID)
 			c.localFiles, _ = store.ListMediaFiles(ctx, c.localWork.MediaID)
 			if len(c.localFiles) > 0 {
 				row.LocalSummary = fmt.Sprintf("%s (%dm)", filepath.Base(c.localFiles[0].RelPath), c.localFiles[0].DurationMs/60000)
 			}
-
-			// Timeline check for imported progress.
-			srcPos, srcDur, srcPlayed := pickSourceProgress(c.peach, c.jellyfin)
-			if srcPos > 0 || srcPlayed {
-				matched := false
-				for _, ed := range c.localEditions {
-					srcEd := identity.Edition{MediaID: ed.MediaID, CutKind: ed.CutKind, DurationMs: srcDur}
-					if srcDur == 0 || ed.DurationMs == 0 || identity.SameTimeline(srcEd, ed) {
-						c.matchedEdID = ed.EditionID
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					c.editionMismatch = true
-				}
-			} else if len(c.localEditions) > 0 {
-				c.matchedEdID = c.localEditions[0].EditionID
-			}
-
 			if c.editionMismatch {
 				row.Decision = "hold_edition"
-				row.Reason = "Hold progress · different edition duration"
+				row.Reason = "Hold progress · unverified or mismatched edition duration"
 				rep.ConflictCount++
 				rep.MatchedCount++
 			} else {
@@ -423,31 +600,80 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request) (PreviewR
 				rep.MatchedCount++
 			}
 		}
-
 		rep.Rows = append(rep.Rows, row)
 		cands = append(cands, c)
 	}
 	return rep, cands, nil
 }
 
-func pickSourceProgress(p *PeachRecord, j *JellyfinRecord) (posMs, durMs int64, played bool) {
-	if j != nil && (j.PositionMs > 0 || j.Played) {
-		return j.PositionMs, j.DurationMs, j.Played
+func resolveItemEdition(it *resolvedSourceItem, eds []identity.Edition, exactEdID identity.EditionID) {
+	if len(eds) == 0 {
+		if it.positionMs > 0 || it.played {
+			it.editionMismatch = true
+			it.mismatchReason = "Progress held: no local edition exists"
+		}
+		return
 	}
-	if p != nil && (p.PositionMs > 0 || p.PlayCount > 0) {
-		return p.PositionMs, p.DurationMs, p.PlayCount > 0 && p.PositionMs == 0
+	// If matched via stored ExternalIdentity or exact RootMappings file path, verify edition still exists
+	// and does not contradict a known source duration.
+	if exactEdID != "" {
+		for _, ed := range eds {
+			if ed.EditionID == exactEdID {
+				if it.durationMs > 0 && ed.DurationMs > 0 {
+					srcEd := identity.Edition{MediaID: ed.MediaID, CutKind: ed.CutKind, DurationMs: it.durationMs, PartCount: ed.PartCount}
+					if !identity.SameTimeline(srcEd, ed) {
+						it.editionMismatch = true
+						it.mismatchReason = fmt.Sprintf("Progress held: source duration %dm differs from matched edition %dm", it.durationMs/60000, ed.DurationMs/60000)
+						return
+					}
+				}
+				it.matchedEdID = ed.EditionID
+				return
+			}
+		}
 	}
-	return 0, 0, false
+
+	needsProgress := it.positionMs > 0 || it.played
+	if it.durationMs > 0 {
+		var compat []identity.Edition
+		for _, ed := range eds {
+			srcEd := identity.Edition{MediaID: ed.MediaID, CutKind: ed.CutKind, DurationMs: it.durationMs, PartCount: ed.PartCount}
+			if identity.SameTimeline(srcEd, ed) {
+				compat = append(compat, ed)
+			}
+		}
+		if len(compat) == 1 {
+			it.matchedEdID = compat[0].EditionID
+			return
+		}
+		if len(compat) > 1 {
+			// Ambiguous multiple cuts with matching duration (no exact file path match).
+			if needsProgress {
+				it.editionMismatch = true
+				it.mismatchReason = "Progress held: multiple local editions match source duration"
+			}
+			return
+		}
+		if needsProgress {
+			it.editionMismatch = true
+			it.mismatchReason = fmt.Sprintf("Progress held: source duration %dm differs from local edition", it.durationMs/60000)
+		}
+		return
+	}
+
+	// Unknown source duration (durationMs == 0) without exact ExternalIdentity or RootMappings match:
+	// NEVER blindly assign progress to the first cut!
+	if needsProgress {
+		it.editionMismatch = true
+		it.mismatchReason = "Progress held: source duration is unknown and cannot be matched safely to an edition"
+	}
 }
 
-func firstPath(p *PeachRecord, j *JellyfinRecord) string {
-	if j != nil && j.FilePath != "" {
-		return j.FilePath
+func joinOrDash(parts []string) string {
+	if len(parts) == 0 {
+		return "—"
 	}
-	if p != nil {
-		return p.FilePath
-	}
-	return ""
+	return strings.Join(parts, "; ")
 }
 
 func summarizePeach(p *PeachRecord) string {

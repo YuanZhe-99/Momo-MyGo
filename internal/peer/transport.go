@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
@@ -36,15 +37,16 @@ func CallerFromContext(ctx context.Context) (storage.PairedPeer, bool) {
 // Server hosts the mutual-TLS 1.3 /peer/v1 HTTPS listener for one Momo MyGo
 // node. It is started only when RemoteAccessEnabled is true.
 type Server struct {
-	mu          sync.Mutex
-	id          Identity
-	displayName string
-	store       *storage.Store
-	pairing     *pairingManager
-	mux         *http.ServeMux
-	srv         *http.Server
-	ln          net.Listener
-	onPaired    func(storage.PairedPeer)
+	mu           sync.Mutex
+	id           Identity
+	displayName  string
+	store        *storage.Store
+	pairing      *pairingManager
+	mux          *http.ServeMux
+	srv          *http.Server
+	ln           net.Listener
+	onPaired     func(storage.PairedPeer)
+	canTranscode func() bool
 }
 
 // NewServer constructs a peer Server backed by id and store.
@@ -77,7 +79,7 @@ func (s *Server) Start(addr string) error {
 		return nil
 	}
 	if strings.TrimSpace(addr) == "" {
-		addr = "0.0.0.0:0"
+		addr = config.DefaultPeerListenAddr
 	}
 	rawLn, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -133,9 +135,83 @@ func (s *Server) Running() bool { return s.Addr() != "" }
 // Identity returns this node's TLS Identity.
 func (s *Server) Identity() Identity { return s.id }
 
+// SetCanTranscodeFunc registers a callback reporting whether this node has a
+// working FFmpeg binary for authorized live remote transcoding.
+func (s *Server) SetCanTranscodeFunc(fn func() bool) {
+	s.mu.Lock()
+	s.canTranscode = fn
+	s.mu.Unlock()
+}
+
+// CanTranscode reports whether this node advertises live transcoding support.
+func (s *Server) CanTranscode() bool {
+	s.mu.Lock()
+	fn := s.canTranscode
+	s.mu.Unlock()
+	if fn == nil {
+		return false
+	}
+	return fn()
+}
+
+// AdvertisedAddr returns a client-connectable host:port for this server,
+// replacing wildcard bind addresses (0.0.0.0 / ::) with a detected LAN IPv4
+// address while preserving explicit hosts such as 127.0.0.1.
+func (s *Server) AdvertisedAddr() string {
+	addr := s.Addr()
+	if addr == "" {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		if lan := preferredAdvertiseIPv4(); lan != "" {
+			return net.JoinHostPort(lan, port)
+		}
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return addr
+}
+
+func preferredAdvertiseIPv4() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	var fallback string
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip := ipNet.IP.To4()
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+				continue
+			}
+			if ip.IsPrivate() {
+				return ip.String()
+			}
+			if fallback == "" {
+				fallback = ip.String()
+			}
+		}
+	}
+	return fallback
+}
+
 // IssuePairingInvite generates a single-use 6-digit code and QR URI.
 func (s *Server) IssuePairingInvite(ttl time.Duration) (PairingInvite, error) {
-	addr := s.Addr()
+	addr := s.AdvertisedAddr()
 	if addr == "" {
 		return PairingInvite{}, errors.New("peer: remote access must be enabled before creating a pairing code")
 	}
@@ -238,6 +314,8 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		"nodeId":          s.id.NodeID,
 		"displayName":     s.displayName,
 		"platform":        runtime.GOOS + "/" + runtime.GOARCH,
+		"canTranscode":    s.CanTranscode(),
+		"serverAddr":      s.AdvertisedAddr(),
 	})
 }
 

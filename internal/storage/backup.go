@@ -21,35 +21,40 @@ const (
 
 // BackupRule configures selective multi-node backup for one local library.
 type BackupRule struct {
-	RuleID        string             `json:"ruleId"`
-	LibraryID     identity.LibraryID `json:"libraryId"`
-	TargetNodeID  identity.NodeID    `json:"targetNodeId"`
-	Mode          string             `json:"mode"`
-	FilterStudio  string             `json:"filterStudio"`
-	FilterTag     string             `json:"filterTag"`
-	QuotaBytes    int64              `json:"quotaBytes"`
-	RateLimitBps  int64              `json:"rateLimitBps"`
-	Enabled       bool               `json:"enabled"`
-	LastRunAt     time.Time          `json:"lastRunAt,omitempty"`
-	VerifiedFiles int                `json:"verifiedFiles"`
-	VerifiedBytes int64              `json:"verifiedBytes"`
-	UpdatedAt     time.Time          `json:"updatedAt"`
+	RuleID          string             `json:"ruleId"`
+	LibraryID       identity.LibraryID `json:"libraryId"`
+	TargetNodeID    identity.NodeID    `json:"targetNodeId"`
+	TargetLibraryID identity.LibraryID `json:"targetLibraryId,omitempty"`
+	Mode            string             `json:"mode"`
+	FilterStudio    string             `json:"filterStudio"`
+	FilterTag       string             `json:"filterTag"`
+	FilterCategory  string             `json:"filterCategory,omitempty"`
+	FilterEdition   string             `json:"filterEdition,omitempty"`
+	IncludeUserdata bool               `json:"includeUserdata,omitempty"`
+	QuotaBytes      int64              `json:"quotaBytes"`
+	RateLimitBps    int64              `json:"rateLimitBps"`
+	Enabled         bool               `json:"enabled"`
+	LastRunAt       time.Time          `json:"lastRunAt,omitempty"`
+	VerifiedFiles   int                `json:"verifiedFiles"`
+	VerifiedBytes   int64              `json:"verifiedBytes"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
 }
 
 // BackupCopy records one verified backup file stored on a target node.
 // Notes: an unverified copy (Verified == false) never counts as a completed backup.
 type BackupCopy struct {
-	CopyID       string             `json:"copyId"`
-	RuleID       string             `json:"ruleId"`
-	MediaID      identity.MediaID   `json:"mediaId"`
-	EditionID    identity.EditionID `json:"editionId"`
-	SrcFileID    identity.FileID    `json:"srcFileId"`
-	TargetNodeID identity.NodeID    `json:"targetNodeId"`
-	RemoteFileID identity.FileID    `json:"remoteFileId"`
-	SizeBytes    int64              `json:"sizeBytes"`
-	ContentHash  string             `json:"contentHash"`
-	Verified     bool               `json:"verified"`
-	VerifiedAt   time.Time          `json:"verifiedAt,omitempty"`
+	CopyID          string             `json:"copyId"`
+	RuleID          string             `json:"ruleId"`
+	MediaID         identity.MediaID   `json:"mediaId"`
+	EditionID       identity.EditionID `json:"editionId"`
+	SrcFileID       identity.FileID    `json:"srcFileId"`
+	TargetNodeID    identity.NodeID    `json:"targetNodeId"`
+	TargetLibraryID identity.LibraryID `json:"targetLibraryId,omitempty"`
+	RemoteFileID    identity.FileID    `json:"remoteFileId"`
+	SizeBytes       int64              `json:"sizeBytes"`
+	ContentHash     string             `json:"contentHash"`
+	Verified        bool               `json:"verified"`
+	VerifiedAt      time.Time          `json:"verifiedAt,omitempty"`
 }
 
 // RestoreDrillRecord stores the outcome of a non-destructive recovery verification.
@@ -84,17 +89,24 @@ func (s *Store) UpsertBackupRule(ctx context.Context, r BackupRule) (BackupRule,
 	}
 	now := s.nowUnix()
 	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO backup_rules (rule_id, library_id, target_node_id, mode, filter_studio, filter_tag, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO backup_rules (rule_id, library_id, target_node_id, target_library_id, mode, filter_studio, filter_tag, filter_category, filter_edition, include_userdata, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (rule_id) DO UPDATE SET
-			mode           = excluded.mode,
-			filter_studio  = excluded.filter_studio,
-			filter_tag     = excluded.filter_tag,
-			quota_bytes    = excluded.quota_bytes,
-			rate_limit_bps = excluded.rate_limit_bps,
-			enabled        = excluded.enabled,
-			updated_at     = excluded.updated_at`,
-		r.RuleID, string(r.LibraryID), string(r.TargetNodeID), r.Mode, r.FilterStudio, r.FilterTag,
+			library_id        = excluded.library_id,
+			target_node_id    = excluded.target_node_id,
+			target_library_id = excluded.target_library_id,
+			mode              = excluded.mode,
+			filter_studio     = excluded.filter_studio,
+			filter_tag        = excluded.filter_tag,
+			filter_category   = excluded.filter_category,
+			filter_edition    = excluded.filter_edition,
+			include_userdata  = excluded.include_userdata,
+			quota_bytes       = excluded.quota_bytes,
+			rate_limit_bps    = excluded.rate_limit_bps,
+			enabled           = excluded.enabled,
+			updated_at        = excluded.updated_at`,
+		r.RuleID, string(r.LibraryID), string(r.TargetNodeID), string(r.TargetLibraryID), r.Mode,
+		r.FilterStudio, r.FilterTag, r.FilterCategory, r.FilterEdition, boolInt(r.IncludeUserdata),
 		r.QuotaBytes, r.RateLimitBps, boolInt(r.Enabled), 0, r.VerifiedFiles, r.VerifiedBytes, now,
 	)
 	if err != nil {
@@ -107,7 +119,7 @@ func (s *Store) UpsertBackupRule(ctx context.Context, r BackupRule) (BackupRule,
 // ListBackupRules returns all configured backup rules with live verified copy counts.
 func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT rule_id, library_id, target_node_id, mode, filter_studio, filter_tag, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at
+		SELECT rule_id, library_id, target_node_id, target_library_id, mode, filter_studio, filter_tag, filter_category, filter_edition, include_userdata, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at
 		FROM backup_rules ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
@@ -116,12 +128,14 @@ func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
 	var out []BackupRule
 	for rows.Next() {
 		var r BackupRule
-		var en int
+		var incUD, en int
 		var lastRun, upd int64
-		if err := rows.Scan(&r.RuleID, &r.LibraryID, &r.TargetNodeID, &r.Mode, &r.FilterStudio, &r.FilterTag,
+		if err := rows.Scan(&r.RuleID, &r.LibraryID, &r.TargetNodeID, &r.TargetLibraryID, &r.Mode,
+			&r.FilterStudio, &r.FilterTag, &r.FilterCategory, &r.FilterEdition, &incUD,
 			&r.QuotaBytes, &r.RateLimitBps, &en, &lastRun, &r.VerifiedFiles, &r.VerifiedBytes, &upd); err != nil {
 			return nil, err
 		}
+		r.IncludeUserdata = incUD != 0
 		r.Enabled = en != 0
 		if lastRun > 0 {
 			r.LastRunAt = time.Unix(lastRun, 0).UTC()
@@ -130,6 +144,37 @@ func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// TouchBackupRuleRun updates last_run_at and updated_at for a rule after execution.
+func (s *Store) TouchBackupRuleRun(ctx context.Context, ruleID string) error {
+	now := s.nowUnix()
+	_, err := s.mediaDB.ExecContext(ctx, `UPDATE backup_rules SET last_run_at = ?, updated_at = ? WHERE rule_id = ?`, now, now, ruleID)
+	return err
+}
+
+// GetBackupCopy looks up an existing backup copy record by copyID.
+func (s *Store) GetBackupCopy(ctx context.Context, copyID string) (BackupCopy, bool, error) {
+	var c BackupCopy
+	var ver int
+	var verAt int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, target_library_id, remote_file_id, size_bytes, content_hash, verified, verified_at
+		FROM backup_copies WHERE copy_id = ?`, copyID).Scan(
+		&c.CopyID, &c.RuleID, &c.MediaID, &c.EditionID, &c.SrcFileID,
+		&c.TargetNodeID, &c.TargetLibraryID, &c.RemoteFileID, &c.SizeBytes, &c.ContentHash, &ver, &verAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BackupCopy{}, false, nil
+	}
+	if err != nil {
+		return BackupCopy{}, false, err
+	}
+	c.Verified = ver != 0
+	if verAt > 0 {
+		c.VerifiedAt = time.Unix(verAt, 0).UTC()
+	}
+	return c, true, nil
 }
 
 // RecordBackupCopy saves a hash-verified backup copy and refreshes rule totals.
@@ -144,14 +189,17 @@ func (s *Store) RecordBackupCopy(ctx context.Context, c BackupCopy) error {
 		verAt = now
 	}
 	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO backup_copies (copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, remote_file_id, size_bytes, content_hash, verified, verified_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO backup_copies (copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, target_library_id, remote_file_id, size_bytes, content_hash, verified, verified_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (copy_id) DO UPDATE SET
-			remote_file_id = excluded.remote_file_id,
-			verified       = excluded.verified,
-			verified_at    = excluded.verified_at`,
+			target_library_id = excluded.target_library_id,
+			remote_file_id    = excluded.remote_file_id,
+			size_bytes        = excluded.size_bytes,
+			content_hash      = excluded.content_hash,
+			verified          = excluded.verified,
+			verified_at       = excluded.verified_at`,
 		c.CopyID, c.RuleID, string(c.MediaID), string(c.EditionID), string(c.SrcFileID),
-		string(c.TargetNodeID), string(c.RemoteFileID), c.SizeBytes, c.ContentHash, boolInt(c.Verified), verAt,
+		string(c.TargetNodeID), string(c.TargetLibraryID), string(c.RemoteFileID), c.SizeBytes, c.ContentHash, boolInt(c.Verified), verAt,
 	)
 	if err != nil {
 		return err
@@ -172,11 +220,11 @@ func (s *Store) ListVerifiedBackupCopies(ctx context.Context, ruleID string) ([]
 	var err error
 	if ruleID == "" {
 		rows, err = s.mediaDB.QueryContext(ctx, `
-			SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, remote_file_id, size_bytes, content_hash, verified, verified_at
+			SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, target_library_id, remote_file_id, size_bytes, content_hash, verified, verified_at
 			FROM backup_copies WHERE verified = 1 ORDER BY verified_at DESC`)
 	} else {
 		rows, err = s.mediaDB.QueryContext(ctx, `
-			SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, remote_file_id, size_bytes, content_hash, verified, verified_at
+			SELECT copy_id, rule_id, media_id, edition_id, src_file_id, target_node_id, target_library_id, remote_file_id, size_bytes, content_hash, verified, verified_at
 			FROM backup_copies WHERE rule_id = ? AND verified = 1 ORDER BY verified_at DESC`, ruleID)
 	}
 	if err != nil {
@@ -189,7 +237,7 @@ func (s *Store) ListVerifiedBackupCopies(ctx context.Context, ruleID string) ([]
 		var ver int
 		var verAt int64
 		if err := rows.Scan(&c.CopyID, &c.RuleID, &c.MediaID, &c.EditionID, &c.SrcFileID,
-			&c.TargetNodeID, &c.RemoteFileID, &c.SizeBytes, &c.ContentHash, &ver, &verAt); err != nil {
+			&c.TargetNodeID, &c.TargetLibraryID, &c.RemoteFileID, &c.SizeBytes, &c.ContentHash, &ver, &verAt); err != nil {
 			return nil, err
 		}
 		c.Verified = ver != 0
@@ -263,6 +311,27 @@ func (s *Store) UserdataOpsSince(ctx context.Context, afterSeq int64, limit int)
 	return out, rows.Err()
 }
 
+// GetWorkCustomListNames returns active custom list names containing mediaID.
+func (s *Store) GetWorkCustomListNames(ctx context.Context, mediaID identity.MediaID) ([]string, error) {
+	rows, err := s.userdataDB.QueryContext(ctx, `
+		SELECT cl.name FROM custom_list_items cli
+		JOIN custom_lists cl ON cl.list_id = cli.list_id
+		WHERE cli.media_id = ? AND cli.deleted = 0 AND cl.deleted = 0`, string(mediaID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // UserdataPeerCursor returns the last synced userdata_oplog seq for peerNode.
 func (s *Store) UserdataPeerCursor(ctx context.Context, peerNode identity.NodeID) (int64, error) {
 	var seq int64
@@ -271,6 +340,60 @@ func (s *Store) UserdataPeerCursor(ctx context.Context, peerNode identity.NodeID
 		return 0, nil
 	}
 	return seq, err
+}
+
+// RecordBackupMetadataSnapshot stores metadata for an incoming verified
+// metadata_only backup bundle received from a peer node.
+func (s *Store) RecordBackupMetadataSnapshot(ctx context.Context, snapshotID string, sourceNode identity.NodeID, sourceLib, targetLib identity.LibraryID, sha256Hex string, sizeBytes int64, filePath string) error {
+	if snapshotID == "" {
+		snapshotID = string(identity.NewFileID())
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO backup_metadata_snapshots (snapshot_id, source_node_id, source_library_id, target_library_id, payload_sha256, size_bytes, file_path, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (snapshot_id) DO UPDATE SET
+			payload_sha256 = excluded.payload_sha256,
+			size_bytes     = excluded.size_bytes,
+			file_path      = excluded.file_path,
+			created_at     = excluded.created_at`,
+		snapshotID, string(sourceNode), string(sourceLib), string(targetLib), sha256Hex, sizeBytes, filePath, s.nowUnix())
+	return err
+}
+
+// UserdataPushCursor returns the highest local userdata_oplog seq successfully
+// pushed to peerNode.
+func (s *Store) UserdataPushCursor(ctx context.Context, peerNode identity.NodeID) (int64, error) {
+	var seq int64
+	err := s.userdataDB.QueryRowContext(ctx, `SELECT last_push_seq FROM userdata_peer_cursors WHERE node_id = ?`, string(peerNode)).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
+// SetUserdataPushCursor advances the highest local userdata_oplog seq pushed to peerNode.
+func (s *Store) SetUserdataPushCursor(ctx context.Context, peerNode identity.NodeID, seq int64) error {
+	_, err := s.userdataDB.ExecContext(ctx, `
+		INSERT INTO userdata_peer_cursors (node_id, last_seq, last_push_seq, last_sync_at)
+		VALUES (?, 0, ?, ?)
+		ON CONFLICT (node_id) DO UPDATE SET
+			last_push_seq = MAX(userdata_peer_cursors.last_push_seq, excluded.last_push_seq),
+			last_sync_at  = excluded.last_sync_at`,
+		string(peerNode), seq, s.nowUnix())
+	return err
+}
+
+// SetUserdataPeerCursor advances the last pulled seq from peerNode (even when a
+// page contained only filtered-out ops).
+func (s *Store) SetUserdataPeerCursor(ctx context.Context, peerNode identity.NodeID, seq int64) error {
+	_, err := s.userdataDB.ExecContext(ctx, `
+		INSERT INTO userdata_peer_cursors (node_id, last_seq, last_push_seq, last_sync_at)
+		VALUES (?, ?, 0, ?)
+		ON CONFLICT (node_id) DO UPDATE SET
+			last_seq     = MAX(userdata_peer_cursors.last_seq, excluded.last_seq),
+			last_sync_at = excluded.last_sync_at`,
+		string(peerNode), seq, s.nowUnix())
+	return err
 }
 
 // ApplyPeerUserdataOps deterministically merges remote userdata_oplog entries
@@ -327,6 +450,7 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 				PositionMs   int64  `json:"positionMs"`
 				DurationMs   int64  `json:"durationMs"`
 				Completed    bool   `json:"completed"`
+				PlayCount    int    `json:"playCount"`
 				RewatchEpoch int    `json:"rewatchEpoch"`
 			}
 			if json.Unmarshal([]byte(op.OpJSON), &p) != nil {
@@ -346,17 +470,76 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 			}
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO edition_progress (edition_id, media_id, position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, device_id, last_played_at)
-				VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (edition_id) DO UPDATE SET
 					position_ms    = excluded.position_ms,
 					duration_ms    = excluded.duration_ms,
 					completed      = excluded.completed,
+					play_count     = MAX(edition_progress.play_count, excluded.play_count),
 					rewatch_epoch  = excluded.rewatch_epoch,
 					logical_rev    = excluded.logical_rev,
 					device_id      = excluded.device_id,
 					last_played_at = excluded.last_played_at`,
 				op.EntityID, p.MediaID, p.PositionMs, p.DurationMs, boolInt(p.Completed),
-				p.RewatchEpoch, op.LogicalRev, string(op.DeviceID), op.CreatedAt,
+				p.PlayCount, p.RewatchEpoch, op.LogicalRev, string(op.DeviceID), op.CreatedAt,
+			); err != nil {
+				return applied, err
+			}
+			applied++
+
+		case "custom_list":
+			var p struct {
+				Name    string `json:"name"`
+				Deleted bool   `json:"deleted"`
+			}
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil {
+				continue
+			}
+			var curRev int64
+			var curDev string
+			err := tx.QueryRowContext(ctx, `SELECT logical_rev, device_id FROM custom_lists WHERE list_id = ?`, op.EntityID).Scan(&curRev, &curDev)
+			if err == nil && (op.LogicalRev < curRev || (op.LogicalRev == curRev && string(op.DeviceID) <= curDev)) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO custom_lists (list_id, name, created_at, updated_at, logical_rev, device_id, deleted)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (list_id) DO UPDATE SET
+					name        = excluded.name,
+					updated_at  = excluded.updated_at,
+					logical_rev = excluded.logical_rev,
+					device_id   = excluded.device_id,
+					deleted     = excluded.deleted`,
+				op.EntityID, p.Name, op.CreatedAt, op.CreatedAt, op.LogicalRev, string(op.DeviceID), boolInt(p.Deleted),
+			); err != nil {
+				return applied, err
+			}
+			applied++
+
+		case "custom_list_item":
+			var p struct {
+				ListID  string `json:"listId"`
+				MediaID string `json:"mediaId"`
+				Deleted bool   `json:"deleted"`
+			}
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil || p.ListID == "" || p.MediaID == "" {
+				continue
+			}
+			var curRev int64
+			var curDev string
+			err := tx.QueryRowContext(ctx, `SELECT logical_rev, device_id FROM custom_list_items WHERE list_id = ? AND media_id = ?`, p.ListID, p.MediaID).Scan(&curRev, &curDev)
+			if err == nil && (op.LogicalRev < curRev || (op.LogicalRev == curRev && string(op.DeviceID) <= curDev)) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO custom_list_items (list_id, media_id, added_at, logical_rev, device_id, deleted)
+				VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT (list_id, media_id) DO UPDATE SET
+					added_at    = excluded.added_at,
+					logical_rev = excluded.logical_rev,
+					device_id   = excluded.device_id,
+					deleted     = excluded.deleted`,
+				p.ListID, p.MediaID, op.CreatedAt, op.LogicalRev, string(op.DeviceID), boolInt(p.Deleted),
 			); err != nil {
 				return applied, err
 			}

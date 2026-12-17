@@ -66,10 +66,13 @@ func TestSignedManifestAndSafeUpgradeRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate failed migration corrupting media.db.
-	if err := os.WriteFile(filepath.Join(dataDir, "media.db"), []byte("corrupted-by-failed-migration"), 0o600); err != nil {
+	// Simulate failed migration corrupting the real db/media.db and adding a bad library.
+	realMediaDB := filepath.Join(dataDir, "db", "media.db")
+	if err := os.WriteFile(realMediaDB, []byte("corrupted-by-failed-migration"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	_ = os.Remove(realMediaDB + "-wal")
+	_ = os.Remove(realMediaDB + "-shm")
 
 	if err := RollbackUpgrade(backupDir, dataDir); err != nil {
 		t.Fatalf("RollbackUpgrade: %v", err)

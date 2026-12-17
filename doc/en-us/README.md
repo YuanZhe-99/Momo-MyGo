@@ -6,16 +6,9 @@ is active it lives only in the repository's `PLAN.md` and `ROADMAP.md`.
 
 Momo MyGo is a local-first private media manager. Every PC runs the same complete node, client and
 server in one Go + MyGo application; paired nodes share a lightweight index and form one global
-library. Workflows 01–06 (engineering baseline, local media library, automated management,
-unified Peach/Jellyfin/local migration, PC peer networking, and distributed global catalog) are
-implemented: unified node core, identity and three-database SQLite isolation, incremental scanner,
-pure-Go container probing, NFO import/export, entity exploration and merging, Peach-compatible
-Fetch matrix with conflict review and undoable provenance, Dry Run / Undo file organizer, stability
-watcher, Task Center, read-only idempotent Peach + Jellyfin migration with timeline protection,
-mutual TLS 1.3 Ed25519 peer pairing with per-library authorization and LAN discovery, incremental
-lightweight catalog sync with on-demand metadata caching and distributed search, loopback local
-API, four-locale ARB catalogs, native MyGo 1.0 desktop shell, and built-in `ui/video` + external
-playback.
+library. The v0.1.0 release includes Windows, macOS, Linux and Android. For 0.0.13, read the
+[implementation review](implementation-review.md) alongside the feature contracts below. It
+identifies where observed behavior differs from those contracts and earlier milestone reports.
 
 | Document | Covers |
 |---|---|
@@ -34,6 +27,7 @@ playback.
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |
 | [platform-notes.md](platform-notes.md) | What is implemented and verified on each platform |
+| [implementation-review.md](implementation-review.md) | 0.0.13 findings, reproduction conditions and code locations |
 | [development.md](development.md) | Environment, commands, the dev loop |
 | [translation-guide.md](translation-guide.md) | Mirror rules and the glossary |
 | [version-history.md](version-history.md) | Releases and the upstream versions they used |
@@ -51,4 +45,4 @@ at the last check (2026-12-16).
 | Peach | fixed reference commit, moved by decision | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0`) |
 | SQLite driver | chosen in Workflow 01 | `modernc.org/sqlite v1.64.0` |
 | Built-in player | chosen in Workflow 02 | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) + `mygo.Shell.OpenPath` |
-| FFmpeg, encoders | chosen in their workflows, recorded | pending Workflows 07, 09 |
+| FFmpeg, encoders | runtime detection | Local executable and encoder probes documented in [upstream.md](upstream.md) |

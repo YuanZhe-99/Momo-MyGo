@@ -34,11 +34,12 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Question | Read |
 |---|---|
 | Requirements, architecture, identity and data model, protocols, Fetch, migration, playback, backup, AV1 (while the plan is active) | `PLAN.md` |
-| Workflows of v0.1.0 and v0.2.0, exit criteria, the acceptance matrix, what must be verified before work starts | `ROADMAP.md` |
+| PC and Android workflows for v0.1.0, exit criteria, the acceptance matrix, what must be verified before work starts | `ROADMAP.md` |
 | Interface screens, wording and design tokens (reference for the MyGo UI) | `design/` |
 | Reference projects and their verified contracts (Peach, Jellyfin, Kyokai, MyAnime, MyVideoComp, MyGo, FFmpeg) | `doc/en-us/upstream.md` |
 | Reused third-party code, licenses and obligations | `doc/en-us/third-party.md` |
 | What is implemented and verified per platform | `doc/en-us/platform-notes.md` |
+| Reproduced failures and source findings for 0.0.13 | `doc/en-us/implementation-review.md` |
 | Environment, commands, dev loop | `doc/en-us/development.md` |
 | English→Chinese terminology | `doc/en-us/translation-guide.md` |
 | Past releases and upstream versions | `doc/en-us/version-history.md` |
@@ -271,8 +272,8 @@ databases, caches, covers or media from test runs, or machine-specific state.
 ## MyApps milestone releases
 
 For each completed milestone, increment the patch version by 0.0.1; the user decides when to
-release. Documentation-only changes do not bump the version. v0.1.0 is the complete PC product and
-v0.2.0 the mobile client (`ROADMAP.md`).
+release. Documentation-only changes do not bump the version. v0.1.0 includes the complete PC product
+and Android client (`ROADMAP.md`).
 
 License: AGPL-3.0-only (`LICENSE`), matching Kyokai, whose platform and UI code this project
 reuses. Before reusing code from any other reference project, record its license and obligations

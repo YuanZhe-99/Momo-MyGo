@@ -71,6 +71,9 @@ func TestFetchMatrixLocksConflictsPauseAndUndo(t *testing.T) {
 	eng.Register(&JSONCatalogProvider{ProviderID: "official", Ver: "1", BaseURL: srvOfficial.URL})
 	eng.Register(&JSONCatalogProvider{ProviderID: "general", Ver: "1", BaseURL: srvGeneral.URL})
 	eng.Register(&JSONCatalogProvider{ProviderID: "category", Ver: "1", BaseURL: srvBroken.URL})
+	_ = st.UpdateFetchProvider(ctx, "official", true, 10, "unverified", 0, "")
+	_ = st.UpdateFetchProvider(ctx, "general", true, 20, "unverified", 0, "")
+	_ = st.UpdateFetchProvider(ctx, "category", true, 30, "unverified", 0, "")
 
 	// Create a work with a user-locked title.
 	mid, _ := identity.MediaIDForCode("standard", "HARU-309")

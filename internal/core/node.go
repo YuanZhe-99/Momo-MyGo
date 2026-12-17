@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"mime"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,11 +20,13 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/nfo"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/watcher"
 )
 
 // ProtocolVersion is the version of Momo MyGo's local and peer HTTP API.
@@ -36,18 +39,23 @@ var ErrAccessDenied = errors.New("core: access denied")
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu        sync.RWMutex
-	dir       string
-	cfg       config.NodeConfig
-	store     *storage.Store
-	fetchEng  *fetch.Engine
-	peerID    peer.Identity
-	peerSrv   *peer.Server
-	discovery *peer.Discovery
-	streams   *streaming.Manager
-	clock     func() time.Time
-	subSeq    uint64
-	subs      map[uint64]func()
+	mu          sync.RWMutex
+	dir         string
+	cfg         config.NodeConfig
+	store       *storage.Store
+	fetchEng    *fetch.Engine
+	peerID      peer.Identity
+	peerSrv     *peer.Server
+	discovery   *peer.Discovery
+	streams     *streaming.Manager
+	clock       func() time.Time
+	bgCancel    context.CancelFunc
+	watcher     *watcher.Watcher
+	taskMu      sync.Mutex
+	taskCancels map[string]context.CancelFunc
+	taskPaused  map[string]bool
+	subSeq      uint64
+	subs        map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -111,6 +119,8 @@ type CatalogSummary struct {
 	Favored          bool             `json:"favored"`
 	Rating           int              `json:"rating"`
 	MetadataRevision int64            `json:"metadataRevision"`
+	VideoCodec       string           `json:"videoCodec,omitempty"`
+	HasAV1           bool             `json:"hasAv1,omitempty"`
 	UpdatedAt        time.Time        `json:"updatedAt"`
 }
 
@@ -181,16 +191,22 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		return nil, err
 	}
 	n := &Node{
-		dir:      dir,
-		cfg:      cfg,
-		store:    st,
-		fetchEng: fe,
-		peerID:   pid,
-		streams:  streaming.NewManager(pid),
-		clock:    clock,
-		subs:     map[uint64]func(){},
+		dir:         dir,
+		cfg:         cfg,
+		store:       st,
+		fetchEng:    fe,
+		peerID:      pid,
+		streams:     streaming.NewManager(pid),
+		clock:       clock,
+		taskCancels: map[string]context.CancelFunc{},
+		taskPaused:  map[string]bool{},
+		subs:        map[uint64]func(){},
 	}
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
+	n.peerSrv.SetCanTranscodeFunc(func() bool {
+		_, err := exec.LookPath("ffmpeg")
+		return err == nil
+	})
 	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
 	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
 	backup.RegisterPeerRoutes(n.peerSrv, st, n.ResolveLocalStreamFile)
@@ -202,11 +218,30 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 			_ = n.discovery.Start(ctx)
 		}
 	}
+	// Reconcile any interrupted file-safety journals or deleted offline files from a prior crash.
+	optimizer.RecoverInterrupted(ctx, st)
+	organize.RecoverInterrupted(ctx, st)
+	n.ReconcileOfflineCache(ctx)
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	n.bgCancel = bgCancel
+	n.watcher = watcher.New(st, 15*time.Second, 2, func(wctx context.Context, libID identity.LibraryID) {
+		if _, err := n.ScanLibrary(wctx, libID); err != nil {
+			return
+		}
+		if lib, err := n.findLibrary(wctx, libID); err == nil && lib.AutoFetch {
+			_, _ = n.RunFetchMissing(wctx, libID, fetch.ModeFillMissing)
+		}
+	})
+	go n.watcher.Run(bgCtx)
+	go n.runBackgroundSyncLoop(bgCtx)
 	return n, nil
 }
 
-// Close stops peer networking and closes the node's databases.
+// Close stops background tasks, peer networking, and closes the node's databases.
 func (n *Node) Close() error {
+	if n.bgCancel != nil {
+		n.bgCancel()
+	}
 	if n.discovery != nil {
 		n.discovery.Stop()
 	}
@@ -437,9 +472,25 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 		eds, _ := n.store.ListEditions(ctx, it.MediaID)
 		fav, _ := n.store.GetFavorite(ctx, it.MediaID)
 		rel, _ := n.store.GetWorkRelations(ctx, it.MediaID)
+		localFiles, _ := n.store.ListMediaFiles(ctx, it.MediaID)
 		title := w.Title
 		studio := rel.StudioName
 		edCount := len(eds)
+		var codec string
+		var hasAV1 bool
+		for _, lf := range localFiles {
+			if !lf.Available {
+				continue
+			}
+			c := strings.ToLower(strings.TrimSpace(lf.VideoCodec))
+			if codec == "" && c != "" {
+				codec = c
+			}
+			if c == "av1" || c == "av01" {
+				hasAV1 = true
+				codec = "av1"
+			}
+		}
 		if !hasLocal || title == "" {
 			if cached, ok := n.lookupCachedRemoteSummary(ctx, it.MediaID, it.MetadataRevision); ok {
 				if title == "" {
@@ -450,6 +501,12 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 				}
 				if edCount == 0 {
 					edCount = cached.EditionCount
+				}
+				if cached.HasAV1 {
+					hasAV1 = true
+				}
+				if codec == "" {
+					codec = cached.VideoCodec
 				}
 			} else if it.OnlinePeerCount > 0 {
 				remoteNeedsHydrate = append(remoteNeedsHydrate, it.MediaID)
@@ -472,6 +529,8 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 			Favored:          fav.Favored,
 			Rating:           fav.Rating,
 			MetadataRevision: it.MetadataRevision,
+			VideoCodec:       codec,
+			HasAV1:           hasAV1,
 			UpdatedAt:        it.UpdatedAt,
 		})
 	}
@@ -712,10 +771,19 @@ func (n *Node) SearchWorks(ctx context.Context, f storage.WorkFilter) (CatalogSu
 		rel, _ := n.store.GetWorkRelations(ctx, mid)
 		files, _ := n.store.ListMediaFiles(ctx, mid)
 		localAvail := false
+		var codec string
+		var hasAV1 bool
 		for _, mf := range files {
 			if mf.Available {
 				localAvail = true
-				break
+				c := strings.ToLower(strings.TrimSpace(mf.VideoCodec))
+				if codec == "" && c != "" {
+					codec = c
+				}
+				if c == "av1" || c == "av01" {
+					hasAV1 = true
+					codec = "av1"
+				}
 			}
 		}
 		title := w.Title
@@ -734,6 +802,8 @@ func (n *Node) SearchWorks(ctx context.Context, f storage.WorkFilter) (CatalogSu
 			Favored:          fav.Favored,
 			Rating:           fav.Rating,
 			MetadataRevision: w.MetadataRevision,
+			VideoCodec:       codec,
+			HasAV1:           hasAV1,
 			UpdatedAt:        w.UpdatedAt,
 		})
 	}
@@ -783,8 +853,8 @@ func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, i
 		for _, pair := range [][2]string{
 			{"title", in.Title},
 			{"translated_title", in.TranslatedTitle},
-			{"studio_id", in.StudioName},
-			{"series_id", in.SeriesName},
+			{"studio", in.StudioName},
+			{"series", in.SeriesName},
 			{"release_date", in.ReleaseDate},
 			{"synopsis", in.Synopsis},
 		} {
@@ -792,7 +862,19 @@ func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, i
 				return WorkDetail{}, err
 			}
 		}
+		if in.ReplacePerfs || len(in.Performers) > 0 {
+			if err := n.store.SetFieldLock(ctx, mediaID, "performers", true); err != nil {
+				return WorkDetail{}, err
+			}
+		}
+		if in.ReplaceTags || len(in.Tags) > 0 {
+			if err := n.store.SetFieldLock(ctx, mediaID, "tags", true); err != nil {
+				return WorkDetail{}, err
+			}
+		}
 	}
+	// Publish updated MetadataRevision to catalog.db so paired peers refresh cached summaries.
+	_ = n.store.PublishWorkCatalogRevision(ctx, mediaID)
 	detail, err := n.GetWorkDetail(ctx, mediaID)
 	if err != nil {
 		return WorkDetail{}, err
@@ -864,10 +946,40 @@ func (n *Node) ListEntities(ctx context.Context, kind, query string, limit, offs
 }
 
 // MergeEntities merges sourceID into targetID for kind, preserving the merged
-// name as an alias and re-indexing affected works.
+// name as an alias, re-indexing affected works, and publishing updated catalog
+// revisions so paired peers refresh cached metadata.
 func (n *Node) MergeEntities(ctx context.Context, kind, targetID, sourceID string) error {
+	var f storage.WorkFilter
+	f.PageSize = 100
+	switch kind {
+	case "studio":
+		f.StudioID = sourceID
+	case "performer":
+		f.PerformerID = sourceID
+	case "series":
+		f.SeriesID = sourceID
+	case "tag":
+		f.TagID = sourceID
+	}
+	var affected []identity.MediaID
+	if f.StudioID != "" || f.PerformerID != "" || f.SeriesID != "" || f.TagID != "" {
+		for page := 1; ; page++ {
+			f.Page = page
+			ids, total, err := n.store.QueryWorksFiltered(ctx, f)
+			if err != nil || len(ids) == 0 {
+				break
+			}
+			affected = append(affected, ids...)
+			if len(affected) >= total {
+				break
+			}
+		}
+	}
 	if err := n.store.MergeEntities(ctx, kind, targetID, sourceID); err != nil {
 		return err
+	}
+	for _, mid := range affected {
+		_ = n.store.PublishWorkCatalogRevision(ctx, mid)
 	}
 	n.notify()
 	return nil

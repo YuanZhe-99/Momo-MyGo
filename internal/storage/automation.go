@@ -92,27 +92,30 @@ type OrganizeBatch struct {
 	LibraryID     string    `json:"libraryId"`
 	LibraryName   string    `json:"libraryName"`
 	Template      string    `json:"template"`
-	Status        string    `json:"status"`
+	Status        string    `json:"status"` // "planned", "running", "committed", "partial_failure", "failed", "undone", "undo_partial"
 	MovedCount    int       `json:"movedCount"`
 	ConflictCount int       `json:"conflictCount"`
+	FailedCount   int       `json:"failedCount"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UndoneAt      time.Time `json:"undoneAt,omitempty"`
 }
 
 // OrganizeOp is one file-level journal record inside an OrganizeBatch.
 type OrganizeOp struct {
-	OpID        string          `json:"opId"`
-	BatchID     string          `json:"batchId"`
-	FileID      identity.FileID `json:"fileId"`
-	SrcRoot     string          `json:"srcRoot"`
-	SrcRel      string          `json:"srcRel"`
-	DstRoot     string          `json:"dstRoot"`
-	DstRel      string          `json:"dstRel"`
-	CrossVolume bool            `json:"crossVolume"`
-	Companions  []CompanionMove `json:"companions"`
-	ContentHash string          `json:"contentHash"`
-	Status      string          `json:"status"`
-	Reason      string          `json:"reason"`
+	OpID            string          `json:"opId"`
+	BatchID         string          `json:"batchId"`
+	FileID          identity.FileID `json:"fileId"`
+	SrcRoot         string          `json:"srcRoot"`
+	SrcRel          string          `json:"srcRel"`
+	DstRoot         string          `json:"dstRoot"`
+	DstRel          string          `json:"dstRel"`
+	CrossVolume     bool            `json:"crossVolume"`
+	Companions      []CompanionMove `json:"companions"`
+	CompanionsMoved []CompanionMove `json:"companionsMoved,omitempty"`
+	ContentHash     string          `json:"contentHash"`
+	Status          string          `json:"status"`
+	Stage           string          `json:"stage"` // "pending", "copied", "moved", "db_committed", "done", "failed", "undone", "skipped_conflict"
+	Reason          string          `json:"reason"`
 }
 
 // TaskRecord tracks a Scan, Fetch, or Organize job in Task Center.
@@ -183,15 +186,21 @@ func (s *Store) UpdateLibraryPolicy(ctx context.Context, libraryID identity.Libr
 
 // UpdateMediaFileLocation updates a MediaFile's root_path and normalized
 // rel_path after an organized move or undo without changing its FileID or
-// EditionID.
+// EditionID. Returns sql.ErrNoRows if fileID does not exist.
 func (s *Store) UpdateMediaFileLocation(ctx context.Context, fileID identity.FileID, rootPath, relPath string) error {
 	now := s.nowUnix()
-	_, err := s.mediaDB.ExecContext(ctx, `
+	res, err := s.mediaDB.ExecContext(ctx, `
 		UPDATE media_files SET root_path = ?, rel_path = ?, updated_at = ?
 		WHERE file_id = ?`,
 		filepath.Clean(rootPath), filepath.ToSlash(filepath.Clean(relPath)), now, string(fileID),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // SeedFetchProviders inserts default Peach-compatible provider rows if absent,
@@ -447,9 +456,9 @@ func (s *Store) CreateOrganizeBatch(ctx context.Context, b OrganizeBatch, ops []
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO organize_batches (batch_id, library_id, library_name, template, status, moved_count, conflict_count, created_at, undone_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-		b.BatchID, b.LibraryID, b.LibraryName, b.Template, b.Status, b.MovedCount, b.ConflictCount, now,
+		INSERT INTO organize_batches (batch_id, library_id, library_name, template, status, moved_count, conflict_count, failed_count, created_at, undone_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+		b.BatchID, b.LibraryID, b.LibraryName, b.Template, b.Status, b.MovedCount, b.ConflictCount, b.FailedCount, now,
 	); err != nil {
 		return OrganizeBatch{}, err
 	}
@@ -457,13 +466,23 @@ func (s *Store) CreateOrganizeBatch(ctx context.Context, b OrganizeBatch, ops []
 		if op.OpID == "" {
 			op.OpID = string(identity.NewFileID())
 		}
+		if op.Stage == "" {
+			op.Stage = op.Status
+			if op.Stage == "" {
+				op.Stage = "pending"
+			}
+		}
 		compJSON, _ := json.Marshal(op.Companions)
+		movedJSON, _ := json.Marshal(op.CompanionsMoved)
+		if len(op.CompanionsMoved) == 0 {
+			movedJSON = []byte("[]")
+		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO organize_ops (op_id, batch_id, file_id, src_root, src_rel, dst_root, dst_rel, cross_volume, companions_json, content_hash, status, reason)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO organize_ops (op_id, batch_id, file_id, src_root, src_rel, dst_root, dst_rel, cross_volume, companions_json, companions_moved_json, content_hash, status, stage, reason)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			op.OpID, b.BatchID, string(op.FileID), filepath.Clean(op.SrcRoot), filepath.ToSlash(op.SrcRel),
 			filepath.Clean(op.DstRoot), filepath.ToSlash(op.DstRel), boolInt(op.CrossVolume),
-			string(compJSON), op.ContentHash, op.Status, op.Reason,
+			string(compJSON), string(movedJSON), op.ContentHash, op.Status, op.Stage, op.Reason,
 		); err != nil {
 			return OrganizeBatch{}, err
 		}
@@ -476,22 +495,43 @@ func (s *Store) CreateOrganizeBatch(ctx context.Context, b OrganizeBatch, ops []
 }
 
 // UpdateOrganizeOpStatus updates one journal operation's status ("done",
-// "undone", "skipped_conflict").
+// "undone", "skipped_conflict", "failed").
 func (s *Store) UpdateOrganizeOpStatus(ctx context.Context, opID, status, reason string) error {
 	_, err := s.mediaDB.ExecContext(ctx, `UPDATE organize_ops SET status = ?, reason = ? WHERE op_id = ?`, status, reason, opID)
 	return err
 }
 
+// UpdateOrganizeOpProgress updates one journal operation's status, durable
+// stage, reason, and the exact list of companion files already moved.
+func (s *Store) UpdateOrganizeOpProgress(ctx context.Context, opID, status, stage, reason string, companionsMoved []CompanionMove) error {
+	movedJSON, _ := json.Marshal(companionsMoved)
+	if len(companionsMoved) == 0 {
+		movedJSON = []byte("[]")
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE organize_ops SET status = ?, stage = ?, reason = ?, companions_moved_json = ?
+		WHERE op_id = ?`,
+		status, stage, reason, string(movedJSON), opID,
+	)
+	return err
+}
+
 // UpdateOrganizeBatchStatus updates batch status, counts, and optional undone_at.
 func (s *Store) UpdateOrganizeBatchStatus(ctx context.Context, batchID, status string, movedCount, conflictCount int) error {
+	return s.UpdateOrganizeBatchCounts(ctx, batchID, status, movedCount, conflictCount, 0)
+}
+
+// UpdateOrganizeBatchCounts updates batch status, moved/conflict/failed counts,
+// and undone_at when status is "undone".
+func (s *Store) UpdateOrganizeBatchCounts(ctx context.Context, batchID, status string, movedCount, conflictCount, failedCount int) error {
 	undone := int64(0)
 	if status == "undone" {
 		undone = s.nowUnix()
 	}
 	_, err := s.mediaDB.ExecContext(ctx, `
-		UPDATE organize_batches SET status = ?, moved_count = ?, conflict_count = ?, undone_at = CASE WHEN ? > 0 THEN ? ELSE undone_at END
+		UPDATE organize_batches SET status = ?, moved_count = ?, conflict_count = ?, failed_count = ?, undone_at = CASE WHEN ? > 0 THEN ? ELSE undone_at END
 		WHERE batch_id = ?`,
-		status, movedCount, conflictCount, undone, undone, batchID,
+		status, movedCount, conflictCount, failedCount, undone, undone, batchID,
 	)
 	return err
 }
@@ -505,11 +545,11 @@ func (s *Store) ListOrganizeBatches(ctx context.Context, libraryID string, limit
 	var err error
 	if libraryID == "" {
 		rows, err = s.mediaDB.QueryContext(ctx, `
-			SELECT batch_id, library_id, library_name, template, status, moved_count, conflict_count, created_at, undone_at
+			SELECT batch_id, library_id, library_name, template, status, moved_count, conflict_count, failed_count, created_at, undone_at
 			FROM organize_batches ORDER BY created_at DESC LIMIT ?`, limit)
 	} else {
 		rows, err = s.mediaDB.QueryContext(ctx, `
-			SELECT batch_id, library_id, library_name, template, status, moved_count, conflict_count, created_at, undone_at
+			SELECT batch_id, library_id, library_name, template, status, moved_count, conflict_count, failed_count, created_at, undone_at
 			FROM organize_batches WHERE library_id = ? ORDER BY created_at DESC LIMIT ?`, libraryID, limit)
 	}
 	if err != nil {
@@ -520,7 +560,7 @@ func (s *Store) ListOrganizeBatches(ctx context.Context, libraryID string, limit
 	for rows.Next() {
 		var b OrganizeBatch
 		var created, undone int64
-		if err := rows.Scan(&b.BatchID, &b.LibraryID, &b.LibraryName, &b.Template, &b.Status, &b.MovedCount, &b.ConflictCount, &created, &undone); err != nil {
+		if err := rows.Scan(&b.BatchID, &b.LibraryID, &b.LibraryName, &b.Template, &b.Status, &b.MovedCount, &b.ConflictCount, &b.FailedCount, &created, &undone); err != nil {
 			return nil, err
 		}
 		b.CreatedAt = time.Unix(created, 0).UTC()
@@ -535,7 +575,7 @@ func (s *Store) ListOrganizeBatches(ctx context.Context, libraryID string, limit
 // ListOrganizeOps returns all journal operations belonging to batchID.
 func (s *Store) ListOrganizeOps(ctx context.Context, batchID string) ([]OrganizeOp, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT op_id, batch_id, file_id, src_root, src_rel, dst_root, dst_rel, cross_volume, companions_json, content_hash, status, reason
+		SELECT op_id, batch_id, file_id, src_root, src_rel, dst_root, dst_rel, cross_volume, companions_json, companions_moved_json, content_hash, status, stage, reason
 		FROM organize_ops WHERE batch_id = ? ORDER BY rowid ASC`, batchID)
 	if err != nil {
 		return nil, err
@@ -545,13 +585,41 @@ func (s *Store) ListOrganizeOps(ctx context.Context, batchID string) ([]Organize
 	for rows.Next() {
 		var op OrganizeOp
 		var cross int
-		var compJSON string
+		var compJSON, movedJSON string
 		if err := rows.Scan(&op.OpID, &op.BatchID, &op.FileID, &op.SrcRoot, &op.SrcRel, &op.DstRoot, &op.DstRel,
-			&cross, &compJSON, &op.ContentHash, &op.Status, &op.Reason); err != nil {
+			&cross, &compJSON, &movedJSON, &op.ContentHash, &op.Status, &op.Stage, &op.Reason); err != nil {
 			return nil, err
 		}
 		op.CrossVolume = cross != 0
 		_ = json.Unmarshal([]byte(compJSON), &op.Companions)
+		_ = json.Unmarshal([]byte(movedJSON), &op.CompanionsMoved)
+		out = append(out, op)
+	}
+	return out, rows.Err()
+}
+
+// ListIncompleteOrganizeOps returns operations left in an intermediate journal
+// stage ("copied", "moved", "db_committed") after an unexpected interruption.
+func (s *Store) ListIncompleteOrganizeOps(ctx context.Context) ([]OrganizeOp, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT op_id, batch_id, file_id, src_root, src_rel, dst_root, dst_rel, cross_volume, companions_json, companions_moved_json, content_hash, status, stage, reason
+		FROM organize_ops WHERE stage IN ('copied', 'moved', 'db_committed') AND status != 'undone' ORDER BY rowid ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OrganizeOp
+	for rows.Next() {
+		var op OrganizeOp
+		var cross int
+		var compJSON, movedJSON string
+		if err := rows.Scan(&op.OpID, &op.BatchID, &op.FileID, &op.SrcRoot, &op.SrcRel, &op.DstRoot, &op.DstRel,
+			&cross, &compJSON, &movedJSON, &op.ContentHash, &op.Status, &op.Stage, &op.Reason); err != nil {
+			return nil, err
+		}
+		op.CrossVolume = cross != 0
+		_ = json.Unmarshal([]byte(compJSON), &op.Companions)
+		_ = json.Unmarshal([]byte(movedJSON), &op.CompanionsMoved)
 		out = append(out, op)
 	}
 	return out, rows.Err()

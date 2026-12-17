@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -485,6 +486,151 @@ CREATE TABLE optimizer_recovery (
 CREATE INDEX IF NOT EXISTS idx_optimizer_recovery_active ON optimizer_recovery (restored_at, created_at DESC);
 `,
 	},
+	{
+		version: 8,
+		noFK:    true,
+		sql: `
+CREATE UNIQUE INDEX IF NOT EXISTS idx_editions_id_media ON editions (edition_id, media_id);
+
+CREATE TABLE media_files_v8 (
+	file_id              TEXT PRIMARY KEY,
+	media_id             TEXT NOT NULL REFERENCES works(media_id) ON DELETE CASCADE,
+	edition_id           TEXT NOT NULL,
+	library_id           TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	root_path            TEXT NOT NULL,
+	rel_path             TEXT NOT NULL,
+	content_hash         TEXT NOT NULL DEFAULT '',
+	size_bytes           INTEGER NOT NULL DEFAULT 0,
+	mtime_ns             INTEGER NOT NULL DEFAULT 0,
+	duration_ms          INTEGER NOT NULL DEFAULT 0,
+	video_codec          TEXT NOT NULL DEFAULT '',
+	audio_codec          TEXT NOT NULL DEFAULT '',
+	container            TEXT NOT NULL DEFAULT '',
+	width                INTEGER NOT NULL DEFAULT 0,
+	height               INTEGER NOT NULL DEFAULT 0,
+	origin_file_id       TEXT NOT NULL DEFAULT '',
+	origin_node_id       TEXT NOT NULL DEFAULT '',
+	derived_from_file_id TEXT NOT NULL DEFAULT '',
+	file_role            TEXT NOT NULL DEFAULT 'original',
+	part_number          INTEGER NOT NULL DEFAULT 0,
+	available            INTEGER NOT NULL DEFAULT 1,
+	updated_at           INTEGER NOT NULL,
+	FOREIGN KEY (edition_id, media_id) REFERENCES editions(edition_id, media_id) ON DELETE CASCADE,
+	UNIQUE (library_id, root_path, rel_path)
+);
+
+INSERT INTO media_files_v8 (
+	file_id, media_id, edition_id, library_id, root_path, rel_path,
+	content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
+	container, width, height, origin_file_id, origin_node_id, derived_from_file_id,
+	file_role, part_number, available, updated_at
+)
+SELECT
+	file_id, media_id, edition_id, library_id, root_path, rel_path,
+	content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
+	container, width, height, origin_file_id, '', '',
+	CASE WHEN origin_file_id != '' THEN 'backup_copy' ELSE 'original' END,
+	0, available, updated_at
+FROM (
+	SELECT mf.*,
+	       ROW_NUMBER() OVER (
+	           PARTITION BY mf.library_id, mf.root_path, mf.rel_path
+	           ORDER BY CASE WHEN mf.origin_file_id != '' THEN 1 ELSE 0 END DESC,
+	                    mf.available DESC, mf.updated_at DESC, mf.file_id ASC
+	       ) AS rn
+	FROM media_files mf
+)
+WHERE rn = 1;
+
+DROP TABLE media_files;
+ALTER TABLE media_files_v8 RENAME TO media_files;
+
+CREATE INDEX idx_media_files_media ON media_files (media_id);
+CREATE INDEX idx_media_files_edition ON media_files (edition_id);
+CREATE INDEX idx_media_files_lib_path ON media_files (library_id, root_path, rel_path);
+CREATE INDEX idx_media_files_hash ON media_files (library_id, content_hash);
+CREATE INDEX idx_media_files_origin ON media_files (origin_file_id);
+CREATE INDEX idx_media_files_derived ON media_files (derived_from_file_id);
+
+CREATE TRIGGER trg_ext_id_edition_ins
+BEFORE INSERT ON external_identities
+WHEN NEW.edition_id != ''
+BEGIN
+	SELECT RAISE(ABORT, 'external_identities.edition_id must belong to media_id')
+	WHERE NOT EXISTS (SELECT 1 FROM editions WHERE edition_id = NEW.edition_id AND media_id = NEW.media_id);
+END;
+
+CREATE TRIGGER trg_ext_id_edition_upd
+BEFORE UPDATE ON external_identities
+WHEN NEW.edition_id != ''
+BEGIN
+	SELECT RAISE(ABORT, 'external_identities.edition_id must belong to media_id')
+	WHERE NOT EXISTS (SELECT 1 FROM editions WHERE edition_id = NEW.edition_id AND media_id = NEW.media_id);
+END;
+
+INSERT OR IGNORE INTO field_locks (media_id, field_name, locked_by, locked_at)
+SELECT media_id, 'studio', locked_by, locked_at FROM field_locks WHERE field_name = 'studio_id';
+DELETE FROM field_locks WHERE field_name = 'studio_id';
+
+INSERT OR IGNORE INTO field_locks (media_id, field_name, locked_by, locked_at)
+SELECT media_id, 'series', locked_by, locked_at FROM field_locks WHERE field_name = 'series_id';
+DELETE FROM field_locks WHERE field_name = 'series_id';
+
+INSERT OR IGNORE INTO field_locks (media_id, field_name, locked_by, locked_at)
+SELECT media_id, 'publisher', locked_by, locked_at FROM field_locks WHERE field_name = 'publisher_id';
+DELETE FROM field_locks WHERE field_name = 'publisher_id';
+
+INSERT OR IGNORE INTO field_locks (media_id, field_name, locked_by, locked_at)
+SELECT media_id, 'cover', locked_by, locked_at FROM field_locks WHERE field_name = 'cover_asset';
+DELETE FROM field_locks WHERE field_name = 'cover_asset';
+
+ALTER TABLE paired_peers ADD COLUMN can_sync_userdata INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE paired_peers ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local-default';
+ALTER TABLE paired_peers ADD COLUMN granted_perm_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE paired_peers ADD COLUMN last_rtt_ms INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE peer_metadata_cache ADD COLUMN library_id TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE optimizer_recovery ADD COLUMN orig_container TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_recovery ADD COLUMN orig_mtime_ns INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_recovery ADD COLUMN replaced_rel_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_recovery ADD COLUMN replaced_sha256 TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_recovery ADD COLUMN replaced_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_recovery ADD COLUMN state TEXT NOT NULL DEFAULT 'committed';
+
+ALTER TABLE optimizer_jobs ADD COLUMN actual_savings_pct REAL NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_jobs ADD COLUMN out_quality_metric TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_jobs ADD COLUMN out_quality_score REAL NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_jobs ADD COLUMN tmp_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_jobs ADD COLUMN final_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_jobs ADD COLUMN recovery_path TEXT NOT NULL DEFAULT '';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_optimizer_jobs_active_file
+ON optimizer_jobs (src_file_id)
+WHERE stage NOT IN ('completed', 'skipped', 'failed', 'restored', 'rolled_back', 'cancelled');
+
+ALTER TABLE organize_batches ADD COLUMN failed_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE organize_ops ADD COLUMN stage TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE organize_ops ADD COLUMN companions_moved_json TEXT NOT NULL DEFAULT '[]';
+
+ALTER TABLE backup_rules ADD COLUMN filter_category TEXT NOT NULL DEFAULT '';
+ALTER TABLE backup_rules ADD COLUMN filter_edition TEXT NOT NULL DEFAULT '';
+ALTER TABLE backup_rules ADD COLUMN include_userdata INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE backup_rules ADD COLUMN target_library_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE backup_copies ADD COLUMN target_library_id TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS backup_metadata_snapshots (
+	snapshot_id       TEXT PRIMARY KEY,
+	source_node_id    TEXT NOT NULL,
+	source_library_id TEXT NOT NULL,
+	target_library_id TEXT NOT NULL,
+	payload_sha256    TEXT NOT NULL,
+	size_bytes        INTEGER NOT NULL,
+	file_path         TEXT NOT NULL,
+	created_at        INTEGER NOT NULL
+);
+`,
+	},
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.
@@ -622,7 +768,7 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 				_ = lrows.Close()
 				return identity.Work{}, err
 			}
-			locks[f] = true
+			locks[CanonicalFieldLockName(f)] = true
 		}
 		if err := lrows.Close(); err != nil {
 			return identity.Work{}, err
@@ -630,6 +776,7 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 	}
 
 	next := existing
+	changed := !found
 	if !found {
 		next = identity.Work{
 			MediaID:          u.MediaID,
@@ -638,17 +785,22 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 			ReviewState:      "unreviewed",
 			MetadataRevision: 1,
 		}
-	} else {
-		next.MetadataRevision++
 	}
-	if u.Namespace != "" {
+	if u.Namespace != "" && u.Namespace != next.Namespace {
 		next.Namespace = u.Namespace
+		changed = true
 	}
-	if u.Code != "" {
+	if u.Code != "" && u.Code != next.Code {
 		next.Code = u.Code
+		changed = true
 	}
 	if len(u.RawCodes) > 0 {
-		next.RawCodes = append([]string(nil), u.RawCodes...)
+		prevJSON, _ := json.Marshal(next.RawCodes)
+		nextJSON, _ := json.Marshal(u.RawCodes)
+		if string(prevJSON) != string(nextJSON) {
+			next.RawCodes = append([]string(nil), u.RawCodes...)
+			changed = true
+		}
 	}
 	applyField := func(name, incoming string, dst *string) {
 		if incoming == "" {
@@ -657,20 +809,25 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 		if locks[name] {
 			return
 		}
-		*dst = incoming
+		if *dst != incoming {
+			*dst = incoming
+			changed = true
+		}
 	}
 	if u.StudioName != "" && !locks["studio"] {
 		if sid, err := resolveEntityTx(ctx, tx, EntityStudio, u.StudioName); err != nil {
 			return identity.Work{}, err
-		} else if sid != "" {
+		} else if sid != "" && sid != next.StudioID {
 			next.StudioID = sid
+			changed = true
 		}
 	}
 	if u.SeriesName != "" && !locks["series"] {
 		if sid, err := resolveEntityTx(ctx, tx, EntitySeries, u.SeriesName); err != nil {
 			return identity.Work{}, err
-		} else if sid != "" {
+		} else if sid != "" && sid != next.SeriesID {
 			next.SeriesID = sid
+			changed = true
 		}
 	}
 	applyField("title", u.Title, &next.Title)
@@ -681,8 +838,9 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 	applyField("release_date", u.ReleaseDate, &next.ReleaseDate)
 	applyField("synopsis", u.Synopsis, &next.Synopsis)
 	applyField("cover", u.CoverAsset, &next.CoverAsset)
-	if u.ReviewState != "" && (u.Source == SourceUser || next.ReviewState != "reviewed") {
+	if u.ReviewState != "" && (u.Source == SourceUser || next.ReviewState != "reviewed") && u.ReviewState != next.ReviewState {
 		next.ReviewState = u.ReviewState
+		changed = true
 	}
 
 	now := s.nowUnix()
@@ -719,8 +877,12 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 
 	if !locks["performers"] && (u.ReplacePerfs || len(u.Performers) > 0) {
 		if u.ReplacePerfs {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM work_performers WHERE media_id = ?`, string(next.MediaID)); err != nil {
+			res, err := tx.ExecContext(ctx, `DELETE FROM work_performers WHERE media_id = ?`, string(next.MediaID))
+			if err != nil {
 				return identity.Work{}, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				changed = true
 			}
 		}
 		for _, pname := range u.Performers {
@@ -729,8 +891,12 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 				return identity.Work{}, err
 			}
 			if pid != "" {
-				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) VALUES (?, ?)`, string(next.MediaID), pid); err != nil {
+				res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) VALUES (?, ?)`, string(next.MediaID), pid)
+				if err != nil {
 					return identity.Work{}, err
+				}
+				if n, _ := res.RowsAffected(); n > 0 {
+					changed = true
 				}
 			}
 		}
@@ -738,8 +904,12 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 
 	if !locks["tags"] && (u.ReplaceTags || len(u.Tags) > 0) {
 		if u.ReplaceTags {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM work_tags WHERE media_id = ?`, string(next.MediaID)); err != nil {
+			res, err := tx.ExecContext(ctx, `DELETE FROM work_tags WHERE media_id = ?`, string(next.MediaID))
+			if err != nil {
 				return identity.Work{}, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				changed = true
 			}
 		}
 		for _, tname := range u.Tags {
@@ -748,15 +918,29 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 				return identity.Work{}, err
 			}
 			if tid != "" {
-				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) VALUES (?, ?)`, string(next.MediaID), tid); err != nil {
+				res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) VALUES (?, ?)`, string(next.MediaID), tid)
+				if err != nil {
 					return identity.Work{}, err
+				}
+				if n, _ := res.RowsAffected(); n > 0 {
+					changed = true
 				}
 			}
 		}
 	}
 
-	if err := refreshWorkFTSTx(ctx, tx, string(next.MediaID)); err != nil {
-		return identity.Work{}, err
+	if found && changed {
+		next.MetadataRevision++
+		if _, err := tx.ExecContext(ctx, `UPDATE works SET metadata_revision = ?, updated_at = ? WHERE media_id = ?`,
+			next.MetadataRevision, now, string(next.MediaID)); err != nil {
+			return identity.Work{}, err
+		}
+	}
+
+	if changed {
+		if err := refreshWorkFTSTx(ctx, tx, string(next.MediaID)); err != nil {
+			return identity.Work{}, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -804,21 +988,46 @@ func getWorkTx(ctx context.Context, tx *sql.Tx, mediaID identity.MediaID) (ident
 	return w, true, nil
 }
 
+// CanonicalFieldLockName normalizes metadata field lock names so editors,
+// Fetch, imports, and storage always agree on the same key.
+func CanonicalFieldLockName(field string) string {
+	switch strings.TrimSpace(strings.ToLower(field)) {
+	case "studio_id", "studio":
+		return "studio"
+	case "series_id", "series":
+		return "series"
+	case "publisher_id", "publisher":
+		return "publisher"
+	case "cover_asset", "cover":
+		return "cover"
+	case "performer", "performers":
+		return "performers"
+	case "tag", "tags":
+		return "tags"
+	default:
+		return strings.TrimSpace(strings.ToLower(field))
+	}
+}
+
 // SetFieldLock sets or clears a user lock on a metadata field of mediaID.
 func (s *Store) SetFieldLock(ctx context.Context, mediaID identity.MediaID, field string, locked bool) error {
 	if !identity.ValidID(string(mediaID)) {
 		return fmt.Errorf("storage: invalid mediaID %q", mediaID)
+	}
+	canon := CanonicalFieldLockName(field)
+	if canon == "" {
+		return errors.New("storage: empty field lock name")
 	}
 	if locked {
 		_, err := s.mediaDB.ExecContext(ctx, `
 			INSERT INTO field_locks (media_id, field_name, locked_by, locked_at)
 			VALUES (?, ?, 'user', ?)
 			ON CONFLICT (media_id, field_name) DO UPDATE SET locked_at = excluded.locked_at`,
-			string(mediaID), field, s.nowUnix(),
+			string(mediaID), canon, s.nowUnix(),
 		)
 		return err
 	}
-	_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM field_locks WHERE media_id = ? AND field_name = ?`, string(mediaID), field)
+	_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM field_locks WHERE media_id = ? AND field_name = ?`, string(mediaID), canon)
 	return err
 }
 
@@ -856,14 +1065,19 @@ func (s *Store) AddEdition(ctx context.Context, ed identity.Edition) (identity.E
 	}
 	now := s.nowUnix()
 	ed.CreatedAt = time.Unix(now, 0).UTC()
+	var existingMedia string
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT media_id FROM editions WHERE edition_id = ?`, string(ed.EditionID)).Scan(&existingMedia); err == nil && existingMedia != string(ed.MediaID) {
+		return identity.Edition{}, fmt.Errorf("storage: edition %s already belongs to media %s, cannot bind to %s", ed.EditionID, existingMedia, ed.MediaID)
+	}
 	_, err := s.mediaDB.ExecContext(ctx, `
 		INSERT INTO editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (edition_id) DO UPDATE SET
-			label       = excluded.label,
+			label       = CASE WHEN excluded.label != '' THEN excluded.label ELSE editions.label END,
 			cut_kind    = excluded.cut_kind,
-			duration_ms = excluded.duration_ms,
-			part_count  = excluded.part_count`,
+			duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE editions.duration_ms END,
+			part_count  = excluded.part_count
+		WHERE editions.media_id = excluded.media_id`,
 		string(ed.EditionID), string(ed.MediaID), ed.Label, ed.CutKind, ed.DurationMs, ed.PartCount, now,
 	)
 	return ed, err
@@ -891,42 +1105,136 @@ func (s *Store) ListEditions(ctx context.Context, mediaID identity.MediaID) ([]i
 	return out, rows.Err()
 }
 
-// AddMediaFile registers a concrete local media file under an Edition and Library.
-func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identity.MediaFile, error) {
-	if f.FileID == "" {
-		f.FileID = identity.NewFileID()
+const mediaFileCols = `file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, origin_node_id, derived_from_file_id, file_role, part_number, available, updated_at`
+
+func (s *Store) scanMediaFile(scan func(dest ...any) error) (identity.MediaFile, error) {
+	var f identity.MediaFile
+	var avail int
+	var upd int64
+	if err := scan(
+		&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
+		&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
+		&f.Container, &f.Width, &f.Height, &f.OriginFileID, &f.OriginNodeID,
+		&f.DerivedFromFileID, &f.FileRole, &f.PartNumber, &avail, &upd,
+	); err != nil {
+		return identity.MediaFile{}, err
 	}
-	if !identity.ValidID(string(f.FileID)) || !identity.ValidID(string(f.MediaID)) || !identity.ValidID(string(f.EditionID)) || !identity.ValidID(string(f.LibraryID)) {
+	if f.FileRole == "" {
+		f.FileRole = identity.FileRoleOriginal
+	}
+	f.NodeID = s.localNode
+	f.Available = avail != 0
+	if upd > 0 {
+		f.UpdatedAt = time.Unix(upd, 0).UTC()
+	}
+	return f, nil
+}
+
+// AddMediaFile registers a concrete local media file under an Edition and Library.
+// Notes: enforces (edition_id, media_id) composite FK integrity and unique
+// (library_id, root_path, rel_path) identity; when FileID is omitted for an
+// already-registered path, the existing FileID is reused cleanly.
+func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identity.MediaFile, error) {
+	cleanRoot := filepath.Clean(f.RootPath)
+	cleanRel := filepath.ToSlash(filepath.Clean(f.RelPath))
+	if !identity.ValidID(string(f.MediaID)) || !identity.ValidID(string(f.EditionID)) || !identity.ValidID(string(f.LibraryID)) {
 		return identity.MediaFile{}, errors.New("storage: invalid IDs for media file")
+	}
+	if f.FileRole == "" {
+		if f.OriginFileID != "" {
+			f.FileRole = identity.FileRoleBackupCopy
+		} else if f.DerivedFromFileID != "" {
+			f.FileRole = identity.FileRoleAV1Derivative
+		} else {
+			f.FileRole = identity.FileRoleOriginal
+		}
+	}
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return identity.MediaFile{}, err
+	}
+	defer tx.Rollback()
+
+	if f.FileID == "" {
+		var existingID string
+		err := tx.QueryRowContext(ctx, `SELECT file_id FROM media_files WHERE library_id = ? AND root_path = ? AND rel_path = ?`,
+			string(f.LibraryID), cleanRoot, cleanRel).Scan(&existingID)
+		if err == nil && existingID != "" {
+			f.FileID = identity.FileID(existingID)
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return identity.MediaFile{}, err
+		} else {
+			f.FileID = identity.NewFileID()
+		}
+	}
+	if !identity.ValidID(string(f.FileID)) {
+		return identity.MediaFile{}, errors.New("storage: invalid fileID for media file")
 	}
 	now := s.nowUnix()
 	f.NodeID = s.localNode
+	f.RootPath = cleanRoot
+	f.RelPath = cleanRel
 	f.UpdatedAt = time.Unix(now, 0).UTC()
-	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO media_files (file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO media_files (
+			file_id, media_id, edition_id, library_id, root_path, rel_path,
+			content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
+			container, width, height, origin_file_id, origin_node_id,
+			derived_from_file_id, file_role, part_number, available, updated_at
+		)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (file_id) DO UPDATE SET
-			edition_id     = excluded.edition_id,
-			root_path      = excluded.root_path,
-			rel_path       = excluded.rel_path,
-			content_hash   = excluded.content_hash,
-			size_bytes     = excluded.size_bytes,
-			mtime_ns       = excluded.mtime_ns,
-			duration_ms    = excluded.duration_ms,
-			video_codec    = excluded.video_codec,
-			audio_codec    = excluded.audio_codec,
-			container      = excluded.container,
-			width          = excluded.width,
-			height         = excluded.height,
-			origin_file_id = excluded.origin_file_id,
-			available      = excluded.available,
-			updated_at     = excluded.updated_at`,
+			media_id             = excluded.media_id,
+			edition_id           = excluded.edition_id,
+			library_id           = excluded.library_id,
+			root_path            = excluded.root_path,
+			rel_path             = excluded.rel_path,
+			content_hash         = excluded.content_hash,
+			size_bytes           = excluded.size_bytes,
+			mtime_ns             = excluded.mtime_ns,
+			duration_ms          = excluded.duration_ms,
+			video_codec          = excluded.video_codec,
+			audio_codec          = excluded.audio_codec,
+			container            = excluded.container,
+			width                = excluded.width,
+			height               = excluded.height,
+			origin_file_id       = CASE
+				WHEN excluded.origin_file_id != '' THEN excluded.origin_file_id
+				WHEN excluded.content_hash = '' OR media_files.content_hash = '' OR excluded.content_hash = media_files.content_hash THEN media_files.origin_file_id
+				ELSE ''
+			END,
+			origin_node_id       = CASE
+				WHEN excluded.origin_node_id != '' THEN excluded.origin_node_id
+				WHEN excluded.content_hash = '' OR media_files.content_hash = '' OR excluded.content_hash = media_files.content_hash THEN media_files.origin_node_id
+				ELSE ''
+			END,
+			derived_from_file_id = CASE
+				WHEN excluded.derived_from_file_id != '' THEN excluded.derived_from_file_id
+				WHEN excluded.content_hash = '' OR media_files.content_hash = '' OR excluded.content_hash = media_files.content_hash THEN media_files.derived_from_file_id
+				ELSE ''
+			END,
+			file_role            = CASE
+				WHEN excluded.origin_file_id != '' THEN excluded.file_role
+				WHEN excluded.derived_from_file_id != '' THEN excluded.file_role
+				WHEN (excluded.content_hash = '' OR media_files.content_hash = '' OR excluded.content_hash = media_files.content_hash) AND media_files.file_role != 'original' THEN media_files.file_role
+				ELSE excluded.file_role
+			END,
+			part_number          = excluded.part_number,
+			available            = excluded.available,
+			updated_at           = excluded.updated_at`,
 		string(f.FileID), string(f.MediaID), string(f.EditionID), string(f.LibraryID),
-		filepath.Clean(f.RootPath), filepath.ToSlash(filepath.Clean(f.RelPath)),
+		cleanRoot, cleanRel,
 		f.ContentHash, f.SizeBytes, f.MtimeNs, f.DurationMs, f.VideoCodec, f.AudioCodec, f.Container,
-		f.Width, f.Height, string(f.OriginFileID), boolInt(f.Available), now,
+		f.Width, f.Height, string(f.OriginFileID), string(f.OriginNodeID),
+		string(f.DerivedFromFileID), f.FileRole, f.PartNumber, boolInt(f.Available), now,
 	)
-	return f, err
+	if err != nil {
+		return identity.MediaFile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return identity.MediaFile{}, err
+	}
+	return s.GetMediaFile(ctx, f.FileID)
 }
 
 // GetMediaFile looks up one local MediaFile by its validated FileID.
@@ -934,50 +1242,71 @@ func (s *Store) GetMediaFile(ctx context.Context, fileID identity.FileID) (ident
 	if !identity.ValidID(string(fileID)) {
 		return identity.MediaFile{}, fmt.Errorf("storage: invalid fileID %q", fileID)
 	}
-	var f identity.MediaFile
-	var avail int
-	var upd int64
-	err := s.mediaDB.QueryRowContext(ctx, `
-		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
-		FROM media_files WHERE file_id = ?`, string(fileID)).Scan(
-		&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
-		&f.ContentHash, &f.SizeBytes, &f.DurationMs, &f.VideoCodec, &f.AudioCodec, &f.Container,
-		&f.Width, &f.Height, &f.OriginFileID, &avail, &upd,
-	)
-	if err != nil {
-		return identity.MediaFile{}, err
-	}
-	f.NodeID = s.localNode
-	f.Available = avail != 0
-	f.UpdatedAt = time.Unix(upd, 0).UTC()
-	return f, nil
+	return s.scanMediaFile(s.mediaDB.QueryRowContext(ctx, `SELECT `+mediaFileCols+` FROM media_files WHERE file_id = ?`, string(fileID)).Scan)
 }
 
 // ListMediaFiles returns all local media files associated with mediaID.
 func (s *Store) ListMediaFiles(ctx context.Context, mediaID identity.MediaID) ([]identity.MediaFile, error) {
-	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
-		FROM media_files WHERE media_id = ? ORDER BY updated_at DESC, file_id ASC`, string(mediaID))
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT `+mediaFileCols+` FROM media_files WHERE media_id = ? ORDER BY updated_at DESC, file_id ASC`, string(mediaID))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []identity.MediaFile
 	for rows.Next() {
-		var f identity.MediaFile
-		var avail int
-		var upd int64
-		if err := rows.Scan(&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
-			&f.ContentHash, &f.SizeBytes, &f.DurationMs, &f.VideoCodec, &f.AudioCodec, &f.Container,
-			&f.Width, &f.Height, &f.OriginFileID, &avail, &upd); err != nil {
+		f, err := s.scanMediaFile(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		f.NodeID = s.localNode
-		f.Available = avail != 0
-		f.UpdatedAt = time.Unix(upd, 0).UTC()
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// DeleteMediaFile removes a single media_files row and synchronizes catalog
+// availability for its (media_id, library_id).
+func (s *Store) DeleteMediaFile(ctx context.Context, fileID identity.FileID) error {
+	var mediaID, libID string
+	err := s.mediaDB.QueryRowContext(ctx, `SELECT media_id, library_id FROM media_files WHERE file_id = ?`, string(fileID)).Scan(&mediaID, &libID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM media_files WHERE file_id = ?`, string(fileID)); err != nil {
+		return err
+	}
+	return s.SyncLocalCatalogAvailability(ctx, identity.MediaID(mediaID), identity.LibraryID(libID))
+}
+
+// DeleteMediaFilesInLibrary removes every media_files row in libraryID and
+// marks its local catalog entries deleted in catalog.db (used when clearing
+// the Android offline media cache).
+func (s *Store) DeleteMediaFilesInLibrary(ctx context.Context, libraryID identity.LibraryID) ([]identity.MediaID, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT DISTINCT media_id FROM media_files WHERE library_id = ?`, string(libraryID))
+	if err != nil {
+		return nil, err
+	}
+	var affected []identity.MediaID
+	for rows.Next() {
+		var mid string
+		if err := rows.Scan(&mid); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		affected = append(affected, identity.MediaID(mid))
+	}
+	_ = rows.Close()
+	if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM media_files WHERE library_id = ?`, string(libraryID)); err != nil {
+		return nil, err
+	}
+	for _, mid := range affected {
+		if _, err := s.MarkLocalCatalogDeleted(ctx, mid, libraryID); err != nil {
+			return affected, err
+		}
+	}
+	return affected, nil
 }
 
 // CachePeerMetadata stores a TTL-bounded remote metadata summary in media.db.
@@ -1001,6 +1330,152 @@ func (s *Store) CachePeerMetadata(ctx context.Context, peerNode identity.NodeID,
 func (s *Store) PurgePeerMetadataCache(ctx context.Context, peerNode identity.NodeID) error {
 	_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM peer_metadata_cache WHERE node_id = ?`, string(peerNode))
 	return err
+}
+
+// PurgePeerMetadataCacheForMedia deletes cached remote metadata rows for
+// peerNode limited to the specified mediaIDs.
+func (s *Store) PurgePeerMetadataCacheForMedia(ctx context.Context, peerNode identity.NodeID, mediaIDs []identity.MediaID) error {
+	for _, mid := range mediaIDs {
+		if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM peer_metadata_cache WHERE node_id = ? AND media_id = ?`, string(peerNode), string(mid)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PublishWorkCatalogRevision bumps catalog.db entries for every local library
+// holding mediaID (or existing active local catalog rows) so peers observe the
+// updated MetadataRevision, namespace, and code on their next incremental sync.
+func (s *Store) PublishWorkCatalogRevision(ctx context.Context, mediaID identity.MediaID) error {
+	w, err := s.GetWork(ctx, mediaID)
+	if err != nil {
+		return err
+	}
+	libs := map[identity.LibraryID]bool{}
+	files, err := s.ListMediaFiles(ctx, mediaID)
+	if err == nil {
+		for _, f := range files {
+			if f.Available {
+				libs[f.LibraryID] = true
+			} else if _, exists := libs[f.LibraryID]; !exists {
+				libs[f.LibraryID] = false
+			}
+		}
+	}
+	// Also cover works registered directly without media_files.
+	rows, err := s.catalogDB.QueryContext(ctx, `SELECT library_id, availability FROM catalog_entries WHERE node_id = ? AND media_id = ? AND deleted = 0`, string(s.localNode), string(mediaID))
+	if err == nil {
+		for rows.Next() {
+			var lid string
+			var av int
+			if rows.Scan(&lid, &av) == nil {
+				if _, exists := libs[identity.LibraryID(lid)]; !exists {
+					libs[identity.LibraryID(lid)] = av == AvailabilityAvailable
+				}
+			}
+		}
+		_ = rows.Close()
+	}
+	for lid, avail := range libs {
+		a := AvailabilityUnavailable
+		if avail {
+			a = AvailabilityAvailable
+		}
+		if _, err := s.UpsertLocalCatalogEntry(ctx, mediaID, lid, w.Namespace, w.Code, a, w.MetadataRevision); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReconcileCatalog repairs drift between media.db and local entries in
+// catalog.db (e.g. after a crash between committing media.db and catalog.db).
+// Returns the number of local catalog rows created, updated, or marked deleted.
+func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
+	type key struct {
+		mid identity.MediaID
+		lid identity.LibraryID
+	}
+	expected := map[key]struct {
+		ns    string
+		code  string
+		avail int
+		rev   int64
+	}{}
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT mf.media_id, mf.library_id, w.namespace, w.code, MAX(mf.available), w.metadata_revision
+		FROM media_files mf
+		JOIN works w ON w.media_id = mf.media_id
+		GROUP BY mf.media_id, mf.library_id`)
+	if err != nil {
+		return 0, err
+	}
+	for rows.Next() {
+		var mid, lid, ns, code string
+		var av int
+		var rev int64
+		if err := rows.Scan(&mid, &lid, &ns, &code, &av, &rev); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		expected[key{identity.MediaID(mid), identity.LibraryID(lid)}] = struct {
+			ns    string
+			code  string
+			avail int
+			rev   int64
+		}{ns, code, av, rev}
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+
+	repaired := 0
+	for k, want := range expected {
+		var ns, code string
+		var av int
+		var rev int64
+		var del int
+		err := s.catalogDB.QueryRowContext(ctx, `
+			SELECT namespace, code, availability, metadata_revision, deleted
+			FROM catalog_entries WHERE media_id = ? AND node_id = ? AND library_id = ?`,
+			string(k.mid), string(s.localNode), string(k.lid)).Scan(&ns, &code, &av, &rev, &del)
+		if errors.Is(err, sql.ErrNoRows) || del != 0 || ns != want.ns || code != want.code || av != want.avail || rev != want.rev {
+			if _, err := s.UpsertLocalCatalogEntry(ctx, k.mid, k.lid, want.ns, want.code, want.avail, want.rev); err != nil {
+				return repaired, err
+			}
+			repaired++
+		}
+	}
+	// Mark stale local catalog entries whose media_files no longer exist in media.db
+	// deleted ONLY when the work itself also has no row in works (so fileless works stay intact)
+	// OR its library_id is non-empty and the library exists without files for that work.
+	crows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT media_id, library_id FROM catalog_entries
+		WHERE node_id = ? AND deleted = 0`, string(s.localNode))
+	if err != nil {
+		return repaired, err
+	}
+	var orphans []key
+	for crows.Next() {
+		var mid, lid string
+		if crows.Scan(&mid, &lid) == nil {
+			k := key{identity.MediaID(mid), identity.LibraryID(lid)}
+			if _, ok := expected[k]; !ok {
+				var exists int
+				if s.mediaDB.QueryRowContext(ctx, `SELECT 1 FROM works WHERE media_id = ?`, mid).Scan(&exists) != nil {
+					orphans = append(orphans, k)
+				}
+			}
+		}
+	}
+	_ = crows.Close()
+	for _, k := range orphans {
+		if _, err := s.MarkLocalCatalogDeleted(ctx, k.mid, k.lid); err != nil {
+			return repaired, err
+		}
+		repaired++
+	}
+	return repaired, nil
 }
 
 // CountReviewPending returns the number of pending review items plus any works

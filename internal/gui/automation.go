@@ -103,7 +103,7 @@ func (a *App) reviewPage() {
 						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
 					).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Text(cand.Source).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+							ui.Text(humanizeToken(cand.Source)).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
 							a.pill(fmt.Sprintf("%d%%", int(cand.Confidence*100)), p.success, p.successBg)
 							ui.Button(L.ReviewApply()).Key("rev-apply-"+strconv.Itoa(i)).Style(
 								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
@@ -113,8 +113,21 @@ func (a *App) reviewPage() {
 						})
 						for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags"} {
 							if v := strings.TrimSpace(cand.Fields[field]); v != "" {
+								fieldLbl := humanizeToken(field)
+								switch field {
+								case "studio":
+									fieldLbl = L.WorkStudio()
+								case "series":
+									fieldLbl = L.WorkSeries()
+								case "release_date":
+									fieldLbl = L.WorkReleaseDate()
+								case "performers":
+									fieldLbl = L.WorkPerformers()
+								case "tags":
+									fieldLbl = L.WorkTags()
+								}
 								ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-									ui.Text(field).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(100))
+									ui.Text(fieldLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(100))
 									ui.Text(v).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
 								})
 							}
@@ -148,6 +161,17 @@ func (a *App) organizePage() {
 
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
+			if len(a.libraries) > 1 {
+				var opts []choiceOpt
+				for _, lib := range a.libraries {
+					l := lib
+					opts = append(opts, choiceOpt{
+						key: "orgl-" + string(l.LibraryID), label: l.Name, active: a.selectedOrgLib == l.LibraryID,
+						onClick: a.act(func() { a.selectedOrgLib = l.LibraryID; a.organizePlan = nil }),
+					})
+				}
+				a.choiceRow(L.ActionSelectLibrary(), opts)
+			}
 			// Template card.
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
@@ -243,7 +267,10 @@ func (a *App) runOrganizeDryRun() {
 	if a.node == nil || len(a.libraries) == 0 {
 		return
 	}
-	lid := a.libraries[0].LibraryID
+	lid := a.selectedOrgLib
+	if lid == "" {
+		lid = a.libraries[0].LibraryID
+	}
 	tpl := a.organizeTpl.Peek()
 	a.async(func() {
 		pl, err := a.node.PlanLibraryOrganize(a.ctx, lid, tpl)
@@ -255,13 +282,12 @@ func (a *App) runOrganizeDryRun() {
 }
 
 func (a *App) applyOrganizePlan() {
-	if a.node == nil || len(a.libraries) == 0 {
+	if a.node == nil || a.organizePlan == nil {
 		return
 	}
-	lid := a.libraries[0].LibraryID
-	tpl := a.organizeTpl.Peek()
+	plan := *a.organizePlan
 	a.async(func() {
-		_, err := a.node.ApplyLibraryOrganize(a.ctx, lid, tpl)
+		_, err := a.node.ApplyLibraryOrganizePlan(a.ctx, plan)
 		if err == nil {
 			a.later(func() { a.organizePlan = nil })
 		}
@@ -280,18 +306,31 @@ func (a *App) sourcesPage() {
 			ui.Button(L.SourcesFetchMissing()).Key("src-fetch-missing").Style(
 				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
 			).OnClick(func() {
-				a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, "", fetch.ModeFillMissing) })
+				lid := a.selectedFetchLib
+				a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, lid, fetch.ModeFillMissing) })
 			})
 			ui.Button(L.SourcesFullRefresh()).Key("src-fetch-full").Style(
 				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 			).OnClick(func() {
-				a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, "", fetch.ModeFullRefresh) })
+				lid := a.selectedFetchLib
+				a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, lid, fetch.ModeFullRefresh) })
 			})
 		},
 	})
 
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(14)).Children(func() {
+			if len(a.libraries) > 1 {
+				opts := []choiceOpt{{key: "srcl-all", label: L.ScopeAll(), active: a.selectedFetchLib == "", onClick: a.act(func() { a.selectedFetchLib = "" })}}
+				for _, lib := range a.libraries {
+					l := lib
+					opts = append(opts, choiceOpt{
+						key: "srcl-" + string(l.LibraryID), label: l.Name, active: a.selectedFetchLib == l.LibraryID,
+						onClick: a.act(func() { a.selectedFetchLib = l.LibraryID }),
+					})
+				}
+				a.choiceRow(L.ActionSelectLibrary(), opts)
+			}
 			// Compliance notice matching design/Fetch.html.
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
@@ -315,12 +354,12 @@ func (a *App) sourcesPage() {
 					ui.Text(strings.Join(pr.Capabilities, " · ")).Style(s.FontSize(11), s.TextColor(p.muted))
 
 					statusColor, statusBg := p.success, p.successBg
-					if pr.HealthStatus == "paused" || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "rate_limited" {
+					if pr.HealthStatus == "paused" || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "rate_limited" || pr.HealthStatus == "unverified" {
 						statusColor, statusBg = p.warn, p.warnBg
 					} else if pr.HealthStatus == "disabled" {
 						statusColor, statusBg = p.muted, p.pane
 					}
-					a.pill(pr.HealthStatus, statusColor, statusBg)
+					a.pill(humanizeToken(pr.HealthStatus), statusColor, statusBg)
 
 					toggleLbl := L.SourcesDisabled()
 					btnBg, btnFg := p.pane, p.text
@@ -371,10 +410,18 @@ func (a *App) tasksPage() {
 				}
 				shown++
 				fg, bg := p.success, p.successBg
-				if t.Status == "needs_attention" || t.Status == "failed" {
+				statusLbl := humanizeToken(t.Status)
+				switch t.Status {
+				case "needs_attention":
 					fg, bg = p.warn, p.warnBg
-				} else if t.Status == "running" {
+					statusLbl = L.TasksFilterAttention()
+				case "failed":
+					fg, bg = p.danger, p.dangerBg
+				case "running":
 					fg, bg = p.accentText, p.tint
+					statusLbl = L.TasksFilterRunning()
+				case "completed":
+					statusLbl = L.TasksFilterDone()
 				}
 				tid := t.TaskID
 				ui.Column().Style(
@@ -384,7 +431,7 @@ func (a *App) tasksPage() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 						ui.Text(t.Title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
 						ui.Text(fmt.Sprintf("%d%%", t.ProgressPct)).Style(s.FontSize(12), s.TextColor(p.muted))
-						a.pill(t.Status, fg, bg)
+						a.pill(statusLbl, fg, bg)
 						if t.Status == "running" {
 							ui.Button(L.ActionCancel()).Key("task-cancel-"+strconv.Itoa(i)).Style(
 								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),

@@ -43,22 +43,30 @@ func vacuumSnapshot(ctx context.Context, db *sql.DB, dest string) error {
 	if err != nil {
 		return err
 	}
-	escaped := strings.ReplaceAll(abs, "'", "''")
+	tmp := abs + ".snap.tmp"
+	_ = os.Remove(tmp)
+	defer os.Remove(tmp)
+	escaped := strings.ReplaceAll(tmp, "'", "''")
 	if _, err := db.ExecContext(ctx, fmt.Sprintf("VACUUM INTO '%s';", escaped)); err != nil {
 		return err
 	}
-	verifyDB, err := sql.Open("sqlite", abs)
+	dsn, err := sqliteDSN(tmp, true)
 	if err != nil {
 		return err
 	}
-	defer verifyDB.Close()
-
+	verifyDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
 	var result string
-	if err := verifyDB.QueryRowContext(ctx, "PRAGMA integrity_check;").Scan(&result); err != nil {
+	err = verifyDB.QueryRowContext(ctx, "PRAGMA integrity_check;").Scan(&result)
+	_ = verifyDB.Close()
+	if err != nil {
 		return err
 	}
 	if result != "ok" {
 		return fmt.Errorf("integrity_check failed: %s", result)
 	}
-	return nil
+	_ = os.Remove(abs)
+	return os.Rename(tmp, abs)
 }

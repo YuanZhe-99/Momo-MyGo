@@ -116,7 +116,7 @@ func TestSelectiveBackupNonMirrorDeleteRestoreDrillAndUserdataSync(t *testing.T)
 		t.Fatalf("RunRestoreDrill = %+v err=%v", drill, err)
 	}
 
-	// 4. User data op-log sync: Node B pulls favorite + edition progress from Node A, including unfavorite tombstone!
+	// 4. User data op-log sync: denied before grant, then Node B pulls favorite + edition progress + unfavorite tombstone!
 	srvA := peer.NewServer(idA, "Node-A", stA, nil)
 	RegisterPeerRoutes(srvA, stA, resolveA)
 	if err := srvA.Start("127.0.0.1:0"); err != nil {
@@ -125,6 +125,16 @@ func TestSelectiveBackupNonMirrorDeleteRestoreDrillAndUserdataSync(t *testing.T)
 	t.Cleanup(func() { _ = srvA.Stop(context.Background()) })
 	_ = stB.TouchPeerSeen(ctx, idA.NodeID, srvA.Addr())
 	peerAOnB, _ := stB.GetPairedPeer(ctx, idA.NodeID)
+
+	if _, err := SyncUserdataFromPeer(ctx, stB, idB, peerAOnB); err == nil {
+		t.Fatal("expected SyncUserdataFromPeer to fail without CanSyncUserdata grant")
+	}
+	_ = stA.SetPeerUserdataPermission(ctx, idB.NodeID, true)
+	_ = stB.SetPeerUserdataPermission(ctx, idA.NodeID, true)
+	_ = stA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
+		NodeID: idB.NodeID, LibraryID: libA.LibraryID, CanBrowse: true,
+	})
+	peerAOnB, _ = stB.GetPairedPeer(ctx, idA.NodeID)
 
 	applied, err := SyncUserdataFromPeer(ctx, stB, idB, peerAOnB)
 	if err != nil || applied < 2 {

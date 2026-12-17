@@ -1,0 +1,72 @@
+package gui
+
+import (
+	"testing"
+	"time"
+)
+
+func TestAppLockRequiresExplicitPINAndStartsLocked(t *testing.T) {
+	dir := t.TempDir()
+	a := New(nil, "", dir)
+	defer a.Stop()
+
+	if a.locked {
+		t.Fatal("new app without PIN should start unlocked")
+	}
+	if ok, _ := a.prefs.Lock.VerifyPIN("000000", time.Now().UTC()); !ok {
+		t.Fatal("disabled lock should verify true")
+	}
+
+	// Opening enable flow must NOT silently install a PIN.
+	a.lockSetupMode = "enable"
+	a.lockSetupFirst.Set("135790")
+	a.lockSetupConfirm.Set("999999")
+	a.submitLockSetup()
+	if a.prefs.Lock.Enabled {
+		t.Fatal("mismatched PIN confirmation must not enable lock")
+	}
+	if a.lockSetupErr == "" {
+		t.Fatal("expected error on mismatched PIN confirmation")
+	}
+
+	// Matching PIN enables lock and persists to gui.json.
+	a.lockSetupConfirm.Set("135790")
+	a.submitLockSetup()
+	if !a.prefs.Lock.Enabled || a.prefs.Lock.PINHashHex == "" {
+		t.Fatal("expected lock enabled with hashed PIN after matching confirmation")
+	}
+
+	// Default "000000" must be rejected!
+	if ok, _ := a.prefs.Lock.VerifyPIN("000000", time.Now().UTC()); ok {
+		t.Fatal("fixed PIN 000000 must be rejected when user set a custom PIN")
+	}
+
+	// Fresh App instance reading the same dir must start locked.
+	a2 := New(nil, "", dir)
+	defer a2.Stop()
+	if !a2.locked {
+		t.Fatal("app must start locked when Lock.Enabled is persisted")
+	}
+
+	// Unlock with user's custom PIN.
+	for _, ch := range "135790" {
+		a2.pressLockKey(string(ch))
+	}
+	a2.attemptUnlock()
+	if a2.locked {
+		t.Fatal("expected unlock to succeed with correct custom PIN")
+	}
+
+	// Disabling requires verifying the current PIN.
+	a2.lockSetupMode = "disable"
+	a2.lockSetupFirst.Set("000000")
+	a2.submitLockSetup()
+	if !a2.prefs.Lock.Enabled {
+		t.Fatal("wrong PIN must not disable App Lock")
+	}
+	a2.lockSetupFirst.Set("135790")
+	a2.submitLockSetup()
+	if a2.prefs.Lock.Enabled {
+		t.Fatal("correct PIN should disable App Lock")
+	}
+}

@@ -383,7 +383,7 @@ func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
 	a.page = pageReview
 	a.changed()
 	tt.Frame()
-	if !tt.HasText("HARU-309") || !tt.HasText("official") {
+	if !tt.HasText("HARU-309") || !tt.HasText("Official") {
 		t.Fatal("Review page missing pending conflict HARU-309 or candidate source")
 	}
 	shoot(t, tt, "w03-review-en-light")
@@ -535,7 +535,7 @@ func TestWorkflow08BackupPageAndRestoreDrill(t *testing.T) {
 	a.changed()
 	tt.Frame()
 
-	if !tt.HasText(L.In("en").BackupBannerTitle()) || !tt.HasText("favorites") {
+	if !tt.HasText(L.In("en").BackupBannerTitle()) || !tt.HasText("Favorites") {
 		t.Fatal("Backup page missing non-mirror banner or configured favorites rule")
 	}
 	shoot(t, tt, "w08-backup-en-light")
@@ -585,7 +585,7 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	a.changed()
 	tt.Frame()
 
-	if !tt.HasText(L.In("en").OptPipelineTitle()) || !tt.HasText("MOMO-104.mkv (hevc)") {
+	if !tt.HasText(L.In("en").OptPipelineTitle()) || !tt.HasText("MOMO-104.mkv (HEVC)") {
 		t.Fatal("Optimizer page missing pipeline card or recovery-area original entry")
 	}
 	shoot(t, tt, "w09-optimizer-en-light")

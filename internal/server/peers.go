@@ -85,6 +85,26 @@ func (s *Server) handlePeerPermissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, perm)
 }
 
+func (s *Server) handlePeerUserdataPermission(w http.ResponseWriter, r *http.Request) {
+	nid := identity.NodeID(r.PathValue("nodeID"))
+	if !identity.ValidID(string(nid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid nodeId")
+		return
+	}
+	var body struct {
+		CanSyncUserdata bool `json:"canSyncUserdata"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid userdata permission payload")
+		return
+	}
+	if err := s.node.SetPeerUserdataPermission(r.Context(), nid, body.CanSyncUserdata); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"canSyncUserdata": body.CanSyncUserdata})
+}
+
 func (s *Server) handlePeerProbe(w http.ResponseWriter, r *http.Request) {
 	nid := identity.NodeID(r.PathValue("nodeID"))
 	if !identity.ValidID(string(nid)) {
@@ -192,6 +212,31 @@ func (s *Server) handleRestoreDrill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleListBackupCopies(w http.ResponseWriter, r *http.Request) {
+	copies, err := s.node.ListVerifiedBackupCopies(r.Context(), r.URL.Query().Get("ruleId"))
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"copies": copies})
+}
+
+func (s *Server) handleRestoreBackupCopy(w http.ResponseWriter, r *http.Request) {
+	cid := r.PathValue("copyID")
+	var body struct {
+		DestPath string `json:"destPath"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil || body.DestPath == "" {
+		writeJSONError(w, http.StatusBadRequest, "destPath is required")
+		return
+	}
+	if err := s.node.RestoreBackupCopy(r.Context(), cid, body.DestPath); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"restored": true})
 }
 
 func (s *Server) handleUserdataSync(w http.ResponseWriter, r *http.Request) {

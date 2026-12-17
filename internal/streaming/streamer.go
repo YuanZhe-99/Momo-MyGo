@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os/exec"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,13 +22,15 @@ import (
 
 // Ticket describes one short-lived local loopback playback session.
 type Ticket struct {
-	ID        string
-	Mode      string // direct_play, direct_stream, live_transcode
-	IsLocal   bool
-	LocalPath string
-	Peer      storage.PairedPeer
-	FileID    identity.FileID
-	ExpiresAt time.Time
+	ID             string
+	Mode           string // direct_play, direct_stream, live_transcode
+	MaxHeight      int
+	MaxBitrateKbps int
+	IsLocal        bool
+	LocalPath      string
+	Peer           storage.PairedPeer
+	FileID         identity.FileID
+	ExpiresAt      time.Time
 }
 
 // Manager issues and serves short-lived 128-bit loopback stream tickets.
@@ -71,6 +75,18 @@ func (m *Manager) Revoke(ticketID string) {
 	m.mu.Unlock()
 }
 
+// RevokePeer invalidates every active playback ticket referencing peerNodeID
+// (called immediately when a peer is revoked).
+func (m *Manager) RevokePeer(peerNodeID identity.NodeID) {
+	m.mu.Lock()
+	for id, t := range m.tickets {
+		if !t.IsLocal && t.Peer.NodeID == peerNodeID {
+			delete(m.tickets, id)
+		}
+	}
+	m.mu.Unlock()
+}
+
 // ServeHTTP serves GET /stream/{ticketID} on loopback for Direct Play (local
 // or pinned mTLS 1.3 Range proxy) and temporary FFmpeg live remux/transcode.
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -83,27 +99,38 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !t.IsLocal {
+		m.proxyRemoteRange(w, r, t)
+		return
+	}
 	switch t.Mode {
 	case resolver.ModeDirectStream, resolver.ModeLiveTranscode:
 		m.serveFFmpegPipe(w, r, t)
 	default:
-		if t.IsLocal {
-			http.ServeFile(w, r, t.LocalPath)
-			return
-		}
-		m.proxyRemoteRange(w, r, t)
+		http.ServeFile(w, r, t.LocalPath)
 	}
 }
 
 func (m *Manager) proxyRemoteRange(w http.ResponseWriter, r *http.Request, t Ticket) {
 	cli := peer.NewPinnedHTTPClient(m.localID, t.Peer.CertSHA256, 0)
 	targetURL := "https://" + t.Peer.Address + "/peer/v1/files/" + string(t.FileID) + "/stream"
+	if t.Mode == resolver.ModeDirectStream || t.Mode == resolver.ModeLiveTranscode {
+		q := url.Values{}
+		q.Set("mode", t.Mode)
+		if t.MaxHeight > 0 {
+			q.Set("height", strconv.Itoa(t.MaxHeight))
+		}
+		if t.MaxBitrateKbps > 0 {
+			q.Set("bitrate", strconv.Itoa(t.MaxBitrateKbps))
+		}
+		targetURL += "?" + q.Encode()
+	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
 	if err != nil {
 		http.Error(w, "bad remote stream request", http.StatusBadGateway)
 		return
 	}
-	if rng := r.Header.Get("Range"); rng != "" {
+	if rng := r.Header.Get("Range"); rng != "" && t.Mode == resolver.ModeDirectPlay {
 		req.Header.Set("Range", rng)
 	}
 	resp, err := cli.Do(req)
@@ -113,7 +140,7 @@ func (m *Manager) proxyRemoteRange(w http.ResponseWriter, r *http.Request, t Tic
 	}
 	defer resp.Body.Close()
 
-	for _, hdr := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+	for _, hdr := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "X-Momo-Delivery-Mode", "X-Momo-Transcode-Height"} {
 		if v := resp.Header.Get(hdr); v != "" {
 			w.Header().Set(hdr, v)
 		}
@@ -133,29 +160,7 @@ func (m *Manager) serveFFmpegPipe(w http.ResponseWriter, r *http.Request, t Tick
 		return
 	}
 
-	var args []string
-	if t.Mode == resolver.ModeDirectStream {
-		// Lossless remux to fragmented MP4 pipe — never touches the original file!
-		args = []string{
-			"-hide_banner", "-loglevel", "error",
-			"-i", t.LocalPath,
-			"-c", "copy",
-			"-f", "mp4", "-movflags", "frag_keyframe+empty_moov",
-			"pipe:1",
-		}
-	} else {
-		// Temporary 720p H.264 + AAC live stream — never modifies or replaces originals!
-		args = []string{
-			"-hide_banner", "-loglevel", "error",
-			"-i", t.LocalPath,
-			"-vf", "scale=-2:720",
-			"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-			"-c:a", "aac", "-b:a", "128k",
-			"-f", "mp4", "-movflags", "frag_keyframe+empty_moov",
-			"pipe:1",
-		}
-	}
-
+	args := peer.BuildFFmpegLiveArgs(t.LocalPath, t.Mode, t.MaxHeight, t.MaxBitrateKbps)
 	cmd := exec.CommandContext(r.Context(), ffmpegPath, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -167,6 +172,11 @@ func (m *Manager) serveFFmpegPipe(w http.ResponseWriter, r *http.Request, t Tick
 		return
 	}
 	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("X-Momo-Delivery-Mode", t.Mode)
+	if t.Mode == resolver.ModeLiveTranscode {
+		nh, _, _ := peer.NormalizeTranscodeProfile(t.MaxHeight, t.MaxBitrateKbps)
+		w.Header().Set("X-Momo-Transcode-Height", strconv.Itoa(nh))
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, stdout)
 	_ = cmd.Wait()

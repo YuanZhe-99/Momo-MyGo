@@ -30,9 +30,9 @@ func (a *App) explorePage() {
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16), s.Gap(14)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.TextInput(a.exploreSearch).Placeholder(L.SearchPlaceholder()).OnSubmit(func() {
+			a.deskSearchBar("exp-search", a.exploreSearch, L.ExploreTitle()+"…", func() {
 				a.Refresh()
-			}).Key("exp-search").Style(s.Grow(1))
+			})
 			if a.mergeSourceID != "" {
 				a.pill(a.mergeSourceName, p.warn, p.warnBg)
 				ui.Button(L.ExploreMergeCancel()).Key("exp-merge-cancel").Style(

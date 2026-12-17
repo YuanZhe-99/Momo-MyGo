@@ -1,13 +1,19 @@
 // Package backup implements Momo MyGo's selective multi-node backup protocol
-// (resumable staging, SHA-256 verification before commit, non-mirror deletion
-// safety, loop prevention, and non-destructive restore drills) and bilateral
-// userdata_oplog synchronization over mutual TLS 1.3.
+// (all five modes: index_only, metadata_only, full, favorites, rule; resumable
+// staging; rate limiting; SHA-256 verification before commit; non-mirror
+// deletion safety; loop prevention; real remote media restore; and
+// non-destructive restore drills) plus authorized, library-scoped, paginated
+// bilateral userdata_oplog synchronization over mutual TLS 1.3.
 package backup
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,17 +30,33 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/probe"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
+// ErrUserdataForbidden reports that user-data sync is not authorized for a peer.
+var ErrUserdataForbidden = errors.New("backup: user-data sync permission denied")
+
+// ErrBackupForbidden reports that the target peer denied backup permission.
+var ErrBackupForbidden = errors.New("backup: backup permission denied")
+
+// maxDrillDownloadBytes caps the size of a backup copy downloaded during an
+// automated restore drill to keep drills bounded while still exercising full
+// end-to-end reconstruction over mTLS.
+const maxDrillDownloadBytes = 64 << 20
+
 // RegisterPeerRoutes mounts the mTLS-authenticated backup receiver, live hash
-// verification, and userdata op-log sync endpoints on srv.
+// verification, remote backup restore download, index/metadata backup commit,
+// and userdata op-log sync endpoints on srv.
 func RegisterPeerRoutes(srv *peer.Server, store *storage.Store, resolveFileFn func(context.Context, identity.FileID) (string, string, error)) {
 	r := &receiver{store: store, resolveFile: resolveFileFn}
 	srv.HandleAuthenticated("HEAD /peer/v1/backup/upload/{transferID}", r.handleUploadHead)
 	srv.HandleAuthenticated("PUT /peer/v1/backup/upload/{transferID}", r.handleUploadChunk)
 	srv.HandleAuthenticated("POST /peer/v1/backup/commit/{transferID}", r.handleCommit)
+	srv.HandleAuthenticated("POST /peer/v1/backup/index", r.handleIndexBackup)
+	srv.HandleAuthenticated("POST /peer/v1/backup/metadata/{transferID}", r.handleMetadataCommit)
 	srv.HandleAuthenticated("GET /peer/v1/backup/verify/{fileID}", r.handleVerifyFile)
+	srv.HandleAuthenticated("GET /peer/v1/backup/download/{fileID}", r.handleDownloadFile)
 	srv.HandleAuthenticated("GET /peer/v1/userdata/ops", r.handleUserdataOps)
 	srv.HandleAuthenticated("POST /peer/v1/userdata/push", r.handleUserdataPush)
 }
@@ -44,10 +66,25 @@ type receiver struct {
 	resolveFile func(context.Context, identity.FileID) (string, string, error)
 }
 
-func (r *receiver) findBackupTarget(ctx context.Context, caller identity.NodeID) (storage.Library, string, error) {
+func (r *receiver) findBackupTarget(ctx context.Context, caller identity.NodeID, requestedLib identity.LibraryID) (storage.Library, string, error) {
 	libs, err := r.store.ListLibraries(ctx)
 	if err != nil {
 		return storage.Library{}, "", err
+	}
+	if requestedLib != "" {
+		if !identity.ValidID(string(requestedLib)) {
+			return storage.Library{}, "", errors.New("invalid targetLibraryId")
+		}
+		perm, err := r.store.GetPeerLibraryPermission(ctx, caller, requestedLib)
+		if err != nil || !perm.CanBackup {
+			return storage.Library{}, "", ErrBackupForbidden
+		}
+		for _, lib := range libs {
+			if lib.LibraryID == requestedLib && len(lib.Roots) > 0 {
+				return lib, filepath.Clean(lib.Roots[0]), nil
+			}
+		}
+		return storage.Library{}, "", errors.New("requested target library not found")
 	}
 	for _, lib := range libs {
 		perm, err := r.store.GetPeerLibraryPermission(ctx, caller, lib.LibraryID)
@@ -55,15 +92,18 @@ func (r *receiver) findBackupTarget(ctx context.Context, caller identity.NodeID)
 			return lib, filepath.Clean(lib.Roots[0]), nil
 		}
 	}
-	return storage.Library{}, "", errors.New("backup permission denied on target node")
+	return storage.Library{}, "", ErrBackupForbidden
 }
 
-func stagingPath(root, transferID string) (string, error) {
+func stagingPath(root string, caller identity.NodeID, transferID string) (string, error) {
 	if !identity.ValidID(transferID) {
 		return "", errors.New("invalid transferId")
 	}
-	dir := filepath.Join(root, ".momo-staging")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := filepath.Join(root, ".momo-staging", string(caller))
+	if _, err := safefs.PathWithinRoot(root, dir); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, transferID+".part"), nil
@@ -75,12 +115,13 @@ func (r *receiver) handleUploadHead(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	_, root, err := r.findBackupTarget(req.Context(), caller.NodeID)
+	reqLib := identity.LibraryID(req.URL.Query().Get("targetLibraryId"))
+	_, root, err := r.findBackupTarget(req.Context(), caller.NodeID, reqLib)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	partPath, err := stagingPath(root, req.PathValue("transferID"))
+	partPath, err := stagingPath(root, caller.NodeID, req.PathValue("transferID"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -99,57 +140,113 @@ func (r *receiver) handleUploadChunk(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	_, root, err := r.findBackupTarget(req.Context(), caller.NodeID)
+	reqLib := identity.LibraryID(req.URL.Query().Get("targetLibraryId"))
+	_, root, err := r.findBackupTarget(req.Context(), caller.NodeID, reqLib)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	partPath, err := stagingPath(root, req.PathValue("transferID"))
+	partPath, err := stagingPath(root, caller.NodeID, req.PathValue("transferID"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	offset, _ := strconv.ParseInt(req.Header.Get("X-Momo-Offset"), 10, 64)
-	f, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY, 0o644)
+	offset, err := strconv.ParseInt(strings.TrimSpace(req.Header.Get("X-Momo-Offset")), 10, 64)
+	if req.Header.Get("X-Momo-Offset") != "" && (err != nil || offset < 0) {
+		http.Error(w, "invalid offset", http.StatusBadRequest)
+		return
+	}
+	var curSize int64
+	if st, err := os.Stat(partPath); err == nil {
+		curSize = st.Size()
+	}
+	if offset > curSize {
+		http.Error(w, "offset exceeds staged size", http.StatusConflict)
+		return
+	}
+	f, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		http.Error(w, "staging open failed", http.StatusInternalServerError)
 		return
 	}
 	defer f.Close()
-	if offset > 0 {
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			http.Error(w, "seek failed", http.StatusBadRequest)
+	if offset < curSize {
+		if err := f.Truncate(offset); err != nil {
+			http.Error(w, "truncate failed", http.StatusInternalServerError)
 			return
 		}
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		http.Error(w, "seek failed", http.StatusBadRequest)
+		return
 	}
 	written, err := io.Copy(f, req.Body)
 	if err != nil {
 		http.Error(w, "write failed", http.StatusInternalServerError)
 		return
 	}
-	_ = f.Sync()
+	if err := f.Sync(); err != nil {
+		http.Error(w, "sync failed", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"offset": offset + written})
 }
 
 type commitRequest struct {
-	MediaID      identity.MediaID   `json:"mediaId"`
-	EditionID    identity.EditionID `json:"editionId"`
-	OriginFileID identity.FileID    `json:"originFileId"`
-	Namespace    string             `json:"namespace"`
-	Code         string             `json:"code"`
-	Title        string             `json:"title"`
-	EditionLabel string             `json:"editionLabel"`
-	CutKind      string             `json:"cutKind"`
-	DurationMs   int64              `json:"durationMs"`
-	VideoCodec   string             `json:"videoCodec"`
-	AudioCodec   string             `json:"audioCodec"`
-	Container    string             `json:"container"`
-	Width        int                `json:"width"`
-	Height       int                `json:"height"`
-	FileName     string             `json:"fileName"`
-	ExpectedSize int64              `json:"expectedSize"`
-	ExpectedHash string             `json:"expectedHash"`
+	TargetLibraryID identity.LibraryID `json:"targetLibraryId,omitempty"`
+	MediaID         identity.MediaID   `json:"mediaId"`
+	EditionID       identity.EditionID `json:"editionId"`
+	OriginFileID    identity.FileID    `json:"originFileId"`
+	Namespace       string             `json:"namespace"`
+	Code            string             `json:"code"`
+	Title           string             `json:"title"`
+	EditionLabel    string             `json:"editionLabel"`
+	CutKind         string             `json:"cutKind"`
+	DurationMs      int64              `json:"durationMs"`
+	VideoCodec      string             `json:"videoCodec"`
+	AudioCodec      string             `json:"audioCodec"`
+	Container       string             `json:"container"`
+	Width           int                `json:"width"`
+	Height          int                `json:"height"`
+	FileName        string             `json:"fileName"`
+	ExpectedSize    int64              `json:"expectedSize"`
+	ExpectedHash    string             `json:"expectedHash"`
+}
+
+func isValidSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func sanitizePathSegment(raw, fallback string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		if r < 0x20 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			b.WriteByte('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := strings.ReplaceAll(b.String(), "..", "_")
+	out = strings.Trim(out, "._ ")
+	if out == "" || out == "." || out == ".." {
+		return fallback
+	}
+	upper := strings.ToUpper(out)
+	switch upper {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		out = "_" + out
+	}
+	if len(out) > 80 {
+		out = out[:80]
+	}
+	return out
 }
 
 func (r *receiver) handleCommit(w http.ResponseWriter, req *http.Request) {
@@ -158,19 +255,28 @@ func (r *receiver) handleCommit(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	lib, root, err := r.findBackupTarget(req.Context(), caller.NodeID)
+	var body commitRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64<<10)).Decode(&body); err != nil {
+		http.Error(w, "invalid commit payload", http.StatusBadRequest)
+		return
+	}
+	if !identity.ValidID(string(body.MediaID)) || !identity.ValidID(string(body.EditionID)) || !identity.ValidID(string(body.OriginFileID)) {
+		http.Error(w, "invalid mediaId, editionId, or originFileId", http.StatusBadRequest)
+		return
+	}
+	if body.ExpectedSize < 0 || !isValidSHA256Hex(body.ExpectedHash) {
+		http.Error(w, "invalid expectedSize or expectedHash", http.StatusBadRequest)
+		return
+	}
+	lib, root, err := r.findBackupTarget(req.Context(), caller.NodeID, body.TargetLibraryID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	partPath, err := stagingPath(root, req.PathValue("transferID"))
+	transferID := req.PathValue("transferID")
+	partPath, err := stagingPath(root, caller.NodeID, transferID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	var body commitRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64<<10)).Decode(&body); err != nil {
-		http.Error(w, "invalid commit payload", http.StatusBadRequest)
 		return
 	}
 
@@ -186,42 +292,104 @@ func (r *receiver) handleCommit(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Place verified backup copy under <root>/Backups/<Code>/<base> without ever overwriting unknown files.
-	safeDir := body.Code
-	if safeDir == "" {
-		safeDir = string(body.MediaID)[:8]
+	// Sanitize peer-supplied code & filename strictly and verify containment
+	// inside <root>/Backups (including symlink escape checks).
+	backupsRoot := filepath.Join(root, "Backups")
+	if _, err := safefs.PathWithinRoot(root, backupsRoot); err != nil {
+		http.Error(w, "backup root invalid", http.StatusInternalServerError)
+		return
 	}
-	safeName := filepath.Base(strings.ReplaceAll(body.FileName, `\`, "/"))
-	if safeName == "" || safeName == "." || safeName == ".." {
-		safeName = safeDir + ".mp4"
+	safeDir := sanitizePathSegment(body.Code, string(body.MediaID)[:8])
+	rawBase := filepath.Base(strings.ReplaceAll(body.FileName, `\`, "/"))
+	ext := strings.ToLower(filepath.Ext(rawBase))
+	if ext == "" || len(ext) > 10 || strings.ContainsAny(ext, `/\:*?"<>|`) {
+		ext = ".mp4"
+		if body.Container != "" {
+			ext = "." + sanitizePathSegment(body.Container, "mp4")
+		}
 	}
-	dstRel := filepath.ToSlash(filepath.Join("Backups", safeDir, safeName))
-	dstAbs := filepath.Join(root, filepath.FromSlash(dstRel))
-	if err := os.MkdirAll(filepath.Dir(dstAbs), 0o755); err != nil {
+	stem := sanitizePathSegment(strings.TrimSuffix(rawBase, filepath.Ext(rawBase)), safeDir)
+	safeName := stem + ext
+
+	targetDir := filepath.Join(backupsRoot, safeDir)
+	if _, err := safefs.PathWithinRoot(backupsRoot, targetDir); err != nil {
+		http.Error(w, "invalid backup destination path", http.StatusBadRequest)
+		return
+	}
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		http.Error(w, "mkdir failed", http.StatusInternalServerError)
 		return
 	}
+	dstAbs := filepath.Join(targetDir, safeName)
+	if _, err := safefs.PathWithinRoot(backupsRoot, dstAbs); err != nil {
+		http.Error(w, "invalid backup destination path", http.StatusBadRequest)
+		return
+	}
+	dstRel := filepath.ToSlash(filepath.Join("Backups", safeDir, safeName))
+
+	dedupExisting := false
 	if _, statErr := os.Lstat(dstAbs); statErr == nil {
-		// Deduplicate if existing file has the exact same SHA-256; otherwise allocate unique suffix.
+		// Deduplicate if existing file has the exact same SHA-256; otherwise
+		// allocate a unique destination exclusively without overwriting.
 		if existHash, herr := probe.HashFile(req.Context(), dstAbs); herr == nil && strings.EqualFold(existHash, gotHash) {
 			_ = os.Remove(partPath)
+			dedupExisting = true
 		} else {
-			ext := filepath.Ext(safeName)
-			dstRel = filepath.ToSlash(filepath.Join("Backups", safeDir, strings.TrimSuffix(safeName, ext)+"-"+req.PathValue("transferID")[:8]+ext))
-			dstAbs = filepath.Join(root, filepath.FromSlash(dstRel))
-			if err := os.Rename(partPath, dstAbs); err != nil {
-				http.Error(w, "commit rename failed", http.StatusInternalServerError)
+			finalAbs, merr := safefs.MoveToUniqueNoOverwrite(req.Context(), partPath, targetDir, safeName, transferID[:8])
+			if merr != nil {
+				http.Error(w, "commit move failed", http.StatusInternalServerError)
 				return
 			}
+			dstAbs = finalAbs
+			rel, _ := filepath.Rel(root, dstAbs)
+			dstRel = filepath.ToSlash(filepath.Clean(rel))
 		}
 	} else {
-		if err := os.Rename(partPath, dstAbs); err != nil {
-			http.Error(w, "commit rename failed", http.StatusInternalServerError)
+		_, _, merr := safefs.MoveNoOverwrite(req.Context(), partPath, dstAbs, gotHash, false)
+		if errors.Is(merr, os.ErrExist) {
+			// Concurrent writer raced into dstAbs: allocate unique filename exclusively.
+			finalAbs, uerr := safefs.MoveToUniqueNoOverwrite(req.Context(), partPath, targetDir, safeName, transferID[:8])
+			if uerr != nil {
+				http.Error(w, "commit move failed", http.StatusInternalServerError)
+				return
+			}
+			dstAbs = finalAbs
+			rel, _ := filepath.Rel(root, dstAbs)
+			dstRel = filepath.ToSlash(filepath.Clean(rel))
+		} else if merr != nil {
+			http.Error(w, "commit move failed", http.StatusInternalServerError)
 			return
 		}
 	}
 
-	// Register verified copy in target's media.db & catalog.db so it automatically joins global catalog & playback!
+	// If deduplicating an identical file already registered in media_files,
+	// reuse its existing FileID so repeat backup runs never mint duplicate rows.
+	if dedupExisting {
+		if existingMF, found, ferr := r.store.FindFileByPath(req.Context(), lib.LibraryID, root, dstRel); ferr == nil && found {
+			if existingMF.OriginFileID == "" {
+				existingMF.OriginFileID = body.OriginFileID
+				existingMF.OriginNodeID = caller.NodeID
+				existingMF.FileRole = identity.FileRoleBackupCopy
+				_, _ = r.store.AddMediaFile(req.Context(), existingMF)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"remoteFileId":    existingMF.FileID,
+				"targetLibraryId": lib.LibraryID,
+				"verifiedHash":    gotHash,
+				"deduplicated":    true,
+			})
+			return
+		}
+	}
+
+	finalInfo, _ := os.Stat(dstAbs)
+	var mtimeNs int64
+	if finalInfo != nil {
+		mtimeNs = finalInfo.ModTime().UnixNano()
+	}
+
+	// Register verified copy in target's media.db & catalog.db so it joins global catalog & playback.
 	wk, err := r.store.UpsertWork(req.Context(), storage.WorkMetadataUpdate{
 		MediaID:   body.MediaID,
 		Namespace: body.Namespace,
@@ -252,13 +420,16 @@ func (r *receiver) handleCommit(w http.ResponseWriter, req *http.Request) {
 		RelPath:      dstRel,
 		ContentHash:  gotHash,
 		SizeBytes:    st.Size(),
+		MtimeNs:      mtimeNs,
 		DurationMs:   body.DurationMs,
 		VideoCodec:   body.VideoCodec,
 		AudioCodec:   body.AudioCodec,
 		Container:    body.Container,
 		Width:        body.Width,
 		Height:       body.Height,
-		OriginFileID: body.OriginFileID, // prevents backup loops!
+		OriginFileID: body.OriginFileID,
+		OriginNodeID: caller.NodeID,
+		FileRole:     identity.FileRoleBackupCopy,
 		Available:    true,
 	})
 	if err != nil {
@@ -269,17 +440,129 @@ func (r *receiver) handleCommit(w http.ResponseWriter, req *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"remoteFileId": mf.FileID,
+		"remoteFileId":    mf.FileID,
+		"targetLibraryId": lib.LibraryID,
+		"verifiedHash":    gotHash,
+	})
+}
+
+func (r *receiver) handleIndexBackup(w http.ResponseWriter, req *http.Request) {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		TargetLibraryID identity.LibraryID     `json:"targetLibraryId,omitempty"`
+		Entries         []storage.CatalogEntry `json:"entries"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 16<<20)).Decode(&body); err != nil {
+		http.Error(w, "invalid index backup payload", http.StatusBadRequest)
+		return
+	}
+	if _, _, err := r.findBackupTarget(req.Context(), caller.NodeID, body.TargetLibraryID); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if _, err := r.store.ApplyPeerCatalogBatch(req.Context(), caller.NodeID, body.Entries, true); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"applied": len(body.Entries)})
+}
+
+func (r *receiver) handleMetadataCommit(w http.ResponseWriter, req *http.Request) {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		SourceLibraryID identity.LibraryID `json:"sourceLibraryId"`
+		TargetLibraryID identity.LibraryID `json:"targetLibraryId,omitempty"`
+		ExpectedSize    int64              `json:"expectedSize"`
+		ExpectedHash    string             `json:"expectedHash"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 16<<10)).Decode(&body); err != nil {
+		http.Error(w, "invalid metadata commit payload", http.StatusBadRequest)
+		return
+	}
+	if !identity.ValidID(string(body.SourceLibraryID)) || body.ExpectedSize <= 0 || !isValidSHA256Hex(body.ExpectedHash) {
+		http.Error(w, "invalid metadata commit fields", http.StatusBadRequest)
+		return
+	}
+	lib, root, err := r.findBackupTarget(req.Context(), caller.NodeID, body.TargetLibraryID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	transferID := req.PathValue("transferID")
+	partPath, err := stagingPath(root, caller.NodeID, transferID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	st, err := os.Stat(partPath)
+	if err != nil {
+		http.Error(w, "staged bundle missing", http.StatusBadRequest)
+		return
+	}
+	gotHash, err := probe.HashFile(req.Context(), partPath)
+	if err != nil || st.Size() != body.ExpectedSize || !strings.EqualFold(gotHash, body.ExpectedHash) {
+		_ = os.Remove(partPath)
+		http.Error(w, "metadata bundle hash or size mismatch", http.StatusUnprocessableEntity)
+		return
+	}
+	if err := verifyMetadataBundleArchive(req.Context(), partPath); err != nil {
+		_ = os.Remove(partPath)
+		http.Error(w, "metadata bundle integrity check failed: "+err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	metaDir := filepath.Join(root, ".momo-metadata-backups", string(caller.NodeID), string(body.SourceLibraryID))
+	if _, err := safefs.PathWithinRoot(root, metaDir); err != nil {
+		http.Error(w, "invalid metadata backup dir", http.StatusBadRequest)
+		return
+	}
+	finalAbs, err := safefs.MoveToUniqueNoOverwrite(req.Context(), partPath, metaDir, "snapshot-"+gotHash[:12]+".tar.gz", transferID[:8])
+	if err != nil {
+		http.Error(w, "store metadata bundle failed", http.StatusInternalServerError)
+		return
+	}
+	snapID := string(identity.NewFileID())
+	if err := r.store.RecordBackupMetadataSnapshot(req.Context(), snapID, caller.NodeID, body.SourceLibraryID, lib.LibraryID, gotHash, st.Size(), finalAbs); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"snapshotId":   snapID,
 		"verifiedHash": gotHash,
+		"sizeBytes":    st.Size(),
 	})
 }
 
 func (r *receiver) handleVerifyFile(w http.ResponseWriter, req *http.Request) {
-	if _, ok := peer.CallerFromContext(req.Context()); !ok || r.resolveFile == nil {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok || r.resolveFile == nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	fid := identity.FileID(req.PathValue("fileID"))
+	if !identity.ValidID(string(fid)) {
+		http.Error(w, "invalid fileId", http.StatusBadRequest)
+		return
+	}
+	mf, err := r.store.GetMediaFile(req.Context(), fid)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	perm, err := r.store.GetPeerLibraryPermission(req.Context(), caller.NodeID, mf.LibraryID)
+	if err != nil || !perm.CanBackup {
+		http.Error(w, "backup permission denied", http.StatusForbidden)
+		return
+	}
 	absPath, _, err := r.resolveFile(req.Context(), fid)
 	if err != nil {
 		http.Error(w, "file unavailable", http.StatusNotFound)
@@ -294,25 +577,168 @@ func (r *receiver) handleVerifyFile(w http.ResponseWriter, req *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"fileId": fid, "sha256": h})
 }
 
-func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
-	if _, ok := peer.CallerFromContext(req.Context()); !ok {
+func (r *receiver) handleDownloadFile(w http.ResponseWriter, req *http.Request) {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok || r.resolveFile == nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	afterSeq, _ := strconv.ParseInt(req.URL.Query().Get("afterSeq"), 10, 64)
-	ops, err := r.store.UserdataOpsSince(req.Context(), afterSeq, 500)
-	if err != nil {
-		http.Error(w, "oplog query failed", http.StatusInternalServerError)
+	fid := identity.FileID(req.PathValue("fileID"))
+	if !identity.ValidID(string(fid)) {
+		http.Error(w, "invalid fileId", http.StatusBadRequest)
 		return
 	}
+	mf, err := r.store.GetMediaFile(req.Context(), fid)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	perm, err := r.store.GetPeerLibraryPermission(req.Context(), caller.NodeID, mf.LibraryID)
+	if err != nil || !perm.CanBackup {
+		http.Error(w, "backup permission denied", http.StatusForbidden)
+		return
+	}
+	absPath, ct, err := r.resolveFile(req.Context(), fid)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	f, err := os.Open(absPath)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	if mf.ContentHash != "" {
+		w.Header().Set("X-Momo-SHA256", mf.ContentHash)
+	}
+	http.ServeContent(w, req, filepath.Base(absPath), st.ModTime(), f)
+}
+
+func opMediaID(op storage.UserdataOp) identity.MediaID {
+	switch op.EntityKind {
+	case "favorite":
+		return identity.MediaID(op.EntityID)
+	case "edition_progress":
+		var p struct {
+			MediaID string `json:"mediaId"`
+		}
+		if json.Unmarshal([]byte(op.OpJSON), &p) == nil {
+			return identity.MediaID(p.MediaID)
+		}
+	case "custom_list_item":
+		var p struct {
+			MediaID string `json:"mediaId"`
+		}
+		if json.Unmarshal([]byte(op.OpJSON), &p) == nil {
+			return identity.MediaID(p.MediaID)
+		}
+	}
+	return ""
+}
+
+func (r *receiver) opAuthorizedForPeer(ctx context.Context, op storage.UserdataOp, allowedLibs map[identity.LibraryID]bool) bool {
+	mid := opMediaID(op)
+	if mid == "" {
+		return len(allowedLibs) > 0
+	}
+	if !identity.ValidID(string(mid)) {
+		return false
+	}
+	libs, err := r.store.MediaLibraryIDs(ctx, mid)
+	if err != nil {
+		return false
+	}
+	if len(libs) == 0 {
+		// Work is not stored locally in any library (e.g. mobile client or
+		// metadata-only peer): require at least one authorized library on this node
+		// if the node actually has libraries; otherwise allow for mobile/client nodes.
+		allLibs, _ := r.store.ListLibraries(ctx)
+		if len(allLibs) > 0 && len(allowedLibs) == 0 {
+			return false
+		}
+		return true
+	}
+	for _, lid := range libs {
+		if allowedLibs[lid] {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok || !caller.CanSyncUserdata {
+		http.Error(w, "userdata sync permission denied", http.StatusForbidden)
+		return
+	}
+	afterSeq, _ := strconv.ParseInt(req.URL.Query().Get("afterSeq"), 10, 64)
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	allowedLibs, err := r.store.AllowedBrowseLibraryIDs(req.Context(), caller.NodeID)
+	if err != nil {
+		http.Error(w, "permission lookup failed", http.StatusInternalServerError)
+		return
+	}
+
+	var filtered []storage.UserdataOp
+	cursor := afterSeq
+	hasMore := false
+	for len(filtered) < limit {
+		batch, err := r.store.UserdataOpsSince(req.Context(), cursor, 500)
+		if err != nil {
+			http.Error(w, "oplog query failed", http.StatusInternalServerError)
+			return
+		}
+		if len(batch) == 0 {
+			hasMore = false
+			break
+		}
+		for i, op := range batch {
+			if op.Seq > cursor {
+				cursor = op.Seq
+			}
+			if r.opAuthorizedForPeer(req.Context(), op, allowedLibs) {
+				filtered = append(filtered, op)
+				if len(filtered) >= limit {
+					if i+1 < len(batch) || len(batch) == 500 {
+						hasMore = true
+					}
+					break
+				}
+			}
+		}
+		if len(batch) < 500 {
+			break
+		}
+		if len(filtered) >= limit {
+			break
+		}
+	}
+	if filtered == nil {
+		filtered = []storage.UserdataOp{}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ops": ops})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ops":     filtered,
+		"maxSeq":  cursor,
+		"hasMore": hasMore,
+	})
 }
 
 func (r *receiver) handleUserdataPush(w http.ResponseWriter, req *http.Request) {
 	caller, ok := peer.CallerFromContext(req.Context())
-	if !ok {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	if !ok || !caller.CanSyncUserdata {
+		http.Error(w, "userdata sync permission denied", http.StatusForbidden)
 		return
 	}
 	var body struct {
@@ -322,50 +748,91 @@ func (r *receiver) handleUserdataPush(w http.ResponseWriter, req *http.Request) 
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	applied, err := r.store.ApplyPeerUserdataOps(req.Context(), caller.NodeID, body.Ops)
+	allowedLibs, err := r.store.AllowedBrowseLibraryIDs(req.Context(), caller.NodeID)
+	if err != nil {
+		http.Error(w, "permission lookup failed", http.StatusInternalServerError)
+		return
+	}
+	var permitted []storage.UserdataOp
+	rejected := 0
+	for _, op := range body.Ops {
+		if r.opAuthorizedForPeer(req.Context(), op, allowedLibs) {
+			permitted = append(permitted, op)
+		} else {
+			rejected++
+		}
+	}
+	applied, err := r.store.ApplyPeerUserdataOps(req.Context(), caller.NodeID, permitted)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"applied": applied})
+	_ = json.NewEncoder(w).Encode(map[string]any{"applied": applied, "rejected": rejected})
 }
 
-// PushUserdataToPeer pushes local userdata_oplog operations to a paired peer
-// over pinned mutual TLS 1.3 so mobile edits replicate immediately.
+// PushUserdataToPeer pushes all pending local userdata_oplog operations to a
+// paired peer in paginated batches of 500 over pinned mutual TLS 1.3, tracking
+// per-peer push cursors so batches beyond 500 ops are delivered reliably.
 func PushUserdataToPeer(ctx context.Context, store *storage.Store, localID peer.Identity, remote storage.PairedPeer) (int, error) {
-	ops, err := store.UserdataOpsSince(ctx, 0, 500)
-	if err != nil || len(ops) == 0 {
+	if !remote.CanSyncUserdata {
+		return 0, ErrUserdataForbidden
+	}
+	cursor, err := store.UserdataPushCursor(ctx, remote.NodeID)
+	if err != nil {
 		return 0, err
 	}
 	cli := peer.NewPinnedHTTPClient(localID, remote.CertSHA256, 15*time.Second)
-	raw, _ := json.Marshal(map[string]any{"ops": ops})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+remote.Address+"/peer/v1/userdata/push", bytes.NewReader(raw))
-	if err != nil {
-		return 0, err
+	totalApplied := 0
+	for {
+		ops, err := store.UserdataOpsSince(ctx, cursor, 500)
+		if err != nil {
+			return totalApplied, err
+		}
+		if len(ops) == 0 {
+			break
+		}
+		raw, _ := json.Marshal(map[string]any{"ops": ops})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+remote.Address+"/peer/v1/userdata/push", bytes.NewReader(raw))
+		if err != nil {
+			return totalApplied, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := cli.Do(req)
+		if err != nil {
+			return totalApplied, err
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			resp.Body.Close()
+			return totalApplied, ErrUserdataForbidden
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return totalApplied, fmt.Errorf("backup: userdata push status %d", resp.StatusCode)
+		}
+		var out struct {
+			Applied int `json:"applied"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		totalApplied += out.Applied
+		lastSeq := ops[len(ops)-1].Seq
+		if err := store.SetUserdataPushCursor(ctx, remote.NodeID, lastSeq); err != nil {
+			return totalApplied, err
+		}
+		cursor = lastSeq
+		if len(ops) < 500 {
+			break
+		}
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := cli.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("backup: userdata push status %d", resp.StatusCode)
-	}
-	var out struct {
-		Applied int `json:"applied"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	return out.Applied, nil
+	return totalApplied, nil
 }
 
-// RunRule executes one selective backup rule over mTLS 1.3 with resumable
-// staging and mandatory SHA-256 verification before recording each backup copy.
+// RunRule executes one selective backup rule over mTLS 1.3 across all five
+// modes (index_only, metadata_only, favorites, full, rule) with rule filtering,
+// quota enforcement, bandwidth rate limiting, resumable staging, deduplication,
+// and mandatory SHA-256 verification before recording each backup copy.
 func RunRule(ctx context.Context, store *storage.Store, localID peer.Identity, rule storage.BackupRule, resolveFileFn func(context.Context, identity.FileID) (string, string, error)) (int, error) {
-	if rule.Mode == storage.BackupIndexOnly || rule.Mode == storage.BackupMetadataOnly {
-		return 0, nil
-	}
 	targetPeer, err := store.GetPairedPeer(ctx, rule.TargetNodeID)
 	if err != nil {
 		return 0, err
@@ -385,158 +852,647 @@ func RunRule(ctx context.Context, store *storage.Store, localID peer.Identity, r
 		return 0, errors.New("backup: source library not found")
 	}
 
-	cli := peer.NewPinnedHTTPClient(localID, targetPeer.CertSHA256, 30*time.Second)
-	backedUp := 0
-	var usedBytes int64 = rule.VerifiedBytes
+	cli := peer.NewPinnedHTTPClient(localID, targetPeer.CertSHA256, 60*time.Second)
 
+	switch rule.Mode {
+	case storage.BackupIndexOnly:
+		entries, _, err := store.ActiveCatalogSnapshot(ctx, store.LocalNode(), []identity.LibraryID{rule.LibraryID})
+		if err != nil {
+			return 0, err
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"targetLibraryId": rule.TargetLibraryID,
+			"entries":         entries,
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+targetPeer.Address+"/peer/v1/backup/index", bytes.NewReader(payload))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := cli.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusForbidden {
+			return 0, ErrBackupForbidden
+		}
+		if resp.StatusCode != http.StatusOK {
+			return 0, fmt.Errorf("backup: index backup HTTP %d", resp.StatusCode)
+		}
+		_ = store.TouchBackupRuleRun(ctx, rule.RuleID)
+		return len(entries), nil
+
+	case storage.BackupMetadataOnly:
+		bundlePath, bundleHash, bundleSize, cleanup, err := buildMetadataBundle(ctx, store, rule.IncludeUserdata)
+		if err != nil {
+			return 0, err
+		}
+		defer cleanup()
+		tid := deterministicTransferID(string(rule.LibraryID), bundleHash)
+		if err := uploadStagedFile(ctx, cli, targetPeer.Address, rule.TargetLibraryID, tid, bundlePath, bundleSize, rule.RateLimitBps); err != nil {
+			return 0, err
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"sourceLibraryId": rule.LibraryID,
+			"targetLibraryId": rule.TargetLibraryID,
+			"expectedSize":    bundleSize,
+			"expectedHash":    bundleHash,
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+targetPeer.Address+"/peer/v1/backup/metadata/"+tid, bytes.NewReader(payload))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := cli.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusForbidden {
+			return 0, ErrBackupForbidden
+		}
+		if resp.StatusCode != http.StatusOK {
+			return 0, fmt.Errorf("backup: metadata commit HTTP %d", resp.StatusCode)
+		}
+		_ = store.TouchBackupRuleRun(ctx, rule.RuleID)
+		return 1, nil
+
+	case storage.BackupRuleBased:
+		if strings.TrimSpace(rule.FilterStudio) == "" &&
+			strings.TrimSpace(rule.FilterTag) == "" &&
+			strings.TrimSpace(rule.FilterCategory) == "" &&
+			strings.TrimSpace(rule.FilterEdition) == "" {
+			return 0, errors.New("backup: rule mode requires at least one filter (studio, tag, category, or edition)")
+		}
+	}
+
+	// Recompute live verified bytes from backup_copies for accurate quota enforcement.
+	existingCopies, _ := store.ListVerifiedBackupCopies(ctx, rule.RuleID)
+	var usedBytes int64
+	copyByID := make(map[string]storage.BackupCopy, len(existingCopies))
+	for _, c := range existingCopies {
+		usedBytes += c.SizeBytes
+		copyByID[c.CopyID] = c
+	}
+
+	backedUp := 0
 	for _, root := range lib.Roots {
 		files, _ := store.ListLibraryRootFiles(ctx, lib.LibraryID, root)
 		for _, mf := range files {
-			if !mf.Available || mf.OriginFileID != "" {
-				// Skip unavailable files and already-received backup copies (loop prevention).
+			if err := ctx.Err(); err != nil {
+				return backedUp, err
+			}
+			// Skip unavailable files, backup copies, and offline cache copies (loop prevention).
+			if !mf.Available || mf.OriginFileID != "" || mf.FileRole == identity.FileRoleBackupCopy || mf.FileRole == identity.FileRoleOfflineCache {
 				continue
 			}
-			if rule.Mode == storage.BackupFavorites {
-				fav, _ := store.GetFavorite(ctx, mf.MediaID)
-				if !fav.Favored {
-					continue
-				}
-			}
-			if rule.QuotaBytes > 0 && usedBytes+mf.SizeBytes > rule.QuotaBytes {
-				break
+			matched, edLabel, cutKind, err := fileMatchesRule(ctx, store, rule, mf)
+			if err != nil || !matched {
+				continue
 			}
 			absPath, _, err := resolveFileFn(ctx, mf.FileID)
 			if err != nil {
 				continue
 			}
-			hash := mf.ContentHash
-			if hash == "" {
-				hash, err = probe.HashFile(ctx, absPath)
-				if err != nil {
-					continue
-				}
-			}
 			st, err := os.Stat(absPath)
 			if err != nil {
 				continue
 			}
-			wk, _ := store.GetWork(ctx, mf.MediaID)
-			edLabel := "Original"
-			cutKind := identity.CutStandard
-			if eds, _ := store.ListEditions(ctx, mf.MediaID); len(eds) > 0 {
-				for _, ed := range eds {
-					if ed.EditionID == mf.EditionID {
-						edLabel = ed.Label
-						cutKind = ed.CutKind
-						break
-					}
-				}
+			hash, err := probe.HashFile(ctx, absPath)
+			if err != nil {
+				continue
 			}
 
-			transferID := string(mf.FileID) // deterministic per FileID so interrupted transfers resume!
-			remoteFileID, err := uploadAndCommit(ctx, cli, targetPeer.Address, transferID, absPath, commitRequest{
-				MediaID:      mf.MediaID,
-				EditionID:    mf.EditionID,
-				OriginFileID: mf.FileID,
-				Namespace:    wk.Namespace,
-				Code:         wk.Code,
-				Title:        wk.Title,
-				EditionLabel: edLabel,
-				CutKind:      cutKind,
-				DurationMs:   mf.DurationMs,
-				VideoCodec:   mf.VideoCodec,
-				AudioCodec:   mf.AudioCodec,
-				Container:    mf.Container,
-				Width:        mf.Width,
-				Height:       mf.Height,
-				FileName:     filepath.Base(mf.RelPath),
-				ExpectedSize: st.Size(),
-				ExpectedHash: hash,
+			copyID := string(mf.FileID) + ":" + string(rule.TargetNodeID)
+			prevCopy, hasPrev := copyByID[copyID]
+			if !hasPrev {
+				if dbCopy, ok, _ := store.GetBackupCopy(ctx, copyID); ok && dbCopy.Verified {
+					prevCopy = dbCopy
+					hasPrev = true
+				}
+			}
+			if hasPrev && strings.EqualFold(prevCopy.ContentHash, hash) && prevCopy.SizeBytes == st.Size() {
+				// Incremental skip: exact hash is already verified on target.
+				continue
+			}
+			deltaBytes := st.Size()
+			if hasPrev {
+				deltaBytes -= prevCopy.SizeBytes
+				if deltaBytes < 0 {
+					deltaBytes = 0
+				}
+			}
+			if rule.QuotaBytes > 0 && usedBytes+deltaBytes > rule.QuotaBytes {
+				break
+			}
+
+			wk, _ := store.GetWork(ctx, mf.MediaID)
+			transferID := deterministicTransferID(string(mf.FileID), hash)
+			remoteFileID, targetLibID, err := uploadAndCommit(ctx, cli, targetPeer.Address, rule.TargetLibraryID, transferID, absPath, rule.RateLimitBps, commitRequest{
+				TargetLibraryID: rule.TargetLibraryID,
+				MediaID:         mf.MediaID,
+				EditionID:       mf.EditionID,
+				OriginFileID:    mf.FileID,
+				Namespace:       wk.Namespace,
+				Code:            wk.Code,
+				Title:           wk.Title,
+				EditionLabel:    edLabel,
+				CutKind:         cutKind,
+				DurationMs:      mf.DurationMs,
+				VideoCodec:      mf.VideoCodec,
+				AudioCodec:      mf.AudioCodec,
+				Container:       mf.Container,
+				Width:           mf.Width,
+				Height:          mf.Height,
+				FileName:        filepath.Base(mf.RelPath),
+				ExpectedSize:    st.Size(),
+				ExpectedHash:    hash,
 			})
 			if err != nil {
 				return backedUp, err
 			}
 			if err := store.RecordBackupCopy(ctx, storage.BackupCopy{
-				CopyID:       string(mf.FileID) + ":" + string(rule.TargetNodeID),
-				RuleID:       rule.RuleID,
-				MediaID:      mf.MediaID,
-				EditionID:    mf.EditionID,
-				SrcFileID:    mf.FileID,
-				TargetNodeID: rule.TargetNodeID,
-				RemoteFileID: remoteFileID,
-				SizeBytes:    st.Size(),
-				ContentHash:  hash,
-				Verified:     true,
+				CopyID:          copyID,
+				RuleID:          rule.RuleID,
+				MediaID:         mf.MediaID,
+				EditionID:       mf.EditionID,
+				SrcFileID:       mf.FileID,
+				TargetNodeID:    rule.TargetNodeID,
+				TargetLibraryID: targetLibID,
+				RemoteFileID:    remoteFileID,
+				SizeBytes:       st.Size(),
+				ContentHash:     hash,
+				Verified:        true,
 			}); err != nil {
 				return backedUp, err
 			}
-			usedBytes += st.Size()
+			usedBytes += deltaBytes
 			backedUp++
 		}
 	}
+	_ = store.TouchBackupRuleRun(ctx, rule.RuleID)
 	return backedUp, nil
 }
 
-func uploadAndCommit(ctx context.Context, cli *http.Client, addr, transferID, absPath string, commit commitRequest) (identity.FileID, error) {
+func deterministicTransferID(id, contentHash string) string {
+	sum := sha256.Sum256([]byte(id + ":" + strings.ToLower(contentHash)))
+	return hex.EncodeToString(sum[:16])
+}
+
+func splitFilterTokens(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if t := strings.TrimSpace(part); t != "" {
+			out = append(out, strings.ToLower(t))
+		}
+	}
+	return out
+}
+
+func fileMatchesRule(ctx context.Context, store *storage.Store, rule storage.BackupRule, mf identity.MediaFile) (bool, string, string, error) {
+	edLabel := "Original"
+	cutKind := identity.CutStandard
+	if eds, _ := store.ListEditions(ctx, mf.MediaID); len(eds) > 0 {
+		for _, ed := range eds {
+			if ed.EditionID == mf.EditionID {
+				edLabel = ed.Label
+				cutKind = ed.CutKind
+				break
+			}
+		}
+	}
+	if rule.Mode == storage.BackupFavorites {
+		fav, _ := store.GetFavorite(ctx, mf.MediaID)
+		if !fav.Favored {
+			return false, edLabel, cutKind, nil
+		}
+	}
+	if edTokens := splitFilterTokens(rule.FilterEdition); len(edTokens) > 0 {
+		ok := false
+		for _, tok := range edTokens {
+			if strings.EqualFold(edLabel, tok) || strings.EqualFold(cutKind, tok) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false, edLabel, cutKind, nil
+		}
+	}
+	if rule.Mode != storage.BackupRuleBased {
+		return true, edLabel, cutKind, nil
+	}
+	rel, err := store.GetWorkRelations(ctx, mf.MediaID)
+	if err != nil {
+		return false, edLabel, cutKind, err
+	}
+	if studioTokens := splitFilterTokens(rule.FilterStudio); len(studioTokens) > 0 {
+		ok := false
+		for _, tok := range studioTokens {
+			if strings.EqualFold(strings.TrimSpace(rel.StudioName), tok) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false, edLabel, cutKind, nil
+		}
+	}
+	if tagTokens := splitFilterTokens(rule.FilterTag); len(tagTokens) > 0 {
+		ok := false
+		for _, tok := range tagTokens {
+			for _, t := range rel.Tags {
+				if strings.EqualFold(strings.TrimSpace(t.Name), tok) {
+					ok = true
+					break
+				}
+			}
+			if ok {
+				break
+			}
+		}
+		if !ok {
+			return false, edLabel, cutKind, nil
+		}
+	}
+	if catTokens := splitFilterTokens(rule.FilterCategory); len(catTokens) > 0 {
+		lists, _ := store.GetWorkCustomListNames(ctx, mf.MediaID)
+		ok := false
+		for _, tok := range catTokens {
+			for _, ln := range lists {
+				if strings.EqualFold(strings.TrimSpace(ln), tok) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				for _, t := range rel.Tags {
+					if strings.EqualFold(strings.TrimSpace(t.Name), tok) {
+						ok = true
+						break
+					}
+				}
+			}
+			if ok {
+				break
+			}
+		}
+		if !ok {
+			return false, edLabel, cutKind, nil
+		}
+	}
+	return true, edLabel, cutKind, nil
+}
+
+type rateLimitedReader struct {
+	ctx       context.Context
+	r         io.Reader
+	bps       int64
+	startedAt time.Time
+	sent      int64
+}
+
+func (rl *rateLimitedReader) Read(p []byte) (int, error) {
+	if rl.bps <= 0 {
+		return rl.r.Read(p)
+	}
+	if rl.startedAt.IsZero() {
+		rl.startedAt = time.Now()
+	}
+	maxChunk := int(rl.bps / 10)
+	if maxChunk < 1024 {
+		maxChunk = 1024
+	}
+	if len(p) > maxChunk {
+		p = p[:maxChunk]
+	}
+	n, err := rl.r.Read(p)
+	if n > 0 {
+		rl.sent += int64(n)
+		wantElapsed := time.Duration(float64(rl.sent) / float64(rl.bps) * float64(time.Second))
+		if sleep := wantElapsed - time.Since(rl.startedAt); sleep > 0 {
+			timer := time.NewTimer(sleep)
+			select {
+			case <-rl.ctx.Done():
+				timer.Stop()
+				return n, rl.ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	return n, err
+}
+
+func uploadStagedFile(ctx context.Context, cli *http.Client, addr string, targetLibID identity.LibraryID, transferID, absPath string, expectedSize, rateLimitBps int64) error {
 	base := "https://" + addr
+	q := ""
+	if targetLibID != "" {
+		q = "?targetLibraryId=" + string(targetLibID)
+	}
 	// 1. HEAD to check existing resumable offset.
-	hReq, _ := http.NewRequestWithContext(ctx, http.MethodHead, base+"/peer/v1/backup/upload/"+transferID, nil)
+	hReq, _ := http.NewRequestWithContext(ctx, http.MethodHead, base+"/peer/v1/backup/upload/"+transferID+q, nil)
 	hResp, err := cli.Do(hReq)
 	if err != nil {
-		return "", err
+		return err
 	}
 	hResp.Body.Close()
 	if hResp.StatusCode == http.StatusForbidden {
-		return "", errors.New("backup: target denied backup permission (403)")
+		return ErrBackupForbidden
+	}
+	if hResp.StatusCode != http.StatusOK {
+		return fmt.Errorf("backup: upload HEAD HTTP %d", hResp.StatusCode)
 	}
 	offset, _ := strconv.ParseInt(hResp.Header.Get("X-Momo-Offset"), 10, 64)
+	if offset > expectedSize {
+		offset = 0
+	}
 
 	// 2. PUT remaining bytes from offset.
-	if offset < commit.ExpectedSize {
+	if offset < expectedSize || expectedSize == 0 {
 		f, err := os.Open(absPath)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if offset > 0 {
-			_, _ = f.Seek(offset, io.SeekStart)
+			if _, err := f.Seek(offset, io.SeekStart); err != nil {
+				_ = f.Close()
+				return err
+			}
 		}
-		pReq, _ := http.NewRequestWithContext(ctx, http.MethodPut, base+"/peer/v1/backup/upload/"+transferID, f)
+		var body io.Reader = f
+		if rateLimitBps > 0 {
+			body = &rateLimitedReader{ctx: ctx, r: f, bps: rateLimitBps}
+		}
+		pReq, _ := http.NewRequestWithContext(ctx, http.MethodPut, base+"/peer/v1/backup/upload/"+transferID+q, body)
 		pReq.Header.Set("X-Momo-Offset", strconv.FormatInt(offset, 10))
 		pResp, err := cli.Do(pReq)
 		_ = f.Close()
 		if err != nil {
-			return "", err
+			return err
 		}
 		pResp.Body.Close()
+		if pResp.StatusCode == http.StatusForbidden {
+			return ErrBackupForbidden
+		}
 		if pResp.StatusCode != http.StatusOK {
-			return "", fmt.Errorf("backup: upload HTTP %d", pResp.StatusCode)
+			return fmt.Errorf("backup: upload HTTP %d", pResp.StatusCode)
 		}
 	}
+	return nil
+}
 
-	// 3. POST commit -> target verifies SHA-256 and atomically commits.
+func uploadAndCommit(ctx context.Context, cli *http.Client, addr string, targetLibID identity.LibraryID, transferID, absPath string, rateLimitBps int64, commit commitRequest) (identity.FileID, identity.LibraryID, error) {
+	if err := uploadStagedFile(ctx, cli, addr, targetLibID, transferID, absPath, commit.ExpectedSize, rateLimitBps); err != nil {
+		return "", "", err
+	}
 	payload, _ := json.Marshal(commit)
-	cReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/peer/v1/backup/commit/"+transferID, bytes.NewReader(payload))
+	cReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr+"/peer/v1/backup/commit/"+transferID, bytes.NewReader(payload))
 	cReq.Header.Set("Content-Type", "application/json")
 	cResp, err := cli.Do(cReq)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer cResp.Body.Close()
+	if cResp.StatusCode == http.StatusForbidden {
+		return "", "", ErrBackupForbidden
+	}
 	if cResp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("backup: commit verification failed (HTTP %d)", cResp.StatusCode)
+		return "", "", fmt.Errorf("backup: commit verification failed (HTTP %d)", cResp.StatusCode)
 	}
 	var out struct {
-		RemoteFileID identity.FileID `json:"remoteFileId"`
+		RemoteFileID    identity.FileID    `json:"remoteFileId"`
+		TargetLibraryID identity.LibraryID `json:"targetLibraryId"`
 	}
 	if err := json.NewDecoder(cResp.Body).Decode(&out); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return out.RemoteFileID, nil
+	return out.RemoteFileID, out.TargetLibraryID, nil
+}
+
+func buildMetadataBundle(ctx context.Context, store *storage.Store, includeUserdata bool) (string, string, int64, func(), error) {
+	tmpDir, err := os.MkdirTemp("", "momo-meta-backup-*")
+	if err != nil {
+		return "", "", 0, func() {}, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmpDir) }
+	snapDir := filepath.Join(tmpDir, "snap")
+	if err := store.SnapshotAll(ctx, snapDir); err != nil {
+		cleanup()
+		return "", "", 0, func() {}, err
+	}
+	bundlePath := filepath.Join(tmpDir, "metadata-backup.tar.gz")
+	out, err := os.OpenFile(bundlePath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		cleanup()
+		return "", "", 0, func() {}, err
+	}
+	gw := gzip.NewWriter(out)
+	tw := tar.NewWriter(gw)
+	dbFiles := []string{"catalog.db", "media.db"}
+	if includeUserdata {
+		dbFiles = append(dbFiles, "userdata.db")
+	}
+	addFile := func(src, tarName string) error {
+		st, err := os.Stat(src)
+		if err != nil || st.IsDir() {
+			return err
+		}
+		hdr, err := tar.FileInfoHeader(st, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = tarName
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		f, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = io.Copy(tw, f)
+		return err
+	}
+	for _, name := range dbFiles {
+		if err := addFile(filepath.Join(snapDir, name), "db/"+name); err != nil {
+			_ = tw.Close()
+			_ = gw.Close()
+			_ = out.Close()
+			cleanup()
+			return "", "", 0, func() {}, err
+		}
+	}
+	if entries, err := os.ReadDir(store.AssetsDir()); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || strings.HasPrefix(e.Name(), "peer-") {
+				continue
+			}
+			_ = addFile(filepath.Join(store.AssetsDir(), e.Name()), "assets/"+e.Name())
+		}
+	}
+	if err := errors.Join(tw.Close(), gw.Close(), out.Sync(), out.Close()); err != nil {
+		cleanup()
+		return "", "", 0, func() {}, err
+	}
+	st, err := os.Stat(bundlePath)
+	if err != nil {
+		cleanup()
+		return "", "", 0, func() {}, err
+	}
+	h, err := probe.HashFile(ctx, bundlePath)
+	if err != nil {
+		cleanup()
+		return "", "", 0, func() {}, err
+	}
+	return bundlePath, h, st.Size(), cleanup, nil
+}
+
+func verifyMetadataBundleArchive(ctx context.Context, bundlePath string) error {
+	f, err := os.Open(bundlePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gr, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gr.Close()
+	tr := tar.NewReader(gr)
+	tmpDir, err := os.MkdirTemp("", "momo-meta-verify-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+	hasMedia, hasCatalog := false, false
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		clean := filepath.ToSlash(filepath.Clean(hdr.Name))
+		if strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || clean == ".." {
+			return errors.New("archive entry path traversal")
+		}
+		if clean == "db/media.db" || clean == "db/catalog.db" || clean == "db/userdata.db" {
+			dst := filepath.Join(tmpDir, filepath.Base(clean))
+			out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, io.LimitReader(tr, 512<<20)); err != nil {
+				_ = out.Close()
+				return err
+			}
+			_ = out.Close()
+			db, err := sql.Open("sqlite", dst)
+			if err != nil {
+				return err
+			}
+			var res string
+			err = db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&res)
+			_ = db.Close()
+			if err != nil || res != "ok" {
+				return fmt.Errorf("%s failed integrity_check: %v (%s)", clean, err, res)
+			}
+			if clean == "db/media.db" {
+				hasMedia = true
+			}
+			if clean == "db/catalog.db" {
+				hasCatalog = true
+			}
+		}
+	}
+	if !hasMedia || !hasCatalog {
+		return errors.New("bundle missing required catalog.db or media.db")
+	}
+	return nil
+}
+
+// RestoreBackupCopy downloads a verified backup copy from its target peer over
+// pinned mTLS 1.3, validates its size and SHA-256 digest against the stored
+// BackupCopy record, and commits it to destPath without overwriting any
+// existing file.
+func RestoreBackupCopy(ctx context.Context, store *storage.Store, localID peer.Identity, copyID, destPath string) error {
+	c, ok, err := store.GetBackupCopy(ctx, copyID)
+	if err != nil {
+		return err
+	}
+	if !ok || !c.Verified {
+		return fmt.Errorf("backup: verified copy %q not found", copyID)
+	}
+	if _, err := os.Lstat(destPath); err == nil {
+		return fmt.Errorf("backup: refusing to overwrite existing destination %s: %w", filepath.Base(destPath), os.ErrExist)
+	}
+	p, err := store.GetPairedPeer(ctx, c.TargetNodeID)
+	if err != nil {
+		return err
+	}
+	if p.Address == "" {
+		return errors.New("backup: target peer has no address")
+	}
+	cli := peer.NewPinnedHTTPClient(localID, p.CertSHA256, 5*time.Minute)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+p.Address+"/peer/v1/backup/download/"+string(c.RemoteFileID), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return ErrBackupForbidden
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return fmt.Errorf("backup: restore download HTTP %d", resp.StatusCode)
+	}
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	tmpFile, tmpPath, err := safefs.CreateTempExclusive(filepath.Dir(destPath), filepath.Base(destPath)+".restore-")
+	if err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	h := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(tmpFile, h), resp.Body)
+	syncErr := tmpFile.Sync()
+	closeErr := tmpFile.Close()
+	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
+		return err
+	}
+	gotHash := hex.EncodeToString(h.Sum(nil))
+	if c.SizeBytes > 0 && written != c.SizeBytes {
+		return fmt.Errorf("backup: restored size mismatch (got %d, want %d)", written, c.SizeBytes)
+	}
+	if c.ContentHash != "" && !strings.EqualFold(gotHash, c.ContentHash) {
+		return fmt.Errorf("backup: restored SHA-256 mismatch (got %s, want %s)", gotHash, c.ContentHash)
+	}
+	if _, _, err := safefs.MoveNoOverwrite(ctx, tmpPath, destPath, gotHash, false); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // RunRestoreDrill verifies a consistent VACUUM INTO snapshot of all three local
-// SQLite databases (PRAGMA integrity_check) plus live remote SHA-256 checks of
-// verified backup copies without touching active databases.
+// SQLite databases (PRAGMA integrity_check), runs live remote SHA-256 checks of
+// sampled verified backup copies (counting offline/unreachable peers as failed,
+// never skipped), and performs a real end-to-end temporary download restore of
+// the first eligible sample (<= 64 MiB).
+// Notes: reports "incomplete" when zero verified backup copies exist, "failed"
+// if the snapshot or any sampled remote copy/restore fails, and "passed" only
+// when both snapshot and all sampled remote copies succeed.
 func RunRestoreDrill(ctx context.Context, store *storage.Store, localID peer.Identity) (storage.RestoreDrillRecord, error) {
 	snapDir, err := os.MkdirTemp("", "momo-restore-drill-")
 	if err != nil {
@@ -544,39 +1500,26 @@ func RunRestoreDrill(ctx context.Context, store *storage.Store, localID peer.Ide
 	}
 	defer os.RemoveAll(snapDir)
 
-	snapOK := true
-	if err := store.SnapshotAll(ctx, snapDir); err != nil {
-		snapOK = false
-	} else {
-		for _, dbName := range []string{"catalog.db", "media.db", "userdata.db"} {
-			db, err := sql.Open("sqlite", filepath.Join(snapDir, dbName))
-			if err != nil {
-				snapOK = false
-				continue
-			}
-			var res string
-			if err := db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&res); err != nil || res != "ok" {
-				snapOK = false
-			}
-			_ = db.Close()
-		}
-	}
+	snapOK := store.SnapshotAll(ctx, snapDir) == nil
 
 	copies, _ := store.ListVerifiedBackupCopies(ctx, "")
-	checked, passed := 0, 0
+	checked, passed, unreachable := 0, 0, 0
+	downloadedSample := false
 	for _, c := range copies {
 		if checked >= 10 {
 			break
 		}
+		checked++
 		p, err := store.GetPairedPeer(ctx, c.TargetNodeID)
 		if err != nil || !p.Online || p.Address == "" {
+			unreachable++
 			continue
 		}
-		checked++
 		cli := peer.NewPinnedHTTPClient(localID, p.CertSHA256, 8*time.Second)
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+p.Address+"/peer/v1/backup/verify/"+string(c.RemoteFileID), nil)
 		resp, err := cli.Do(req)
 		if err != nil {
+			unreachable++
 			continue
 		}
 		var ver struct {
@@ -584,50 +1527,103 @@ func RunRestoreDrill(ctx context.Context, store *storage.Store, localID peer.Ide
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&ver)
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusOK && strings.EqualFold(ver.SHA256, c.ContentHash) {
-			passed++
+		if resp.StatusCode != http.StatusOK || !strings.EqualFold(ver.SHA256, c.ContentHash) {
+			continue
 		}
+		if !downloadedSample && c.SizeBytes <= maxDrillDownloadBytes {
+			sampleDst := filepath.Join(snapDir, "restored-"+c.ContentHash[:12])
+			if rerr := RestoreBackupCopy(ctx, store, localID, c.CopyID, sampleDst); rerr != nil {
+				continue
+			}
+			_ = os.Remove(sampleDst)
+			downloadedSample = true
+		}
+		passed++
 	}
 
 	status := "passed"
-	if !snapOK || passed < checked {
+	summary := fmt.Sprintf("Snapshot ok=%v · Verified %d/%d remote backup copies", snapOK, passed, checked)
+	if !snapOK {
 		status = "failed"
+	} else if len(copies) == 0 {
+		status = "incomplete"
+		summary = "Snapshot ok=true · No verified backup copies available to test"
+	} else if passed < checked {
+		status = "failed"
+		if unreachable > 0 {
+			summary = fmt.Sprintf("Snapshot ok=true · Verified %d/%d remote copies (%d peer offline/unreachable)", passed, checked, unreachable)
+		}
+	} else if downloadedSample {
+		summary += " (full remote restore verified)"
 	}
 	return store.RecordRestoreDrill(ctx, storage.RestoreDrillRecord{
 		CheckedFiles: checked,
 		PassedFiles:  passed,
 		SnapshotOK:   snapOK,
 		Status:       status,
-		Summary:      fmt.Sprintf("Snapshot ok=%v · Verified %d/%d remote backup copies", snapOK, passed, checked),
+		Summary:      summary,
 	})
 }
 
-// SyncUserdataFromPeer pulls incremental userdata_oplog entries from peerRec
-// over mTLS 1.3 and applies them deterministically.
+// SyncUserdataFromPeer pulls all incremental authorized userdata_oplog entries
+// from peerRec in paginated batches over mTLS 1.3 and applies them
+// deterministically, advancing the peer cursor across filtered-out pages.
 func SyncUserdataFromPeer(ctx context.Context, store *storage.Store, localID peer.Identity, peerRec storage.PairedPeer) (int, error) {
+	if !peerRec.CanSyncUserdata {
+		return 0, ErrUserdataForbidden
+	}
 	afterSeq, err := store.UserdataPeerCursor(ctx, peerRec.NodeID)
 	if err != nil {
 		return 0, err
 	}
-	cli := peer.NewPinnedHTTPClient(localID, peerRec.CertSHA256, 8*time.Second)
-	u := fmt.Sprintf("https://%s/peer/v1/userdata/ops?afterSeq=%d", peerRec.Address, afterSeq)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return 0, err
+	cli := peer.NewPinnedHTTPClient(localID, peerRec.CertSHA256, 15*time.Second)
+	totalApplied := 0
+	for {
+		u := fmt.Sprintf("https://%s/peer/v1/userdata/ops?afterSeq=%d&limit=500", peerRec.Address, afterSeq)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return totalApplied, err
+		}
+		resp, err := cli.Do(req)
+		if err != nil {
+			return totalApplied, err
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			resp.Body.Close()
+			return totalApplied, ErrUserdataForbidden
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return totalApplied, fmt.Errorf("backup: userdata sync HTTP %d", resp.StatusCode)
+		}
+		var wire struct {
+			Ops     []storage.UserdataOp `json:"ops"`
+			MaxSeq  int64                `json:"maxSeq"`
+			HasMore bool                 `json:"hasMore"`
+		}
+		decErr := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&wire)
+		resp.Body.Close()
+		if decErr != nil {
+			return totalApplied, decErr
+		}
+		if len(wire.Ops) > 0 {
+			applied, err := store.ApplyPeerUserdataOps(ctx, peerRec.NodeID, wire.Ops)
+			if err != nil {
+				return totalApplied, err
+			}
+			totalApplied += applied
+		}
+		nextSeq := wire.MaxSeq
+		if len(wire.Ops) > 0 && wire.Ops[len(wire.Ops)-1].Seq > nextSeq {
+			nextSeq = wire.Ops[len(wire.Ops)-1].Seq
+		}
+		if nextSeq > afterSeq {
+			_ = store.SetUserdataPeerCursor(ctx, peerRec.NodeID, nextSeq)
+		}
+		if !wire.HasMore || nextSeq <= afterSeq {
+			break
+		}
+		afterSeq = nextSeq
 	}
-	resp, err := cli.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("backup: userdata sync HTTP %d", resp.StatusCode)
-	}
-	var wire struct {
-		Ops []storage.UserdataOp `json:"ops"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&wire); err != nil {
-		return 0, err
-	}
-	return store.ApplyPeerUserdataOps(ctx, peerRec.NodeID, wire.Ops)
+	return totalApplied, nil
 }

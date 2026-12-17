@@ -2,8 +2,13 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -47,10 +52,11 @@ type GlobalCatalogItem struct {
 
 // CatalogQuery configures a paginated global catalog lookup.
 type CatalogQuery struct {
-	Scope    string // "", "all", "local", "remote"
-	Query    string // normalized code or prefix filter
-	Page     int    // 1-based
-	PageSize int    // capped at 100
+	Scope    string          // "", "all", "local", "remote"
+	NodeID   identity.NodeID // optional filter for a specific node
+	Query    string          // normalized code or prefix filter
+	Page     int             // 1-based
+	PageSize int             // capped at 100
 }
 
 // CatalogPage holds one page of deduplicated works and the total matching count.
@@ -106,6 +112,14 @@ CREATE VIRTUAL TABLE catalog_fts USING fts5(
 	code,
 	tokenize = 'unicode61 remove_diacritics 0'
 );
+`,
+	},
+	{
+		version: 2,
+		sql: `
+ALTER TABLE peer_cursors ADD COLUMN perm_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE peer_cursors ADD COLUMN last_snapshot_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE peer_cursors ADD COLUMN allowed_libs_json TEXT NOT NULL DEFAULT '[]';
 `,
 	},
 }
@@ -186,11 +200,61 @@ func (s *Store) MarkLocalCatalogDeleted(ctx context.Context, mediaID identity.Me
 
 // ApplyPeerCatalogBatch applies a batch of incremental catalog entries from a
 // remote peer idempotently and replay-safely.
-// Inputs: ctx, remote peerNode ID, slice of entries, and peer online flag.
-// Returns: the updated cursor sequence for peerNode or an error.
-// Notes: older sequences for the same (media_id, node_id, library_id) are
-// ignored so out-of-order or replayed batches never regress state.
 func (s *Store) ApplyPeerCatalogBatch(ctx context.Context, peerNode identity.NodeID, entries []CatalogEntry, online bool) (int64, error) {
+	return s.ApplyPeerCatalogBatchWithCursor(ctx, peerNode, entries, 0, -1, nil, "", online)
+}
+
+// PeerSyncCursor captures the saved incremental sync state for a peer node.
+type PeerSyncCursor struct {
+	LastSeq          int64
+	PermVersion      int64
+	LastSnapshotHash string
+	AllowedLibraries []identity.LibraryID
+	Online           bool
+}
+
+// GetPeerSyncCursor returns the full sync cursor state for peerNode.
+func (s *Store) GetPeerSyncCursor(ctx context.Context, peerNode identity.NodeID) (PeerSyncCursor, error) {
+	var c PeerSyncCursor
+	var online int
+	var libsJSON string
+	err := s.catalogDB.QueryRowContext(ctx, `
+		SELECT last_seq, perm_version, last_snapshot_hash, allowed_libs_json, online
+		FROM peer_cursors WHERE node_id = ?`, string(peerNode),
+	).Scan(&c.LastSeq, &c.PermVersion, &c.LastSnapshotHash, &libsJSON, &online)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PeerSyncCursor{}, nil
+	}
+	if err != nil {
+		return PeerSyncCursor{}, err
+	}
+	c.Online = online != 0
+	var raw []string
+	if json.Unmarshal([]byte(libsJSON), &raw) == nil {
+		for _, id := range raw {
+			c.AllowedLibraries = append(c.AllowedLibraries, identity.LibraryID(id))
+		}
+	}
+	return c, nil
+}
+
+// ResetPeerCursor resets a peer's last_seq cursor to 0 for a full resync while
+// keeping its existing cached rows until replaced or pruned.
+func (s *Store) ResetPeerCursor(ctx context.Context, peerNode identity.NodeID) error {
+	_, err := s.catalogDB.ExecContext(ctx, `
+		INSERT INTO peer_cursors (node_id, last_seq, last_sync_at, online)
+		VALUES (?, 0, ?, 1)
+		ON CONFLICT (node_id) DO UPDATE SET last_seq = 0`,
+		string(peerNode), s.nowUnix())
+	return err
+}
+
+// ApplyPeerCatalogBatchWithCursor applies peer catalog entries idempotently and
+// replay-safely, advancing peer_cursors.last_seq to at least advanceSeq even
+// when all rows in a page were filtered out by library permissions.
+// Notes: catalog_fts is rebuilt strictly from the surviving winning row in
+// catalog_entries so replaying an older entry can never regress FTS search.
+func (s *Store) ApplyPeerCatalogBatchWithCursor(ctx context.Context, peerNode identity.NodeID, entries []CatalogEntry, advanceSeq int64, permVersion int64, allowedLibs []identity.LibraryID, snapshotHash string, online bool) (int64, error) {
 	if !identity.ValidID(string(peerNode)) || peerNode == s.localNode {
 		return 0, fmt.Errorf("storage: invalid remote peerNode %q", peerNode)
 	}
@@ -201,7 +265,12 @@ func (s *Store) ApplyPeerCatalogBatch(ctx context.Context, peerNode identity.Nod
 	defer tx.Rollback()
 
 	var maxSeq int64
-	_ = tx.QueryRowContext(ctx, `SELECT last_seq FROM peer_cursors WHERE node_id = ?`, string(peerNode)).Scan(&maxSeq)
+	var curPerm int64
+	var curHash, curLibsJSON string
+	_ = tx.QueryRowContext(ctx, `SELECT last_seq, perm_version, last_snapshot_hash, allowed_libs_json FROM peer_cursors WHERE node_id = ?`, string(peerNode)).Scan(&maxSeq, &curPerm, &curHash, &curLibsJSON)
+	if curLibsJSON == "" {
+		curLibsJSON = "[]"
+	}
 	now := s.nowUnix()
 
 	for _, e := range entries {
@@ -218,7 +287,7 @@ func (s *Store) ApplyPeerCatalogBatch(ctx context.Context, peerNode identity.Nod
 		if e.UpdatedAt.IsZero() {
 			upd = now
 		}
-		if _, err := tx.ExecContext(ctx, `
+		res, err := tx.ExecContext(ctx, `
 			INSERT INTO catalog_entries (media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (media_id, node_id, library_id) DO UPDATE SET
@@ -231,15 +300,12 @@ func (s *Store) ApplyPeerCatalogBatch(ctx context.Context, peerNode identity.Nod
 				updated_at        = excluded.updated_at
 			WHERE excluded.seq >= catalog_entries.seq`,
 			string(e.MediaID), string(peerNode), string(e.LibraryID), e.Namespace, e.Code, avail, e.MetadataRevision, e.Seq, delInt, upd,
-		); err != nil {
+		)
+		if err != nil {
 			return 0, err
 		}
-		if e.Deleted {
-			if err := pruneCatalogFTSTx(ctx, tx, string(e.MediaID)); err != nil {
-				return 0, err
-			}
-		} else {
-			if err := syncCatalogFTSTx(ctx, tx, string(e.MediaID), e.Namespace, e.Code); err != nil {
+		if affected, _ := res.RowsAffected(); affected > 0 {
+			if err := s.rebuildCatalogFTSTx(ctx, tx, string(e.MediaID)); err != nil {
 				return 0, err
 			}
 		}
@@ -247,19 +313,38 @@ func (s *Store) ApplyPeerCatalogBatch(ctx context.Context, peerNode identity.Nod
 			maxSeq = e.Seq
 		}
 	}
-
-	onlineInt := 0
-	if online {
-		onlineInt = 1
+	if advanceSeq > maxSeq {
+		maxSeq = advanceSeq
 	}
+	if permVersion >= 0 {
+		curPerm = permVersion
+	}
+	if snapshotHash != "" {
+		curHash = snapshotHash
+	}
+	if allowedLibs != nil {
+		raw := make([]string, len(allowedLibs))
+		for i, id := range allowedLibs {
+			raw[i] = string(id)
+		}
+		sort.Strings(raw)
+		if b, err := json.Marshal(raw); err == nil {
+			curLibsJSON = string(b)
+		}
+	}
+
+	onlineInt := boolInt(online)
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO peer_cursors (node_id, last_seq, last_sync_at, online)
-		VALUES (?, ?, ?, ?)
+		INSERT INTO peer_cursors (node_id, last_seq, last_sync_at, online, perm_version, last_snapshot_hash, allowed_libs_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (node_id) DO UPDATE SET
-			last_seq     = MAX(peer_cursors.last_seq, excluded.last_seq),
-			last_sync_at = excluded.last_sync_at,
-			online       = excluded.online`,
-		string(peerNode), maxSeq, now, onlineInt,
+			last_seq           = MAX(peer_cursors.last_seq, excluded.last_seq),
+			last_sync_at       = excluded.last_sync_at,
+			online             = excluded.online,
+			perm_version       = excluded.perm_version,
+			last_snapshot_hash = excluded.last_snapshot_hash,
+			allowed_libs_json  = excluded.allowed_libs_json`,
+		string(peerNode), maxSeq, now, onlineInt, curPerm, curHash, curLibsJSON,
 	); err != nil {
 		return 0, err
 	}
@@ -267,6 +352,157 @@ func (s *Store) ApplyPeerCatalogBatch(ctx context.Context, peerNode identity.Nod
 		return 0, err
 	}
 	return maxSeq, nil
+}
+
+// PrunePeerCatalogLibraries removes all cached catalog_entries belonging to
+// peerNode whose library_id is not in allowedLibs, rebuilds catalog_fts, and
+// purges peer_metadata_cache for works no longer present from peerNode.
+// Returns the list of MediaIDs completely removed for peerNode so callers can
+// also delete cached remote covers.
+func (s *Store) PrunePeerCatalogLibraries(ctx context.Context, peerNode identity.NodeID, allowedLibs map[identity.LibraryID]bool) ([]identity.MediaID, error) {
+	tx, err := s.catalogDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `SELECT media_id, library_id FROM catalog_entries WHERE node_id = ?`, string(peerNode))
+	if err != nil {
+		return nil, err
+	}
+	type pair struct {
+		mid string
+		lid string
+	}
+	var toDelete []pair
+	touched := map[string]bool{}
+	for rows.Next() {
+		var p pair
+		if err := rows.Scan(&p.mid, &p.lid); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if !allowedLibs[identity.LibraryID(p.lid)] {
+			toDelete = append(toDelete, p)
+			touched[p.mid] = true
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, p := range toDelete {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_entries WHERE node_id = ? AND media_id = ? AND library_id = ?`, string(peerNode), p.mid, p.lid); err != nil {
+			return nil, err
+		}
+	}
+	var removedForPeer []identity.MediaID
+	for mid := range touched {
+		if err := s.rebuildCatalogFTSTx(ctx, tx, mid); err != nil {
+			return nil, err
+		}
+		var remain int
+		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_entries WHERE node_id = ? AND media_id = ? AND deleted = 0`, string(peerNode), mid).Scan(&remain)
+		if remain == 0 {
+			removedForPeer = append(removedForPeer, identity.MediaID(mid))
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if len(removedForPeer) > 0 {
+		_ = s.PurgePeerMetadataCacheForMedia(ctx, peerNode, removedForPeer)
+	}
+	return removedForPeer, nil
+}
+
+// ReplacePeerCatalogFromSnapshot reconciles peerNode's cached catalog_entries
+// against a complete set of active entries (pruning any stale entries absent
+// from the snapshot) and updates its cursor atomically.
+func (s *Store) ReplacePeerCatalogFromSnapshot(ctx context.Context, peerNode identity.NodeID, entries []CatalogEntry, maxSeq, permVersion int64, allowedLibs []identity.LibraryID, snapshotHash string) ([]identity.MediaID, error) {
+	tx, err := s.catalogDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	prevMids := map[string]bool{}
+	if rows, err := tx.QueryContext(ctx, `SELECT DISTINCT media_id FROM catalog_entries WHERE node_id = ?`, string(peerNode)); err == nil {
+		for rows.Next() {
+			var mid string
+			if rows.Scan(&mid) == nil {
+				prevMids[mid] = true
+			}
+		}
+		_ = rows.Close()
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_entries WHERE node_id = ?`, string(peerNode)); err != nil {
+		return nil, err
+	}
+	now := s.nowUnix()
+	nextMids := map[string]bool{}
+	for _, e := range entries {
+		if e.Deleted || !identity.ValidID(string(e.MediaID)) {
+			continue
+		}
+		upd := e.UpdatedAt.UTC().Unix()
+		if e.UpdatedAt.IsZero() {
+			upd = now
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO catalog_entries (media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+			string(e.MediaID), string(peerNode), string(e.LibraryID), e.Namespace, e.Code, e.Availability, e.MetadataRevision, e.Seq, upd,
+		); err != nil {
+			return nil, err
+		}
+		nextMids[string(e.MediaID)] = true
+		if e.Seq > maxSeq {
+			maxSeq = e.Seq
+		}
+	}
+	allMids := map[string]bool{}
+	var removed []identity.MediaID
+	for m := range prevMids {
+		allMids[m] = true
+		if !nextMids[m] {
+			removed = append(removed, identity.MediaID(m))
+		}
+	}
+	for m := range nextMids {
+		allMids[m] = true
+	}
+	for m := range allMids {
+		if err := s.rebuildCatalogFTSTx(ctx, tx, m); err != nil {
+			return nil, err
+		}
+	}
+	rawLibs := make([]string, len(allowedLibs))
+	for i, id := range allowedLibs {
+		rawLibs[i] = string(id)
+	}
+	sort.Strings(rawLibs)
+	libsJSON, _ := json.Marshal(rawLibs)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO peer_cursors (node_id, last_seq, last_sync_at, online, perm_version, last_snapshot_hash, allowed_libs_json)
+		VALUES (?, ?, ?, 1, ?, ?, ?)
+		ON CONFLICT (node_id) DO UPDATE SET
+			last_seq           = excluded.last_seq,
+			last_sync_at       = excluded.last_sync_at,
+			online             = 1,
+			perm_version       = excluded.perm_version,
+			last_snapshot_hash = excluded.last_snapshot_hash,
+			allowed_libs_json  = excluded.allowed_libs_json`,
+		string(peerNode), maxSeq, now, permVersion, snapshotHash, string(libsJSON),
+	); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if len(removed) > 0 {
+		_ = s.PurgePeerMetadataCacheForMedia(ctx, peerNode, removed)
+	}
+	return removed, nil
 }
 
 // SetPeerOnline updates a peer node's live online flag without deleting its
@@ -319,7 +555,7 @@ func (s *Store) RevokePeer(ctx context.Context, peerNode identity.NodeID) error 
 		return err
 	}
 	for _, mid := range affected {
-		if err := pruneCatalogFTSTx(ctx, tx, mid); err != nil {
+		if err := s.rebuildCatalogFTSTx(ctx, tx, mid); err != nil {
 			return err
 		}
 	}
@@ -363,6 +599,132 @@ func (s *Store) ChangesSince(ctx context.Context, nodeID identity.NodeID, afterS
 	return out, rows.Err()
 }
 
+// ChangesSinceForLibraries filters nodeID's catalog_entries in SQL to
+// allowedLibs BEFORE applying LIMIT so unshared entries between shared works
+// can never starve or stall incremental sync pagination.
+// Returns matching entries, nextSeq (the highest seq scanned or overall node
+// maxSeq when hasMore is false), hasMore, and any error.
+func (s *Store) ChangesSinceForLibraries(ctx context.Context, nodeID identity.NodeID, afterSeq int64, limit int, allowedLibs []identity.LibraryID) ([]CatalogEntry, int64, bool, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	var headSeq int64
+	_ = s.catalogDB.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM catalog_entries WHERE node_id = ?`, string(nodeID)).Scan(&headSeq)
+	if len(allowedLibs) == 0 {
+		if headSeq < afterSeq {
+			headSeq = afterSeq
+		}
+		return []CatalogEntry{}, headSeq, false, nil
+	}
+	placeholders := make([]string, len(allowedLibs))
+	args := make([]any, 0, len(allowedLibs)+3)
+	args = append(args, string(nodeID), afterSeq)
+	for i, lid := range allowedLibs {
+		placeholders[i] = "?"
+		args = append(args, string(lid))
+	}
+	args = append(args, limit+1)
+	rows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
+		FROM catalog_entries
+		WHERE node_id = ? AND seq > ? AND library_id IN (`+strings.Join(placeholders, ",")+`)
+		ORDER BY seq ASC
+		LIMIT ?`, args...)
+	if err != nil {
+		return nil, afterSeq, false, err
+	}
+	defer rows.Close()
+	out := make([]CatalogEntry, 0, limit)
+	for rows.Next() {
+		var e CatalogEntry
+		var delInt int
+		var upd int64
+		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
+			return nil, afterSeq, false, err
+		}
+		e.Deleted = delInt != 0
+		e.UpdatedAt = time.Unix(upd, 0).UTC()
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, afterSeq, false, err
+	}
+	hasMore := false
+	if len(out) > limit {
+		hasMore = true
+		out = out[:limit]
+	}
+	nextSeq := afterSeq
+	if len(out) > 0 && out[len(out)-1].Seq > nextSeq {
+		nextSeq = out[len(out)-1].Seq
+	}
+	if !hasMore && headSeq > nextSeq {
+		nextSeq = headSeq
+	}
+	return out, nextSeq, hasMore, nil
+}
+
+// ActiveCatalogSnapshot returns all non-deleted catalog entries for nodeID
+// inside allowedLibs, ordered deterministically by (library_id, media_id).
+func (s *Store) ActiveCatalogSnapshot(ctx context.Context, nodeID identity.NodeID, allowedLibs []identity.LibraryID) ([]CatalogEntry, int64, error) {
+	var headSeq int64
+	_ = s.catalogDB.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM catalog_entries WHERE node_id = ?`, string(nodeID)).Scan(&headSeq)
+	if len(allowedLibs) == 0 {
+		return []CatalogEntry{}, headSeq, nil
+	}
+	placeholders := make([]string, len(allowedLibs))
+	args := make([]any, 0, len(allowedLibs)+1)
+	args = append(args, string(nodeID))
+	for i, lid := range allowedLibs {
+		placeholders[i] = "?"
+		args = append(args, string(lid))
+	}
+	rows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
+		FROM catalog_entries
+		WHERE node_id = ? AND deleted = 0 AND library_id IN (`+strings.Join(placeholders, ",")+`)
+		ORDER BY library_id ASC, media_id ASC`, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []CatalogEntry
+	for rows.Next() {
+		var e CatalogEntry
+		var delInt int
+		var upd int64
+		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
+			return nil, 0, err
+		}
+		e.Deleted = delInt != 0
+		e.UpdatedAt = time.Unix(upd, 0).UTC()
+		out = append(out, e)
+	}
+	return out, headSeq, rows.Err()
+}
+
+// CatalogManifestHash computes a deterministic SHA-256 digest over all active
+// catalog_entries for nodeID in allowedLibs so peers can verify snapshot
+// consistency without exchanging titles, covers, or paths.
+func (s *Store) CatalogManifestHash(ctx context.Context, nodeID identity.NodeID, allowedLibs []identity.LibraryID) (string, int, int64, error) {
+	entries, headSeq, err := s.ActiveCatalogSnapshot(ctx, nodeID, allowedLibs)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	h := sha256.New()
+	for _, e := range entries {
+		fmt.Fprintf(h, "%s|%s|%s|%s|%d|%d\n", e.LibraryID, e.MediaID, e.Namespace, e.Code, e.Availability, e.MetadataRevision)
+	}
+	return hex.EncodeToString(h.Sum(nil)), len(entries), headSeq, nil
+}
+
+// LocalCatalogHashForPeer computes the deterministic SHA-256 digest of all
+// active entries currently cached for peerNode across allowedLibs.
+func (s *Store) LocalCatalogHashForPeer(ctx context.Context, peerNode identity.NodeID, allowedLibs []identity.LibraryID) (string, int, error) {
+	hash, cnt, _, err := s.CatalogManifestHash(ctx, peerNode, allowedLibs)
+	return hash, cnt, err
+}
+
 // QueryGlobalCatalog returns one deduplicated page of works from catalog.db,
 // loading only the requested page slice.
 func (s *Store) QueryGlobalCatalog(ctx context.Context, q CatalogQuery) (CatalogPage, error) {
@@ -382,6 +744,10 @@ func (s *Store) QueryGlobalCatalog(ctx context.Context, q CatalogQuery) (Catalog
 	where := []string{"ce.deleted = 0"}
 	var args []any
 
+	if q.NodeID != "" {
+		where = append(where, `ce.node_id = ?`)
+		args = append(args, string(q.NodeID))
+	}
 	if trimmed := strings.TrimSpace(q.Query); trimmed != "" {
 		like := "%" + strings.ToUpper(trimmed) + "%"
 		where = append(where, `(UPPER(ce.code) LIKE ? OR ce.media_id IN (SELECT media_id FROM catalog_fts WHERE catalog_fts MATCH ?))`)
@@ -500,6 +866,27 @@ func pruneCatalogFTSTx(ctx context.Context, tx *sql.Tx, mediaID string) error {
 		return err
 	}
 	return nil
+}
+
+func (s *Store) rebuildCatalogFTSTx(ctx context.Context, tx *sql.Tx, mediaID string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_fts WHERE media_id = ?`, mediaID); err != nil {
+		return err
+	}
+	// Pick the canonical surviving row: prefer local node, then highest metadata_revision, then highest seq.
+	var ns, code string
+	err := tx.QueryRowContext(ctx, `
+		SELECT namespace, code FROM catalog_entries
+		WHERE media_id = ? AND deleted = 0 AND code != ''
+		ORDER BY CASE WHEN node_id = ? THEN 1 ELSE 0 END DESC, metadata_revision DESC, seq DESC
+		LIMIT 1`, mediaID, string(s.localNode)).Scan(&ns, &code)
+	if errors.Is(err, sql.ErrNoRows) || code == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO catalog_fts (media_id, namespace, code) VALUES (?, ?, ?)`, mediaID, ns, code)
+	return err
 }
 
 func ftsQuote(s string) string {

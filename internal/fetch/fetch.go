@@ -43,25 +43,113 @@ type workSnapshot struct {
 // Engine orchestrates registered metadata providers with TTL caching, lock
 // protection, conflict detection, and undoable provenance.
 type Engine struct {
-	mu        sync.RWMutex
-	store     *storage.Store
-	providers map[string]Provider
-	cacheTTL  time.Duration
+	mu          sync.RWMutex
+	store       *storage.Store
+	providers   map[string]Provider
+	credentials map[string]string // in-memory only; never persisted to media.db, logs, or sync
+	cacheTTL    time.Duration
 }
 
-// NewEngine creates a Fetch Engine backed by store and seeds the default
-// Peach-compatible provider matrix into media.db.
+// NewEngine creates a Fetch Engine backed by store, seeds the 8-category
+// Peach-compatible provider matrix into media.db, and registers the real Go
+// adapters for every category. Remote network providers start disabled and
+// marked "unverified" (or "waiting_auth" for API-key sources) so no unsolicited
+// outbound HTTP traffic runs until the user explicitly enables a source.
 func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	if err := store.SeedFetchProviders(ctx, DefaultProviders()); err != nil {
 		return nil, err
 	}
 	e := &Engine{
-		store:     store,
-		providers: map[string]Provider{},
-		cacheTTL:  24 * time.Hour,
+		store:       store,
+		providers:   map[string]Provider{},
+		credentials: map[string]string{},
+		cacheTTL:    24 * time.Hour,
 	}
+	cli := NewSafeHTTPClient(10 * time.Second)
+	lim := NewHostRateLimiter(750 * time.Millisecond)
+
 	e.Register(LocalSidecarProvider{})
+	e.Register(&ChainProvider{
+		ProviderID: "official", Ver: "1",
+		Namespaces: map[string]bool{identity.NamespaceStandard: true},
+		Members: []Provider{
+			&StructuredHTMLProvider{ProviderID: "prestige", Ver: "1", URLTemplate: "https://www.prestige-av.com/goods/goods_detail.php?sku=%s", StudioHint: "Prestige", Confidence: 0.95, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "faleno", Ver: "1", URLTemplate: "https://faleno.jp/top/works/%s/", StudioHint: "FALENO", Confidence: 0.95, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "dahlia", Ver: "1", URLTemplate: "https://dahlia-av.jp/works/%s/", StudioHint: "DAHLIA", Confidence: 0.95, Client: cli, Limiter: lim},
+		},
+	})
+	e.Register(&ChainProvider{
+		ProviderID: "general", Ver: "1",
+		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, identity.NamespaceUncensored: true},
+		Members: []Provider{
+			&R18DevProvider{Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "avbase", Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim},
+		},
+	})
+	e.Register(&ChainProvider{
+		ProviderID: "category", Ver: "1",
+		Namespaces: map[string]bool{identity.NamespaceUncensored: true, "amateur": true, identity.NamespaceStandard: true},
+		Members: []Provider{
+			&OnePondoProvider{Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim},
+		},
+	})
+	e.Register(&ChainProvider{
+		ProviderID: "fc2", Ver: "1",
+		Namespaces: map[string]bool{identity.NamespaceFC2: true},
+		Members: []Provider{
+			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", StudioHint: "FC2", Confidence: 0.88, Client: cli, Limiter: lim},
+		},
+	})
+	e.Register(&ChainProvider{
+		ProviderID: "amane_opt", Ver: "1",
+		Namespaces: map[string]bool{identity.NamespaceStandard: true, identity.NamespaceFC2: true},
+		Members: []Provider{
+			&StructuredHTMLProvider{ProviderID: "airav", Ver: "1", URLTemplate: "https://www.airav.wiki/video/%s", Confidence: 0.80, Client: cli, Limiter: lim},
+		},
+	})
+	e.Register(&ChainProvider{
+		ProviderID: "western", Ver: "1",
+		Namespaces: map[string]bool{"western": true, "local": true},
+		Members: []Provider{
+			&GraphQLProvider{ProviderID: "stashdb", Endpoint: "https://stashdb.org/graphql", APIKey: "", Client: cli},
+			&ThePornDBProvider{APIKeyFn: func() string { return e.Credential("theporndb") }, Client: cli, Limiter: lim},
+		},
+	})
+	e.Register(&ChainProvider{
+		ProviderID: "people", Ver: "1",
+		Members: []Provider{
+			&GfriendsProvider{IndexURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Filetree.json", BaseURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master", Client: cli, Limiter: lim},
+		},
+	})
 	return e, nil
+}
+
+// SetCredential stores an in-memory API key or cookie for providerID.
+// Notes: credentials are never written to media.db, logs, exports, or peer sync.
+func (e *Engine) SetCredential(providerID, secret string) {
+	e.mu.Lock()
+	if strings.TrimSpace(secret) == "" {
+		delete(e.credentials, providerID)
+	} else {
+		e.credentials[providerID] = secret
+	}
+	e.mu.Unlock()
+}
+
+// Credential returns the in-memory credential for providerID (empty if unset).
+func (e *Engine) Credential(providerID string) string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.credentials[providerID]
+}
+
+// IsRegistered reports whether a concrete adapter is registered for providerID.
+func (e *Engine) IsRegistered(providerID string) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	_, ok := e.providers[providerID]
+	return ok
 }
 
 // Register binds a concrete Provider adapter by its ID.
@@ -233,7 +321,8 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 	winProvider := candidates[0].ProviderID
 
 	pickStr := func(field, cur string, get func(Candidate) string) string {
-		if locked[field] || conflictSet[field] {
+		canon := storage.CanonicalFieldLockName(field)
+		if locked[field] || locked[canon] || conflictSet[field] || conflictSet[canon] {
 			return ""
 		}
 		if mode == ModeFillMissing && strings.TrimSpace(cur) != "" {
@@ -241,7 +330,7 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 		}
 		for _, c := range candidates {
 			if v := strings.TrimSpace(get(c)); v != "" && v != cur {
-				applied = append(applied, field)
+				applied = append(applied, canon)
 				return v
 			}
 		}
@@ -249,8 +338,8 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 	}
 
 	upd.Title = pickStr("title", w.Title, func(c Candidate) string { return c.Title })
-	upd.StudioName = pickStr("studio_id", rel.StudioName, func(c Candidate) string { return c.Studio })
-	upd.SeriesName = pickStr("series_id", rel.SeriesName, func(c Candidate) string { return c.Series })
+	upd.StudioName = pickStr("studio", rel.StudioName, func(c Candidate) string { return c.Studio })
+	upd.SeriesName = pickStr("series", rel.SeriesName, func(c Candidate) string { return c.Series })
 	upd.ReleaseDate = pickStr("release_date", w.ReleaseDate, func(c Candidate) string { return c.ReleaseDate })
 	upd.Synopsis = pickStr("synopsis", w.Synopsis, func(c Candidate) string { return c.Synopsis })
 
@@ -351,7 +440,7 @@ func detectConflicts(cands []Candidate) []string {
 	}
 	checks := map[string]map[string]bool{
 		"release_date": {},
-		"studio_id":    {},
+		"studio":       {},
 		"performers":   {},
 	}
 	for _, c := range cands {
@@ -359,7 +448,7 @@ func detectConflicts(cands []Candidate) []string {
 			checks["release_date"][v] = true
 		}
 		if v := strings.TrimSpace(c.Studio); v != "" {
-			checks["studio_id"][strings.ToLower(v)] = true
+			checks["studio"][strings.ToLower(v)] = true
 		}
 		if len(c.Performers) > 0 {
 			cp := append([]string(nil), c.Performers...)

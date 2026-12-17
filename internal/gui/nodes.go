@@ -34,7 +34,10 @@ func (a *App) nodesPage() {
 			ui.Button(L.NodesSyncNow()).Key("nodes-sync-now").Style(
 				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 			).OnClick(func() {
-				a.async(func() { _, _ = a.node.SyncAllPeers(a.ctx) })
+				a.async(func() {
+					_, _ = a.node.SyncAllPeers(a.ctx)
+					a.later(func() { a.clearMissingCovers() })
+				})
 			})
 			ui.Button(L.NodesPairDevice()).Key("nodes-pair-open").Style(
 				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
@@ -116,7 +119,11 @@ func (a *App) nodesPage() {
 							})
 						}).OnClick(a.act(func() { a.selectedPeer = pr.NodeID }))
 
-						ui.Text(fmt.Sprintf("%s · %d works", pr.Platform, pr.SyncedWorks)).Style(s.FontSize(12), s.TextColor(p.muted))
+						meta := fmt.Sprintf("%s · %d works", pr.Platform, pr.SyncedWorks)
+						if pr.LastRTTMs > 0 {
+							meta += fmt.Sprintf(" · %d ms", pr.LastRTTMs)
+						}
+						ui.Text(meta).Style(s.FontSize(12), s.TextColor(p.muted))
 
 						ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 							ui.Button(L.NodesTestConn()).Key("peer-probe-"+strconv.Itoa(i)).Style(
@@ -127,7 +134,10 @@ func (a *App) nodesPage() {
 							ui.Button(L.NodesRevoke()).Key("peer-revoke-"+strconv.Itoa(i)).Style(
 								s.Background(p.warnBg), s.TextColor(p.warn), s.Radius(radiusCtl), s.Padding(4, 10),
 							).OnClick(func() {
-								a.async(func() { _ = a.node.RevokePeer(a.ctx, pr.NodeID) })
+								a.async(func() {
+									_ = a.node.RevokePeer(a.ctx, pr.NodeID)
+									a.later(func() { a.coverBitmaps = map[string]*ui.Bitmap{} })
+								})
 							})
 						})
 					})
@@ -183,7 +193,10 @@ func (a *App) pairDeviceCard() {
 				addr := a.pairJoinAddr.Peek()
 				code := a.pairJoinCode.Peek()
 				a.async(func() {
-					_, err := a.node.PairWithPeer(a.ctx, addr, code, "")
+					rec, err := a.node.PairWithPeer(a.ctx, addr, code, "")
+					if err == nil {
+						_, _ = a.node.SyncPeer(a.ctx, rec.NodeID)
+					}
 					a.later(func() {
 						if err != nil {
 							a.pairErr = err.Error()
@@ -191,6 +204,7 @@ func (a *App) pairDeviceCard() {
 						}
 						a.pairErr = ""
 						a.pairOpen = false
+						a.Refresh()
 					})
 				})
 			})
@@ -233,6 +247,28 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Text(L.NodesPermissionsTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
 			ui.Text(L.NodesFileIDHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		})
+
+		var canUD bool
+		for _, pr := range a.peerOverview.Paired {
+			if pr.NodeID == peerID {
+				canUD = pr.CanSyncUserdata
+				break
+			}
+		}
+		ui.Row().Style(
+			s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+			s.Background(p.pane), s.Align(s.Center), s.Gap(8),
+		).Children(func() {
+			ui.Text(L.NodesPermUserdata()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			udLbl := L.SourcesDisabled()
+			if canUD {
+				udLbl = L.SourcesEnabled()
+			}
+			a.permToggle("pm-userdata", udLbl, canUD, func() {
+				next := !canUD
+				a.async(func() { _ = a.node.SetPeerUserdataPermission(a.ctx, peerID, next) })
+			})
 		})
 
 		for i, lib := range a.libraries {

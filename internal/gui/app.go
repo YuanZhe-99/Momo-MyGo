@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -97,6 +98,8 @@ type App struct {
 
 	page           page
 	libraryScope   string // "all", "local", "remote"
+	libraryNodeID  identity.NodeID
+	libraryAV1Only bool
 	libraryGrid    bool
 	libraryPageNum int
 	searchInput    *ui.Signal[string]
@@ -157,9 +160,23 @@ type App struct {
 	pairJoinCode *ui.Signal[string]
 	pairErr      string
 
-	backupRules  []storage.BackupRule
-	latestDrill  *storage.RestoreDrillRecord
-	backupNotice string
+	backupRules    []storage.BackupRule
+	backupCopies   []storage.BackupCopy
+	backupFormOpen bool
+	bkLibID        identity.LibraryID
+	bkPeerID       identity.NodeID
+	bkMode         string
+	bkStudio       *ui.Signal[string]
+	bkTag          *ui.Signal[string]
+	bkCategory     *ui.Signal[string]
+	bkEdition      *ui.Signal[string]
+	bkRateKB       *ui.Signal[string]
+	latestDrill    *storage.RestoreDrillRecord
+	backupNotice   string
+
+	selectedOrgLib   identity.LibraryID
+	selectedFetchLib identity.LibraryID
+	selectedOptLib   identity.LibraryID
 
 	optProbe      *optimizer.ProbeReport
 	optPolicy     storage.OptimizerPolicy
@@ -167,34 +184,44 @@ type App struct {
 	optRecoveries []storage.OptimizerRecovery
 	optNotice     string
 
-	locked     bool
-	lockPINBuf string
-	lockErr    string
-	diagNotice string
+	locked           bool
+	lockPINBuf       string
+	lockErr          string
+	lockSetupMode    string // "", "enable", "disable"
+	lockSetupFirst   *ui.Signal[string]
+	lockSetupConfirm *ui.Signal[string]
+	lockSetupErr     string
+	lastActivity     time.Time
+	diagNotice       string
 
 	mobile *mobileState
 
+	refreshSeq  uint64
 	status      core.NodeStatus
 	libraries   []storage.Library
 	catalogPage core.CatalogSummaryPage
 	continueW   []storage.EditionProgress
 	favorites   []storage.FavoriteRecord
 	history     []storage.WatchHistoryEntry
+	customLists []storage.CustomList
+	newListName *ui.Signal[string]
+	workLabels  map[identity.MediaID]core.WorkLabel
 
-	selectedWork   identity.MediaID
-	workDetail     *core.WorkDetail
-	selectedEd     identity.EditionID
-	playerMediaID  identity.MediaID
-	playerEdID     identity.EditionID
-	playerFilePath string
-	playerStream   string
-	playerSources  []resolver.Candidate
-	playerActive   *resolver.Candidate
-	playerErr      string
-	videoPlayer    *ui.VideoPlayer
-	playerRates    []float64
-	playerRateIdx  int
-	playerPopped   bool
+	selectedWork      identity.MediaID
+	workDetail        *core.WorkDetail
+	selectedEd        identity.EditionID
+	playerMediaID     identity.MediaID
+	playerEdID        identity.EditionID
+	playerFilePath    string
+	playerStream      string
+	playerSources     []resolver.Candidate
+	playerActive      *resolver.Candidate
+	playerFailedNodes map[identity.NodeID]bool
+	playerErr         string
+	videoPlayer       *ui.VideoPlayer
+	playerRates       []float64
+	playerRateIdx     int
+	playerPopped      bool
 
 	settingsOpen bool
 	settingsTab  int // 0: General, 1: Privacy & Diagnostics
@@ -214,45 +241,61 @@ func New(node *core.Node, apiAddr, dir string) *App {
 	if node != nil && node.Config().PrivacyBlur {
 		p.PrivacyBlur = true
 	}
+	if p.Lock.BlurOnStart {
+		p.PrivacyBlur = true
+	}
+	startLocked := p.Lock.Enabled && p.Lock.PINHashHex != ""
 	a := &App{
-		node:            node,
-		apiAddr:         apiAddr,
-		dir:             dir,
-		ctx:             ctx,
-		cancel:          cancel,
-		rev:             ui.NewSignal(uint64(0)),
-		prefs:           p,
-		page:            pageHome,
-		libraryScope:    "all",
-		libraryGrid:     true,
-		libraryPageNum:  1,
-		searchInput:     ui.NewSignal(""),
-		exploreKind:     storage.EntityPerformer,
-		exploreSearch:   ui.NewSignal(""),
-		editTitle:       ui.NewSignal(""),
-		editStudio:      ui.NewSignal(""),
-		editSeries:      ui.NewSignal(""),
-		editDate:        ui.NewSignal(""),
-		editPerformers:  ui.NewSignal(""),
-		editTags:        ui.NewSignal(""),
-		editSynopsis:    ui.NewSignal(""),
-		editLockFields:  ui.NewSignal(true),
-		coverBitmaps:    map[string]*ui.Bitmap{},
-		coverLoading:    map[string]bool{},
-		organizeTpl:     ui.NewSignal(organize.DefaultTemplate),
-		importPeachPath: ui.NewSignal(""),
-		importJFURL:     ui.NewSignal(""),
-		importJFUser:    ui.NewSignal(""),
-		importJFToken:   ui.NewSignal(""),
-		importMeta:      ui.NewSignal(true),
-		importFavs:      ui.NewSignal(true),
-		importProg:      ui.NewSignal(true),
-		pairJoinAddr:    ui.NewSignal(""),
-		pairJoinCode:    ui.NewSignal(""),
-		playerRates:     []float64{0.75, 1.0, 1.25, 1.5, 2.0},
-		playerRateIdx:   1,
-		setupName:       ui.NewSignal(L.SetupLibNameDefault()),
-		setupRoot:       ui.NewSignal(""),
+		node:             node,
+		apiAddr:          apiAddr,
+		dir:              dir,
+		ctx:              ctx,
+		cancel:           cancel,
+		rev:              ui.NewSignal(uint64(0)),
+		prefs:            p,
+		locked:           startLocked,
+		lastActivity:     time.Now().UTC(),
+		lockSetupFirst:   ui.NewSignal(""),
+		lockSetupConfirm: ui.NewSignal(""),
+		page:             pageHome,
+		libraryScope:     "all",
+		libraryGrid:      true,
+		libraryPageNum:   1,
+		searchInput:      ui.NewSignal(""),
+		exploreKind:      storage.EntityPerformer,
+		exploreSearch:    ui.NewSignal(""),
+		editTitle:        ui.NewSignal(""),
+		editStudio:       ui.NewSignal(""),
+		editSeries:       ui.NewSignal(""),
+		editDate:         ui.NewSignal(""),
+		editPerformers:   ui.NewSignal(""),
+		editTags:         ui.NewSignal(""),
+		editSynopsis:     ui.NewSignal(""),
+		editLockFields:   ui.NewSignal(true),
+		coverBitmaps:     map[string]*ui.Bitmap{},
+		coverLoading:     map[string]bool{},
+		organizeTpl:      ui.NewSignal(organize.DefaultTemplate),
+		importPeachPath:  ui.NewSignal(""),
+		importJFURL:      ui.NewSignal(""),
+		importJFUser:     ui.NewSignal(""),
+		importJFToken:    ui.NewSignal(""),
+		importMeta:       ui.NewSignal(true),
+		importFavs:       ui.NewSignal(true),
+		importProg:       ui.NewSignal(true),
+		pairJoinAddr:     ui.NewSignal(""),
+		pairJoinCode:     ui.NewSignal(""),
+		bkMode:           storage.BackupFavorites,
+		bkStudio:         ui.NewSignal(""),
+		bkTag:            ui.NewSignal(""),
+		bkCategory:       ui.NewSignal(""),
+		bkEdition:        ui.NewSignal(""),
+		bkRateKB:         ui.NewSignal("0"),
+		newListName:      ui.NewSignal(""),
+		workLabels:       map[identity.MediaID]core.WorkLabel{},
+		playerRates:      []float64{0.75, 1.0, 1.25, 1.5, 2.0},
+		playerRateIdx:    1,
+		setupName:        ui.NewSignal(L.SetupLibNameDefault()),
+		setupRoot:        ui.NewSignal(""),
 	}
 	a.later = a.onMain
 	a.async = func(fn func()) { go fn() }
@@ -317,8 +360,13 @@ func (a *App) onMain(fn func()) {
 
 func (a *App) changed() { a.rev.Update(func(n uint64) uint64 { return n + 1 }) }
 
+func (a *App) touchActivity() {
+	a.lastActivity = time.Now().UTC()
+}
+
 func (a *App) act(fn func()) func() {
 	return func() {
+		a.touchActivity()
 		fn()
 		a.changed()
 	}
@@ -338,7 +386,8 @@ func show[K comparable](a *App, model func() K, view func(K)) {
 	}, view)
 }
 
-// Start subscribes to node changes and loads initial data from SQLite.
+// Start subscribes to node changes, loads initial data from SQLite, and starts
+// the idle-lock evaluation ticker.
 func (a *App) Start() {
 	if a.node == nil {
 		return
@@ -346,7 +395,35 @@ func (a *App) Start() {
 	a.unsub = a.node.Subscribe(func() {
 		a.Refresh()
 	})
+	go a.runIdleLockLoop()
 	a.Refresh()
+}
+
+func (a *App) runIdleLockLoop() {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case now := <-t.C:
+			if a.later == nil {
+				continue
+			}
+			ts := now.UTC()
+			a.later(func() {
+				a.checkIdleLock(ts)
+			})
+		}
+	}
+}
+
+func (a *App) checkIdleLock(now time.Time) {
+	if !a.locked && a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" && a.prefs.Lock.ShouldIdleLock(a.lastActivity, now) {
+		a.locked = true
+		a.lockPINBuf = ""
+		a.lockErr = ""
+	}
 }
 
 // Stop unsubscribes from node events, closes any active video player, and
@@ -367,7 +444,11 @@ func (a *App) Refresh() {
 	if a.node == nil {
 		return
 	}
+	a.refreshSeq++
+	reqSeq := a.refreshSeq
 	scope := a.libraryScope
+	nodeFilterID := a.libraryNodeID
+	av1Only := a.libraryAV1Only
 	query := strings.TrimSpace(a.searchInput.Peek())
 	pageNum := a.libraryPageNum
 	if pageNum < 1 {
@@ -380,6 +461,7 @@ func (a *App) Refresh() {
 	}
 	exploreQuery := strings.TrimSpace(a.exploreSearch.Peek())
 	selWork := a.selectedWork
+	optLib := a.selectedOptLib
 	a.async(func() {
 		ctx := a.ctx
 		st, err := a.node.Status(ctx)
@@ -389,7 +471,7 @@ func (a *App) Refresh() {
 		libs, _ := a.node.ListLibraries(ctx)
 		var cat core.CatalogSummaryPage
 		hasFacet := filter.StudioID != "" || filter.PerformerID != "" || filter.SeriesID != "" || filter.TagID != ""
-		if hasFacet || (query != "" && scope != "remote") {
+		if hasFacet || (query != "" && scope != "remote" && nodeFilterID == "") {
 			f := filter
 			f.Query = query
 			f.Page = pageNum
@@ -402,15 +484,42 @@ func (a *App) Refresh() {
 		} else {
 			cat, _ = a.node.ListCatalogPage(ctx, storage.CatalogQuery{
 				Scope:    scope,
+				NodeID:   nodeFilterID,
 				Query:    query,
 				Page:     pageNum,
 				PageSize: 24,
 			})
 		}
+		if av1Only && len(cat.Items) > 0 {
+			filtered := make([]core.CatalogSummary, 0, len(cat.Items))
+			for _, it := range cat.Items {
+				if it.HasAV1 {
+					filtered = append(filtered, it)
+				}
+			}
+			cat.Items = filtered
+			cat.Total = len(filtered)
+		}
 		entItems, entTotal, _ := a.node.ListEntities(ctx, exploreKind, exploreQuery, 48, 0)
 		cw, _ := a.node.Store().ListContinueWatching(ctx, 8)
 		favs, _, _ := a.node.Store().ListFavorites(ctx, 48, 0)
 		hist, _ := a.node.Store().ListWatchHistory(ctx, 50, 0)
+		cLists, _ := a.node.Store().ListCustomLists(ctx)
+		labelIDSet := map[identity.MediaID]bool{}
+		for _, f := range favs {
+			labelIDSet[f.MediaID] = true
+		}
+		for _, h := range hist {
+			labelIDSet[h.MediaID] = true
+		}
+		for _, c := range cw {
+			labelIDSet[c.MediaID] = true
+		}
+		labelIDs := make([]identity.MediaID, 0, len(labelIDSet))
+		for id := range labelIDSet {
+			labelIDs = append(labelIDs, id)
+		}
+		labels := a.node.ResolveWorkLabels(ctx, labelIDs)
 		provs, _ := a.node.ListFetchProviders(ctx)
 		revs, _ := a.node.ListReviewItems(ctx, "pending", 50)
 		batches, _ := a.node.ListOrganizeBatches(ctx, "", 20)
@@ -418,12 +527,16 @@ func (a *App) Refresh() {
 		impBatches, _ := a.node.ListImportBatches(ctx, 20)
 		peerOv, _ := a.node.ListPeers(ctx)
 		bRules, _ := a.node.ListBackupRules(ctx)
+		bCopies, _ := a.node.ListVerifiedBackupCopies(ctx, "")
 		bDrill, _ := a.node.LatestRestoreDrill(ctx)
 		oJobs, _ := a.node.ListOptimizerJobs(ctx, 20)
 		oRecs, _ := a.node.ListOptimizerRecoveries(ctx)
 		var oPol storage.OptimizerPolicy
-		if len(libs) > 0 {
-			oPol, _ = a.node.GetOptimizerPolicy(ctx, libs[0].LibraryID)
+		if optLib == "" && len(libs) > 0 {
+			optLib = libs[0].LibraryID
+		}
+		if optLib != "" {
+			oPol, _ = a.node.GetOptimizerPolicy(ctx, optLib)
 		}
 
 		var detail *core.WorkDetail
@@ -433,6 +546,10 @@ func (a *App) Refresh() {
 			}
 		}
 		a.later(func() {
+			// Discard stale async refresh responses so older reads cannot overwrite newer UI state.
+			if reqSeq < a.refreshSeq {
+				return
+			}
 			a.status = st
 			a.libraries = libs
 			a.catalogPage = cat
@@ -441,16 +558,41 @@ func (a *App) Refresh() {
 			a.continueW = cw
 			a.favorites = favs
 			a.history = hist
+			a.customLists = cLists
+			if len(labels) > 0 {
+				if a.workLabels == nil {
+					a.workLabels = map[identity.MediaID]core.WorkLabel{}
+				}
+				for k, v := range labels {
+					a.workLabels[k] = v
+				}
+			}
 			a.fetchProviders = provs
 			a.reviewItems = revs
 			a.organizeBatches = batches
 			a.tasks = tasks
 			a.importBatches = impBatches
+			if len(peerOv.Paired) < len(a.peerOverview.Paired) {
+				a.coverBitmaps = map[string]*ui.Bitmap{}
+			}
 			a.peerOverview = peerOv
 			a.backupRules = bRules
+			a.backupCopies = bCopies
 			a.latestDrill = bDrill
 			a.optJobs = oJobs
 			a.optRecoveries = oRecs
+			if a.selectedOrgLib == "" && len(libs) > 0 {
+				a.selectedOrgLib = libs[0].LibraryID
+			}
+			if a.selectedOptLib == "" && len(libs) > 0 {
+				a.selectedOptLib = libs[0].LibraryID
+			}
+			if a.bkLibID == "" && len(libs) > 0 {
+				a.bkLibID = libs[0].LibraryID
+			}
+			if a.bkPeerID == "" && len(peerOv.Paired) > 0 {
+				a.bkPeerID = peerOv.Paired[0].NodeID
+			}
 			if oPol.LibraryID != "" {
 				a.optPolicy = oPol
 			}
@@ -460,9 +602,20 @@ func (a *App) Refresh() {
 			if a.selectedReview == "" && len(revs) > 0 {
 				a.selectedReview = revs[0].ReviewID
 			}
-			a.workDetail = detail
-			if detail != nil && a.selectedEd == "" && len(detail.Editions) > 0 {
-				a.selectedEd = detail.Editions[0].Edition.EditionID
+			if selWork == a.selectedWork {
+				a.workDetail = detail
+				if detail != nil && len(detail.Editions) > 0 {
+					valid := false
+					for _, ed := range detail.Editions {
+						if ed.Edition.EditionID == a.selectedEd {
+							valid = true
+							break
+						}
+					}
+					if !valid {
+						a.selectedEd = detail.Editions[0].Edition.EditionID
+					}
+				}
 			}
 		})
 	})
@@ -496,11 +649,11 @@ func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui
 		return nil
 	}
 	key := assetName
-	if key == "" && mediaID != "" {
-		key = "remote:" + string(mediaID)
-	}
 	if key == "" {
-		return nil
+		if mediaID == "" || len(a.peerOverview.Paired) == 0 {
+			return nil
+		}
+		key = "remote:" + string(mediaID)
 	}
 	if bmp, ok := a.coverBitmaps[key]; ok {
 		return bmp
@@ -512,12 +665,18 @@ func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui
 	a.async(func() {
 		abs, err := a.node.CoverOrRemoteCachePath(a.ctx, mediaID, assetName)
 		if err != nil {
-			a.later(func() { delete(a.coverLoading, key) })
+			a.later(func() {
+				delete(a.coverLoading, key)
+				a.coverBitmaps[key] = nil
+			})
 			return
 		}
 		f, err := os.Open(abs)
 		if err != nil {
-			a.later(func() { delete(a.coverLoading, key) })
+			a.later(func() {
+				delete(a.coverLoading, key)
+				a.coverBitmaps[key] = nil
+			})
 			return
 		}
 		img, _, err := image.Decode(f)
@@ -526,46 +685,22 @@ func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui
 			delete(a.coverLoading, key)
 			if err == nil && img != nil {
 				a.coverBitmaps[key] = ui.NewBitmap(img)
+			} else {
+				a.coverBitmaps[key] = nil
 			}
 		})
 	})
 	return nil
 }
 
-// coverBitmapFor returns a cached *ui.Bitmap for assetName, or starts an
-// asynchronous decode off the UI thread and returns nil until ready.
-func (a *App) coverBitmapFor(assetName string) *ui.Bitmap {
-	if assetName == "" || a.prefs.PrivacyBlur || a.node == nil {
-		return nil
-	}
-	if bmp, ok := a.coverBitmaps[assetName]; ok {
-		return bmp
-	}
-	if a.coverLoading[assetName] {
-		return nil
-	}
-	a.coverLoading[assetName] = true
-	a.async(func() {
-		abs, err := a.node.CoverAssetPath(assetName)
-		if err != nil {
-			a.later(func() { delete(a.coverLoading, assetName) })
-			return
+// clearMissingCovers drops negative-cached cover lookup entries so covers
+// fetched after a peer sync or rescan can be retried.
+func (a *App) clearMissingCovers() {
+	for k, v := range a.coverBitmaps {
+		if v == nil {
+			delete(a.coverBitmaps, k)
 		}
-		f, err := os.Open(abs)
-		if err != nil {
-			a.later(func() { delete(a.coverLoading, assetName) })
-			return
-		}
-		img, _, err := image.Decode(f)
-		_ = f.Close()
-		a.later(func() {
-			delete(a.coverLoading, assetName)
-			if err == nil && img != nil {
-				a.coverBitmaps[assetName] = ui.NewBitmap(img)
-			}
-		})
-	})
-	return nil
+	}
 }
 
 func (a *App) filterLibraryByEntity(kind, id, label string) {

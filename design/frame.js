@@ -426,7 +426,7 @@
       ['SetupMore.html', '23 · Setup 2 · Import & pair'],
       ['Tray.html', '24 · Tray & menu bar'],
     ]],
-    ['Mobile (v0.2.0)', [
+    ['Mobile (v0.1.0)', [
       ['Mobile.html', '25 · Android phone & foldable'],
     ]],
   ];

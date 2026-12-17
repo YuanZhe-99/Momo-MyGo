@@ -6,6 +6,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
@@ -130,12 +131,19 @@ func (s *Server) handleOrganizeApply(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		LibraryID identity.LibraryID `json:"libraryId"`
 		Template  string             `json:"template"`
+		Plan      *organize.Plan     `json:"plan,omitempty"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid organize apply payload")
 		return
 	}
-	batch, err := s.node.ApplyLibraryOrganize(r.Context(), body.LibraryID, body.Template)
+	var batch storage.OrganizeBatch
+	var err error
+	if body.Plan != nil {
+		batch, err = s.node.ApplyLibraryOrganizePlan(r.Context(), *body.Plan)
+	} else {
+		batch, err = s.node.ApplyLibraryOrganize(r.Context(), body.LibraryID, body.Template)
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return

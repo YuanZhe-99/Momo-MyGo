@@ -1,5 +1,40 @@
 # Version history
 
+## 0.0.14 · 2026-12-16
+
+2026-12-16 Comprehensive remediation of the [0.0.13 review](implementation-review.md) plus full
+Android and desktop visual/UX polish (aligned plan, interface drafts and platform matrix with the
+combined PC and Android scope of `v0.1.0`; `v0.1.0` stays pending final acceptance). Hardened file
+safety (`internal/safefs`, atomic zero-overwrite moves, sibling collision guard, durable recovery
+journals, full-output AV1 quality/savings gate, bidirectional SHA-256 `RestoreOriginal`, cross-volume
+organize commit-before-delete and partial-failure undo, and `RollbackUpgrade` DB path fix);
+enforced strict per-node/library/media/rule authorization, `can_sync_userdata`, 500-op paginated
+userdata sync, SQL-filtered incremental catalog sync with backfill/drift recovery and FTS replay
+guard, 60 s `SyncCycle`, revocation purge of stream tickets and remote covers (including desktop
+in-memory cover cache), and user-configured App Lock PIN without plaintext defaults; completed all
+five backup modes with strict AND filtering, rate limiting, SHA-256 dedup, loop prevention,
+`RestoreBackupCopy`, and accurate `RunRestoreDrill` status; hardened SQLite connection pooling via
+URI pragmas (`foreign_keys`, `busy_timeout`, `WAL`, `NORMAL`, `_txlock=immediate`), `media.db` v8
+composite FK `(edition_id, media_id)`, `catalog.db` v2, and `userdata.db` v3 `ImportEditionProgress`
+watermark; fixed scanner in-place replacement timeline isolation, NFO-less rescan title/probe
+preservation, migration idempotency and longest-prefix `RootMappings`, eight opt-in concrete Fetch
+adapters, real user-space autostart, `can_play`/edition-safe multi-source playback with measured RTT,
+`ResolveFailover`, and source-node FFmpeg transcode routes. Added Android `cleartextLocalhost`
+loopback policy for Media3 1.5.1, ZXing QR scanning (`CAMERA`, optional hardware), landscape/track
+controls, and container-preserving SHA-256 verified offline downloads; redesigned the Android UI in
+Material 3 Expressive (`ui/mobile`) and fixed the floating bottom dock IME inset jump (regression
+test `TestMobileDockHidesOnKeyboardAndStaysAtBottom`); polished all 19 desktop views (single-line
+`paneHeader`, collapsed rail icons, `WorkDetail` cover hero and SVG stars, humanized status/size
+labels, unified Privacy toggles, centered App Lock copy, `coverBitmapForWork` negative caching to
+prevent reactive loops, and 373-message four-locale ARB catalogs). Verified with `gofmt`, `go vet`,
+`CGO_ENABLED=0 go test -count=1 ./...`, `mygo vet`, `mygo i18n check -generated`, `checkdocs`,
+Windows 11 ARM64 <-> WSL2 Debian ARM64 two-node mTLS E2E, live `Pixel_9a_API_36` Android 16 ARM64
+emulator E2E (including live remote H.264 Media3 playback and `.mkv` offline save), all 6 desktop
+`CGO_ENABLED=0` cross-builds, and Android ARM64 debug APK/AAB builds. Hardware/environment-bound
+checks (macOS hardware, second physical PC, live `ffmpeg`/`ffprobe`, physical camera QR, and live
+external Fetch upstreams) remain tracked in [platform-notes.md](platform-notes.md). Go 1.27.5 and
+MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.13 · 2026-12-16
 
 2026-12-16 v0.1.0 Workflow 16 (Android system integration & live `Pixel_9a_API_36` emulator E2E

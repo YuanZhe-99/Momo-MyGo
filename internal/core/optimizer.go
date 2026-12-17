@@ -46,6 +46,16 @@ func (n *Node) ListOptimizerRecoveries(ctx context.Context) ([]storage.Optimizer
 // OptimizeLibraryEligible scans libID for non-AV1 eligible media files and runs
 // the 5-stage verified AV1 pipeline using the best probed local encoder.
 func (n *Node) OptimizeLibraryEligible(ctx context.Context, libID identity.LibraryID, maxFiles int) ([]storage.OptimizerJob, error) {
+	return n.optimizeEligible(ctx, libID, "", maxFiles)
+}
+
+// OptimizeWorkEligible runs the 5-stage verified AV1 pipeline strictly for
+// non-AV1 files belonging to mediaID inside libID.
+func (n *Node) OptimizeWorkEligible(ctx context.Context, libID identity.LibraryID, mediaID identity.MediaID, maxFiles int) ([]storage.OptimizerJob, error) {
+	return n.optimizeEligible(ctx, libID, mediaID, maxFiles)
+}
+
+func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, onlyMedia identity.MediaID, maxFiles int) ([]storage.OptimizerJob, error) {
 	pol, err := n.store.GetOptimizerPolicy(ctx, libID)
 	if err != nil {
 		return nil, err
@@ -87,6 +97,9 @@ func (n *Node) OptimizeLibraryEligible(ctx context.Context, libID identity.Libra
 				break
 			}
 			if !mf.Available || strings.EqualFold(mf.VideoCodec, "av1") {
+				continue
+			}
+			if onlyMedia != "" && mf.MediaID != onlyMedia {
 				continue
 			}
 			job, err := optimizer.OptimizeFile(ctx, n.store, runner, pol, mf, mf.MediaID, rep.Preferred)

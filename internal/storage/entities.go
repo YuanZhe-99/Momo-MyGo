@@ -45,13 +45,16 @@ type WorkRelations struct {
 // WorkFilter configures full-text search and entity facet filtering across
 // local works in media.db.
 type WorkFilter struct {
-	Query       string
-	StudioID    string
-	PerformerID string
-	SeriesID    string
-	TagID       string
-	Page        int
-	PageSize    int
+	Query         string
+	LibraryIDs    []identity.LibraryID
+	StudioID      string
+	PerformerID   string
+	SeriesID      string
+	TagID         string
+	VideoCodec    string
+	AvailableOnly bool
+	Page          int
+	PageSize      int
 }
 
 // GetWorkRelations returns the resolved studio, series, performers, and tags
@@ -321,6 +324,21 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 
 	where := []string{"1=1"}
 	var args []any
+	if len(f.LibraryIDs) > 0 {
+		placeholders := make([]string, len(f.LibraryIDs))
+		for i, lid := range f.LibraryIDs {
+			placeholders[i] = "?"
+			args = append(args, string(lid))
+		}
+		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.library_id IN (`+strings.Join(placeholders, ",")+`))`)
+	}
+	if vc := strings.ToLower(strings.TrimSpace(f.VideoCodec)); vc != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND LOWER(mf.video_codec) = ?)`)
+		args = append(args, vc)
+	}
+	if f.AvailableOnly {
+		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.available = 1)`)
+	}
 	if f.StudioID != "" {
 		where = append(where, `w.studio_id = ?`)
 		args = append(args, f.StudioID)
@@ -373,27 +391,18 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 // FindFileByPath looks up an existing local MediaFile by its library, root, and
 // normalized relative path for incremental scan checks.
 func (s *Store) FindFileByPath(ctx context.Context, libraryID identity.LibraryID, rootPath, relPath string) (identity.MediaFile, bool, error) {
-	var f identity.MediaFile
-	var avail int
-	var upd int64
-	err := s.mediaDB.QueryRowContext(ctx, `
-		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
+	f, err := s.scanMediaFile(s.mediaDB.QueryRowContext(ctx, `
+		SELECT `+mediaFileCols+`
 		FROM media_files
 		WHERE library_id = ? AND root_path = ? AND rel_path = ?`,
 		string(libraryID), filepath.Clean(rootPath), filepath.ToSlash(filepath.Clean(relPath)),
-	).Scan(
-		&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
-		&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
-		&f.Container, &f.Width, &f.Height, &f.OriginFileID, &avail, &upd,
-	)
+	).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.MediaFile{}, false, nil
 	}
 	if err != nil {
 		return identity.MediaFile{}, false, err
 	}
-	f.NodeID = s.localNode
-	f.Available = avail != 0
 	return f, true, nil
 }
 
@@ -403,39 +412,60 @@ func (s *Store) FindRelinkCandidate(ctx context.Context, libraryID identity.Libr
 	if contentHash == "" {
 		return identity.MediaFile{}, false, nil
 	}
-	var f identity.MediaFile
-	var avail int
-	var upd int64
-	err := s.mediaDB.QueryRowContext(ctx, `
-		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
+	f, err := s.scanMediaFile(s.mediaDB.QueryRowContext(ctx, `
+		SELECT `+mediaFileCols+`
 		FROM media_files
 		WHERE library_id = ? AND content_hash = ? AND size_bytes = ?
 		ORDER BY available ASC, updated_at DESC
 		LIMIT 1`,
 		string(libraryID), contentHash, sizeBytes,
-	).Scan(
-		&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
-		&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
-		&f.Container, &f.Width, &f.Height, &f.OriginFileID, &avail, &upd,
-	)
+	).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.MediaFile{}, false, nil
 	}
 	if err != nil {
 		return identity.MediaFile{}, false, err
 	}
-	f.NodeID = s.localNode
-	f.Available = avail != 0
 	return f, true, nil
+}
+
+// FindRelinkCandidates returns all previously indexed files in libraryID matching
+// contentHash and sizeBytes (ordered unavailable first) so callers can check
+// which old path actually disappeared on disk.
+func (s *Store) FindRelinkCandidates(ctx context.Context, libraryID identity.LibraryID, contentHash string, sizeBytes int64) ([]identity.MediaFile, error) {
+	if contentHash == "" {
+		return nil, nil
+	}
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT `+mediaFileCols+`
+		FROM media_files
+		WHERE library_id = ? AND content_hash = ? AND size_bytes = ?
+		ORDER BY available ASC, updated_at DESC`,
+		string(libraryID), contentHash, sizeBytes,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaFile
+	for rows.Next() {
+		f, err := s.scanMediaFile(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
 }
 
 // ListLibraryRootFiles returns all MediaFile records currently registered under
 // (libraryID, rootPath).
 func (s *Store) ListLibraryRootFiles(ctx context.Context, libraryID identity.LibraryID, rootPath string) ([]identity.MediaFile, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, available, updated_at
+		SELECT `+mediaFileCols+`
 		FROM media_files
-		WHERE library_id = ? AND root_path = ?`,
+		WHERE library_id = ? AND root_path = ?
+		ORDER BY rel_path ASC`,
 		string(libraryID), filepath.Clean(rootPath),
 	)
 	if err != nil {
@@ -444,17 +474,37 @@ func (s *Store) ListLibraryRootFiles(ctx context.Context, libraryID identity.Lib
 	defer rows.Close()
 	var out []identity.MediaFile
 	for rows.Next() {
-		var f identity.MediaFile
-		var avail int
-		var upd int64
-		if err := rows.Scan(&f.FileID, &f.MediaID, &f.EditionID, &f.LibraryID, &f.RootPath, &f.RelPath,
-			&f.ContentHash, &f.SizeBytes, &f.MtimeNs, &f.DurationMs, &f.VideoCodec, &f.AudioCodec,
-			&f.Container, &f.Width, &f.Height, &f.OriginFileID, &avail, &upd); err != nil {
+		f, err := s.scanMediaFile(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		f.NodeID = s.localNode
-		f.Available = avail != 0
 		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// ListLibraryMediaIDs returns all distinct MediaIDs that have at least one
+// MediaFile in libraryID (or all works when libraryID is empty), ordered
+// deterministically for complete pagination without a 100-item ceiling.
+func (s *Store) ListLibraryMediaIDs(ctx context.Context, libraryID identity.LibraryID) ([]identity.MediaID, error) {
+	var rows *sql.Rows
+	var err error
+	if libraryID == "" {
+		rows, err = s.mediaDB.QueryContext(ctx, `SELECT media_id FROM works ORDER BY updated_at DESC, media_id ASC`)
+	} else {
+		rows, err = s.mediaDB.QueryContext(ctx, `SELECT DISTINCT media_id FROM media_files WHERE library_id = ? ORDER BY media_id ASC`, string(libraryID))
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, identity.MediaID(id))
 	}
 	return out, rows.Err()
 }
@@ -470,6 +520,14 @@ func (s *Store) SetMediaFileAvailable(ctx context.Context, fileID identity.FileI
 		return err
 	}
 	return s.SyncLocalCatalogAvailability(ctx, identity.MediaID(mediaID), identity.LibraryID(libID))
+}
+
+// SetLibraryRootOnlineFlag marks only library_roots.available = 1 when a
+// previously offline root is mounted again, leaving individual file
+// availability to be verified during the incremental walk.
+func (s *Store) SetLibraryRootOnlineFlag(ctx context.Context, libraryID identity.LibraryID, rootPath string) error {
+	_, err := s.mediaDB.ExecContext(ctx, `UPDATE library_roots SET available = 1 WHERE library_id = ? AND root_path = ?`, string(libraryID), filepath.Clean(rootPath))
+	return err
 }
 
 // SetLibraryRootAvailable marks a root folder and all its files available or

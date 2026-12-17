@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/updater"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 )
 
@@ -34,7 +35,7 @@ func (n *Node) ExportDiagnosticsBundle(ctx context.Context) (DiagnosticsBundle, 
 	}
 	dbSizes := map[string]int64{}
 	for _, name := range []string{"catalog.db", "media.db", "userdata.db"} {
-		if info, err := os.Stat(filepath.Join(n.dir, name)); err == nil {
+		if info, err := os.Stat(filepath.Join(n.dir, "db", name)); err == nil {
 			dbSizes[name] = info.Size()
 		}
 	}
@@ -57,4 +58,16 @@ func (n *Node) ExportDiagnosticsBundle(ctx context.Context) (DiagnosticsBundle, 
 		PairedPeers:     st.TotalPeers,
 		RedactedLogs:    logs,
 	}, nil
+}
+
+// PrepareSafeUpgrade snapshots all three SQLite databases before an in-place
+// application upgrade and returns the snapshot directory for rollback.
+func (n *Node) PrepareSafeUpgrade(ctx context.Context, targetVersion string) (string, error) {
+	return updater.PrepareSafeUpgrade(ctx, n.store, n.dir, targetVersion)
+}
+
+// RollbackUpgrade restores the three SQLite databases from snapshotDir.
+// Notes: close active Node handles before invoking RollbackUpgrade on disk.
+func (n *Node) RollbackUpgrade(snapshotDir string) error {
+	return updater.RollbackUpgrade(snapshotDir, n.dir)
 }

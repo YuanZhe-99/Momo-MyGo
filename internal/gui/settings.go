@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -15,22 +16,33 @@ import (
 func (a *App) settingsSheet() {
 	a.region(func() any {
 		type key struct {
-			open   bool
-			tab    int
-			accent string
-			theme  string
-			lang   string
-			nav    string
-			rail   bool
-			det    bool
-			blur   bool
-			cq     bool
+			open      bool
+			tab       int
+			accent    string
+			theme     string
+			lang      string
+			nav       string
+			rail      bool
+			det       bool
+			blur      bool
+			cq        bool
+			lockOn    bool
+			lockMode  string
+			lockErr   string
+			blurStart bool
+			idleMin   int
+			hideHist  bool
+			autostart bool
+			diag      string
 		}
 		return key{
 			open: a.settingsOpen, tab: a.settingsTab,
 			accent: a.prefs.Accent, theme: a.prefs.Theme, lang: a.prefs.Language,
 			nav: a.prefs.NavLayout, rail: a.prefs.SidebarRail, det: a.prefs.PlayerDetached,
 			blur: a.prefs.PrivacyBlur, cq: a.prefs.CloseQuits,
+			lockOn: a.prefs.Lock.Enabled, lockMode: a.lockSetupMode, lockErr: a.lockSetupErr,
+			blurStart: a.prefs.Lock.BlurOnStart, idleMin: a.prefs.Lock.IdleMinutes,
+			hideHist: a.prefs.Lock.HideHistoryHome, autostart: a.prefs.Autostart, diag: a.diagNotice,
 		}
 	}, func() {
 		if !a.settingsOpen {
@@ -51,8 +63,8 @@ func (a *App) settingsSheet() {
 					s.Background(p.subtle), s.Padding(16, 12), s.Gap(4),
 				).Children(func() {
 					ui.Text(L.NavSettings()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Padding(4, 8, 12, 8))
-					a.settingsTabBtn("st-gen", 0, L.SettingsGeneral())
-					a.settingsTabBtn("st-priv", 1, L.SettingsPrivacy())
+					a.settingsTabBtn("st-gen", 0, icSliders, L.SettingsGeneral())
+					a.settingsTabBtn("st-priv", 1, icShield, L.SettingsPrivacy())
 				})
 				ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.border))
 
@@ -85,7 +97,7 @@ func (a *App) settingsSheet() {
 	})
 }
 
-func (a *App) settingsTabBtn(key string, tab int, label string) {
+func (a *App) settingsTabBtn(key string, tab int, ic *ui.SVG, label string) {
 	p := a.pal()
 	bg, fg := s.Transparent, p.text
 	if a.settingsTab == tab {
@@ -93,31 +105,18 @@ func (a *App) settingsTabBtn(key string, tab int, label string) {
 	}
 	ui.ButtonBase().Key(key).Label(label).Style(
 		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(radiusCtl),
-		s.Background(bg), s.Align(s.Center),
+		s.Background(bg), s.Hover(s.Background(p.hover)),
+		s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg))
+		if ic != nil {
+			ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(fg), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg), s.SingleLine(true))
 	}).OnClick(a.act(func() { a.settingsTab = tab }))
 }
 
 func (a *App) settingsGeneralBody() {
-	a.choiceRow(L.SettingsLanguage(), []choiceOpt{
-		{key: "lang-sys", label: L.SettingsLangSystem(), active: a.prefs.Language == "", onClick: func() { a.setLanguage("") }},
-		{key: "lang-en", label: "English", active: a.prefs.Language == "en", onClick: func() { a.setLanguage("en") }},
-		{key: "lang-zh", label: "简体中文", active: a.prefs.Language == "zh-Hans", onClick: func() { a.setLanguage("zh-Hans") }},
-		{key: "lang-tw", label: "繁體中文", active: a.prefs.Language == "zh-Hant", onClick: func() { a.setLanguage("zh-Hant") }},
-		{key: "lang-ja", label: "日本語", active: a.prefs.Language == "ja", onClick: func() { a.setLanguage("ja") }},
-	})
-
-	a.choiceRow(L.SettingsTheme(), []choiceOpt{
-		{key: "th-sys", label: L.SettingsThemeSystem(), active: a.prefs.Theme == "system", onClick: func() { a.setTheme("system") }},
-		{key: "th-lt", label: L.SettingsThemeLight(), active: a.prefs.Theme == "light", onClick: func() { a.setTheme("light") }},
-		{key: "th-dk", label: L.SettingsThemeDark(), active: a.prefs.Theme == "dark", onClick: func() { a.setTheme("dark") }},
-	})
-
-	a.choiceRow(L.SettingsAccent(), []choiceOpt{
-		{key: "ac-sys", label: L.SettingsAccentSystem(), active: a.prefs.Accent == accentSystem, onClick: func() { a.setAccent(accentSystem) }},
-		{key: "ac-peach", label: L.SettingsAccentPeach(), active: a.prefs.Accent == accentPeach, onClick: func() { a.setAccent(accentPeach) }},
-	})
+	a.settingsAppearanceBody()
 
 	a.choiceRow(L.SettingsNavLayout(), []choiceOpt{
 		{key: "nv-sb", label: L.SettingsNavSidebar(), active: a.prefs.NavLayout == navSidebar && !a.prefs.SidebarRail, onClick: func() { a.setNav(navSidebar, false) }},
@@ -139,7 +138,32 @@ func (a *App) settingsGeneralBody() {
 	})
 }
 
+func (a *App) settingsAppearanceBody() {
+	a.choiceRow(L.SettingsLanguage(), []choiceOpt{
+		{key: "lang-sys", label: L.SettingsLangSystem(), active: a.prefs.Language == "", onClick: func() { a.setLanguage("") }},
+		{key: "lang-en", label: "English", active: a.prefs.Language == "en", onClick: func() { a.setLanguage("en") }},
+		{key: "lang-zh", label: "简体中文", active: a.prefs.Language == "zh-Hans", onClick: func() { a.setLanguage("zh-Hans") }},
+		{key: "lang-tw", label: "繁體中文", active: a.prefs.Language == "zh-Hant", onClick: func() { a.setLanguage("zh-Hant") }},
+		{key: "lang-ja", label: "日本語", active: a.prefs.Language == "ja", onClick: func() { a.setLanguage("ja") }},
+	})
+
+	a.choiceRow(L.SettingsTheme(), []choiceOpt{
+		{key: "th-sys", label: L.SettingsThemeSystem(), active: a.prefs.Theme == "system", onClick: func() { a.setTheme("system") }},
+		{key: "th-lt", label: L.SettingsThemeLight(), active: a.prefs.Theme == "light", onClick: func() { a.setTheme("light") }},
+		{key: "th-dk", label: L.SettingsThemeDark(), active: a.prefs.Theme == "dark", onClick: func() { a.setTheme("dark") }},
+	})
+
+	a.choiceRow(L.SettingsAccent(), []choiceOpt{
+		{key: "ac-sys", label: L.SettingsAccentSystem(), active: a.prefs.Accent == accentSystem, onClick: func() { a.setAccent(accentSystem) }},
+		{key: "ac-peach", label: L.SettingsAccentPeach(), active: a.prefs.Accent == accentPeach, onClick: func() { a.setAccent(accentPeach) }},
+	})
+}
+
 func (a *App) settingsPrivacyBody() {
+	a.settingsPrivacyBodyFor(false)
+}
+
+func (a *App) settingsPrivacyBodyFor(isMobile bool) {
 	p := a.pal()
 	// App Lock (PIN) row.
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
@@ -157,66 +181,76 @@ func (a *App) settingsPrivacyBody() {
 				a.lockErr = ""
 			}))
 		}
-		pinLbl := L.SourcesEnabled()
-		if !a.prefs.Lock.Enabled {
-			pinLbl = L.SourcesDisabled()
-		}
-		ui.Button(pinLbl).Key("st-lock-toggle").Style(
-			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
-		).OnClick(func() {
-			pr := a.prefs
-			if pr.Lock.Enabled {
-				pr.Lock.ClearPIN()
+		a.privacyToggleBtn("st-lock-toggle", a.prefs.Lock.Enabled, a.act(func() {
+			a.lockSetupFirst.Set("")
+			a.lockSetupConfirm.Set("")
+			a.lockSetupErr = ""
+			if a.prefs.Lock.Enabled {
+				a.lockSetupMode = "disable"
 			} else {
-				_ = pr.Lock.SetPIN("000000")
+				a.lockSetupMode = "enable"
 			}
-			a.savePrefs(pr)
-		})
+		}))
 	})
+	a.lockSetupForm("st")
 
 	// Blur covers row.
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		ui.Text(L.SettingsPrivacyBlur()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
-		lbl := L.NavPrivacyBlur()
-		if a.prefs.PrivacyBlur {
-			lbl = L.NavPrivacyShow()
-		}
-		ui.Button(lbl).Key("st-blur-btn").Style(
-			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
-		).OnClick(func() { a.togglePrivacy() })
+		a.privacyToggleBtn("st-blur-btn", a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
 	})
 
 	// Hide watch history on Home row.
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		ui.Text(L.SettingsHideHistory()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
-		hLbl := L.SourcesDisabled()
-		if a.prefs.Lock.HideHistoryHome {
-			hLbl = L.SourcesEnabled()
-		}
-		ui.Button(hLbl).Key("st-hide-hist").Style(
-			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
-		).OnClick(func() {
+		a.privacyToggleBtn("st-hide-hist", a.prefs.Lock.HideHistoryHome, func() {
 			pr := a.prefs
 			pr.Lock.HideHistoryHome = !pr.Lock.HideHistoryHome
 			a.savePrefs(pr)
 		})
 	})
 
-	// Login autostart row.
+	// Blur covers on launch row.
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-		ui.Text(L.SettingsAutostart()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
-		aLbl := L.SourcesDisabled()
-		if a.prefs.Autostart {
-			aLbl = L.SourcesEnabled()
-		}
-		ui.Button(aLbl).Key("st-autostart").Style(
-			s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
-		).OnClick(func() {
+		ui.Text(L.LockBlurOnStart()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
+		a.privacyToggleBtn("st-blur-start", a.prefs.Lock.BlurOnStart, func() {
 			pr := a.prefs
-			pr.Autostart = !pr.Autostart
+			pr.Lock.BlurOnStart = !pr.Lock.BlurOnStart
 			a.savePrefs(pr)
 		})
 	})
+
+	// Idle auto-lock timeout choice.
+	idleOpts := []choiceOpt{
+		{key: "idle-0", label: L.LockIdleOff(), active: a.prefs.Lock.IdleMinutes <= 0, onClick: func() { pr := a.prefs; pr.Lock.IdleMinutes = 0; a.savePrefs(pr) }},
+		{key: "idle-5", label: "5m", active: a.prefs.Lock.IdleMinutes == 5, onClick: func() { pr := a.prefs; pr.Lock.IdleMinutes = 5; a.savePrefs(pr) }},
+		{key: "idle-15", label: "15m", active: a.prefs.Lock.IdleMinutes == 15, onClick: func() { pr := a.prefs; pr.Lock.IdleMinutes = 15; a.savePrefs(pr) }},
+		{key: "idle-30", label: "30m", active: a.prefs.Lock.IdleMinutes == 30, onClick: func() { pr := a.prefs; pr.Lock.IdleMinutes = 30; a.savePrefs(pr) }},
+	}
+	a.choiceRow(L.LockIdleMinutes(), idleOpts)
+
+	// Login autostart row (desktop only).
+	if !isMobile {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+			ui.Text(L.SettingsAutostart()).Style(s.FontSize(14), s.TextColor(p.text), s.Grow(1))
+			a.privacyToggleBtn("st-autostart", a.prefs.Autostart, func() {
+				next := !a.prefs.Autostart
+				a.async(func() {
+					err := platform.ApplyAutostart(next)
+					a.later(func() {
+						if err != nil {
+							a.diagNotice = err.Error()
+							return
+						}
+						pr := a.prefs
+						pr.Autostart = next
+						a.diagNotice = ""
+						a.savePrefs(pr)
+					})
+				})
+			})
+		})
+	}
 
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.Text(L.SettingsZeroTelemetry()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1))
@@ -260,6 +294,22 @@ func (a *App) settingsPrivacyBody() {
 			ui.Text(a.diagNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 		}
 	})
+}
+
+// privacyToggleBtn renders a consistent Enabled/Disabled pill toggle button
+// for boolean rows in Privacy and Diagnostics settings.
+func (a *App) privacyToggleBtn(key string, enabled bool, onClick func()) {
+	p := a.pal()
+	lbl := L.SourcesDisabled()
+	bg, fg, border := p.subtle, p.text, p.border
+	if enabled {
+		lbl = L.SourcesEnabled()
+		bg, fg, border = p.tint, p.accentText, p.tintBorder
+	}
+	ui.Button(lbl).Key(key).Style(
+		s.Background(bg), s.TextColor(fg), s.Radius(radiusCtl), s.Padding(6, 12),
+		s.BorderWidth(1), s.BorderColor(border),
+	).OnClick(onClick)
 }
 
 type choiceOpt struct {

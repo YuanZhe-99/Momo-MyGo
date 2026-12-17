@@ -14,6 +14,10 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 )
 
+// DefaultPeerListenAddr is the default TCP bind address for the mTLS 1.3 peer
+// listener when remote access is enabled without an explicit override.
+const DefaultPeerListenAddr = "0.0.0.0:42891"
+
 // NodeConfig holds persistent per-node settings stored in node.json.
 // Notes: RemoteAccessEnabled defaults to false (local-only until explicitly
 // enabled by the user).
@@ -88,7 +92,7 @@ func LoadOrCreate(dir string) (NodeConfig, error) {
 			cfg.ListenAddr = "127.0.0.1:0"
 		}
 		if cfg.PeerListenAddr == "" {
-			cfg.PeerListenAddr = "0.0.0.0:0"
+			cfg.PeerListenAddr = DefaultPeerListenAddr
 		}
 		return cfg, nil
 	}
@@ -100,7 +104,7 @@ func LoadOrCreate(dir string) (NodeConfig, error) {
 		DisplayName:         DefaultDisplayName(),
 		RemoteAccessEnabled: false,
 		ListenAddr:          "127.0.0.1:0",
-		PeerListenAddr:      "0.0.0.0:0",
+		PeerListenAddr:      DefaultPeerListenAddr,
 	}
 	if err := Save(dir, cfg); err != nil {
 		return NodeConfig{}, err

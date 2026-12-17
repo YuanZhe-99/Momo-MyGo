@@ -13,7 +13,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
@@ -88,51 +90,140 @@ func VerifyArtifactSHA256(artifactPath, wantHex string) error {
 
 // PrepareSafeUpgrade takes a consistent VACUUM INTO backup of catalog.db,
 // media.db, and userdata.db into <dataDir>/upgrade-backup-<fromVersion>/ before
-// any update or schema migration runs.
+// any update or schema migration runs, staging into a temporary directory first
+// so an existing backup is never removed until the new snapshot succeeds.
 func PrepareSafeUpgrade(ctx context.Context, store *storage.Store, dataDir, fromVersion string) (string, error) {
-	backupDir := filepath.Join(dataDir, "upgrade-backup-"+fromVersion)
-	if err := os.RemoveAll(backupDir); err != nil {
-		return "", err
+	safeVer := sanitizeVersion(fromVersion)
+	backupDir := filepath.Join(dataDir, "upgrade-backup-"+safeVer)
+	if _, err := safefs.PathWithinRoot(dataDir, backupDir); err != nil {
+		return "", fmt.Errorf("updater: invalid version %q: %w", fromVersion, err)
 	}
-	if err := store.SnapshotAll(ctx, backupDir); err != nil {
+	tmpDir := backupDir + ".tmp"
+	_ = os.RemoveAll(tmpDir)
+	if err := store.SnapshotAll(ctx, tmpDir); err != nil {
+		_ = os.RemoveAll(tmpDir)
 		return "", fmt.Errorf("updater: pre-upgrade snapshot failed: %w", err)
+	}
+	prevDir := backupDir + ".prev"
+	_ = os.RemoveAll(prevDir)
+	hadPrev := false
+	if _, err := os.Stat(backupDir); err == nil {
+		if err := os.Rename(backupDir, prevDir); err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return "", fmt.Errorf("updater: rotate previous backup: %w", err)
+		}
+		hadPrev = true
+	}
+	if err := os.Rename(tmpDir, backupDir); err != nil {
+		if hadPrev {
+			_ = os.Rename(prevDir, backupDir)
+		}
+		_ = os.RemoveAll(tmpDir)
+		return "", fmt.Errorf("updater: publish backup: %w", err)
+	}
+	if hadPrev {
+		_ = os.RemoveAll(prevDir)
 	}
 	return backupDir, nil
 }
 
-// RollbackUpgrade restores catalog.db, media.db, and userdata.db from backupDir
-// into dataDir after a failed migration or update health check.
-// Notes: caller must close the active *storage.Store before calling RollbackUpgrade.
-func RollbackUpgrade(backupDir, dataDir string) error {
-	for _, name := range []string{"catalog.db", "media.db", "userdata.db"} {
-		src := filepath.Join(backupDir, name)
-		dst := filepath.Join(dataDir, name)
-		if _, err := os.Stat(src); err != nil {
-			return fmt.Errorf("updater: backup file %s missing: %w", name, err)
+func sanitizeVersion(v string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(v) {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			b.WriteRune(r)
 		}
-		// Remove stale WAL/SHM sidecars before restoring the clean snapshot.
+	}
+	if b.Len() == 0 {
+		return "unknown"
+	}
+	return b.String()
+}
+
+// RollbackUpgrade restores catalog.db, media.db, and userdata.db from backupDir
+// into <dataDir>/db after a failed migration or update health check.
+// Notes: caller must close the active *storage.Store before calling RollbackUpgrade.
+// All three backup files are verified present before any live DB file is moved,
+// and existing live files are restored if copying any database fails.
+func RollbackUpgrade(backupDir, dataDir string) error {
+	names := []string{"catalog.db", "media.db", "userdata.db"}
+	for _, name := range names {
+		src := filepath.Join(backupDir, name)
+		st, err := os.Stat(src)
+		if err != nil || st.IsDir() || st.Size() == 0 {
+			return fmt.Errorf("updater: backup file %s missing or empty: %w", name, err)
+		}
+	}
+	dbDir := filepath.Join(dataDir, "db")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		return err
+	}
+	var swapped []struct{ dst, old string }
+	revert := func() {
+		for i := len(swapped) - 1; i >= 0; i-- {
+			_ = os.Remove(swapped[i].dst)
+			if swapped[i].old != "" {
+				_ = os.Rename(swapped[i].old, swapped[i].dst)
+			}
+		}
+	}
+	for _, name := range names {
+		src := filepath.Join(backupDir, name)
+		dst := filepath.Join(dbDir, name)
+		tmp := dst + ".rollback.tmp"
+		_ = os.Remove(tmp)
+		if err := copyFileTo(src, tmp); err != nil {
+			_ = os.Remove(tmp)
+			revert()
+			return fmt.Errorf("updater: stage %s failed: %w", name, err)
+		}
+		oldPath := ""
+		if _, err := os.Stat(dst); err == nil {
+			oldPath = dst + ".pre-rollback"
+			_ = os.Remove(oldPath)
+			if err := os.Rename(dst, oldPath); err != nil {
+				_ = os.Remove(tmp)
+				revert()
+				return fmt.Errorf("updater: preserve live %s failed: %w", name, err)
+			}
+		}
 		_ = os.Remove(dst + "-wal")
 		_ = os.Remove(dst + "-shm")
-		if err := copyFile(src, dst); err != nil {
-			return fmt.Errorf("updater: restore %s failed: %w", name, err)
+		if err := os.Rename(tmp, dst); err != nil {
+			_ = os.Remove(tmp)
+			if oldPath != "" {
+				_ = os.Rename(oldPath, dst)
+			}
+			revert()
+			return fmt.Errorf("updater: commit restored %s failed: %w", name, err)
+		}
+		swapped = append(swapped, struct{ dst, old string }{dst, oldPath})
+	}
+	for _, sw := range swapped {
+		if sw.old != "" {
+			_ = os.Remove(sw.old)
 		}
 	}
 	return nil
 }
 
-func copyFile(src, dst string) error {
+func copyFileTo(src, tmp string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	tmp := dst + ".rollback.tmp"
-	out, err := os.Create(tmp)
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -140,5 +231,5 @@ func copyFile(src, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	return nil
 }

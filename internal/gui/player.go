@@ -28,6 +28,7 @@ func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
 	a.playerStream = ""
 	a.playerSources = nil
 	a.playerActive = nil
+	a.playerFailedNodes = map[identity.NodeID]bool{}
 	a.playerErr = ""
 	a.playerRateIdx = 1
 
@@ -54,15 +55,26 @@ func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
 }
 
 func (a *App) startCandidateSession(cand resolver.Candidate) {
+	a.startCandidateSessionAt(cand, -1)
+}
+
+func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs int64) {
 	a.async(func() {
 		sess, err := a.node.OpenPlaybackSession(a.ctx, cand, a.apiAddr)
 		if err != nil {
-			a.later(func() { a.playerErr = L.PlayerLoadError() })
+			a.later(func() {
+				if !a.tryDesktopFailover(cand, 0) {
+					a.playerErr = L.PlayerLoadError()
+				}
+			})
 			return
 		}
-		var resumeMs int64
-		if prog, err := a.node.Store().GetEditionProgress(a.ctx, cand.EditionID); err == nil && !prog.Completed && prog.PositionMs > 0 {
-			resumeMs = prog.PositionMs
+		resumeMs := overrideResumeMs
+		if resumeMs < 0 {
+			resumeMs = 0
+			if prog, err := a.node.Store().GetEditionProgress(a.ctx, cand.EditionID); err == nil && !prog.Completed && prog.PositionMs > 0 {
+				resumeMs = prog.PositionMs
+			}
 		}
 		a.later(func() {
 			a.closeVideoPlayer()
@@ -81,7 +93,9 @@ func (a *App) startCandidateSession(cand resolver.Candidate) {
 				vp, openErr = video.Open(sess.LocalPath)
 			}
 			if openErr != nil {
-				a.playerErr = L.PlayerLoadError()
+				if !a.tryDesktopFailover(cand, resumeMs) {
+					a.playerErr = L.PlayerLoadError()
+				}
 				return
 			}
 			a.videoPlayer = vp
@@ -91,6 +105,38 @@ func (a *App) startCandidateSession(cand resolver.Candidate) {
 			vp.Play()
 		})
 	})
+}
+
+func (a *App) tryDesktopFailover(failed resolver.Candidate, posMs int64) bool {
+	if a.playerFailedNodes == nil {
+		a.playerFailedNodes = map[identity.NodeID]bool{}
+	}
+	if a.playerFailedNodes[failed.NodeID] {
+		return false
+	}
+	a.playerFailedNodes[failed.NodeID] = true
+	var remaining []resolver.Candidate
+	for _, c := range a.playerSources {
+		if !a.playerFailedNodes[c.NodeID] {
+			remaining = append(remaining, c)
+		}
+	}
+	activeEd := identity.Edition{
+		MediaID:    failed.MediaID,
+		EditionID:  failed.EditionID,
+		CutKind:    failed.CutKind,
+		DurationMs: failed.DurationMs,
+	}
+	dec := resolver.ResolveFailover(remaining, failed.NodeID, activeEd, resolver.PolicyBestOverall, false)
+	if dec.Candidate == nil {
+		return false
+	}
+	nextResume := int64(-1)
+	if dec.ResumeAllowed && posMs > 0 {
+		nextResume = posMs
+	}
+	a.startCandidateSessionAt(*dec.Candidate, nextResume)
+	return true
 }
 
 // closeVideoPlayer releases the active native VideoPlayer on the main thread.
@@ -162,9 +208,7 @@ func (a *App) playerPage() {
 		title: L.PlayerTitle(),
 		sub:   L.PlayerSubtitle(),
 		actions: func() {
-			ui.Button(L.ActionPopOutPlayer()).Key("pl-popout").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-			).OnClick(func() { a.popOutPlayer() })
+			deskLabelBtn("pl-popout", icExternal, L.ActionPopOutPlayer(), p.subtle, p.text, p.border, func() { a.popOutPlayer() })
 		},
 	})
 	a.playerSurface(false)
@@ -193,7 +237,12 @@ func (a *App) playerSurface(detached bool) {
 			s.Grow(1), s.Width(s.Fill), s.Padding(24),
 			s.Align(s.Center), s.Justify(s.Center), s.Gap(12),
 		).Children(func() {
-			ui.Icon(icPlay).Style(s.Width(40), s.Height(40), s.TextColor(p.accentText))
+			ui.Box().Style(
+				s.Width(68), s.Height(68), s.Radius(34),
+				s.Background(p.tint), s.Align(s.Center), s.Justify(s.Center),
+			).Children(func() {
+				ui.Icon(icPlayFilled).Style(s.Width(28), s.Height(28), s.TextColor(p.accentText))
+			})
 			ui.Text(L.PlayerSubtitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
 			ui.Text(L.PlayerNoMedia()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
 		})
@@ -276,7 +325,7 @@ func (a *App) playerSurface(detached bool) {
 				ui.Text(func() string {
 					return formatClock(vp.Position()) + " / " + formatClock(vp.Duration())
 				}).Style(
-					s.FontSize(12), s.TextColor(p.muted),
+					s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted),
 				)
 
 				rate := a.playerRates[a.playerRateIdx%len(a.playerRates)]

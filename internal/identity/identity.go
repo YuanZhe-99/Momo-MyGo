@@ -97,30 +97,43 @@ type Edition struct {
 	CreatedAt  time.Time
 }
 
+// FileRole classifies how a MediaFile relates to its original source.
+const (
+	FileRoleOriginal      = "original"
+	FileRoleAV1Derivative = "av1_derivative"
+	FileRoleBackupCopy    = "backup_copy"
+	FileRoleOfflineCache  = "offline_cache"
+)
+
 // MediaFile represents one concrete media file belonging to an Edition on a
 // specific Node and Library.
-// Notes: AV1 derivatives set OriginFileID to the source file's FileID while
-// sharing MediaID and EditionID.
+// Notes: AV1 derivatives set DerivedFromFileID (and OriginFileID for legacy
+// compatibility) while sharing MediaID and EditionID. Backup copies set
+// OriginFileID and OriginNodeID to prevent ping-pong backup loops.
 type MediaFile struct {
-	FileID       FileID
-	MediaID      MediaID
-	EditionID    EditionID
-	NodeID       NodeID
-	LibraryID    LibraryID
-	RootPath     string
-	RelPath      string
-	ContentHash  string
-	SizeBytes    int64
-	MtimeNs      int64
-	DurationMs   int64
-	VideoCodec   string
-	AudioCodec   string
-	Container    string
-	Width        int
-	Height       int
-	OriginFileID FileID
-	Available    bool
-	UpdatedAt    time.Time
+	FileID            FileID
+	MediaID           MediaID
+	EditionID         EditionID
+	NodeID            NodeID
+	LibraryID         LibraryID
+	RootPath          string
+	RelPath           string
+	ContentHash       string
+	SizeBytes         int64
+	MtimeNs           int64
+	DurationMs        int64
+	VideoCodec        string
+	AudioCodec        string
+	Container         string
+	Width             int
+	Height            int
+	OriginFileID      FileID
+	OriginNodeID      NodeID
+	DerivedFromFileID FileID
+	FileRole          string
+	PartNumber        int
+	Available         bool
+	UpdatedAt         time.Time
 }
 
 // ExternalIdentity records a verified mapping between an external system
@@ -200,6 +213,9 @@ func MediaIDForCode(namespace, normalizedCode string) (MediaID, error) {
 // Notes: identical MediaID or catalog code alone never implies the same timeline.
 func SameTimeline(a, b Edition) bool {
 	if a.EditionID != "" && a.EditionID == b.EditionID {
+		if a.MediaID != "" && b.MediaID != "" && a.MediaID != b.MediaID {
+			return false
+		}
 		return true
 	}
 	if a.MediaID == "" || a.MediaID != b.MediaID {

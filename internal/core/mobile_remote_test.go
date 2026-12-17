@@ -92,11 +92,20 @@ func TestMobileRemoteCoverCacheUserdataPushAndAuthorizedTriggers(t *testing.T) {
 		t.Fatalf("expected non-empty cached cover file, err=%v", err)
 	}
 
-	// 2. Mobile favorites work + records edition progress and pushes immediately to PC!
+	// 2. Mobile favorites work + records edition progress; denied until CanSyncUserdata is granted on both sides.
 	if _, err := mobNode.Store().SetFavorite(ctx, wk.MediaID, true, 5, "Loved on phone"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mobNode.Store().RecordEditionProgress(ctx, wk.MediaID, ed.EditionID, 123_000, 600_000, false); err != nil {
+		t.Fatal(err)
+	}
+	if pushed0, _ := mobNode.PushUserdataAllPeers(ctx); pushed0 != 0 {
+		t.Fatalf("expected 0 pushed ops before CanSyncUserdata grant, got %d", pushed0)
+	}
+	if err := pcNode.SetPeerUserdataPermission(ctx, mobNode.Config().NodeID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := mobNode.SetPeerUserdataPermission(ctx, pcNode.Config().NodeID, true); err != nil {
 		t.Fatal(err)
 	}
 	pushed, err := mobNode.PushUserdataAllPeers(ctx)

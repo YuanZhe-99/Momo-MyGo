@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -47,8 +48,10 @@ func (n *Node) UpdateFetchProvider(ctx context.Context, providerID string, enabl
 			} else if status == "disabled" {
 				if p.AccessMode == "api_key" {
 					status = "waiting_auth"
-				} else {
+				} else if p.AccessMode == "local" {
 					status = "ready"
+				} else {
+					status = "unverified"
 				}
 			}
 			if priority <= 0 {
@@ -64,16 +67,30 @@ func (n *Node) UpdateFetchProvider(ctx context.Context, providerID string, enabl
 	return fmt.Errorf("core: fetch provider %q not found", providerID)
 }
 
-// RunFetchMissing runs metadata Fetch across works in libraryID (or all local
-// works if libraryID is empty) and records progress in Task Center.
+// RunFetchMissing runs metadata Fetch strictly across ALL works in libraryID
+// (or all local works if libraryID is empty), with no 100-item ceiling, and
+// publishes updated catalog revisions for modified works.
 func (n *Node) RunFetchMissing(ctx context.Context, libraryID identity.LibraryID, mode string) (fetch.BatchResult, error) {
-	if mode == "" {
+	if mode == "" || mode == "missing" {
 		mode = fetch.ModeFillMissing
 	}
-	ids, _, err := n.store.QueryWorksFiltered(ctx, storage.WorkFilter{Page: 1, PageSize: 100})
+	ids, err := n.store.ListLibraryMediaIDs(ctx, libraryID)
 	if err != nil {
 		return fetch.BatchResult{}, err
 	}
+	return n.runFetchIDs(ctx, libraryID, ids, mode)
+}
+
+// RunFetchWork runs metadata Fetch for a single work (mediaID) and publishes
+// its updated catalog revision if modified.
+func (n *Node) RunFetchWork(ctx context.Context, libraryID identity.LibraryID, mediaID identity.MediaID, mode string) (fetch.BatchResult, error) {
+	if mode == "" || mode == "missing" {
+		mode = fetch.ModeFillMissing
+	}
+	return n.runFetchIDs(ctx, libraryID, []identity.MediaID{mediaID}, mode)
+}
+
+func (n *Node) runFetchIDs(ctx context.Context, libraryID identity.LibraryID, ids []identity.MediaID, mode string) (fetch.BatchResult, error) {
 	task, _ := n.store.CreateTask(ctx, storage.TaskRecord{
 		Kind:      "fetch",
 		Title:     "Fetch metadata",
@@ -83,17 +100,21 @@ func (n *Node) RunFetchMissing(ctx context.Context, libraryID identity.LibraryID
 	})
 	n.notify()
 
+	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	defer cleanup()
+
 	res := fetch.BatchResult{BatchID: string(identity.NewFileID())}
 	for i, mid := range ids {
-		if err := ctx.Err(); err != nil {
-			_ = n.store.UpdateTask(ctx, task.TaskID, "cancelled", "Cancelled by user", (i*100)/max(len(ids), 1), "")
+		if err := n.waitIfTaskPaused(taskCtx, task.TaskID); err != nil {
+			_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", (i*100)/max(len(ids), 1), "")
 			n.notify()
 			return res, err
 		}
-		upd, conf, logs, ferr := n.fetchEng.FetchWork(ctx, mid, mode, res.BatchID)
+		upd, conf, logs, ferr := n.fetchEng.FetchWork(taskCtx, mid, mode, res.BatchID)
 		res.ProcessedWorks++
 		if upd {
 			res.UpdatedWorks++
+			_ = n.store.PublishWorkCatalogRevision(ctx, mid)
 		}
 		if conf {
 			res.ConflictsFound++
@@ -188,14 +209,11 @@ func (n *Node) PlanLibraryOrganize(ctx context.Context, libraryID identity.Libra
 	return organize.PlanLibrary(ctx, n.store, lib, templateOverride)
 }
 
-// ApplyLibraryOrganize executes a Dry Run plan with recovery journaling and
-// logs the batch to Task Center.
-func (n *Node) ApplyLibraryOrganize(ctx context.Context, libraryID identity.LibraryID, templateOverride string) (storage.OrganizeBatch, error) {
-	lib, err := n.findLibrary(ctx, libraryID)
-	if err != nil {
-		return storage.OrganizeBatch{}, err
-	}
-	plan, err := organize.PlanLibrary(ctx, n.store, lib, templateOverride)
+// ApplyLibraryOrganizePlan executes the exact previewed Dry Run plan with
+// recovery journaling and logs the batch to Task Center (without silently
+// recomputing moves between preview and apply).
+func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan) (storage.OrganizeBatch, error) {
+	lib, err := n.findLibrary(ctx, plan.LibraryID)
 	if err != nil {
 		return storage.OrganizeBatch{}, err
 	}
@@ -206,16 +224,33 @@ func (n *Node) ApplyLibraryOrganize(ctx context.Context, libraryID identity.Libr
 		Status:    "running",
 		LibraryID: string(lib.LibraryID),
 	})
-	batch, err := organize.ApplyPlan(ctx, n.store, plan, false)
+	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	defer cleanup()
+	batch, err := organize.ApplyPlan(taskCtx, n.store, plan, false)
 	if err != nil {
-		_ = n.store.UpdateTask(ctx, task.TaskID, "failed", err.Error(), 100, err.Error())
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, "failed", err.Error(), 100, err.Error())
 		n.notify()
-		return storage.OrganizeBatch{}, err
+		return batch, err
 	}
-	_ = n.store.UpdateTask(ctx, task.TaskID, "completed",
-		fmt.Sprintf("Moved %d files · %d conflicts skipped", batch.MovedCount, batch.ConflictCount), 100, "")
+	tStatus := "completed"
+	if batch.FailedCount > 0 {
+		tStatus = "needs_attention"
+	}
+	_ = n.store.UpdateTask(ctx, task.TaskID, tStatus,
+		fmt.Sprintf("Moved %d files · %d conflicts skipped · %d failed", batch.MovedCount, batch.ConflictCount, batch.FailedCount), 100, "")
 	n.notify()
 	return batch, nil
+}
+
+// ApplyLibraryOrganize builds a Dry Run plan for libraryID and executes it via
+// ApplyLibraryOrganizePlan. Callers with a previewed plan should call
+// ApplyLibraryOrganizePlan directly.
+func (n *Node) ApplyLibraryOrganize(ctx context.Context, libraryID identity.LibraryID, templateOverride string) (storage.OrganizeBatch, error) {
+	plan, err := n.PlanLibraryOrganize(ctx, libraryID, templateOverride)
+	if err != nil {
+		return storage.OrganizeBatch{}, err
+	}
+	return n.ApplyLibraryOrganizePlan(ctx, plan)
 }
 
 // ListOrganizeBatches returns recent undoable organize batches.
@@ -237,8 +272,82 @@ func (n *Node) ListTasks(ctx context.Context, limit int) ([]storage.TaskRecord, 
 	return n.store.ListTasks(ctx, limit)
 }
 
-// CancelTask marks a queued or running task cancelled in Task Center.
+func (n *Node) registerTask(parent context.Context, taskID string) (context.Context, func()) {
+	if taskID == "" {
+		return parent, func() {}
+	}
+	tctx, cancel := context.WithCancel(parent)
+	n.taskMu.Lock()
+	if n.taskCancels == nil {
+		n.taskCancels = map[string]context.CancelFunc{}
+	}
+	n.taskCancels[taskID] = cancel
+	n.taskMu.Unlock()
+	return tctx, func() {
+		cancel()
+		n.taskMu.Lock()
+		delete(n.taskCancels, taskID)
+		delete(n.taskPaused, taskID)
+		n.taskMu.Unlock()
+	}
+}
+
+func (n *Node) waitIfTaskPaused(ctx context.Context, taskID string) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n.taskMu.Lock()
+		paused := n.taskPaused[taskID]
+		n.taskMu.Unlock()
+		if !paused {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+// PauseTask pauses a running task loop until ResumeTask or CancelTask is called.
+func (n *Node) PauseTask(ctx context.Context, taskID string) error {
+	n.taskMu.Lock()
+	if n.taskPaused == nil {
+		n.taskPaused = map[string]bool{}
+	}
+	n.taskPaused[taskID] = true
+	n.taskMu.Unlock()
+	if err := n.store.UpdateTask(ctx, taskID, "paused", "Paused", 0, ""); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// ResumeTask resumes a previously paused running task.
+func (n *Node) ResumeTask(ctx context.Context, taskID string) error {
+	n.taskMu.Lock()
+	delete(n.taskPaused, taskID)
+	n.taskMu.Unlock()
+	if err := n.store.UpdateTask(ctx, taskID, "running", "Resumed", 0, ""); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// CancelTask cancels a running task's context immediately and marks it cancelled
+// in Task Center.
 func (n *Node) CancelTask(ctx context.Context, taskID string) error {
+	n.taskMu.Lock()
+	cancel := n.taskCancels[taskID]
+	delete(n.taskPaused, taskID)
+	n.taskMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if err := n.store.UpdateTask(ctx, taskID, "cancelled", "Cancelled", 0, ""); err != nil {
 		return err
 	}

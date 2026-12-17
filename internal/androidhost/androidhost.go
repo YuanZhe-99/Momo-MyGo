@@ -86,6 +86,15 @@ type PlaybackUpdate struct {
 	Error       string
 }
 
+// TrackInfo describes one selectable audio or subtitle track in Media3.
+type TrackInfo struct {
+	Kind     string // "audio" or "subtitle"
+	Index    int
+	Label    string
+	Language string
+	Selected bool
+}
+
 // Host provides Android platform services to Momo MyGo's mobile UI and core.
 //
 //mygo:native
@@ -102,6 +111,10 @@ type Host interface {
 	MasterKey() string
 	// AuthenticateDevice prompts for device biometric or screen-lock credentials.
 	AuthenticateDevice(ctx context.Context, title, subtitle string) (bool, error)
+	// ScanQRCode launches the camera QR scanner activity and returns the scanned text.
+	ScanQRCode(ctx context.Context) (string, error)
+	// SetLandscape toggles sensor-landscape orientation for fullscreen playback.
+	SetLandscape(landscape bool)
 }
 
 // ExoPlayerView embeds an AndroidX Media3 PlayerView backed by ExoPlayer
@@ -122,6 +135,10 @@ type ExoPlayerView interface {
 	SeekTo(posMs int64)
 	// SetSpeed updates playback speed (e.g. 0.75, 1.0, 1.5, 2.0).
 	SetSpeed(speed float64)
+	// Tracks lists available audio and subtitle tracks for the active item.
+	Tracks() []TrackInfo
+	// SelectTrack picks a track by kind ("audio"/"subtitle") and index (-1 disables subtitles).
+	SelectTrack(kind string, index int)
 	// WatchPlayback streams periodic position/duration/playing updates to Go.
 	WatchPlayback(onUpdate func(PlaybackUpdate)) io.Closer
 }

@@ -2,6 +2,8 @@ package gui
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -27,7 +29,7 @@ func (a *App) backupPage() {
 			).OnClick(func() { a.runRestoreDrill() })
 			ui.Button(L.BackupAddRule()).Key("bk-add").Style(
 				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-			).OnClick(func() { a.addDefaultBackupRule() })
+			).OnClick(a.act(func() { a.backupFormOpen = !a.backupFormOpen }))
 		},
 	})
 
@@ -62,15 +64,19 @@ func (a *App) backupPage() {
 			drillLabel := L.BackupDrillPending()
 			drillColor := p.muted
 			if a.latestDrill != nil {
-				if a.latestDrill.Status == "passed" {
+				switch a.latestDrill.Status {
+				case "passed":
 					drillLabel = L.BackupDrillPassed()
 					drillColor = p.success
-				} else {
-					drillLabel = a.latestDrill.Summary
+				case "incomplete":
+					drillLabel = strings.ReplaceAll(a.latestDrill.Summary, "Snapshot ok=true", "Snapshot verified")
+					drillColor = p.warn
+				default:
+					drillLabel = strings.ReplaceAll(a.latestDrill.Summary, "Snapshot ok=true", "Snapshot verified")
 					drillColor = p.danger
 				}
 			}
-			ui.Row().Key("bk-stats").Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Row().Key("bk-stats").Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
 				a.backupStatCard("st-idx", L.BackupStatIndex(), fmt.Sprintf("%d", len(a.peerOverview.Paired)), p.accentText)
 				a.backupStatCard("st-ud", L.BackupStatUserdata(), fmt.Sprintf("%d", len(a.favorites)), p.success)
 				a.backupStatCard("st-cp", L.BackupStatCopies(), fmt.Sprintf("%d", verifiedFiles), p.text)
@@ -78,6 +84,9 @@ func (a *App) backupPage() {
 			})
 
 			// Per-library backup rules.
+			if a.backupFormOpen {
+				a.backupRuleForm()
+			}
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(L.BackupRulesTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
 				ui.Text(fmt.Sprintf("%d", len(a.backupRules))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -115,8 +124,8 @@ func (a *App) backupPage() {
 							ui.Icon(icArchive).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText))
 							ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 								ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-									ui.Text(libName+" -> "+peerName).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
-									a.pill(r.Mode, p.accentText, p.tint)
+									ui.Text(libName+" → "+peerName).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+									a.pill(humanizeToken(r.Mode), p.accentText, p.tint)
 									a.pill(fmt.Sprintf("%d verified", r.VerifiedFiles), p.success, p.successBg)
 								})
 								if !r.LastRunAt.IsZero() {
@@ -127,6 +136,28 @@ func (a *App) backupPage() {
 								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 								s.BorderWidth(1), s.BorderColor(p.border),
 							).OnClick(func() { a.runBackupRule(r.RuleID) })
+						})
+					}
+				})
+			}
+
+			// Verified backup copies with one-click Restore.
+			if len(a.backupCopies) > 0 {
+				ui.Text(L.BackupCopiesTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				ui.Column().Key("bk-copies").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					for i, cp := range a.backupCopies {
+						c := cp
+						ui.Row().Key(fmt.Sprintf("bk-cp-%d", i)).Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+							s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+							s.Align(s.Center), s.Gap(10),
+						).Children(func() {
+							ui.Text(a.lookupTitle(c.MediaID)).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
+							ui.Text(fmtBytes(c.SizeBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							ui.Button(L.BackupRestore()).Key(fmt.Sprintf("bk-rst-%d", i)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+								s.BorderWidth(1), s.BorderColor(p.border),
+							).OnClick(func() { a.restoreBackupCopy(c) })
 						})
 					}
 				})
@@ -146,35 +177,151 @@ func (a *App) backupPage() {
 
 func (a *App) backupStatCard(key, label, value string, valColor s.Color) {
 	p := a.pal()
+	fs := float32(18)
+	if len(value) > 16 {
+		fs = fontSmall
+	}
 	ui.Column().Key(key).Style(
-		s.Grow(1), s.Padding(12, 14), s.Gap(4),
+		s.Grow(1), s.MinWidth(0), s.Padding(12, 14), s.Gap(4),
 		s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
 	).Children(func() {
 		ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-		ui.Text(value).Style(s.FontSize(18), s.FontWeight(700), s.TextColor(valColor))
+		ui.Text(value).Style(s.FontSize(fs), s.FontWeight(700), s.TextColor(valColor))
 	})
 }
 
-func (a *App) addDefaultBackupRule() {
-	if a.node == nil || len(a.libraries) == 0 || len(a.peerOverview.Paired) == 0 {
+func (a *App) backupRuleForm() {
+	p := a.pal()
+	ui.Column().Key("bk-form").Style(
+		s.Width(s.Fill), s.Padding(16), s.Gap(10),
+		s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.tintBorder),
+	).Children(func() {
+		ui.Text(L.BackupAddRule()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+
+		// Source library selector.
+		var libOpts []choiceOpt
+		for _, lib := range a.libraries {
+			l := lib
+			libOpts = append(libOpts, choiceOpt{
+				key: "bkl-" + string(l.LibraryID), label: l.Name, active: a.bkLibID == l.LibraryID,
+				onClick: a.act(func() { a.bkLibID = l.LibraryID }),
+			})
+		}
+		a.choiceRow(L.BackupSelectLib(), libOpts)
+
+		// Target PC selector.
+		var peerOpts []choiceOpt
+		for _, pr := range a.peerOverview.Paired {
+			pp := pr
+			peerOpts = append(peerOpts, choiceOpt{
+				key: "bkp-" + string(pp.NodeID), label: pp.DisplayName, active: a.bkPeerID == pp.NodeID,
+				onClick: a.act(func() { a.bkPeerID = pp.NodeID }),
+			})
+		}
+		a.choiceRow(L.BackupSelectPeer(), peerOpts)
+
+		// Backup mode selector (all 5 modes).
+		var modeOpts []choiceOpt
+		for _, m := range []string{storage.BackupIndexOnly, storage.BackupMetadataOnly, storage.BackupFavorites, storage.BackupRuleBased, storage.BackupFull} {
+			mm := m
+			modeOpts = append(modeOpts, choiceOpt{
+				key: "bkm-" + mm, label: mm, active: a.bkMode == mm,
+				onClick: a.act(func() { a.bkMode = mm }),
+			})
+		}
+		a.choiceRow(L.BackupSelectMode(), modeOpts)
+
+		if a.bkMode == storage.BackupRuleBased {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
+				ui.TextInput(a.bkStudio).Placeholder(L.BackupFilterStudio()).Key("bk-f-studio").Style(s.Grow(1), s.MinWidth(140))
+				ui.TextInput(a.bkTag).Placeholder(L.BackupFilterTag()).Key("bk-f-tag").Style(s.Grow(1), s.MinWidth(140))
+				ui.TextInput(a.bkCategory).Placeholder(L.BackupFilterCategory()).Key("bk-f-cat").Style(s.Grow(1), s.MinWidth(140))
+				ui.TextInput(a.bkEdition).Placeholder(L.BackupFilterEdition()).Key("bk-f-ed").Style(s.Grow(1), s.MinWidth(140))
+			})
+		}
+		ui.TextInput(a.bkRateKB).Placeholder(L.BackupRateLimit()).Key("bk-rate").Style(s.Width(220))
+
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Button(L.BackupSaveRule()).Key("bk-save").Style(
+				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 14),
+			).OnClick(func() { a.saveBackupRule() })
+			ui.Button(L.ActionCancel()).Key("bk-cancel").Style(
+				s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 14),
+			).OnClick(a.act(func() { a.backupFormOpen = false }))
+		})
+	})
+}
+
+func (a *App) saveBackupRule() {
+	if a.node == nil || a.bkLibID == "" || a.bkPeerID == "" {
 		a.backupNotice = L.BackupNoRules()
 		a.changed()
 		return
 	}
-	libID := a.libraries[0].LibraryID
-	targetID := a.peerOverview.Paired[0].NodeID
+	mode := a.bkMode
+	if mode == "" {
+		mode = storage.BackupFavorites
+	}
+	var rateKB int64
+	_, _ = fmt.Sscanf(strings.TrimSpace(a.bkRateKB.Peek()), "%d", &rateKB)
+	rule := storage.BackupRule{
+		LibraryID:      a.bkLibID,
+		TargetNodeID:   a.bkPeerID,
+		Mode:           mode,
+		FilterStudio:   strings.TrimSpace(a.bkStudio.Peek()),
+		FilterTag:      strings.TrimSpace(a.bkTag.Peek()),
+		FilterCategory: strings.TrimSpace(a.bkCategory.Peek()),
+		FilterEdition:  strings.TrimSpace(a.bkEdition.Peek()),
+		RateLimitBps:   rateKB * 1024,
+		Enabled:        true,
+	}
 	a.async(func() {
-		_, err := a.node.UpsertBackupRule(a.ctx, storage.BackupRule{
-			LibraryID:    libID,
-			TargetNodeID: targetID,
-			Mode:         storage.BackupFavorites,
-			Enabled:      true,
-		})
+		_, err := a.node.UpsertBackupRule(a.ctx, rule)
 		a.later(func() {
 			if err != nil {
 				a.backupNotice = err.Error()
 			} else {
-				a.backupNotice = L.BackupAddRule()
+				a.backupNotice = L.BackupSaveRule()
+				a.backupFormOpen = false
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) restoreBackupCopy(cp storage.BackupCopy) {
+	if a.node == nil {
+		return
+	}
+	var destRoot string
+	for _, r := range a.backupRules {
+		if r.RuleID == cp.RuleID {
+			for _, l := range a.libraries {
+				if l.LibraryID == r.LibraryID && len(l.Roots) > 0 {
+					destRoot = l.Roots[0]
+					break
+				}
+			}
+		}
+	}
+	if destRoot == "" && len(a.libraries) > 0 && len(a.libraries[0].Roots) > 0 {
+		destRoot = a.libraries[0].Roots[0]
+	}
+	if destRoot == "" {
+		return
+	}
+	baseName := cp.CopyID + ".mkv"
+	if mf, err := a.node.Store().GetMediaFile(a.ctx, cp.SrcFileID); err == nil && mf.RelPath != "" {
+		baseName = filepath.Base(mf.RelPath)
+	}
+	destPath := filepath.Join(destRoot, "Restored", baseName)
+	a.async(func() {
+		err := a.node.RestoreBackupCopy(a.ctx, cp.CopyID, destPath)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+			} else {
+				a.backupNotice = L.BackupRestore() + ": " + filepath.Base(destPath)
 			}
 			a.Refresh()
 		})

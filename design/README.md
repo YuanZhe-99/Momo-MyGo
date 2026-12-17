@@ -44,7 +44,7 @@ appear anywhere.
 | First run | Setup 1: local-first library picker & Index-only vs Organizing mode | [SetupWelcome.html](SetupWelcome.html) |
 | First run | Setup 2: optional Peach/Jellyfin import, Fetch setup & PC pairing | [SetupMore.html](SetupMore.html) |
 | System presence | Desktop tray flyout (Windows 11) & menu bar popover (macOS) | [Tray.html](Tray.html) |
-| Mobile (v0.2.0) | Android client (Material 3 Expressive): 4 phone views + unfolded foldable 2-pane | [Mobile.html](Mobile.html) |
+| Mobile (v0.1.0) | Android client (Material 3 Expressive): 4 phone views + unfolded foldable 2-pane | [Mobile.html](Mobile.html) |
 
 ## What the family shares
 
@@ -87,7 +87,7 @@ Inherited from **Kyokai** and **Nextcloud MyGo** (`doc/en-us/upstream.md`):
 
 ## Windows, macOS and Android
 
-| | Windows 11 | macOS | Android (v0.2.0) |
+| | Windows 11 | macOS | Android (v0.1.0) |
 |---|---|---|---|
 | Window / surface | Mica, 4 pt pane corners | Sidebar material (`TitleBarHiddenInset`), 14 pt pane corners | Material 3 Expressive surface roles |
 | Window controls | Drawn in top-right pane header (light overlay above sheets) | System traffic lights; sidebar top row & rail clear them | System status & gesture bars |

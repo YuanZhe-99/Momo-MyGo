@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/probe"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
@@ -173,6 +173,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 	}
 	primaryRoot := filepath.Clean(lib.Roots[0])
 	claimedDst := map[string]bool{}
+	claimedCompSrc := map[string]bool{}
 
 	for _, root := range lib.Roots {
 		cleanRoot := filepath.Clean(root)
@@ -271,7 +272,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 				continue
 			}
 
-			item.Companions = findCompanionMoves(cleanRoot, srcRelNorm, dstRel)
+			item.Companions = findCompanionMoves(cleanRoot, srcRelNorm, dstRel, claimedCompSrc)
 			item.Status = "ready"
 			claimedDst[dstKey] = true
 			plan.ReadyCount++
@@ -322,7 +323,7 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 		LibraryID:     string(plan.LibraryID),
 		LibraryName:   plan.LibraryName,
 		Template:      plan.Template,
-		Status:        "planned",
+		Status:        "running",
 		ConflictCount: plan.ConflictCount,
 	}, ops)
 	if err != nil {
@@ -331,88 +332,316 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 
 	moved := 0
 	conflicts := plan.ConflictCount
+	failed := 0
 	for _, op := range ops {
 		if op.Status == "skipped_conflict" {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			_ = store.UpdateOrganizeBatchStatus(ctx, batch.BatchID, "failed", moved, conflicts)
+			status := "failed"
+			if moved > 0 {
+				status = "partial_failure"
+			}
+			_ = store.UpdateOrganizeBatchCounts(context.Background(), batch.BatchID, status, moved, conflicts, failed+1)
+			batch.Status = status
+			batch.MovedCount = moved
+			batch.ConflictCount = conflicts
+			batch.FailedCount = failed + 1
 			return batch, err
 		}
 		srcAbs := filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel))
 		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
+		if _, err := safefs.PathWithinRoot(op.SrcRoot, srcAbs); err != nil {
+			failed++
+			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
+			continue
+		}
+		if _, err := safefs.PathWithinRoot(op.DstRoot, dstAbs); err != nil {
+			failed++
+			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
+			continue
+		}
+
+		// Verify source identity has not changed since planning (when hashed).
+		srcHash := op.ContentHash
+		if srcHash != "" {
+			curHash, herr := probe.HashFile(ctx, srcAbs)
+			if herr != nil {
+				failed++
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "source unreadable: "+herr.Error(), nil)
+				continue
+			}
+			if !strings.EqualFold(curHash, srcHash) {
+				failed++
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "source file changed since plan", nil)
+				continue
+			}
+		} else if op.CrossVolume {
+			h, herr := probe.HashFile(ctx, srcAbs)
+			if herr != nil {
+				failed++
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "source unreadable: "+herr.Error(), nil)
+				continue
+			}
+			srcHash = h
+		}
 
 		// Re-check destination immediately before move so we never overwrite.
 		if _, statErr := os.Lstat(dstAbs); statErr == nil {
 			conflicts++
-			_ = store.UpdateOrganizeOpStatus(ctx, op.OpID, "skipped_conflict", "destination appeared before move")
+			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "skipped_conflict", "skipped_conflict", "destination appeared before move", nil)
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(dstAbs), 0o755); err != nil {
-			_ = store.UpdateOrganizeOpStatus(ctx, op.OpID, "failed", err.Error())
+			failed++
+			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
 			continue
 		}
 
-		if err := moveFileSafe(ctx, srcAbs, dstAbs, op.CrossVolume, op.ContentHash); err != nil {
-			_ = store.UpdateOrganizeOpStatus(ctx, op.OpID, "failed", err.Error())
-			continue
+		// Stage primary file. Cross-volume keeps srcAbs intact until AFTER DB commit!
+		usedCopy := op.CrossVolume
+		if !usedCopy {
+			err := safefs.LinkOrMoveNoOverwrite(srcAbs, dstAbs)
+			if errors.Is(err, os.ErrExist) {
+				conflicts++
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "skipped_conflict", "skipped_conflict", "destination already exists", nil)
+				continue
+			}
+			if err != nil {
+				usedCopy = true
+			}
 		}
+		if usedCopy {
+			h, err := safefs.StageCopyNoOverwrite(ctx, srcAbs, dstAbs, srcHash)
+			if errors.Is(err, os.ErrExist) {
+				conflicts++
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "skipped_conflict", "skipped_conflict", "destination already exists", nil)
+				continue
+			}
+			if err != nil {
+				failed++
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
+				continue
+			}
+			srcHash = h
+		}
+		stage := "moved"
+		if usedCopy {
+			stage = "copied"
+		}
+		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "running", stage, "", nil)
 
-		// Move companion sidecars (NFO, cover, subtitles) without overwriting.
+		// Stage/move companion sidecars (NFO, cover, subtitles) without overwriting,
+		// recording each one that actually moved so Undo only reverses those.
+		type stagedComp struct {
+			move     storage.CompanionMove
+			srcAbs   string
+			dstAbs   string
+			usedCopy bool
+			hash     string
+		}
+		var movedComps []storage.CompanionMove
+		var stagedComps []stagedComp
 		for _, comp := range op.Companions {
 			cSrc := filepath.Join(op.SrcRoot, filepath.FromSlash(comp.SrcRel))
 			cDst := filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel))
+			if _, statErr := os.Lstat(cSrc); statErr != nil {
+				continue
+			}
 			if _, statErr := os.Lstat(cDst); statErr == nil {
 				continue
 			}
 			_ = os.MkdirAll(filepath.Dir(cDst), 0o755)
-			_ = moveFileSafe(ctx, cSrc, cDst, op.CrossVolume, "")
+			if usedCopy {
+				ch, cerr := safefs.StageCopyNoOverwrite(ctx, cSrc, cDst, "")
+				if cerr == nil {
+					movedComps = append(movedComps, comp)
+					stagedComps = append(stagedComps, stagedComp{comp, cSrc, cDst, true, ch})
+				}
+			} else {
+				if cerr := safefs.LinkOrMoveNoOverwrite(cSrc, cDst); cerr == nil {
+					movedComps = append(movedComps, comp)
+					stagedComps = append(stagedComps, stagedComp{comp, cSrc, cDst, false, ""})
+				}
+			}
 		}
+		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "running", stage, "", movedComps)
 
+		// Commit DB BEFORE removing cross-volume source!
 		if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.DstRoot, op.DstRel); err != nil {
-			_ = store.UpdateOrganizeOpStatus(ctx, op.OpID, "failed", err.Error())
+			failed++
+			rolledBack := false
+			if usedCopy {
+				// Source is still intact on disk: remove verified staged copies.
+				if curDst, herr := probe.HashFile(ctx, dstAbs); herr == nil && strings.EqualFold(curDst, srcHash) {
+					_ = os.Remove(dstAbs)
+					for _, sc := range stagedComps {
+						_ = os.Remove(sc.dstAbs)
+					}
+					pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+					rolledBack = true
+				}
+			} else {
+				// Attempt immediate rollback of same-volume move.
+				if rerr := safefs.LinkOrMoveNoOverwrite(dstAbs, srcAbs); rerr == nil {
+					for i := len(stagedComps) - 1; i >= 0; i-- {
+						_ = safefs.LinkOrMoveNoOverwrite(stagedComps[i].dstAbs, stagedComps[i].srcAbs)
+					}
+					pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+					rolledBack = true
+				}
+			}
+			if rolledBack {
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "db commit failed (rolled back): "+err.Error(), nil)
+			} else {
+				// Keep stage="moved"/"copied" and movedComps so UndoBatch/RecoverInterrupted can recover it!
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", stage, "db commit failed: "+err.Error(), movedComps)
+			}
 			continue
 		}
-		_ = store.UpdateOrganizeOpStatus(ctx, op.OpID, "done", "")
+		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "done", "db_committed", "", movedComps)
+
+		// Cleanup source ONLY AFTER DB commit succeeds and destination is verified.
+		if usedCopy {
+			if curDst, herr := probe.HashFile(ctx, dstAbs); herr == nil && strings.EqualFold(curDst, srcHash) {
+				_ = os.Remove(srcAbs)
+			}
+			for _, sc := range stagedComps {
+				if curC, herr := probe.HashFile(ctx, sc.dstAbs); herr == nil && strings.EqualFold(curC, sc.hash) {
+					_ = os.Remove(sc.srcAbs)
+				}
+			}
+		}
+		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "done", "done", "", movedComps)
 		pruneEmptyParentDirs(filepath.Dir(srcAbs), op.SrcRoot)
 		moved++
 	}
 
-	batch.Status = "committed"
+	status := "committed"
+	if failed > 0 && moved > 0 {
+		status = "partial_failure"
+	} else if failed > 0 && moved == 0 {
+		status = "failed"
+	}
+	batch.Status = status
 	batch.MovedCount = moved
 	batch.ConflictCount = conflicts
-	if err := store.UpdateOrganizeBatchStatus(ctx, batch.BatchID, "committed", moved, conflicts); err != nil {
+	batch.FailedCount = failed
+	if err := store.UpdateOrganizeBatchCounts(ctx, batch.BatchID, status, moved, conflicts, failed); err != nil {
 		return batch, err
 	}
 	return batch, nil
 }
 
-// UndoBatch reverses every completed operation in batchID, restoring media
-// files, companion sidecars, and media.db locations without ever overwriting
-// newly created files.
+// UndoBatch reverses every completed or partially moved operation in batchID,
+// restoring media files, actually-moved companion sidecars, and media.db
+// locations without ever overwriting newly created files.
 func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error {
 	ops, err := store.ListOrganizeOps(ctx, batchID)
 	if err != nil {
 		return err
 	}
 	restored := 0
+	undoFailed := 0
+	var firstErr error
+	recordErr := func(err error) {
+		undoFailed++
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
 	for i := len(ops) - 1; i >= 0; i-- {
 		op := ops[i]
-		if op.Status != "done" {
+		if op.Status == "undone" || op.Status == "skipped_conflict" || op.Status == "pending" {
+			continue
+		}
+		// Include partially moved/copied/db_committed ops even if op.Status == "failed"!
+		actionable := op.Status == "done" || op.Stage == "copied" || op.Stage == "moved" || op.Stage == "db_committed"
+		if !actionable {
 			continue
 		}
 		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
 		srcAbs := filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel))
+		comps := op.CompanionsMoved
+		if len(comps) == 0 && op.Status == "done" && (op.Stage == "" || op.Stage == "done") {
+			// Legacy v7 fallback for rows created before companions_moved_json existed.
+			comps = op.Companions
+		}
+
+		if op.Stage == "copied" {
+			// Cross-volume stage where source was never removed and DB was not updated.
+			if _, serr := os.Stat(srcAbs); serr == nil {
+				if op.ContentHash == "" {
+					_ = os.Remove(dstAbs)
+				} else if curDst, herr := probe.HashFile(ctx, dstAbs); herr == nil && strings.EqualFold(curDst, op.ContentHash) {
+					_ = os.Remove(dstAbs)
+				}
+				for _, comp := range comps {
+					_ = os.Remove(filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel)))
+				}
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "undone", "undone", "", nil)
+				pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+				restored++
+				continue
+			}
+		}
+
+		// Verify destination content hasn't been replaced by an unrelated file.
+		if op.ContentHash != "" {
+			if curDst, herr := probe.HashFile(ctx, dstAbs); herr != nil {
+				recordErr(fmt.Errorf("organize: cannot undo %s: destination missing or unreadable: %w", op.DstRel, herr))
+				continue
+			} else if !strings.EqualFold(curDst, op.ContentHash) {
+				recordErr(fmt.Errorf("organize: cannot undo %s: destination content changed since move", op.DstRel))
+				continue
+			}
+		}
+
+		srcOccupied := false
 		if _, statErr := os.Lstat(srcAbs); statErr == nil {
-			return fmt.Errorf("organize: cannot undo %s because original path is now occupied", op.SrcRel)
+			srcOccupied = true
+			if op.Stage == "db_committed" && op.ContentHash != "" {
+				if curSrc, herr := probe.HashFile(ctx, srcAbs); herr == nil && strings.EqualFold(curSrc, op.ContentHash) {
+					if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
+						recordErr(err)
+						continue
+					}
+					_ = os.Remove(dstAbs)
+					_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "undone", "undone", "", nil)
+					pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+					restored++
+					continue
+				}
+			}
+			recordErr(fmt.Errorf("organize: cannot undo %s because original path is now occupied", op.SrcRel))
+			continue
 		}
+		_ = srcOccupied
 		if err := os.MkdirAll(filepath.Dir(srcAbs), 0o755); err != nil {
-			return err
+			recordErr(err)
+			continue
 		}
-		if err := moveFileSafe(ctx, dstAbs, srcAbs, op.CrossVolume, op.ContentHash); err != nil {
-			return err
+		usedCopy := op.CrossVolume
+		if !usedCopy {
+			if err := safefs.LinkOrMoveNoOverwrite(dstAbs, srcAbs); err != nil {
+				if errors.Is(err, os.ErrExist) {
+					recordErr(fmt.Errorf("organize: cannot undo %s: original path occupied", op.SrcRel))
+					continue
+				}
+				usedCopy = true
+			}
 		}
-		for _, comp := range op.Companions {
+		var verifiedHash string
+		if usedCopy {
+			h, err := safefs.StageCopyNoOverwrite(ctx, dstAbs, srcAbs, op.ContentHash)
+			if err != nil {
+				recordErr(err)
+				continue
+			}
+			verifiedHash = h
+		}
+		var compCopies []string
+		for _, comp := range comps {
 			cDst := filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel))
 			cSrc := filepath.Join(op.SrcRoot, filepath.FromSlash(comp.SrcRel))
 			if _, statErr := os.Lstat(cDst); statErr != nil {
@@ -422,68 +651,91 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 				continue
 			}
 			_ = os.MkdirAll(filepath.Dir(cSrc), 0o755)
-			_ = moveFileSafe(ctx, cDst, cSrc, op.CrossVolume, "")
+			if usedCopy {
+				if _, cerr := safefs.StageCopyNoOverwrite(ctx, cDst, cSrc, ""); cerr == nil {
+					compCopies = append(compCopies, cDst)
+				}
+			} else {
+				_ = safefs.LinkOrMoveNoOverwrite(cDst, cSrc)
+			}
 		}
-		if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
-			return err
+		if op.Stage == "done" || op.Stage == "db_committed" || op.Stage == "" {
+			if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
+				recordErr(err)
+				continue
+			}
 		}
-		_ = store.UpdateOrganizeOpStatus(ctx, op.OpID, "undone", "")
+		if usedCopy {
+			if curSrc, herr := probe.HashFile(ctx, srcAbs); herr == nil && strings.EqualFold(curSrc, verifiedHash) {
+				_ = os.Remove(dstAbs)
+			}
+			for _, cDst := range compCopies {
+				_ = os.Remove(cDst)
+			}
+		}
+		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "undone", "undone", "", nil)
 		pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
 		restored++
 	}
-	return store.UpdateOrganizeBatchStatus(ctx, batchID, "undone", restored, 0)
+	batchStatus := "undone"
+	if undoFailed > 0 {
+		batchStatus = "undo_partial"
+	}
+	if err := store.UpdateOrganizeBatchCounts(ctx, batchID, batchStatus, restored, 0, undoFailed); err != nil {
+		return err
+	}
+	return firstErr
 }
 
-func moveFileSafe(ctx context.Context, srcAbs, dstAbs string, crossVolume bool, expectedHash string) error {
-	if !crossVolume {
-		if err := os.Rename(srcAbs, dstAbs); err == nil {
-			return nil
-		}
-		// Fall through to cross-volume copy-verify-commit if rename failed across mount points.
-	}
-	srcHash := expectedHash
-	if srcHash == "" {
-		h, err := probe.HashFile(ctx, srcAbs)
-		if err != nil {
-			return err
-		}
-		srcHash = h
-	}
-	partPath := dstAbs + ".momo-part"
-	in, err := os.Open(srcAbs)
+// RecoverInterrupted reconciles any organize_ops left in an intermediate journal
+// stage ("copied", "moved", "db_committed") after a crash or power loss.
+func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
+	ops, err := store.ListIncompleteOrganizeOps(ctx)
 	if err != nil {
-		return err
+		return 0
 	}
-	out, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
-	if err != nil {
-		_ = in.Close()
-		return err
+	recovered := 0
+	for _, op := range ops {
+		srcAbs := filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel))
+		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
+		switch op.Stage {
+		case "db_committed":
+			// DB already points to dstRel; clean up verified cross-volume source if present.
+			if _, serr := os.Stat(srcAbs); serr == nil {
+				if curDst, herr := probe.HashFile(ctx, dstAbs); herr == nil && (op.ContentHash == "" || strings.EqualFold(curDst, op.ContentHash)) {
+					_ = os.Remove(srcAbs)
+				}
+			}
+			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "done", "done", "", op.CompanionsMoved)
+			recovered++
+		case "copied":
+			// DB still points to srcRel; discard un-committed copy if source exists.
+			if _, serr := os.Stat(srcAbs); serr == nil {
+				_ = os.Remove(dstAbs)
+				for _, c := range op.CompanionsMoved {
+					_ = os.Remove(filepath.Join(op.DstRoot, filepath.FromSlash(c.DstRel)))
+				}
+				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "rolled back after interruption", nil)
+				recovered++
+			}
+		case "moved":
+			// Same-volume move before DB commit: move back to src if vacant.
+			if _, serr := os.Lstat(srcAbs); errors.Is(serr, os.ErrNotExist) {
+				if err := safefs.LinkOrMoveNoOverwrite(dstAbs, srcAbs); err == nil {
+					for i := len(op.CompanionsMoved) - 1; i >= 0; i-- {
+						c := op.CompanionsMoved[i]
+						_ = safefs.LinkOrMoveNoOverwrite(filepath.Join(op.DstRoot, filepath.FromSlash(c.DstRel)), filepath.Join(op.SrcRoot, filepath.FromSlash(c.SrcRel)))
+					}
+					_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "rolled back after interruption", nil)
+					recovered++
+				}
+			}
+		}
 	}
-	_, copyErr := io.Copy(out, in)
-	syncErr := out.Sync()
-	closeOutErr := out.Close()
-	_ = in.Close()
-	if copyErr != nil || syncErr != nil || closeOutErr != nil {
-		_ = os.Remove(partPath)
-		return errors.Join(copyErr, syncErr, closeOutErr)
-	}
-	dstHash, err := probe.HashFile(ctx, partPath)
-	if err != nil || dstHash != srcHash {
-		_ = os.Remove(partPath)
-		return fmt.Errorf("organize: hash verification mismatch after cross-volume copy")
-	}
-	if _, statErr := os.Lstat(dstAbs); statErr == nil {
-		_ = os.Remove(partPath)
-		return os.ErrExist
-	}
-	if err := os.Rename(partPath, dstAbs); err != nil {
-		_ = os.Remove(partPath)
-		return err
-	}
-	return os.Remove(srcAbs)
+	return recovered
 }
 
-func findCompanionMoves(root, srcRel, dstRel string) []storage.CompanionMove {
+func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool) []storage.CompanionMove {
 	srcDir := filepath.Dir(filepath.FromSlash(srcRel))
 	dstDir := filepath.Dir(filepath.FromSlash(dstRel))
 	srcStem := strings.TrimSuffix(filepath.Base(srcRel), filepath.Ext(srcRel))
@@ -496,8 +748,15 @@ func findCompanionMoves(root, srcRel, dstRel string) []storage.CompanionMove {
 		if strings.EqualFold(relSrc, relDst) {
 			return
 		}
+		claimKey := strings.ToLower(relSrc)
+		if claimedSrc != nil && claimedSrc[claimKey] {
+			return
+		}
 		if st, err := os.Lstat(filepath.Join(root, filepath.FromSlash(relSrc))); err == nil && !st.IsDir() {
 			out = append(out, storage.CompanionMove{SrcRel: relSrc, DstRel: relDst, Kind: kind})
+			if claimedSrc != nil {
+				claimedSrc[claimKey] = true
+			}
 		}
 	}
 

@@ -9,7 +9,7 @@ client and server in one app — so your computers browse and play each other's 
 deduplicated global library, back up selected libraries to each other, and can optimize storage
 with verified AV1 encoding. There is no separate server and no central node.
 
-> **Status:** planning and interface design. Nothing is implemented yet. See
+> Development and acceptance testing are in progress for the combined PC and Android release v0.1.0. See
 > [PLAN.md](PLAN.md) and [ROADMAP.md](ROADMAP.md) (in Chinese) and the interface drafts in
 > [design/](design/).
 
@@ -27,7 +27,7 @@ with verified AV1 encoding. There is no separate server and no central node.
 | Selective backup between nodes, user data sync, restore | v0.1.0 |
 | AV1 optimization per library, verified before any replacement | v0.1.0 |
 | Windows, macOS and Linux on x64 and ARM64; headless Linux / Docker | v0.1.0 |
-| Android client for phones, foldables and tablets | v0.2.0 |
+| Android client for phones, foldables and tablets | v0.1.0 |
 
 ## Documentation
 

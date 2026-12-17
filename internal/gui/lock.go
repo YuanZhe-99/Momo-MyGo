@@ -14,18 +14,33 @@ import (
 // lockWall renders the full-window App Lock PIN overlay matching
 // design/AppLock.html while keeping background sync and scheduled backups active.
 func (a *App) lockWall() {
+	a.region(func() any {
+		type lk struct {
+			buf  string
+			err  string
+			lang string
+			acc  string
+		}
+		return lk{a.lockPINBuf, a.lockErr, a.prefs.Language, a.prefs.Accent}
+	}, func() {
+		a.lockWallBody()
+	})
+}
+
+func (a *App) lockWallBody() {
 	p := a.pal()
 	ui.Column().Key("lock-wall").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center),
-		s.Background(p.base),
+		s.Padding(20), s.Background(p.base),
 	).Children(func() {
 		ui.Column().Key("lock-card").Style(
-			s.Width(360), s.Padding(28, 26), s.Gap(14), s.Align(s.Center),
+			s.Width(s.Fill), s.MaxWidth(360), s.Padding(28, 26), s.Gap(14), s.Align(s.Center),
 			s.Radius(radiusCard), s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
+			s.Shadow(paneShadow),
 		).Children(func() {
-			ui.Box().Style(s.Width(42), s.Height(42), s.Radius(12), s.Background(p.accent))
-			ui.Text(L.LockTitle()).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text))
-			ui.Text(L.LockSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			brandMark(44)
+			ui.Text(L.LockTitle()).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text), s.TextAlign(s.Center))
+			ui.Text(L.LockSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.TextAlign(s.Center))
 
 			// 6-dot PIN indicator.
 			ui.Row().Key("lock-dots").Style(s.Gap(10), s.Padding(6, 0)).Children(func() {
@@ -39,7 +54,7 @@ func (a *App) lockWall() {
 			})
 
 			if a.lockErr != "" {
-				ui.Text(a.lockErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+				ui.Text(a.lockErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.TextAlign(s.Center))
 			}
 
 			// 3x4 keypad matching design/AppLock.html.
@@ -47,7 +62,7 @@ func (a *App) lockWall() {
 				{"1", "2", "3"},
 				{"4", "5", "6"},
 				{"7", "8", "9"},
-				{"C", "0", "<-"},
+				{"C", "0", "⌫"},
 			}
 			ui.Column().Key("lock-pad").Style(s.Gap(8)).Children(func() {
 				for ri, r := range rows {
@@ -83,6 +98,7 @@ func (a *App) lockWall() {
 								a.locked = false
 								a.lockPINBuf = ""
 								a.lockErr = ""
+								a.touchActivity()
 							}
 						})
 					})
@@ -97,7 +113,7 @@ func (a *App) pressLockKey(key string) {
 	case "C":
 		a.lockPINBuf = ""
 		a.lockErr = ""
-	case "<-":
+	case "⌫", "<-":
 		if len(a.lockPINBuf) > 0 {
 			a.lockPINBuf = a.lockPINBuf[:len(a.lockPINBuf)-1]
 		}
@@ -128,5 +144,90 @@ func (a *App) attemptUnlock() {
 	a.locked = false
 	a.lockPINBuf = ""
 	a.lockErr = ""
+	a.touchActivity()
 	a.changed()
+}
+
+// lockSetupForm renders the inline PIN creation (enable) or verification
+// (disable) controls. Plaintext default PINs are never installed.
+func (a *App) lockSetupForm(prefix string) {
+	if a.lockSetupMode == "" {
+		return
+	}
+	p := a.pal()
+	ui.Column().Key(prefix+"-pin-form").Style(
+		s.Width(s.Fill), s.Padding(12), s.Gap(8),
+		s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+	).Children(func() {
+		if a.lockSetupMode == "enable" {
+			ui.Text(L.SettingsAppLock()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+			ui.TextInput(a.lockSetupFirst).Placeholder(L.LockPINPlaceholder()).Password(true).MaxLength(12).Key(prefix + "-pin-1").Style(s.Width(s.Fill))
+			ui.TextInput(a.lockSetupConfirm).Placeholder(L.LockPINConfirm()).Password(true).MaxLength(12).Key(prefix + "-pin-2").Style(s.Width(s.Fill))
+		} else {
+			ui.Text(L.LockSubtitle()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+			ui.TextInput(a.lockSetupFirst).Placeholder(L.LockPINCurrent()).Password(true).MaxLength(12).Key(prefix + "-pin-cur").Style(s.Width(s.Fill))
+		}
+		if a.lockSetupErr != "" {
+			ui.Text(a.lockSetupErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+		}
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Button(L.ActionSave()).Key(prefix+"-pin-save").Style(
+				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
+			).OnClick(func() { a.submitLockSetup() })
+			ui.Button(L.ActionCancel()).Key(prefix+"-pin-cancel").Style(
+				s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 12),
+				s.BorderWidth(1), s.BorderColor(p.border),
+			).OnClick(a.act(func() {
+				a.lockSetupMode = ""
+				a.lockSetupFirst.Set("")
+				a.lockSetupConfirm.Set("")
+				a.lockSetupErr = ""
+			}))
+		})
+	})
+}
+
+func (a *App) submitLockSetup() {
+	pr := a.prefs
+	first := a.lockSetupFirst.Peek()
+	confirm := a.lockSetupConfirm.Peek()
+	if a.lockSetupMode == "enable" {
+		if first != confirm {
+			a.lockSetupErr = L.LockWrongPIN()
+			a.changed()
+			return
+		}
+		if err := pr.Lock.SetPIN(first); err != nil {
+			a.lockSetupErr = err.Error()
+			a.changed()
+			return
+		}
+		a.lockSetupMode = ""
+		a.lockSetupFirst.Set("")
+		a.lockSetupConfirm.Set("")
+		a.lockSetupErr = ""
+		a.touchActivity()
+		a.savePrefs(pr)
+		return
+	}
+	if a.lockSetupMode == "disable" {
+		ok, err := pr.Lock.VerifyPIN(first, time.Now().UTC())
+		if errors.Is(err, privacy.ErrLockCooldown) {
+			a.lockSetupErr = L.LockCooldown()
+			a.changed()
+			return
+		}
+		if !ok {
+			a.lockSetupErr = L.LockWrongPIN()
+			a.changed()
+			return
+		}
+		pr.Lock.ClearPIN()
+		a.locked = false
+		a.lockSetupMode = ""
+		a.lockSetupFirst.Set("")
+		a.lockSetupConfirm.Set("")
+		a.lockSetupErr = ""
+		a.savePrefs(pr)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
 )
 
@@ -23,10 +24,23 @@ type PlaybackSession struct {
 func (n *Node) StreamManager() *streaming.Manager { return n.streams }
 
 // ResolvePlaybackSources aggregates all available local files and online
-// paired-peer sources for mediaID, ranking them via internal/resolver.
+// paired-peer sources for mediaID, ranking them via internal/resolver with
+// default desktop capabilities.
 func (n *Node) ResolvePlaybackSources(ctx context.Context, mediaID identity.MediaID, editionID identity.EditionID, policy string) ([]resolver.Candidate, error) {
+	return n.ResolvePlaybackSourcesWithCaps(ctx, mediaID, editionID, policy, resolver.DefaultClientCaps())
+}
+
+// ResolvePlaybackSourcesWithCaps aggregates available local and authorized
+// remote candidates for mediaID, filtering strictly to editionID (or a
+// timeline-compatible edition) when editionID is specified, honoring per-file
+// CanPlay authorization, and using measured peer RTTs.
+func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID identity.MediaID, editionID identity.EditionID, policy string, caps resolver.ClientCaps) ([]resolver.Candidate, error) {
 	var raw []resolver.Candidate
 	cfg := n.Config()
+	localCanTranscode := streaming.CanLiveTranscode()
+
+	var targetEd identity.Edition
+	var hasTargetEd bool
 
 	// 1. Local candidates.
 	if files, err := n.store.ListMediaFiles(ctx, mediaID); err == nil {
@@ -34,6 +48,10 @@ func (n *Node) ResolvePlaybackSources(ctx context.Context, mediaID identity.Medi
 		edByID := map[identity.EditionID]identity.Edition{}
 		for _, ed := range eds {
 			edByID[ed.EditionID] = ed
+			if editionID != "" && ed.EditionID == editionID {
+				targetEd = ed
+				hasTargetEd = true
+			}
 		}
 		for _, f := range files {
 			if !f.Available {
@@ -44,73 +62,113 @@ func (n *Node) ResolvePlaybackSources(ctx context.Context, mediaID identity.Medi
 			}
 			ed := edByID[f.EditionID]
 			raw = append(raw, resolver.Candidate{
-				MediaID:        mediaID,
-				EditionID:      f.EditionID,
-				EditionLabel:   ed.Label,
-				CutKind:        ed.CutKind,
-				FileID:         f.FileID,
-				NodeID:         cfg.NodeID,
-				NodeName:       cfg.DisplayName,
-				IsLocal:        true,
-				Online:         true,
-				AuthorizedPlay: true,
-				VideoCodec:     f.VideoCodec,
-				AudioCodec:     f.AudioCodec,
-				Container:      f.Container,
-				Width:          f.Width,
-				Height:         f.Height,
-				DurationMs:     f.DurationMs,
-				RTTMs:          0,
+				MediaID:            mediaID,
+				EditionID:          f.EditionID,
+				EditionLabel:       ed.Label,
+				CutKind:            ed.CutKind,
+				FileID:             f.FileID,
+				NodeID:             cfg.NodeID,
+				NodeName:           cfg.DisplayName,
+				IsLocal:            true,
+				Online:             true,
+				AuthorizedPlay:     true,
+				SourceCanTranscode: localCanTranscode,
+				VideoCodec:         f.VideoCodec,
+				AudioCodec:         f.AudioCodec,
+				Container:          f.Container,
+				Width:              f.Width,
+				Height:             f.Height,
+				DurationMs:         f.DurationMs,
+				RTTMs:              0,
 			})
 		}
 	}
 
 	// 2. Online remote peer candidates (fetched on demand via mTLS 1.3).
+	type fetchedPeer struct {
+		peer   storage.PairedPeer
+		detail peer.RemoteWorkDetail
+		rttMs  int
+	}
+	var fetched []fetchedPeer
 	if peerIDs, err := n.store.ListPeerNodesForMedia(ctx, mediaID); err == nil {
 		for _, pid := range peerIDs {
 			p, err := n.store.GetPairedPeer(ctx, pid)
 			if err != nil || !p.Online || p.Address == "" {
 				continue
 			}
+			start := time.Now()
 			rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			remote, err := peer.FetchRemoteWorkDetail(rctx, n.peerID, p, mediaID)
 			cancel()
 			if err != nil {
 				continue
 			}
-			edByID := map[identity.EditionID]identity.Edition{}
-			for _, ed := range remote.Editions {
-				edByID[ed.EditionID] = ed
-			}
-			for _, rf := range remote.Files {
-				if !rf.Available {
-					continue
+			rtt := p.LastRTTMs
+			if rtt <= 0 {
+				rtt = int(time.Since(start).Milliseconds())
+				if rtt < 1 {
+					rtt = 1
 				}
-				ed := edByID[rf.EditionID]
-				raw = append(raw, resolver.Candidate{
-					MediaID:        mediaID,
-					EditionID:      rf.EditionID,
-					EditionLabel:   ed.Label,
-					CutKind:        ed.CutKind,
-					FileID:         rf.FileID,
-					NodeID:         p.NodeID,
-					NodeName:       p.DisplayName,
-					IsLocal:        false,
-					Online:         true,
-					AuthorizedPlay: true,
-					VideoCodec:     rf.VideoCodec,
-					AudioCodec:     rf.AudioCodec,
-					Container:      rf.Container,
-					Width:          rf.Width,
-					Height:         rf.Height,
-					DurationMs:     rf.DurationMs,
-					RTTMs:          10,
-				})
+				_ = n.store.SetPeerRTT(ctx, p.NodeID, rtt)
 			}
+			if editionID != "" && !hasTargetEd {
+				for _, ed := range remote.Editions {
+					if ed.EditionID == editionID {
+						targetEd = ed
+						hasTargetEd = true
+						break
+					}
+				}
+			}
+			fetched = append(fetched, fetchedPeer{peer: p, detail: remote, rttMs: rtt})
 		}
 	}
 
-	return resolver.ResolveCandidates(raw, policy, streaming.CanLiveTranscode()), nil
+	for _, fp := range fetched {
+		edByID := map[identity.EditionID]identity.Edition{}
+		for _, ed := range fp.detail.Editions {
+			edByID[ed.EditionID] = ed
+		}
+		for _, rf := range fp.detail.Files {
+			if !rf.Available || !rf.CanPlay {
+				continue
+			}
+			ed := edByID[rf.EditionID]
+			if editionID != "" && rf.EditionID != editionID {
+				if !hasTargetEd || !identity.SameTimeline(targetEd, identity.Edition{
+					MediaID:    mediaID,
+					EditionID:  rf.EditionID,
+					CutKind:    ed.CutKind,
+					DurationMs: rf.DurationMs,
+				}) {
+					continue
+				}
+			}
+			raw = append(raw, resolver.Candidate{
+				MediaID:            mediaID,
+				EditionID:          rf.EditionID,
+				EditionLabel:       ed.Label,
+				CutKind:            ed.CutKind,
+				FileID:             rf.FileID,
+				NodeID:             fp.peer.NodeID,
+				NodeName:           fp.peer.DisplayName,
+				IsLocal:            false,
+				Online:             true,
+				AuthorizedPlay:     rf.CanPlay,
+				SourceCanTranscode: fp.detail.CanTranscode,
+				VideoCodec:         rf.VideoCodec,
+				AudioCodec:         rf.AudioCodec,
+				Container:          rf.Container,
+				Width:              rf.Width,
+				Height:             rf.Height,
+				DurationMs:         rf.DurationMs,
+				RTTMs:              fp.rttMs,
+			})
+		}
+	}
+
+	return resolver.ResolveCandidatesWithCaps(raw, policy, localCanTranscode, caps), nil
 }
 
 // OpenPlaybackSession prepares either a direct local file path or a short-lived
@@ -125,10 +183,12 @@ func (n *Node) OpenPlaybackSession(ctx context.Context, cand resolver.Candidate,
 		sess.LocalPath = absPath
 		if cand.Mode == resolver.ModeDirectStream || cand.Mode == resolver.ModeLiveTranscode {
 			tid := n.streams.Issue(streaming.Ticket{
-				Mode:      cand.Mode,
-				IsLocal:   true,
-				LocalPath: absPath,
-				FileID:    cand.FileID,
+				Mode:           cand.Mode,
+				MaxHeight:      cand.MaxHeight,
+				MaxBitrateKbps: cand.MaxBitrateKbps,
+				IsLocal:        true,
+				LocalPath:      absPath,
+				FileID:         cand.FileID,
 			}, 2*time.Hour)
 			sess.TicketID = tid
 			if localAPIAddr != "" {
@@ -136,6 +196,9 @@ func (n *Node) OpenPlaybackSession(ctx context.Context, cand resolver.Candidate,
 			}
 		}
 		return sess, nil
+	}
+	if !cand.AuthorizedPlay {
+		return PlaybackSession{}, streaming.ErrNoPlayableSource
 	}
 
 	p, err := n.store.GetPairedPeer(ctx, cand.NodeID)
@@ -147,10 +210,12 @@ func (n *Node) OpenPlaybackSession(ctx context.Context, cand resolver.Candidate,
 		mode = resolver.ModeDirectPlay
 	}
 	tid := n.streams.Issue(streaming.Ticket{
-		Mode:    mode,
-		IsLocal: false,
-		Peer:    p,
-		FileID:  cand.FileID,
+		Mode:           mode,
+		MaxHeight:      cand.MaxHeight,
+		MaxBitrateKbps: cand.MaxBitrateKbps,
+		IsLocal:        false,
+		Peer:           p,
+		FileID:         cand.FileID,
 	}, 2*time.Hour)
 	sess.TicketID = tid
 	if localAPIAddr != "" {

@@ -1,7 +1,7 @@
 {
   "name": "Momo MyGo",
   "identifier": "com.yuanzhe.momomygo",
-  "version": "0.0.13",
+  "version": "0.0.14",
   "copyright": "Copyright (C) 2026 YuanZhe",
   "main": "./cmd/momo",
   "out": "build",
@@ -15,13 +15,15 @@
     "abis": [
       "arm64"
     ],
+    "cleartextLocalhost": true,
     "permissions": [
       "INTERNET",
       "ACCESS_NETWORK_STATE",
       "ACCESS_WIFI_STATE",
       "CHANGE_WIFI_MULTICAST_STATE",
       "POST_NOTIFICATIONS",
-      "USE_BIOMETRIC"
+      "USE_BIOMETRIC",
+      "CAMERA"
     ],
     "adaptiveIcon": {
       "foreground": "packaging/android/foreground.png",

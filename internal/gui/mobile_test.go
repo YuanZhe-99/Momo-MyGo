@@ -61,6 +61,10 @@ func TestMobileAdaptiveShellPhoneFoldableTabletAndLocales(t *testing.T) {
 			}
 			if loc == "en" && sz.name == "phone" {
 				shoot(t, tt, "m01-phone-nodes-en")
+				ms.tab = mobTabSettings
+				a.changed()
+				tt.Frame()
+				shoot(t, tt, "m03-phone-settings-en")
 			}
 		}
 	}
@@ -80,6 +84,7 @@ func TestMobileLibraryDetailPlayerAndRemoteActions(t *testing.T) {
 	if len(a.catalogPage.Items) == 0 {
 		t.Fatal("expected seeded catalog items")
 	}
+	shoot(t, tt, "m00-phone-library-en")
 	// Open work detail on Phone.
 	a.openMobileWork(a.catalogPage.Items[0].MediaID)
 	tt.Frame()

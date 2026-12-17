@@ -10,11 +10,20 @@ import (
 )
 
 type navShape struct {
-	layout string
-	rail   bool
-	accent string
-	lang   string
-	pg     page
+	layout       string
+	rail         bool
+	accent       string
+	theme        string
+	lang         string
+	pg           page
+	remoteOn     bool
+	onlinePeers  int
+	totalPeers   int
+	pending      int
+	globalWorks  int
+	favCount     int
+	blur         bool
+	settingsOpen bool
 }
 
 type paneHead struct {
@@ -61,11 +70,20 @@ func (a *App) view() {
 			}
 			show(a, func() navShape {
 				return navShape{
-					layout: a.prefs.NavLayout,
-					rail:   a.prefs.SidebarRail,
-					accent: a.prefs.Accent,
-					lang:   a.prefs.Language,
-					pg:     a.page,
+					layout:       a.prefs.NavLayout,
+					rail:         a.prefs.SidebarRail,
+					accent:       a.prefs.Accent,
+					theme:        a.prefs.Theme,
+					lang:         a.prefs.Language,
+					pg:           a.page,
+					remoteOn:     a.peerOverview.RemoteAccessEnabled,
+					onlinePeers:  a.status.OnlinePeers,
+					totalPeers:   len(a.peerOverview.Paired),
+					pending:      a.status.ReviewPending,
+					globalWorks:  a.status.GlobalWorks,
+					favCount:     len(a.favorites),
+					blur:         a.prefs.PrivacyBlur,
+					settingsOpen: a.settingsOpen,
 				}
 			}, func(n navShape) {
 				if n.layout == navTabs {
@@ -173,18 +191,18 @@ func (a *App) paneHeader(h paneHead) {
 		s.Padding(0, 12, 0, 14), s.Gap(8), s.Align(s.Center),
 	).Children(func() {
 		if h.lead != nil {
-			h.lead()
+			ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
 		}
-		ui.Text(h.title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.text)).DragWindow()
+		ui.Text(h.title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true)).DragWindow()
 		if h.sub != "" {
-			ui.Text(h.sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted)).DragWindow()
+			ui.Text(h.sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).DragWindow()
 		}
 		if h.badge != nil {
-			h.badge()
+			ui.Box().Style(s.NoShrink(true)).Children(h.badge)
 		}
-		ui.Box().Style(s.Grow(1), s.Height(paneHeaderH)).DragWindow()
+		ui.Box().Style(s.Grow(1), s.MinWidth(8), s.Height(paneHeaderH)).DragWindow()
 		if h.actions != nil {
-			h.actions()
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(h.actions)
 		}
 		if isTB {
 			a.windowButtons("ph", false)
@@ -235,7 +253,8 @@ func (a *App) sidebar() {
 				a.sbItem("nav-backup", pageBackup, icArchive, false, L.NavBackup(), "")
 				a.sbItem("nav-opt", pageOptimizer, icZap, false, L.NavOptimizer(), "")
 
-				a.sbSection(L.NavSectionNodes(), L.StatusLocalOnly())
+				netLabel, _ := a.networkStatusSummary(p)
+				a.sbSection(L.NavSectionNodes(), netLabel)
 				a.sbItem("nav-nodes", pageNodes, icMonitor, false, a.machineName(), "")
 			})
 		})
@@ -258,9 +277,10 @@ func (a *App) sidebar() {
 			a.iconBtn("ft-theme", themeIcon, L.NavAppearance(), false, func() { a.toggleTheme() })
 			a.iconBtn("ft-settings", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
 			ui.Box().Style(s.Grow(1))
+			netLabel, netCol := a.networkStatusSummary(p)
 			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.success))
-				ui.Text(L.StatusLocalOnly()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(netCol))
+				ui.Text(netLabel).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			})
 		})
 	})
@@ -316,12 +336,14 @@ func (a *App) rail() {
 		}))
 		a.iconBtn("rl-home", icHome, L.NavHome(), a.page == pageHome, a.act(func() { a.page = pageHome }))
 		a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.page == pageLibrary, a.act(func() { a.page = pageLibrary }))
+		a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.page == pageExplore, a.act(func() { a.page = pageExplore }))
 		a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.page == pageFavorites, a.act(func() { a.page = pageFavorites }))
 		a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.page == pageHistory, a.act(func() { a.page = pageHistory }))
 		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.border))
 		a.iconBtn("rl-rev", icInbox, L.NavReview(), a.page == pageReview, a.act(func() { a.page = pageReview }))
 		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, a.act(func() { a.page = pageOrganize }))
 		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, a.act(func() { a.page = pageSources }))
+		a.iconBtn("rl-imp", icDownload, L.NavImport(), a.page == pageImport, a.act(func() { a.page = pageImport }))
 		a.iconBtn("rl-bak", icArchive, L.NavBackup(), a.page == pageBackup, a.act(func() { a.page = pageBackup }))
 		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, a.act(func() { a.page = pageOptimizer }))
 		a.iconBtn("rl-nodes", icServer, L.NavNodes(), a.page == pageNodes, a.act(func() { a.page = pageNodes }))
@@ -386,6 +408,22 @@ func (a *App) iconBtn(key string, ic *ui.SVG, tip string, active bool, onClick f
 	).Children(func() {
 		ui.Icon(ic).Style(s.Width(navIcon), s.Height(navIcon), s.TextColor(fg))
 	}).OnClick(onClick)
+}
+
+func (a *App) networkStatusSummary(p *palette) (string, s.Color) {
+	total := len(a.peerOverview.Paired)
+	online := a.status.OnlinePeers
+	if total > 0 {
+		col := p.warn
+		if online > 0 {
+			col = p.success
+		}
+		return L.NodesPeersOnline(strconv.Itoa(online), strconv.Itoa(total)), col
+	}
+	if a.peerOverview.RemoteAccessEnabled {
+		return L.StatusRemoteOn(), p.accent
+	}
+	return L.StatusLocalOnly(), p.success
 }
 
 func countBadge(n int) string {

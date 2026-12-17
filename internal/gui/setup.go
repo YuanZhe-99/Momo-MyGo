@@ -52,7 +52,7 @@ func (a *App) setupView() {
 
 						ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 							ui.Text(L.SetupRootLabel()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
-							ui.TextInput(a.setupRoot).Key("setup-root").Style(s.Width(s.Fill))
+							ui.TextInput(a.setupRoot).Placeholder("D:\\Media  /  /mnt/media").Key("setup-root").Style(s.Width(s.Fill))
 						})
 
 						ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {

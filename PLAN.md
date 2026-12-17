@@ -1,7 +1,7 @@
 # Momo MyGo 开发与架构规划
 
 > 来源：《Momo MyGo 私有媒体管理器 完整开发与架构规划》Rev 4（整合版，2026-12-14）。
-> 状态：计划稿 / 未实施。本文件只定义需求、架构、关键约束及验收标准，不指定所有实现细节；
+> 状态：开发与验收中。本文件定义需求、架构、关键约束及验收标准；
 > 未验证的仓库接口、性能目标与技术选型须在开发中验证，结果写入 `doc/en-us/upstream.md` 与
 > `doc/en-us/third-party.md`。开发阶段与验收见 [ROADMAP.md](ROADMAP.md)，界面见 [design/](design/)。
 
@@ -15,9 +15,9 @@
 | 迁移 | Peach、Jellyfin 与本地文件自动对应，允许选择导入字段。 |
 | Fetch | 完整覆盖 Peach 参考版本的元数据来源；逐来源实现及验收。 |
 | 备份与转码 | 媒体库级独立策略；可选多节点备份及 AV1 自动优化。 |
-| 发布 | 只有 v0.1.0 与 v0.2.0 两个主要开发阶段，小版本随进度决定。 |
+| 发布 | v0.1.0 统一交付完整 PC 产品与 Android 客户端（手机、折叠屏、平板），小版本随进度决定。 |
 
-先建立完整 PC 产品，再交付移动端；不人为细分固定的小版本。计划中的界面、数值与模块名称均为设计
+移动端复用 PC 节点协议，双方共同验收。计划中的界面、数值与模块名称均为设计
 基线，不代表已实现功能；参考仓库的实际 API、许可证与构建能力须在开工时核验。
 
 ## 1. 项目目标与参考仓库
@@ -58,11 +58,11 @@
   Go Core                       Media Engine                     Storage
   Library / Fetch /             Player / Streaming /             Catalog / Media /
   Organizer / Migration         Optimizer                        Userdata / Files
-                ↑ v0.2.0 手机连接任意授权节点，可连接多个节点
+                ↑ v0.1.0 Android 客户端可连接多个授权节点
   Mobile Client：Android MyGo · 索引缓存 · 播放 · 用户操作
 ```
 
-单节点内部：Desktop（MyGo，本地与远程管理）与 Mobile Client（远程 API，v0.2.0）都经由统一业务
+单节点内部：Desktop（MyGo，本地与远程管理）与 Mobile Client（远程 API）都经由统一业务
 API / Server（认证 · REST · WebSocket · Streaming）；其下是 Go Core（Library / Fetch / Organizer /
 Migration）、Media Engine（Player / Streaming / Optimizer）与 Peer Engine（Catalog / Sync /
 Resolver / Backup）；存储为 SQLite（索引、元数据、用户状态）、Assets（封面与缓存）与 Media Files
@@ -247,7 +247,7 @@ Go Core 统一编排；来源适配、数据模型和文件整理相互解耦。
 | 隐私与授权 | 未授权来源停止处理；凭据不进入同步、日志或导出；验证不可信输入。 |
 | 回归与报告 | 合成或获授权样本测试；记录通过、失败及外部阻塞，不宣称未经验证的来源通过。 |
 
-**阶段边界：** PC 端完整 Fetch、来源适配和管理界面在 v0.1.0 交付；v0.2.0 手机通过已授权 PC 节点调用
+**职责分工：** v0.1.0 的 PC 端提供完整 Fetch、来源适配和管理界面，Android 客户端通过已授权 PC 节点调用
 任务和读取结果。
 
 ## 7. Peach 与 Jellyfin 自动迁移
@@ -413,7 +413,7 @@ Peach/Jellyfin 导入向导、节点配对和权限、备份配置、任务中�
 - 自动更新沿用 Kyokai 的发布及校验机制；更新前数据库备份，支持迁移失败恢复。提供安装包及便携版
   （平台允许时）。
 - 任务中心统一扫描、Fetch、文件整理、迁移、索引同步、备份和 AV1 的进度、暂停/取消、错误及脱敏日志。
-- 支持深色/浅色、网格/列表、响应式布局、简中/繁中/英语/日语；移动端 v0.2.0 适配 Material 3、
+- 支持深色/浅色、网格/列表、响应式布局、简中/繁中/英语/日语；Android 客户端适配 Material 3、
   折叠屏和平板双栏。
 
 ## 12. 安全、平台与工程结构
@@ -433,7 +433,7 @@ Peach/Jellyfin 导入向导、节点配对和权限、备份配置、任务中�
 | Windows x64 / ARM64 | v0.1.0；原生构建和播放器/编码器依赖核验。 |
 | macOS x64 / ARM64 | v0.1.0；原生构建、系统行为与播放兼容性。 |
 | Linux x64 / ARM64 | v0.1.0；同一 PC 产品，可选无窗口/NAS/Docker 部署。 |
-| Android ARM64 | v0.2.0；连接多个 PC 节点，折叠屏及平板。 |
+| Android ARM64 | v0.1.0；连接多个 PC 节点，适配手机、折叠屏及平板。 |
 | iOS | 后续评估；不是当前强制交付目标。 |
 
 ### 12.1 单仓库结构（建议）

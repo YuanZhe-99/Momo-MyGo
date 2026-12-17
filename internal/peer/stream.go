@@ -2,12 +2,79 @@ package peer
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 )
+
+// NormalizeTranscodeProfile clamps a requested live transcode height and picks
+// a matching default video/audio bitrate (distinct for 480p, 720p, and 1080p+).
+func NormalizeTranscodeProfile(maxHeight, maxBitrateKbps int) (height, videoKbps, audioKbps int) {
+	height = maxHeight
+	if height <= 0 {
+		height = 720
+	}
+	if height < 240 {
+		height = 240
+	}
+	if height > 2160 {
+		height = 2160
+	}
+	videoKbps = maxBitrateKbps
+	switch {
+	case height <= 480:
+		if videoKbps <= 0 {
+			videoKbps = 1200
+		}
+		audioKbps = 96
+	case height <= 720:
+		if videoKbps <= 0 {
+			videoKbps = 2800
+		}
+		audioKbps = 128
+	default:
+		if videoKbps <= 0 {
+			videoKbps = 6000
+		}
+		audioKbps = 160
+	}
+	return height, videoKbps, audioKbps
+}
+
+// BuildFFmpegLiveArgs returns the FFmpeg CLI arguments for streaming inputPath
+// as a temporary fragmented MP4 pipe without ever modifying inputPath.
+func BuildFFmpegLiveArgs(inputPath, mode string, maxHeight, maxBitrateKbps int) []string {
+	if mode == resolver.ModeDirectStream {
+		return []string{
+			"-hide_banner", "-loglevel", "error",
+			"-i", inputPath,
+			"-c", "copy",
+			"-f", "mp4", "-movflags", "frag_keyframe+empty_moov",
+			"pipe:1",
+		}
+	}
+	h, vbps, abps := NormalizeTranscodeProfile(maxHeight, maxBitrateKbps)
+	return []string{
+		"-hide_banner", "-loglevel", "error",
+		"-i", inputPath,
+		"-vf", fmt.Sprintf("scale=-2:min(ih\\,%d)", h),
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+		"-maxrate", fmt.Sprintf("%dk", vbps),
+		"-bufsize", fmt.Sprintf("%dk", vbps*2),
+		"-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-b:a", fmt.Sprintf("%dk", abps),
+		"-f", "mp4", "-movflags", "frag_keyframe+empty_moov",
+		"pipe:1",
+	}
+}
 
 // RegisterStreamRoute mounts GET /peer/v1/files/{fileID}/stream on s, strictly
 // requiring mTLS 1.3 authentication and per-library can_play = 1 authorization.
@@ -45,6 +112,38 @@ func (s *Server) handlePeerFileStream(resolveFileFn func(context.Context, identi
 			http.Error(w, "file unavailable", http.StatusForbidden)
 			return
 		}
+		mode := strings.TrimSpace(r.URL.Query().Get("mode"))
+		if mode == resolver.ModeDirectStream || mode == resolver.ModeLiveTranscode {
+			height, _ := strconv.Atoi(r.URL.Query().Get("height"))
+			bitrate, _ := strconv.Atoi(r.URL.Query().Get("bitrate"))
+			ffmpegPath, lookErr := exec.LookPath("ffmpeg")
+			if lookErr != nil {
+				http.Error(w, "ffmpeg not installed on source node for live transcoding", http.StatusServiceUnavailable)
+				return
+			}
+			args := BuildFFmpegLiveArgs(absPath, mode, height, bitrate)
+			cmd := exec.CommandContext(r.Context(), ffmpegPath, args...)
+			stdout, pipeErr := cmd.StdoutPipe()
+			if pipeErr != nil {
+				http.Error(w, "failed to open transcode pipe", http.StatusInternalServerError)
+				return
+			}
+			if startErr := cmd.Start(); startErr != nil {
+				http.Error(w, "failed to start ffmpeg", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "video/mp4")
+			w.Header().Set("X-Momo-Delivery-Mode", mode)
+			if mode == resolver.ModeLiveTranscode {
+				nh, _, _ := NormalizeTranscodeProfile(height, bitrate)
+				w.Header().Set("X-Momo-Transcode-Height", strconv.Itoa(nh))
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, stdout)
+			_ = cmd.Wait()
+			return
+		}
+
 		f, err := os.Open(absPath)
 		if err != nil {
 			http.Error(w, "file unavailable", http.StatusNotFound)
@@ -57,6 +156,12 @@ func (s *Server) handlePeerFileStream(resolveFileFn func(context.Context, identi
 			return
 		}
 		w.Header().Set("Content-Type", ct)
+		if mf.ContentHash != "" {
+			w.Header().Set("X-Momo-SHA256", mf.ContentHash)
+		}
+		if mf.Container != "" {
+			w.Header().Set("X-Momo-Container", mf.Container)
+		}
 		http.ServeContent(w, r, filepath.Base(absPath), st.ModTime(), f)
 	}
 }

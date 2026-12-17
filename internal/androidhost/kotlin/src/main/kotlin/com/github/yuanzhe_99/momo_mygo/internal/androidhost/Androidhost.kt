@@ -2,6 +2,8 @@ package com.github.yuanzhe_99.momo_mygo.internal.androidhost
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.biometrics.BiometricPrompt
@@ -17,10 +19,12 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.window.layout.FoldingFeature
@@ -35,6 +39,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -265,6 +270,31 @@ private class AndroidHost : Host {
             }
         }
     }
+
+    override suspend fun scanQRCode(): String {
+        val act = Native.activity ?: throw NativeUnsupportedException("no activity")
+        QrScanBridge.pending?.cancel()
+        val deferred = CompletableDeferred<String>()
+        QrScanBridge.pending = deferred
+        mainHandler.post {
+            try {
+                act.startActivity(Intent(act, QrScanActivity::class.java))
+            } catch (t: Throwable) {
+                QrScanBridge.fail(t)
+            }
+        }
+        return deferred.await()
+    }
+
+    override fun setLandscape(landscape: Boolean) {
+        mainHandler.post {
+            Native.activity?.requestedOrientation = if (landscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
 }
 
 /** Creates an embedded AndroidX Media3 ExoPlayer native view for MyGo UI. */
@@ -321,41 +351,127 @@ private class AndroidExoPlayerView(context: Context) : FrameLayout(context), Exo
         }
     }
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     override fun close() {
-        closed = true
-        watchers.clear()
-        mainHandler.removeCallbacks(ticker)
-        playerView.player = null
-        player.release()
+        runOnMain {
+            if (closed) return@runOnMain
+            closed = true
+            watchers.clear()
+            mainHandler.removeCallbacks(ticker)
+            playerView.player = null
+            player.release()
+        }
     }
 
     override fun load(url: String, startMs: Long) {
-        lastError = ""
-        val item = MediaItem.fromUri(Uri.parse(url))
-        player.setMediaItem(item, startMs.coerceAtLeast(0L))
-        player.prepare()
-        player.playWhenReady = true
-        emitState()
+        runOnMain {
+            if (closed) return@runOnMain
+            lastError = ""
+            val item = MediaItem.fromUri(Uri.parse(url))
+            player.setMediaItem(item, startMs.coerceAtLeast(0L))
+            player.prepare()
+            player.playWhenReady = true
+            emitState()
+        }
     }
 
     override fun play() {
-        player.play()
-        emitState()
+        runOnMain {
+            if (closed) return@runOnMain
+            player.play()
+            emitState()
+        }
     }
 
     override fun pause() {
-        player.pause()
-        emitState()
+        runOnMain {
+            if (closed) return@runOnMain
+            player.pause()
+            emitState()
+        }
     }
 
     override fun seekTo(posMs: Long) {
-        player.seekTo(posMs.coerceAtLeast(0L))
-        emitState()
+        runOnMain {
+            if (closed) return@runOnMain
+            player.seekTo(posMs.coerceAtLeast(0L))
+            emitState()
+        }
     }
 
     override fun setSpeed(speed: Double) {
-        val f = speed.toFloat().coerceIn(0.25f, 4.0f)
-        player.playbackParameters = PlaybackParameters(f)
+        runOnMain {
+            if (closed) return@runOnMain
+            val f = speed.toFloat().coerceIn(0.25f, 4.0f)
+            player.playbackParameters = PlaybackParameters(f)
+        }
+    }
+
+    override fun tracks(): List<TrackInfo> {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val out = mutableListOf<TrackInfo>()
+        runOnMain {
+            try {
+                if (!closed) {
+                    var audioIdx = 0
+                    var subIdx = 0
+                    for (group in player.currentTracks.groups) {
+                        val kind = when (group.type) {
+                            C.TRACK_TYPE_AUDIO -> "audio"
+                            C.TRACK_TYPE_TEXT -> "subtitle"
+                            else -> continue
+                        }
+                        for (i in 0 until group.length) {
+                            val fmt = group.getTrackFormat(i)
+                            val idx = if (kind == "audio") audioIdx++ else subIdx++
+                            val lang = fmt.language.orEmpty()
+                            val label = fmt.label?.takeIf { it.isNotBlank() }
+                                ?: lang.takeIf { it.isNotBlank() }
+                                ?: "${kind.replaceFirstChar { it.uppercase() }} ${idx + 1}"
+                            out.add(TrackInfo(kind, idx.toLong(), label, lang, group.isTrackSelected(i)))
+                        }
+                    }
+                }
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(1, java.util.concurrent.TimeUnit.SECONDS)
+        return out
+    }
+
+    override fun selectTrack(kind: String, index: Long) {
+        runOnMain {
+            if (closed) return@runOnMain
+            val trackType = if (kind == "subtitle") C.TRACK_TYPE_TEXT else C.TRACK_TYPE_AUDIO
+            val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(trackType)
+            if (index < 0 && trackType == C.TRACK_TYPE_TEXT) {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                player.trackSelectionParameters = b.build()
+                return@runOnMain
+            }
+            b.setTrackTypeDisabled(trackType, false)
+            var cur = 0L
+            for (group in player.currentTracks.groups) {
+                if (group.type != trackType) continue
+                for (i in 0 until group.length) {
+                    if (cur == index) {
+                        b.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(i)))
+                        player.trackSelectionParameters = b.build()
+                        return@runOnMain
+                    }
+                    cur++
+                }
+            }
+            player.trackSelectionParameters = b.build()
+        }
     }
 
     override fun watchPlayback(onUpdate: (PlaybackUpdate) -> Unit): AutoCloseable {

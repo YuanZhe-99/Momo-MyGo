@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -57,9 +58,28 @@ func (a *App) optimizerPage() {
 			}
 
 			// Per-library policy card.
+			if len(a.libraries) > 1 {
+				var opts []choiceOpt
+				for _, lib := range a.libraries {
+					l := lib
+					opts = append(opts, choiceOpt{
+						key: "optl-" + string(l.LibraryID), label: l.Name, active: a.selectedOptLib == l.LibraryID,
+						onClick: func() {
+							a.selectedOptLib = l.LibraryID
+							a.optPolicy = storage.DefaultOptimizerPolicy(l.LibraryID)
+							a.Refresh()
+						},
+					})
+				}
+				a.choiceRow(L.ActionSelectLibrary(), opts)
+			}
 			pol := a.optPolicy
 			if pol.LibraryID == "" && len(a.libraries) > 0 {
-				pol = storage.DefaultOptimizerPolicy(a.libraries[0].LibraryID)
+				lid := a.selectedOptLib
+				if lid == "" {
+					lid = a.libraries[0].LibraryID
+				}
+				pol = storage.DefaultOptimizerPolicy(lid)
 			}
 			ui.Column().Key("opt-policy").Style(
 				s.Width(s.Fill), s.Padding(16), s.Gap(12),
@@ -170,8 +190,8 @@ func (a *App) optimizerPage() {
 						r := rec
 						ui.Row().Key("rec-"+r.RecoveryID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 							ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-								ui.Text(fmt.Sprintf("%s (%s)", r.OrigRelPath, r.OrigCodec)).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text))
-								ui.Text(fmt.Sprintf("%d bytes", r.OrigBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+								ui.Text(fmt.Sprintf("%s (%s)", r.OrigRelPath, m3CodecLabel(r.OrigCodec))).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text))
+								ui.Text(fmtBytes(r.OrigBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							})
 							ui.Button(L.OptRestore()).Key("rec-rst-"+r.RecoveryID).Style(
 								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
@@ -194,12 +214,21 @@ func (a *App) optimizerPage() {
 					for _, job := range a.optJobs {
 						j := job
 						ui.Row().Key("job-"+j.JobID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							a.pill(j.Stage, p.accentText, p.tint)
+							stFg, stBg := p.accentText, p.tint
+							switch j.Stage {
+							case "completed":
+								stFg, stBg = p.success, p.successBg
+							case "failed":
+								stFg, stBg = p.danger, p.dangerBg
+							case "skipped":
+								stFg, stBg = p.warn, p.warnBg
+							}
+							a.pill(humanizeToken(j.Stage), stFg, stBg)
 							if j.Encoder != "" {
 								ui.Text(j.Encoder).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.text))
 							}
 							if j.QualityMetric != "" {
-								ui.Text(fmt.Sprintf("%s %.2f · -%.1f%%", j.QualityMetric, j.QualityScore, j.EstSavingsPct)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+								ui.Text(fmt.Sprintf("%s %.2f · -%.1f%%", strings.ToUpper(j.QualityMetric), j.QualityScore, j.EstSavingsPct)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							}
 							ui.Box().Style(s.Grow(1))
 							ui.Text(j.Detail).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -262,7 +291,10 @@ func (a *App) runOptimizerEligible() {
 	if a.node == nil || len(a.libraries) == 0 {
 		return
 	}
-	libID := a.libraries[0].LibraryID
+	libID := a.selectedOptLib
+	if libID == "" {
+		libID = a.libraries[0].LibraryID
+	}
 	a.async(func() {
 		jobs, err := a.node.OptimizeLibraryEligible(a.ctx, libID, 5)
 		a.later(func() {

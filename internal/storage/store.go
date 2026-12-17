@@ -15,8 +15,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -39,6 +41,7 @@ type Store struct {
 // migration is a single forward SQLite schema step.
 type migration struct {
 	version int
+	noFK    bool
 	sql     string
 }
 
@@ -121,27 +124,61 @@ func (s *Store) DBPaths() (catalog, media, userdata string) {
 
 func (s *Store) nowUnix() int64 { return s.clock().UTC().Unix() }
 
+func sqliteDSN(path string, readOnly bool) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	slashed := filepath.ToSlash(filepath.Clean(abs))
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	u := &url.URL{
+		Scheme: "file",
+		Path:   slashed,
+	}
+	q := url.Values{}
+	if readOnly {
+		q.Set("mode", "ro")
+		q.Add("_pragma", "busy_timeout(5000)")
+	} else {
+		q.Add("_pragma", "foreign_keys(1)")
+		q.Add("_pragma", "busy_timeout(5000)")
+		q.Add("_pragma", "journal_mode(WAL)")
+		q.Add("_pragma", "synchronous(NORMAL)")
+		q.Set("_txlock", "immediate")
+	}
+	u.RawQuery = q.Encode()
+	// Ensure triple-slash authority form (file:///C:/... on Windows, file:///... on Unix)
+	// so ':' in Windows drive letters is never percent-encoded.
+	raw := u.String()
+	if strings.HasPrefix(raw, "file:/") && !strings.HasPrefix(raw, "file:///") {
+		raw = "file://" + strings.TrimPrefix(raw, "file:")
+	}
+	return raw, nil
+}
+
 func openSQLite(ctx context.Context, path string, migs []migration, nowUnix func() int64) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+	dsn, err := sqliteDSN(path, false)
 	if err != nil {
 		return nil, err
 	}
-	// Single writer pool avoids SQLITE_BUSY under concurrent Go tests while
-	// still allowing WAL readers from separate connections (e.g. VACUUM INTO).
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Every pooled connection receives foreign_keys=1, busy_timeout=5000,
+	// journal_mode=WAL, synchronous=NORMAL, and IMMEDIATE write locking via DSN.
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
 
-	pragmas := []string{
-		"PRAGMA journal_mode = WAL;",
-		"PRAGMA synchronous = NORMAL;",
-		"PRAGMA foreign_keys = ON;",
-		"PRAGMA busy_timeout = 5000;",
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
 	}
-	for _, p := range pragmas {
-		if _, err := db.ExecContext(ctx, p); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("pragma %q: %w", p, err)
-		}
+	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode = WAL;"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("pragma journal_mode: %w", err)
 	}
 	if err := applyMigrations(ctx, db, migs, nowUnix); err != nil {
 		_ = db.Close()
@@ -167,7 +204,27 @@ func applyMigrations(ctx context.Context, db *sql.DB, migs []migration, nowUnix 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check migration %d: %w", m.version, err)
 		}
-		tx, err := db.BeginTx(ctx, nil)
+		if err := runSingleMigration(ctx, db, m, nowUnix); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runSingleMigration(ctx context.Context, db *sql.DB, m migration, nowUnix func() int64) error {
+	if m.noFK {
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			return fmt.Errorf("conn migration %d: %w", m.version, err)
+		}
+		defer func() {
+			_, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON;")
+			_ = conn.Close()
+		}()
+		if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF;"); err != nil {
+			return fmt.Errorf("disable fk migration %d: %w", m.version, err)
+		}
+		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("begin migration %d: %w", m.version, err)
 		}
@@ -179,9 +236,42 @@ func applyMigrations(ctx context.Context, db *sql.DB, migs []migration, nowUnix 
 			_ = tx.Rollback()
 			return fmt.Errorf("record migration %d: %w", m.version, err)
 		}
+		rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check;")
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("fk check migration %d: %w", m.version, err)
+		}
+		var fkErr string
+		if rows.Next() {
+			var tbl, parent string
+			var rowid, fkid sql.NullInt64
+			_ = rows.Scan(&tbl, &rowid, &parent, &fkid)
+			fkErr = fmt.Sprintf("table=%s rowid=%d parent=%s", tbl, rowid.Int64, parent)
+		}
+		_ = rows.Close()
+		if fkErr != "" {
+			_ = tx.Rollback()
+			return fmt.Errorf("foreign_key_check failed in migration %d: %s", m.version, fkErr)
+		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit migration %d: %w", m.version, err)
 		}
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin migration %d: %w", m.version, err)
+	}
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("apply migration %d: %w", m.version, err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, m.version, nowUnix()); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("record migration %d: %w", m.version, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit migration %d: %w", m.version, err)
 	}
 	return nil
 }

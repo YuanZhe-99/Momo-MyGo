@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,5 +70,31 @@ func TestAppLockRequiresExplicitPINAndStartsLocked(t *testing.T) {
 	a2.submitLockSetup()
 	if a2.prefs.Lock.Enabled {
 		t.Fatal("correct PIN should disable App Lock")
+	}
+}
+
+func TestUIErrRedactionAndLocalizedPINErrors(t *testing.T) {
+	dir := t.TempDir()
+	a := New(nil, "", dir)
+	defer a.Stop()
+
+	// Invalid PIN format maps to localized copy rather than raw Go sentinel prefix.
+	a.lockSetupMode = "enable"
+	a.lockSetupFirst.Set("12")
+	a.lockSetupConfirm.Set("12")
+	a.submitLockSetup()
+	if strings.Contains(a.lockSetupErr, "privacy:") || a.lockSetupErr == "" {
+		t.Fatalf("expected localized PIN hint without raw package prefix, got %q", a.lockSetupErr)
+	}
+
+	// Filesystem paths and bearer tokens in unexpected errors are redacted.
+	got := uiErr(errors.New(`open C:\Users\alice\Videos\secret.mkv with Bearer topsecret999 failed`))
+	if strings.Contains(got, `C:\Users\alice`) || strings.Contains(got, "topsecret999") {
+		t.Fatalf("uiErr leaked path or token: %q", got)
+	}
+
+	a.SetDesktopRuntime(true)
+	if !a.liveDesktop {
+		t.Fatal("expected SetDesktopRuntime(true) to mark desktop runtime active")
 	}
 }

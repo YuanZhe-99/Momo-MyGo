@@ -86,10 +86,15 @@ WANZ_FACTORY.
   Debian ARM64 executed live).
 - Physical multi-machine LAN / virtual-NIC peer tests (WSL2 <-> Windows host node tests track
   virtualized network differences explicitly).
-- Hardware GPU AV1 encoders (`av1_nvenc`, `av1_qsv`, `av1_amf`), `libvmaf` binary packaging, and
-  FFmpeg license/redistribution strategy (Workflow 09).
-- Embedded `libmpv` / external MPV/VLC playback, MKV/ASS subtitles, fullscreen, and PiP (Workflows 02, 07).
-- Per-provider Go Fetch adapters and contract tests (Workflow 03).
+- Hardware GPU AV1 encoders (`av1_nvenc`, `av1_qsv`, `av1_amf`) on equipped discrete GPUs, Windows
+  `libvmaf` builds (`libvmaf` verified on macOS Apple M1 FFmpeg 9.1; SSIM fallback verified on
+  Windows ARM64 FFmpeg 8.1.3), and optional external FFmpeg distribution policy.
+- Desktop in-app multi-track audio/subtitle switching once upstream `mygo/ui/video` exposes track
+  APIs (built-in `ui/video`, external player handoff via `mygo.Shell.OpenPath`, fullscreen, PiP,
+  and Android Media3 1.5.1 in-app track selection are implemented).
+- Live external Fetch upstream network runs under user-authorized credentials (per-provider Go
+  adapters and deterministic `httptest` contract suites are implemented in `internal/fetch`,
+  defaulting to disabled / `unverified` or `waiting_auth`).
 
 ### Open user decisions
 

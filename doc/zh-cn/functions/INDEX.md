@@ -17,14 +17,14 @@
 | `internal/optimizer` | 运行时 AV1 编码器探测、五阶段校验优化流水线、资源保护、基于哈希校验的崩溃恢复、`PurgeExpiredRecoveries`、恢复区一键还原、跨节点归档钩子与分布式双向 TLS `can_av1` 工作节点 / `RemoteRunner` | `ProbeEncoders`, `OptimizeFile`, `OptimizeFileWithOptions`, `RestoreOriginal`, `RecoverInterrupted`, `PurgeExpiredRecoveries`, `MountWorkerRoutesWithRunner`, `RemoteRunner` |
 | `internal/organize` | 跨平台安全路径模板、Dry Run 预览、同名冲突保护、日志化移动与一键撤销 | `RenderTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
 | `internal/peer` | Ed25519 双向 TLS 1.3 节点身份、一次性 6 位配对码、证书指纹固定传输、清单/快照目录同步、源节点 FFmpeg 实时转码、作用域远程管理与可选局域网发现 | `LoadOrCreateIdentity`, `NewServer`, `PairWithPeer`, `PingPeer`, `NewDiscovery` |
-| `internal/platform` | 纯用户态登录自启动描述（`reg.exe`、XDG `.desktop`、LaunchAgent `.plist`）与按需系统凭据存储封装（`secrets.go`） | `BuildAutostartSpec`, `ApplyAutostart`, `ApplyFileAutostart`, `SaveSecret`, `LoadSecret` |
+| `internal/platform` | 纯用户态登录自启动描述（`reg.exe`、XDG `.desktop`、带 `--mygo-opened-at-login` 的 LaunchAgent `.plist`）、内核托管数据目录单实例锁与按需系统凭据存储封装（`secrets.go`） | `LockDataDir`, `BuildAutostartSpec`, `ApplyAutostart`, `ApplyFileAutostart`, `SaveSecret`, `LoadSecret` |
 | `internal/privacy` | 加盐 HMAC-SHA256 PIN 应用锁、冷却保护、空闲锁定与脱敏通知格式化 | `LockState.SetPIN`, `LockState.VerifyPIN`, `FormatRedactedNotification` |
 | `internal/probe` | 纯 Go ISO BMFF/MKV 容器头解析、流式 SHA-256 与可选 `ffprobe` 补充 | `File`, `HashFile` |
 | `internal/resolver` | 多来源播放评分（`best`/`fastest`/`quality`）、客户端解码能力匹配与时间轴安全故障切换 | `ResolveCandidates`, `ResolveCandidatesWithCaps`, `ResolveFailover` |
 | `internal/safefs` | 防静默覆盖文件系统原语：原子不覆盖重命名（`RENAME_EXCL`/`RENAME_NOREPLACE`/`MoveFileExW`）与面向 exFAT/SMB 的 `O_CREATE\|O_EXCL` 回退、排他临时文件、符号链接根目录校验、SHA-256 暂存复制与防冲突唯一命名移动 | `PathWithinRoot`, `LinkOrMoveNoOverwrite`, `MoveNoOverwrite`, `MoveToUniqueNoOverwrite`, `StageCopyNoOverwrite`, `CreateTempExclusive` |
 | `internal/scanner` | 增量媒体库遍历、移动文件重关联、同番号多版本拆分与离线卷保留 | `ScanLibrary`, `ScanReport` |
-| `internal/server` | 版本化回环 HTTP + SSE API（`/api/v1/...`）与会话令牌鉴权 | `New`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
-| `internal/storage` | 三库隔离 SQLite 存储（`catalog.db`、`media.db`、`userdata.db`）、FTS5、实体管理、自动化表、`VACUUM INTO` 快照与单库作用域元数据导出/导入 | `Open`, `Store.QueryGlobalCatalog`, `Store.QueryWorksFiltered`, `Store.MergeEntities`, `Store.CreateOrganizeBatch`, `Store.RedactLog`, `Store.SnapshotAll`, `Store.ExportLibraryMetadataSnapshot`, `Store.ImportLibraryMetadataSnapshot` |
+| `internal/server` | 版本化回环 HTTP + SSE API（`/api/v1/...`）与会话或内存运维令牌鉴权 | `New`, `NewWithToken`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
+| `internal/storage` | 三库隔离 SQLite 存储（`catalog.db`、`media.db`、`userdata.db`）、RFC 3986 只读 DSN 构造、FTS5、实体管理、自动化表、`VACUUM INTO` 快照与单库作用域元数据导出/导入 | `Open`, `ReadOnlySQLiteDSN`, `Store.QueryGlobalCatalog`, `Store.QueryWorksFiltered`, `Store.MergeEntities`, `Store.CreateOrganizeBatch`, `Store.RedactLog`, `Store.SnapshotAll`, `Store.ExportLibraryMetadataSnapshot`, `Store.ImportLibraryMetadataSnapshot` |
 | `internal/streaming` | 临时 128 位回环串流票据（按对端复用固定证书双向 TLS 连接池的远程 Range 代理与临时 FFmpeg 换封装/实时转码） | `NewManager`, `CanLiveTranscode`, `Manager.Issue`, `Manager.ServeHTTP`, `Manager.Close` |
 | `internal/updater` | Ed25519 签名发布清单校验与升级前 `VACUUM INTO` 三库快照及自动回滚 | `VerifyManifest`, `VerifyArtifactSHA256`, `PrepareSafeUpgrade`, `RollbackUpgrade` |
 | `internal/version` | 产品版本号 | `Version`, `Older` |

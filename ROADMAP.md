@@ -6,30 +6,19 @@
 
 ## 当前状态
 
-`0.0.15`（2026-12-17；含 post-`0.0.15` 剩余能力补齐 `ba1ffd8` 与 MyGo `v1.0.0-beta.14` 界面/文档细化，当前版本保持 `0.0.15`）已完成 [实现审查](doc/zh-cn/implementation-review.md) 与二次审查三项 P0 缺陷修复及审查清单中全部代码可解剩余事项，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2`、原生实时窗口与 645 条 ARB / `ui.NewTester` 截图复核）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 APK/AAB；`0.0.14` 正式签名 APK/AAB 已通过 `zipalign` 与 `apksigner` 校验）上完成复验（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）；因双实体 PC 局域网、`x64` 真机、实体 Android 相机扫码与生物识别、独显硬编（`NVENC`/`QSV`/`AMF`）、Windows 高 DPI 与 `libvmaf`、macOS 正式公证、GitHub 远端 Actions 实跑及外部线上 Fetch 上游尚待真实验证，**v0.1.0 仍未标记为最终通过验收**。下表保留各阶段历史核验，当前结论以工作流 01–16 表为准。
+`0.0.15`（2026-12-17；含 post-`0.0.15` 剩余能力补齐 `ba1ffd8`、MyGo `v1.0.0-beta.14` 界面细化 `8f15b53` 与最终排查加固，当前版本保持 `0.0.15`）已完成 [实现审查](doc/zh-cn/implementation-review.md)、二次审查三项 P0 缺陷修复及计划内全部代码、持续集成（`.github/workflows/ci.yml`）与无头/容器部署（`Dockerfile`）落地，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2`、原生实时窗口与 645 条 ARB / `ui.NewTester` 截图复核）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 APK/AAB；`0.0.14` 正式签名 APK/AAB 已通过 `zipalign` 与 `apksigner` 校验）上完成验证（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）。因下方真机与外部环境项目尚待实测，**v0.1.0 仍未标记为最终通过验收**。
 
-| 项目 | 开发阶段记录（复核前） |
-|---|---|
-| 工程初始化（AGENTS、PLAN、ROADMAP、双语文档、Go 模块、版本、文档镜像检查） | 已完成 |
-| 界面设计稿（`design/`，PC 与移动端静态 HTML） | 已完成，3 项界面决策已确认（见 `design/README.md`） |
-| 开工核验（见下节） | 当前环境可完成项已全部完成，详见 [核验记录](doc/zh-cn/upstream.md) 与 [许可](doc/zh-cn/third-party.md) |
-| v0.1.0 工作流 01（工程与数据基线） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过；x64 与 macOS 已验证 `CGO_ENABLED=0` 交叉编译，待真机实测） |
-| v0.1.0 工作流 02（本地媒体库） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过；x64 与 macOS 已验证 `CGO_ENABLED=0` 交叉编译，待真机实测） |
-| v0.1.0 工作流 03（自动化管理） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过；x64 与 macOS 已验证 `CGO_ENABLED=0` 交叉编译，待真机实测） |
-| v0.1.0 工作流 04（数据迁移） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 实测通过；x64 与 macOS 已验证 `CGO_ENABLED=0` 交叉编译，待真机实测） |
-| v0.1.0 工作流 05（PC 节点互联） | 已完成（Windows 11 ARM64 <-> WSL2 Debian ARM64 双节点实测通过；x64、macOS 与双实体 PC 局域网待测） |
-| v0.1.0 工作流 06（全局媒体库） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 双节点去重、权限隔离、离线恢复与撤销清理实测通过；x64/macOS 交叉编译通过待真机实测） |
-| v0.1.0 工作流 07（播放及路由） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 多来源优选、远程 mTLS Range 串流、权限撤销拦截与时间轴安全故障切换实测通过；x64/macOS 交叉编译通过待真机实测） |
-| v0.1.0 工作流 08（备份及同步） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 选择性备份、SHA-256 校验提交、非镜像删除保护、恢复演练与双端用户数据 op-log 同步实测通过；x64/macOS 交叉编译通过待真机实测） |
-| v0.1.0 工作流 09（AV1 自动优化） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 五阶段校验流水线、画质/20% 节省率门槛、恢复区 SHA-256 一键还原、文件级锁与 `can_av1` 权限门控实测通过；独显硬编 NVENC/QSV/AMF 与 libvmaf 留待对应真机实测） |
-| v0.1.0 工作流 10（PC 产品化） | 已完成（Windows 11 ARM64 与 WSL2 Debian ARM64 应用锁、隐私保护、自启动、Ed25519 签名校验与升级前 SQLite 备份/回滚、5 万条目录规模基准及安全审计实测通过；x64/macOS 真机打包签名待真机实测） |
-| v0.1.0 工作流 11–16（Android 客户端与系统集成） | `0.0.11`–`0.0.13` 已提交移动端实现、MyGo 视图测试与模拟器空库截图，详见[版本历史](doc/zh-cn/version-history.md) |
+### v0.1.0 剩余待真机与外部环境验收清单
 
-### 本轮复核后的修复顺序建议
-
-1. 优先保护原文件、备份范围和授权边界。验证目标冲突、恢复时文件已变化、撤销授权、跨库操作与用户数据隔离。
-2. 修复数据库连接约束、作品与版本关联、迁移重放、目录和用户数据同步。用跨页、跨权限和多剪辑样本复测。
-3. 打通移动端配对、刷新、播放与离线清理，按设计稿复核有数据时的手机与折叠屏体验。各端共同验证剩余工作流。
+| 类别 | 待验收事项 | 当前状态与阻塞条件 |
+|---|---|---|
+| 实体多机网络 | 两台以上实体 PC 真实局域网（mDNS/UDP 广播发现）及 EasyTier/Tailscale 跨节点联测 | Windows 11 ARM64 ↔ WSL2 Debian ARM64 及双独立 OS 进程双向 TLS 1.3 已通过；待第二台实体 PC |
+| `x64` 桌面真机 | Windows `x64`、macOS Intel `x64` 与 Linux `x64` 原生运行及 Windows 高 DPI（>100%）/输入法交互 | 6 目标 `CGO_ENABLED=0` 交叉编译均通过，ARM64 三端已实测；待 `x64` 真机 |
+| Android 实体设备 | 手机、折叠屏与平板真机运行、实体摄像头 ZXing 扫码配对、真机生物识别解锁与长期后台漫游恢复 | `Pixel_9a_API_36` Android 16 模拟器端到端联测与 16 KB 正式签名 APK/AAB 已通过；待 Android 真机 |
+| 独显硬编与 Windows VMAF | NVIDIA `av1_nvenc`、Intel `av1_qsv`、AMD `av1_amf` 独显硬编及含 `libvmaf` 的 Windows FFmpeg 构建 | Apple M1 `libsvtav1` + `libvmaf` 99.09 与 Windows ARM64 `libsvtav1` + SSIM 已通过；待对应独显硬件 |
+| 外部 Fetch 线上源 | 用户授权凭据与真实网络下对各在线元数据来源的端到端请求核验 | 全部适配器及确定性 `httptest` 契约测试已通过，默认关闭并如实标注 `unverified`/`waiting_auth`；待授权实网环境 |
+| 发行渠道与公证 | 配置公开 `github` 远端、GitHub Actions 实跑 `ci.yml`/`release.yml`、macOS Apple 公证与可选 Windows 代码签名 | 工作流文件与离线发布签名体系已就绪；待配置公开 GitHub 仓库与 Apple Developer ID 公证凭据 |
+| 上游播放器轨道 API | 桌面内置播放器应用内多音轨/字幕轨切换菜单 | 待上游 `mygo/ui/video` 开放桌面轨道枚举/切换接口（当前桌面通过外部播放器交接，Android Media3 已支持应用内切换） |
 
 ## 开工核验（工作流 01 之前）
 
@@ -64,7 +53,7 @@ PC 节点提供 Android 客户端复用的协议与核心功能。
 | 07 播放及路由 | 本地/远程多来源选择、直播放、换封装、按需转码、兼容版本故障恢复。 | 已在 macOS 真实 FFmpeg 9.1 实测（`can_play` 校验、实测 RTT、故障切换、Direct Play HTTP 206 Range、Direct Stream 与 480p/720p 实时转码且原文件零改动、按对端复用连接池实现 `delta=+0` goroutines） |
 | 08 备份及同步 | 多节点选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 | 已在 Windows↔WSL2（含 `-race`）及 macOS 双独立进程实测（P0-1 双向对称授权与 `userdata.db` v4 游标、P0-2 单库白名单 `metadata_only` 导出/恢复、5 种模式、本地归档导入导出与 `MOMOENC1` AES-256-GCM 加密、定时备份、规则编辑/删除、手动选片、可选镜像删除预览与 `.momo-trash/`、跨节点 `ArchiveFileToPeer`、三库快照导出与重启前暂存恢复、断点续传、SHA-256 校验、防循环备份与恢复演练） |
 | 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 | 已在 Windows ARM64 / WSL2 `-race` 及 macOS Apple M1 真实 FFmpeg 9.1 实测（P0-3 哈希校验崩溃恢复与 `needs_attention` 冲突保护、分布式 `can_av1` 工作节点与 `RemoteRunner`、跨节点归档联动、资源保护与过期恢复自动清理、诚实区分 VideoToolbox H.264/HEVC 与 AV1、`libsvtav1` 10-bit + 三点 `libvmaf` 99.09 / -78.5%、4 轨道保留与双向 SHA-256 还原）；独显硬编（`NVENC`/`QSV`/`AMF`）待对应硬件 |
-| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（MyGo `v1.0.0-beta.14`、26 份设计稿逐屏核对、645 条四语言 ARB、`⌘K`/`Ctrl+K` 命令面板、前置单实例锁、OS 凭据库注入与如实徽章、应用内签名更新与 `RolledBack()` 自动回滚、托盘隐藏与脱敏通知、诊断报告原子保存、`Momo MyGo.app` 打包与 `codesign --strict`、LaunchAgent `plutil -lint`、5 万条基准与零泄漏验证）；x64 真机、正式公证与 GitHub 远端 Actions 实跑待测 |
+| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（MyGo `v1.0.0-beta.14`、26 份设计稿逐屏核对、645 条四语言 ARB、`⌘K`/`Ctrl+K` 命令面板、前置单实例锁与内核托管数据目录锁、`--mygo-opened-at-login` 托盘自启动、OS 凭据库注入与如实徽章、应用内签名更新与 `RolledBack()` 自动回滚、托盘隐藏与脱敏通知、诊断报告原子保存、`Dockerfile` 与 `.github/workflows/{ci,release}.yml`、`Momo MyGo.app` 打包与 `codesign --strict`、LaunchAgent `plutil -lint`、5 万条基准与零泄漏验证）；x64 真机、正式公证与 GitHub 远端 Actions 实跑待测 |
 
 ### v0.1.0 PC 端退出条件
 

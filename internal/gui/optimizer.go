@@ -494,7 +494,7 @@ func (a *App) saveOptimizerPolicy(pol storage.OptimizerPolicy) {
 		out, err := a.node.UpsertOptimizerPolicy(a.ctx, pol)
 		a.later(func() {
 			if err != nil {
-				a.optNotice = err.Error()
+				a.optNotice = uiErr(err)
 			} else {
 				a.optPolicy = out
 			}
@@ -515,7 +515,7 @@ func (a *App) runOptimizerEligible() {
 		jobs, err := a.node.OptimizeLibraryEligible(a.ctx, libID, 0)
 		a.later(func() {
 			if err != nil {
-				a.optNotice = err.Error()
+				a.optNotice = uiErr(err)
 			} else {
 				a.optNotice = L.OptProcessedJobs(strconv.Itoa(len(jobs)))
 			}
@@ -532,7 +532,7 @@ func (a *App) restoreOptimized(recoveryID string) {
 		err := a.node.RestoreOptimizedOriginal(a.ctx, recoveryID)
 		a.later(func() {
 			if err != nil {
-				a.optNotice = err.Error()
+				a.optNotice = uiErr(err)
 			} else {
 				a.optNotice = L.OptRestoredNotice()
 			}
@@ -549,7 +549,7 @@ func (a *App) purgeExpiredRecoveries() {
 		cnt, _, err := a.node.PurgeExpiredOptimizerRecoveries(a.ctx)
 		a.later(func() {
 			if err != nil {
-				a.optNotice = err.Error()
+				a.optNotice = uiErr(err)
 			} else {
 				a.optNotice = L.OptPurgedNotice(strconv.Itoa(cnt))
 			}

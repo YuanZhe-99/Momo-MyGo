@@ -2,7 +2,7 @@
 
 **本目录文档是对代码行为的权威说明。** `doc/en-us/` 是权威源，`doc/zh-cn/` 逐文件镜像它。开发计划与未完成工作不写入本目录；在计划生效期间，它们仅保存在仓库根目录的 `PLAN.md` 与 `ROADMAP.md`。
 
-Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完整节点，在单个 Go + MyGo 应用中兼具客户端与服务端。已配对节点交换轻量索引，共同组成统一的全局媒体库。v0.1.0 统一交付 Windows、macOS、Linux 和 Android。查阅下列功能契约时，请同时参阅 [0.0.13 实现审查](implementation-review.md)，了解实测行为与契约及早期阶段记录的差异。
+Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完整节点，在单个 Go + MyGo 应用中兼具客户端与服务端。已配对节点交换轻量索引，共同组成统一的全局媒体库。v0.1.0 统一交付 Windows、macOS、Linux 和 Android。各平台当前实测证据见 [platform-notes.md](platform-notes.md)，剩余真机与外部环境待验项见 `ROADMAP.md`；[implementation-review.md](implementation-review.md) 保留了 0.0.13 / 0.0.14 审查记录及其永久回归测试覆盖。
 
 | 文档 | 内容 |
 |---|---|
@@ -21,7 +21,7 @@ Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完
 | [upstream.md](upstream.md) | 参考项目及其已核验契约 |
 | [third-party.md](third-party.md) | 复用代码与第三方依赖、许可证及义务 |
 | [platform-notes.md](platform-notes.md) | 各平台已实现与已实测记录 |
-| [implementation-review.md](implementation-review.md) | 0.0.13 审查结果、复现条件与代码位置 |
+| [implementation-review.md](implementation-review.md) | 0.0.13 / 0.0.14 审查记录与修复回归覆盖 |
 | [development.md](development.md) | 开发环境、常用命令与开发循环 |
 | [translation-guide.md](translation-guide.md) | 文档镜像规则与术语表 |
 | [version-history.md](version-history.md) | 版本历史与上游版本记录 |

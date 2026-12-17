@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -217,5 +218,50 @@ func TestMigrateSafetyUnknownDurationProgressNoRegressRootMappingAndMultiCut(t *
 	}
 	if len(opsAfter) != len(opsBefore) {
 		t.Fatalf("repeat Apply added duplicate userdata oplog entries: before=%d after=%d", len(opsBefore), len(opsAfter))
+	}
+}
+
+func TestReadPeachSQLiteSpecialCharsInPath(t *testing.T) {
+	ctx := context.Background()
+	seedPath := filepath.Join(t.TempDir(), "seed.db")
+	pdb, err := sql.Open("sqlite", seedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pdb.Exec(`
+		CREATE TABLE asset (id TEXT PRIMARY KEY, code TEXT, catalog_title TEXT, duration REAL);
+		INSERT INTO asset VALUES ('a1', 'SPEC-001', 'Special Path Title', 3600);
+	`); err != nil {
+		_ = pdb.Close()
+		t.Fatal(err)
+	}
+	_ = pdb.Close()
+
+	specialDir := filepath.Join(t.TempDir(), "Peach #1 & %20 'Backup'")
+	if err := os.MkdirAll(specialDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	peachPath := filepath.Join(specialDir, "peach #data.db")
+	if err := os.Rename(seedPath, peachPath); err != nil {
+		t.Fatal(err)
+	}
+	beforeBytes, err := os.ReadFile(peachPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recs, err := ReadPeachSQLite(ctx, peachPath, "")
+	if err != nil {
+		t.Fatalf("ReadPeachSQLite on path with '#'/spaces/'%%20' failed: %v", err)
+	}
+	if len(recs) != 1 || recs[0].Code != "SPEC-001" {
+		t.Fatalf("unexpected records: %+v", recs)
+	}
+	afterBytes, err := os.ReadFile(peachPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(beforeBytes) != string(afterBytes) {
+		t.Fatal("ReadPeachSQLite modified source database bytes")
 	}
 }

@@ -869,7 +869,7 @@ func (a *App) exportDiagnostics() {
 		b, err := a.node.WriteDiagnosticsJSON(a.ctx, dest)
 		a.later(func() {
 			if err != nil {
-				a.diagNotice = err.Error()
+				a.diagNotice = uiErr(err)
 				return
 			}
 			cp := b
@@ -887,7 +887,7 @@ func (a *App) createPreUpgradeSnapshot() {
 		dir, err := updater.PrepareSafeUpgrade(a.ctx, a.node.Store(), a.dir, version.Version)
 		a.later(func() {
 			if err != nil {
-				a.updateNotice = err.Error()
+				a.updateNotice = uiErr(err)
 				return
 			}
 			a.updateNotice = L.SettingsSnapSaved(filepath.Base(dir))
@@ -914,7 +914,7 @@ func (a *App) exportLocalDBSnapshot() {
 		err = a.node.ExportLocalDBSnapshot(a.ctx, paths[0])
 		a.later(func() {
 			if err != nil {
-				a.updateNotice = err.Error()
+				a.updateNotice = uiErr(err)
 			} else {
 				a.updateNotice = L.SettingsSnapExported()
 			}
@@ -946,7 +946,7 @@ func (a *App) restoreLocalDBSnapshotDir(snapDir string) {
 	}
 	a.async(func() {
 		if err := a.node.StageLocalDBRestore(a.ctx, snapDir); err != nil {
-			a.later(func() { a.updateNotice = err.Error() })
+			a.later(func() { a.updateNotice = uiErr(err) })
 			return
 		}
 		a.later(func() { a.updateNotice = L.SettingsSnapRestoring() })
@@ -960,7 +960,7 @@ func (a *App) toggleAutostart() {
 		err := platform.ApplyAutostart(next)
 		a.later(func() {
 			if err != nil {
-				a.diagNotice = err.Error()
+				a.diagNotice = uiErr(err)
 				return
 			}
 			pr := a.prefs

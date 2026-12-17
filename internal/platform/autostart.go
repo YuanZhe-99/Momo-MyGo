@@ -21,8 +21,15 @@ type AutostartSpec struct {
 	ExecArgs []string `json:"execArgs"`
 }
 
+// LoginLaunchArg is the standard MyGo login-launch flag stripped before flag.Parse
+// so mygo.App.WasOpenedAtLogin() starts the single desktop instance quietly in
+// the system tray / macOS menu bar while retaining single-instance locking.
+const LoginLaunchArg = "--mygo-opened-at-login"
+
 // BuildAutostartSpec constructs the user-space autostart configuration for
 // targetOS ("windows", "linux", "darwin") using homeDir and execPath.
+// Notes: passes LoginLaunchArg rather than --headless so the desktop session
+// owns the system tray icon and single-instance lock without database/port collisions.
 func BuildAutostartSpec(targetOS, homeDir, execPath string) AutostartSpec {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
@@ -33,8 +40,8 @@ func BuildAutostartSpec(targetOS, homeDir, execPath string) AutostartSpec {
 		return AutostartSpec{
 			OS:       "windows",
 			RegKey:   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
-			RegValue: fmt.Sprintf(`"%s" --headless`, execPath),
-			ExecArgs: []string{execPath, "--headless"},
+			RegValue: fmt.Sprintf(`"%s" %s`, execPath, LoginLaunchArg),
+			ExecArgs: []string{execPath, LoginLaunchArg},
 		}
 	case "darwin":
 		plistPath := filepath.Join(homeDir, "Library", "LaunchAgents", "io.momomygo.momo.plist")
@@ -46,31 +53,31 @@ func BuildAutostartSpec(targetOS, homeDir, execPath string) AutostartSpec {
 	<key>ProgramArguments</key>
 	<array>
 		<string>%s</string>
-		<string>--headless</string>
+		<string>%s</string>
 	</array>
 	<key>RunAtLoad</key><true/>
 </dict>
 </plist>
-`, xmlEscape(execPath))
+`, xmlEscape(execPath), LoginLaunchArg)
 		return AutostartSpec{
 			OS:       "darwin",
 			FilePath: plistPath,
 			Content:  plist,
-			ExecArgs: []string{execPath, "--headless"},
+			ExecArgs: []string{execPath, LoginLaunchArg},
 		}
 	default: // linux XDG autostart
 		desktopPath := filepath.Join(homeDir, ".config", "autostart", "momo-mygo.desktop")
 		desktop := fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=Momo MyGo
-Exec="%s" --headless
+Exec="%s" %s
 X-GNOME-Autostart-enabled=true
-`, execPath)
+`, execPath, LoginLaunchArg)
 		return AutostartSpec{
 			OS:       "linux",
 			FilePath: desktopPath,
 			Content:  desktop,
-			ExecArgs: []string{execPath, "--headless"},
+			ExecArgs: []string{execPath, LoginLaunchArg},
 		}
 	}
 }

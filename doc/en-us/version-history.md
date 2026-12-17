@@ -2,6 +2,24 @@
 
 ## Unreleased (post-0.0.15) · 2026-12-17
 
+2026-12-17 Final plan audit, autostart/headless/Docker/CI completion & documentation/README rewrite
+(on top of `8f15b53`, version remains `0.0.15` pending user confirmation for release/tag):
+- **Desktop lifecycle & cross-mode lock:** Updated `platform.BuildAutostartSpec` to pass
+  `--mygo-opened-at-login` instead of `--headless` so login launches keep the system tray / menu bar
+  and desktop single-instance lock; added OS-kernel-managed `<dataDir>/momo.instance.lock`
+  (`platform.LockDataDir` via `LockFileEx` / `flock`) across GUI and `--headless` modes; forwarded
+  Windows/Linux `momo://` deep-link arguments on initial and second-instance launches; restored
+  macOS Dock-click window focus when `StartMinimized` is enabled; and kept power/update/notification
+  hooks active during tray-minimized startup (`SetDesktopRuntime`).
+- **Headless / Docker / CI & safety hardening:** Added `--data-dir` (`MOMO_DATA_DIR`),
+  `--remote-access`, `--peer-listen`, headless `MOMO_AUTOPAIR_URI`, live `PeerListenAddr` rebinding,
+  and optional `>= 32`-character in-memory `MOMO_API_TOKEN` (`server.NewWithToken`, never persisted
+  or logged); unified read-only SQLite RFC 3986 URI escaping (`storage.ReadOnlySQLiteDSN`) across
+  Peach migration and metadata archive verification; routed UI notices through `uiErr` redaction;
+  added `.github/workflows/ci.yml`, multi-stage `Dockerfile`, and `.dockerignore`; cleaned up
+  bilingual docs and `ROADMAP.md`; and rewrote the root `README.md`.
+Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged.
+
 2026-12-17 MyGo upgrade & UI/documentation polish (on top of `ba1ffd8`, version remains `0.0.15`
 pending user confirmation for release/tag):
 - **MyGo `v1.0.0-beta.14` upgrade:** Upgraded `github.com/egoist/mygo` from `v1.0.0-beta.13` to

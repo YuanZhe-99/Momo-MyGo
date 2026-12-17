@@ -14,7 +14,7 @@ func TestWindowsAutostartRegistryRoundTripIsolatedAndSecretBounds(t *testing.T) 
 	// 1. Verify quoting and slash cleaning for Windows paths containing spaces.
 	exe := `C:/Program Files/Momo MyGo/momo.exe`
 	spec := BuildAutostartSpec("windows", t.TempDir(), exe)
-	wantVal := `"C:\Program Files\Momo MyGo\momo.exe" --headless`
+	wantVal := `"C:\Program Files\Momo MyGo\momo.exe" ` + LoginLaunchArg
 	if spec.RegValue != wantVal {
 		t.Fatalf("RegValue = %q, want %q", spec.RegValue, wantVal)
 	}

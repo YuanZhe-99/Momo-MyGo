@@ -6,9 +6,10 @@ is active it lives only in the repository's `PLAN.md` and `ROADMAP.md`.
 
 Momo MyGo is a local-first private media manager. Every PC runs the same complete node, client and
 server in one Go + MyGo application; paired nodes share a lightweight index and form one global
-library. The v0.1.0 release includes Windows, macOS, Linux and Android. For 0.0.13, read the
-[implementation review](implementation-review.md) alongside the feature contracts below. It
-identifies where observed behavior differs from those contracts and earlier milestone reports.
+library. The v0.1.0 release includes Windows, macOS, Linux and Android. Current platform test
+evidence lives in [platform-notes.md](platform-notes.md) and remaining hardware/external acceptance
+items in `ROADMAP.md`; [implementation-review.md](implementation-review.md) preserves the 0.0.13 /
+0.0.14 review findings and their permanent regression coverage.
 
 | Document | Covers |
 |---|---|
@@ -27,7 +28,7 @@ identifies where observed behavior differs from those contracts and earlier mile
 | [upstream.md](upstream.md) | Reference projects and what has been verified about them |
 | [third-party.md](third-party.md) | Reused code and dependencies, licenses and obligations |
 | [platform-notes.md](platform-notes.md) | What is implemented and verified on each platform |
-| [implementation-review.md](implementation-review.md) | 0.0.13 findings, reproduction conditions and code locations |
+| [implementation-review.md](implementation-review.md) | 0.0.13 / 0.0.14 review findings and remediation coverage |
 | [development.md](development.md) | Environment, commands, the dev loop |
 | [translation-guide.md](translation-guide.md) | Mirror rules and the glossary |
 | [version-history.md](version-history.md) | Releases and the upstream versions they used |

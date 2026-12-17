@@ -67,7 +67,7 @@ func (a *App) checkForUpdates(manual bool) {
 			a.updateBusy = false
 			if err != nil {
 				if manual {
-					a.updateNotice = L.SettingsUpdateFailed(err.Error())
+					a.updateNotice = L.SettingsUpdateFailed(uiErr(err))
 				}
 				return
 			}
@@ -99,7 +99,7 @@ func (a *App) installAppUpdate() {
 		if _, err := updater.PrepareSafeUpgrade(a.ctx, a.node.Store(), a.dir, version.Version); err != nil {
 			a.later(func() {
 				a.updateInstalling = false
-				a.updateNotice = L.SettingsUpdateFailed(err.Error())
+				a.updateNotice = L.SettingsUpdateFailed(uiErr(err))
 			})
 			return
 		}
@@ -118,7 +118,7 @@ func (a *App) installAppUpdate() {
 		if err != nil {
 			a.later(func() {
 				a.updateInstalling = false
-				a.updateNotice = L.SettingsUpdateFailed(err.Error())
+				a.updateNotice = L.SettingsUpdateFailed(uiErr(err))
 			})
 			return
 		}

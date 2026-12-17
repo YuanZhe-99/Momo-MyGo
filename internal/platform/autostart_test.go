@@ -12,7 +12,7 @@ func TestBuildAndApplyAutostartSpecs(t *testing.T) {
 	home := t.TempDir()
 
 	win := BuildAutostartSpec("windows", home, `C:\Program Files\Momo\momo.exe`)
-	if win.RegKey != `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` || !strings.Contains(win.RegValue, "--headless") {
+	if win.RegKey != `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` || !strings.Contains(win.RegValue, LoginLaunchArg) {
 		t.Fatalf("unexpected Windows autostart spec: %+v", win)
 	}
 

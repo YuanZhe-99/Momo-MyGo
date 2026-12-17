@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -103,5 +104,41 @@ func TestSecurityBoundariesAuthTraversalAndRedaction(t *testing.T) {
 	var parsed core.DiagnosticsBundle
 	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Telemetry != "permanently_off" {
 		t.Fatalf("unexpected diagnostics payload: %s", string(body))
+	}
+}
+
+func TestNewWithTokenRejectsWeakAndHonorsStrongOperatorToken(t *testing.T) {
+	ctx := context.Background()
+	node, err := core.Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+
+	for _, bad := range []string{"short", "too-short-31-characters-1234567", "has space inside 32-char-token-xxxx"} {
+		if _, err := NewWithToken(node, bad); !errors.Is(err, ErrWeakAPIToken) {
+			t.Fatalf("NewWithToken(%q) = %v, want ErrWeakAPIToken", bad, err)
+		}
+	}
+
+	opTok := "0123456789abcdef0123456789abcdef-headless-op"
+	srv, err := NewWithToken(node, opTok)
+	if err != nil {
+		t.Fatalf("NewWithToken valid failed: %v", err)
+	}
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Shutdown(ctx)
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+srv.Addr()+"/api/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer "+opTok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status with operator token = %d, want 200", resp.StatusCode)
 	}
 }

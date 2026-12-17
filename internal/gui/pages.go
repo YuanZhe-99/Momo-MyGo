@@ -1178,7 +1178,7 @@ func (a *App) workDetailPage() {
 						).OnClick(func() {
 							a.async(func() {
 								if err := a.node.RestoreOptimizedOriginal(a.ctx, recID); err != nil {
-									a.later(func() { a.workDetailNotice = err.Error() })
+									a.later(func() { a.workDetailNotice = uiErr(err) })
 								} else {
 									a.later(func() { a.workDetailNotice = L.OptRestoredNotice() })
 								}
@@ -1280,7 +1280,7 @@ func (a *App) runWorkFetch(d *core.WorkDetail, label string, opts fetch.FetchOpt
 		rep, err := a.node.RunFetchWorkWithOptions(a.ctx, libID, mid, opts)
 		a.later(func() {
 			if err != nil {
-				a.workDetailNotice = err.Error()
+				a.workDetailNotice = uiErr(err)
 			} else {
 				a.workDetailNotice = L.WorkRefreshDone(label, strconv.Itoa(rep.UpdatedWorks), strconv.Itoa(rep.ConflictsFound))
 			}
@@ -1417,7 +1417,7 @@ func (a *App) triggerExportNFO(mid identity.MediaID, overwrite bool) {
 				return
 			}
 			a.nfoConflict = false
-			a.nfoNotice = err.Error()
+			a.nfoNotice = uiErr(err)
 		})
 	})
 }

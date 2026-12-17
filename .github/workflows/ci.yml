@@ -1,0 +1,174 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      android: ${{ steps.diff.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          android=true
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -n "$BEFORE" ] &&
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BEFORE" HEAD)
+            if ! echo "$changed" | grep -qvE '^doc/|^design/|\.md$|^\.github/(dependabot\.yml|workflows/release\.yml)$'; then
+              code=false
+            fi
+            if [ "$code" = false ] || ! echo "$changed" | grep -qE '^(cmd/|go\.(mod|sum)$|mygo\.json$|locales/|packaging/|\.github/workflows/ci\.yml$|internal/(androidhost|gui|core|peer|streaming|resolver|storage|identity|privacy|version)/)'; then
+              android=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "code=$code android=$android"
+
+  check:
+    name: Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: |
+          unformatted=$(gofmt -l cmd internal tools locales)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed:"; echo "$unformatted"; exit 1
+          fi
+      - run: GOOS=windows go vet ./...
+      - run: GOOS=darwin go vet ./...
+      - run: GOOS=linux go vet ./...
+      - name: Interface catalogs
+        run: go tool mygo i18n check -generated
+      - name: Documentation mirror
+        run: go run ./tools/checkdocs
+      - name: Go advisories
+        run: |
+          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          for os in windows darwin linux; do GOOS=$os "$RUNNER_TEMP/govulncheck" ./...; done
+      - name: Secret scan
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact .
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux/amd64, race: true, vet_ui: true }
+          - { os: ubuntu-24.04-arm, target: linux/arm64, race: false, vet_ui: false }
+          - { os: macos-latest, target: darwin/arm64, race: true, vet_ui: true }
+          - { os: windows-latest, target: windows/amd64, race: false, vet_ui: true }
+          - { os: windows-11-arm, target: windows/arm64, race: false, vet_ui: false }
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install FFmpeg (Linux & macOS)
+        if: matrix.race
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          elif [ "$RUNNER_OS" = macOS ]; then
+            brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          fi
+      - name: Go tests (default & CGO_ENABLED=0)
+        shell: bash
+        run: |
+          go test -count=1 -timeout 10m ./...
+          CGO_ENABLED=0 go test -count=1 -timeout 10m ./...
+      - name: Go tests with race detector
+        if: matrix.race
+        shell: bash
+        run: go test -race -count=1 -timeout 15m ./...
+      - name: MyGo vet
+        if: matrix.vet_ui
+        run: go tool mygo vet .
+      - name: Compile unified node binary
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/momo"
+          [ "$RUNNER_OS" = Windows ] && out="$RUNNER_TEMP/momo.exe"
+          CGO_ENABLED=0 go build -trimpath -o "$out" ./cmd/momo
+
+  android:
+    name: Android (arm64-v8a)
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            gradle-android-
+      - name: Android SDK & NDK
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" >/dev/null
+      - name: Vet & build 16 KB page-aligned APK
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ndk=$(ls -d "$sdk"/ndk/* | sort -V | tail -1)
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" go vet ./...
+          version=$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/version/version.go)
+          for attempt in 1 2 3; do
+            if go tool mygo build -debug -platform android/arm64 .; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep $((attempt * 30))
+          done
+          bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
+          "$bt/zipalign" -c -P 16 4 "build/android/momo-mygo-$version.apk"

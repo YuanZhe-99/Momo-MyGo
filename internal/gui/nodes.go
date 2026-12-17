@@ -412,7 +412,7 @@ func (a *App) pairManualTab() {
 					}
 					a.later(func() {
 						if err != nil {
-							a.pairErr = err.Error()
+							a.pairErr = uiErr(err)
 							return
 						}
 						a.pairErr = ""
@@ -549,7 +549,7 @@ func (a *App) issuePairingCode() {
 		inv, err := a.node.CreatePairingInvite(a.ctx)
 		a.later(func() {
 			if err != nil {
-				a.pairErr = err.Error()
+				a.pairErr = uiErr(err)
 				return
 			}
 			a.pairErr = ""

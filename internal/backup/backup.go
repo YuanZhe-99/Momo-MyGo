@@ -1581,7 +1581,11 @@ func buildMetadataBundle(ctx context.Context, store *storage.Store, libraryID id
 }
 
 func checkExtractedSQLite(ctx context.Context, dbPath, label string) error {
-	db, err := sql.Open("sqlite", dbPath)
+	dsn, err := storage.ReadOnlySQLiteDSN(dbPath)
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return err
 	}
@@ -1681,7 +1685,11 @@ func verifyMetadataBundleArchive(ctx context.Context, bundlePath string, expecte
 	// For v2 scoped bundles, independently enforce that media.db and catalog.db
 	// contain ONLY expectedSourceLib (never unselected libraries).
 	if manifest != nil && manifest.FormatVersion >= 2 && expectedSourceLib != "" {
-		medDB, err := sql.Open("sqlite", filepath.Join(tmpDir, "media.db"))
+		medDSN, err := storage.ReadOnlySQLiteDSN(filepath.Join(tmpDir, "media.db"))
+		if err != nil {
+			return err
+		}
+		medDB, err := sql.Open("sqlite", medDSN)
 		if err != nil {
 			return err
 		}
@@ -1692,7 +1700,11 @@ func verifyMetadataBundleArchive(ctx context.Context, bundlePath string, expecte
 		if extraLibs > 0 || extraFiles > 0 {
 			return fmt.Errorf("scoped bundle contains unselected library data (extraLibs=%d extraFiles=%d)", extraLibs, extraFiles)
 		}
-		catDB, err := sql.Open("sqlite", filepath.Join(tmpDir, "catalog.db"))
+		catDSN, err := storage.ReadOnlySQLiteDSN(filepath.Join(tmpDir, "catalog.db"))
+		if err != nil {
+			return err
+		}
+		catDB, err := sql.Open("sqlite", catDSN)
 		if err != nil {
 			return err
 		}

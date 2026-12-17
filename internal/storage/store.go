@@ -128,6 +128,13 @@ func (s *Store) DBPaths() (catalog, media, userdata string) {
 
 func (s *Store) nowUnix() int64 { return s.clock().UTC().Unix() }
 
+// ReadOnlySQLiteDSN constructs an RFC 3986 file:/// SQLite URI that opens path
+// strictly read-only (mode=ro, query_only=1, busy_timeout=5000) while safely
+// percent-encoding characters such as '#', '%', and spaces on Windows and Unix.
+func ReadOnlySQLiteDSN(path string) (string, error) {
+	return sqliteDSN(path, true)
+}
+
 func sqliteDSN(path string, readOnly bool) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -144,6 +151,7 @@ func sqliteDSN(path string, readOnly bool) (string, error) {
 	q := url.Values{}
 	if readOnly {
 		q.Set("mode", "ro")
+		q.Add("_pragma", "query_only(1)")
 		q.Add("_pragma", "busy_timeout(5000)")
 	} else {
 		q.Add("_pragma", "foreign_keys(1)")

@@ -6,13 +6,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"strings"
 
 	_ "modernc.org/sqlite"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
 // PeachRecord holds one read-only work record extracted from a Peach SQLite
@@ -42,14 +42,9 @@ type PeachRecord struct {
 // Inputs: ctx, path to Peach SQLite DB, optional profileID filter (empty = any).
 // Returns: slice of PeachRecord or an error.
 func ReadPeachSQLite(ctx context.Context, dbPath, profileID string) ([]PeachRecord, error) {
-	abs, err := filepath.Abs(strings.TrimSpace(dbPath))
+	uri, err := storage.ReadOnlySQLiteDSN(strings.TrimSpace(dbPath))
 	if err != nil {
 		return nil, err
-	}
-	uri := "file:" + filepath.ToSlash(abs) + "?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(3000)"
-	if strings.HasPrefix(abs, `/`) {
-		uri = "file://" + url.PathEscape(abs) + "?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(3000)"
-		uri = strings.ReplaceAll(uri, "%2F", "/")
 	}
 	db, err := sql.Open("sqlite", uri)
 	if err != nil {

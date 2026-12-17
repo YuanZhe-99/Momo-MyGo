@@ -371,7 +371,7 @@ func (a *App) mobileStartQRScan() {
 		qr, err := host.ScanQRCode(a.ctx)
 		a.later(func() {
 			if err != nil {
-				a.pairErr = err.Error()
+				a.pairErr = uiErr(err)
 				return
 			}
 			qr = strings.TrimSpace(qr)
@@ -1745,7 +1745,7 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 									}
 									a.later(func() {
 										if err != nil {
-											a.diagNotice = err.Error()
+											a.diagNotice = uiErr(err)
 										} else {
 											a.diagNotice = L.SettingsDiagSaved(filepath.Base(dest))
 										}
@@ -2166,7 +2166,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 										_, err := a.node.SaveEditionOffline(a.ctx, mid, edID)
 										a.later(func() {
 											if err != nil {
-												ms.notice = err.Error()
+												ms.notice = uiErr(err)
 											} else {
 												ms.notice = L.MobSaveOffline()
 											}
@@ -2300,7 +2300,7 @@ func (a *App) triggerMobileRemoteAction(targetPeer identity.NodeID, targetLib id
 		})
 		a.later(func() {
 			if err != nil {
-				ms.notice = err.Error()
+				ms.notice = uiErr(err)
 			} else {
 				ms.notice = resp.Summary
 			}
@@ -2327,7 +2327,7 @@ func (a *App) mobileSubmitPair() {
 		a.later(func() {
 			ms.pairBusy = false
 			if err != nil {
-				a.pairErr = err.Error()
+				a.pairErr = uiErr(err)
 				return
 			}
 			a.pairErr = ""

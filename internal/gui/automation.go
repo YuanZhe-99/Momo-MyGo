@@ -438,7 +438,7 @@ func (a *App) exportAllLibraryNFOs() {
 		exp, skip, _, err := a.node.ExportLibraryNFOs(a.ctx, lid, false)
 		a.later(func() {
 			if err != nil {
-				a.organizeNotice = err.Error()
+				a.organizeNotice = uiErr(err)
 			} else {
 				a.organizeNotice = L.OrgExportNFONotice(strconv.Itoa(exp), strconv.Itoa(skip))
 			}
@@ -615,7 +615,7 @@ func (a *App) sourcesPage() {
 									pid := pr.ProviderID
 									a.async(func() {
 										if err := a.node.DeleteCustomFetchProvider(a.ctx, pid); err != nil {
-											a.later(func() { a.fetchCredNotice = err.Error() })
+											a.later(func() { a.fetchCredNotice = uiErr(err) })
 										}
 									})
 								})
@@ -649,7 +649,7 @@ func (a *App) sourcesPage() {
 								a.fetchCredProv = ""
 								a.async(func() {
 									if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
-										a.later(func() { a.fetchCredNotice = err.Error() })
+										a.later(func() { a.fetchCredNotice = uiErr(err) })
 										return
 									}
 									msg := L.FetchKeySaved()
@@ -680,7 +680,7 @@ func (a *App) sourcesPage() {
 								a.fetchEndpointPrv = ""
 								a.async(func() {
 									if err := a.node.SetFetchProviderEndpoint(a.ctx, pid, ep); err != nil {
-										a.later(func() { a.fetchCredNotice = err.Error() })
+										a.later(func() { a.fetchCredNotice = uiErr(err) })
 									}
 								})
 							})
@@ -705,7 +705,7 @@ func (a *App) sourcesPage() {
 						ep := strings.TrimSpace(a.fetchCustomURL.Peek())
 						a.async(func() {
 							if _, err := a.node.UpsertCustomFetchProvider(a.ctx, "", name, ep, ""); err != nil {
-								a.later(func() { a.fetchCredNotice = err.Error() })
+								a.later(func() { a.fetchCredNotice = uiErr(err) })
 								return
 							}
 							a.later(func() {
@@ -753,7 +753,7 @@ func (a *App) sourcesPage() {
 							}
 							a.async(func() {
 								if err := a.node.SetFetchFieldPriority(a.ctx, f, list); err != nil {
-									a.later(func() { a.fetchCredNotice = err.Error() })
+									a.later(func() { a.fetchCredNotice = uiErr(err) })
 									return
 								}
 								a.later(func() { a.fetchCredNotice = L.FetchFieldPrioritySaved(fLbl) })

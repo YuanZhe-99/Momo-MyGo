@@ -1,6 +1,7 @@
 // Command momo is Momo MyGo's unified PC node binary (client + server in one
 // Go + MyGo application). Pass --headless to run the exact same core and local
-// API server without opening a desktop window.
+// API server without opening a desktop window (including Linux servers, NAS,
+// and Docker containers).
 package main
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,21 +30,32 @@ import (
 )
 
 // main launches Momo MyGo as either a headless single-node daemon (--headless)
-// or a native desktop application with decoupled tray and background API.
+// or a native desktop/mobile application with decoupled tray and background API.
 func main() {
 	headless := flag.Bool("headless", false, "run without GUI window (same PC node core and API)")
+	dataDir := flag.String("data-dir", os.Getenv("MOMO_DATA_DIR"), "override node data directory (e.g. /data in Docker)")
 	profile := flag.String("profile", os.Getenv("MOMO_MYGO_PROFILE"), "isolated config/data profile name")
-	listen := flag.String("listen", "", "override loopback API listen address (e.g. 127.0.0.1:0)")
+	listen := flag.String("listen", "", "override local API listen address (e.g. 127.0.0.1:0)")
+	remoteAccess := flag.Bool("remote-access", false, "enable mTLS 1.3 peer listener and LAN discovery on startup")
+	peerListen := flag.String("peer-listen", "", "override mTLS 1.3 peer listen address (e.g. 0.0.0.0:42891)")
 	flag.Parse()
 
-	dir, err := config.DefaultDataDir(*profile)
+	var (
+		dir string
+		err error
+	)
+	if strings.TrimSpace(*dataDir) != "" {
+		dir, err = filepath.Abs(strings.TrimSpace(*dataDir))
+	} else {
+		dir, err = config.DefaultDataDir(*profile)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Acquire the desktop single-instance lock BEFORE opening SQLite or running
-	// crash recovery so a second launch (e.g. clicking a momo://pair deep link)
-	// never touches live databases or steals the peer listener port.
+	// crash recovery so a second GUI launch (such as clicking a momo://pair deep
+	// link) forwards its arguments to the running instance and exits cleanly.
 	if !*headless {
 		name := "Momo MyGo"
 		if *profile != "" {
@@ -53,6 +66,18 @@ func main() {
 		if runtime.GOOS != "android" && !mygo.App.RequestSingleInstanceLock() {
 			return
 		}
+	}
+
+	// Also acquire an OS-kernel-managed data-directory lock across both GUI and
+	// --headless modes so a --headless daemon and a desktop window can never open
+	// the same SQLite databases or peer listener concurrently.
+	unlockDir, err := platform.LockDataDir(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() { _ = unlockDir() }()
+
+	if !*headless {
 		// If the updater rolled back to this binary after a failed upgrade,
 		// restore the matching pre-upgrade SQLite snapshot before opening DBs.
 		if mygo.Updater.RolledBack() != "" {
@@ -72,11 +97,17 @@ func main() {
 	}
 	defer node.Close()
 
-	// Wire OS credential storage (scoped by profile when isolated) and power
-	// status hooks only for real app launches so unit tests never touch host
-	// keychains.
+	if *remoteAccess || strings.TrimSpace(*peerListen) != "" {
+		wantRemote := node.Config().RemoteAccessEnabled || *remoteAccess
+		if err := node.SetRemoteAccess(ctx, wantRemote, *peerListen); err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	// Wire OS credential storage (scoped by profile or custom data dir) only for
+	// real app launches so unit tests never touch host keychains.
 	svc := platform.SecretServiceName
-	if *profile != "" {
+	if *profile != "" || strings.TrimSpace(*dataDir) != "" {
 		svc += "." + filepath.Base(dir)
 	}
 	ss := platform.NewSecretStore(svc)
@@ -87,7 +118,10 @@ func main() {
 	if *listen != "" {
 		addr = *listen
 	}
-	srv := server.New(node)
+	srv, err := server.NewWithToken(node, os.Getenv("MOMO_API_TOKEN"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	if err := srv.Start(addr); err != nil {
 		log.Fatal(err)
 	}
@@ -97,9 +131,21 @@ func main() {
 		_ = srv.Shutdown(shutCtx)
 	}()
 
+	startAutoPair := func() {
+		if uri := strings.TrimSpace(os.Getenv("MOMO_AUTOPAIR_URI")); uri != "" {
+			go func() {
+				if _, err := node.PairWithPeer(ctx, uri, "", ""); err == nil {
+					_, _ = node.SyncAllPeers(ctx)
+					_, _ = node.SyncUserdataAllPeers(ctx)
+				}
+			}()
+		}
+	}
+
 	if *headless {
-		fmt.Printf("momo %s headless ready addr=%s remoteAccess=%v\n",
-			version.Version, srv.Addr(), node.Config().RemoteAccessEnabled)
+		startAutoPair()
+		fmt.Printf("momo %s headless ready addr=%s remoteAccess=%v peerAddr=%s\n",
+			version.Version, srv.Addr(), node.Config().RemoteAccessEnabled, node.PeerListenAddr())
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 		<-sigCh
@@ -107,11 +153,13 @@ func main() {
 	}
 
 	app := gui.New(node, srv.Addr(), dir)
+	app.SetDesktopRuntime(runtime.GOOS != "android")
 	app.SetShutdownHook(func() {
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer shutCancel()
 		_ = srv.Shutdown(shutCtx)
 		_ = node.Close()
+		_ = unlockDir()
 	})
 	node.SetResourceProbe(func() core.ResourceSnapshot {
 		return core.ResourceSnapshot{
@@ -123,14 +171,24 @@ func main() {
 	if lang := app.Prefs().Language; lang != "" {
 		mygo.App.SetLocale(lang)
 	}
-	mygo.App.OnSecondInstance(func([]string, string) { app.Focus() })
+	forwardDeepLinkArgs := func(args []string) bool {
+		for _, raw := range args {
+			a := strings.TrimSpace(raw)
+			if strings.HasPrefix(strings.ToLower(a), "momo://") {
+				app.OpenDeepLink(a)
+				return true
+			}
+		}
+		return false
+	}
+	mygo.App.OnSecondInstance(func(args []string, _ string) {
+		if !forwardDeepLinkArgs(args) {
+			app.Focus()
+		}
+	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {
-			if runtime.GOOS == "android" || !app.Prefs().StartMinimized {
-				app.Focus()
-			} else if runtime.GOOS == "darwin" && app.Prefs().HideDockWhenClosed {
-				mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
-			}
+			app.Focus()
 		}
 	})
 	mygo.App.OnOpenURL(func(uri string) {
@@ -146,14 +204,7 @@ func main() {
 			}))
 			app.NewTray()
 		}
-		if uri := os.Getenv("MOMO_AUTOPAIR_URI"); uri != "" {
-			go func() {
-				if _, err := node.PairWithPeer(ctx, uri, "", ""); err == nil {
-					_, _ = node.SyncAllPeers(ctx)
-					_, _ = node.SyncUserdataAllPeers(ctx)
-				}
-			}()
-		}
+		startAutoPair()
 		mygo.Power.OnResume(func() {
 			go node.SyncCycle(ctx)
 		})
@@ -165,10 +216,13 @@ func main() {
 				go node.SyncCycle(ctx)
 			}
 		})
-		if runtime.GOOS == "android" || !app.Prefs().StartMinimized {
-			app.Focus()
-		} else if runtime.GOOS == "darwin" && app.Prefs().HideDockWhenClosed {
-			mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+		startHidden := runtime.GOOS != "android" && (app.Prefs().StartMinimized || mygo.App.WasOpenedAtLogin())
+		if !forwardDeepLinkArgs(flag.Args()) {
+			if !startHidden {
+				app.Focus()
+			} else if runtime.GOOS == "darwin" && app.Prefs().HideDockWhenClosed {
+				mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+			}
 		}
 		mygo.App.OnWindowAllClosed(func() {})
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { app.BeforeQuit() })

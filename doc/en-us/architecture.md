@@ -18,7 +18,12 @@ cmd/momo (desktop GUI or --headless)
 ## Headless parity
 
 Passing `--headless` to `momo` runs the exact same `internal/core`, `internal/storage`, and
-`internal/server` without creating a GUI window. A Linux or NAS headless run is the same product.
+`internal/server` without creating a GUI window. A Linux server, NAS, or Docker run (`Dockerfile`)
+is the same product: `--data-dir` (or `MOMO_DATA_DIR`) selects a mounted data directory,
+`--remote-access` and `--peer-listen` configure the mutual-TLS 1.3 `/peer/v1` listener on startup,
+`MOMO_AUTOPAIR_URI` pairs automatically on first boot, and an optional in-memory `MOMO_API_TOKEN`
+(`>= 32` printable non-whitespace ASCII characters, never written to disk or logs) lets local
+operator scripts authenticate to `/api/v1/...`.
 
 ## Local API boundaries
 

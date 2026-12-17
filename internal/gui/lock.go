@@ -233,7 +233,7 @@ func (a *App) submitLockSetup() {
 			return
 		}
 		if err := pr.Lock.SetPIN(first); err != nil {
-			a.lockSetupErr = err.Error()
+			a.lockSetupErr = uiErr(err)
 			a.changed()
 			return
 		}

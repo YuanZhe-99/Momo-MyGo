@@ -42,6 +42,7 @@ func (n *Node) PeerIdentity() peer.Identity { return n.peerID }
 func (n *Node) SetRemoteAccess(ctx context.Context, enabled bool, listenAddr string) error {
 	n.mu.Lock()
 	cfg := n.cfg
+	prevAddr := cfg.PeerListenAddr
 	if strings.TrimSpace(listenAddr) != "" {
 		cfg.PeerListenAddr = strings.TrimSpace(listenAddr)
 	}
@@ -57,6 +58,11 @@ func (n *Node) SetRemoteAccess(ctx context.Context, enabled bool, listenAddr str
 	n.mu.Unlock()
 
 	if enabled {
+		if prevAddr != cfg.PeerListenAddr && n.peerSrv.Running() {
+			shutCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			_ = n.peerSrv.Stop(shutCtx)
+			cancel()
+		}
 		if err := n.peerSrv.Start(cfg.PeerListenAddr); err != nil {
 			return err
 		}

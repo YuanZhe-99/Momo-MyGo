@@ -18,7 +18,7 @@ go tool mygo i18n check -generated
 go run ./tools/checkdocs           # doc/en-us and doc/zh-cn mirror each other
 ```
 
-## 运行节点
+## 运行与打包节点
 
 ```bash
 # Desktop GUI (isolated development profile)
@@ -26,6 +26,13 @@ MOMO_MYGO_PROFILE=dev go run ./cmd/momo
 
 # Headless single-node daemon (same Go Core and loopback /api/v1 server)
 MOMO_MYGO_PROFILE=dev go run ./cmd/momo --headless --listen 127.0.0.1:0
+
+# Production package for the host platform or Android ARM64
+go tool mygo build .
+go tool mygo build -platform android/arm64 .
+
+# Headless Linux / NAS Docker image (same PC Core, CGO_ENABLED=0)
+docker build -t momo-mygo:local .
 ```
 
 ## 界面设计稿

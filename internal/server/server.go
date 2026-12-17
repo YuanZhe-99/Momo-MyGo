@@ -25,6 +25,10 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
+// ErrWeakAPIToken reports an operator-supplied MOMO_API_TOKEN that is shorter
+// than 32 characters or contains whitespace or non-printable ASCII characters.
+var ErrWeakAPIToken = errors.New("server: MOMO_API_TOKEN must be at least 32 printable non-whitespace ASCII characters")
+
 // Server serves Momo MyGo's /api/v1 endpoints backed by core.Node.
 type Server struct {
 	node  *core.Node
@@ -37,13 +41,40 @@ type Server struct {
 // Inputs: node, the backing core.Node.
 // Returns: an unstarted Server.
 func New(node *core.Node) *Server {
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		panic(fmt.Sprintf("server: crypto/rand failed: %v", err))
+	s, err := NewWithToken(node, "")
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// NewWithToken creates a versioned API Server using overrideToken in memory when
+// non-empty (for headless/Docker operators passing MOMO_API_TOKEN), or a fresh
+// random 256-bit bearer token when overrideToken is empty.
+// Inputs: node, optional in-memory operator token (>= 32 printable ASCII chars).
+// Returns: an unstarted Server or ErrWeakAPIToken.
+// Notes: tokens are kept strictly in memory and never persisted to disk or logs.
+func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
+	tok := strings.TrimSpace(overrideToken)
+	if tok == "" {
+		var raw [32]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return nil, fmt.Errorf("server: crypto/rand failed: %w", err)
+		}
+		tok = hex.EncodeToString(raw[:])
+	} else {
+		if len(tok) < 32 {
+			return nil, ErrWeakAPIToken
+		}
+		for i := 0; i < len(tok); i++ {
+			if tok[i] <= 0x20 || tok[i] > 0x7e {
+				return nil, ErrWeakAPIToken
+			}
+		}
 	}
 	s := &Server{
 		node:  node,
-		token: hex.EncodeToString(raw[:]),
+		token: tok,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", s.handleStatus)
@@ -137,7 +168,7 @@ func New(node *core.Node) *Server {
 		Handler:           topMux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	return s
+	return s, nil
 }
 
 // Token returns the in-memory session bearer token required by the API.

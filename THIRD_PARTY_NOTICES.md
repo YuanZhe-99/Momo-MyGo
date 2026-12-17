@@ -13,5 +13,6 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 | [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) 4.3.0 | Apache-2.0 | Android camera QR-code pairing without Google Play Services |
 | [ZXing Core](https://github.com/zxing/zxing) 3.5.3 | Apache-2.0 | QR-code decoding engine |
 
-Components added in later workflows (players, FFmpeg and encoders, or any reused reference code)
-are listed here with their licenses in the same change that adds them.
+Optional external tools (`ffmpeg` and `ffprobe`) are discovered from the user's `PATH` at runtime
+for optional container enrichment, live playback transcoding, and permanent AV1 optimization; Momo
+MyGo does not bundle FFmpeg binaries.

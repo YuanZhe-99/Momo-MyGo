@@ -6,6 +6,7 @@ package gui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -121,6 +122,7 @@ type App struct {
 	window       *mygo.Window
 	playerW      *mygo.Window
 	tray         *Tray
+	liveDesktop  bool
 	quitting     bool
 	keepRun      func()
 	shutdownHook func()
@@ -419,12 +421,36 @@ func New(node *core.Node, apiAddr, dir string) *App {
 // Prefs returns the current UI preferences.
 func (a *App) Prefs() Prefs { return a.prefs }
 
+// SetDesktopRuntime marks this App as attached to a live MyGo desktop runtime
+// so background power assertions, update checks, and redacted notifications
+// work even when started minimized to the system tray before a window opens.
+func (a *App) SetDesktopRuntime(live bool) { a.liveDesktop = live }
+
+// uiErr formats an error for display in the interface, mapping sentinel lock
+// errors to localized copy and scrubbing any filesystem paths or credentials.
+func uiErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, privacy.ErrInvalidPINFormat) {
+		return L.LockPINPlaceholder()
+	}
+	if errors.Is(err, privacy.ErrLockCooldown) {
+		return L.LockCooldown()
+	}
+	return storage.RedactLog(err.Error())
+}
+
 // SetShutdownHook registers a callback invoked before relaunching (for signed
 // updates or staged 3-DB restores) so the HTTP API and SQLite handles close cleanly.
 func (a *App) SetShutdownHook(fn func()) { a.shutdownHook = fn }
 
+func (a *App) hasDesktopRuntime() bool {
+	return runtime.GOOS != "android" && (a.window != nil || a.tray != nil || a.liveDesktop)
+}
+
 func (a *App) sendTaskNotification(kind, title, status string, count int) {
-	if a.prefs.NotificationsDisabled || runtime.GOOS == "android" || a.window == nil || !mygo.NotificationsSupported() {
+	if a.prefs.NotificationsDisabled || !a.hasDesktopRuntime() || !mygo.NotificationsSupported() {
 		return
 	}
 	body := title
@@ -542,14 +568,14 @@ func (a *App) Start() {
 	})
 	a.syncKeepRunning()
 	go a.runIdleLockLoop()
-	if runtime.GOOS != "android" && a.window != nil {
+	if a.hasDesktopRuntime() {
 		go a.appUpdateLoop()
 	}
 	a.Refresh()
 }
 
 func (a *App) syncKeepRunning() {
-	if a.node == nil || runtime.GOOS == "android" || a.window == nil {
+	if a.node == nil || !a.hasDesktopRuntime() {
 		return
 	}
 	want := a.node.Config().RemoteAccessEnabled

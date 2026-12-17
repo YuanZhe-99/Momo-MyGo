@@ -462,7 +462,7 @@ func (a *App) saveBackupRule() {
 		_, err := a.node.UpsertBackupRule(a.ctx, rule)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupSaveRule()
 				a.backupFormOpen = false
@@ -500,7 +500,7 @@ func (a *App) deleteBackupRule(ruleID string) {
 		err := a.node.DeleteBackupRule(a.ctx, ruleID)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupRuleDeleted()
 			}
@@ -517,7 +517,7 @@ func (a *App) previewMirrorDelete(ruleID string) {
 		cands, err := a.node.PreviewMirrorDelete(a.ctx, ruleID)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 				return
 			}
 			a.bkMirrorPreviewID = ruleID
@@ -534,7 +534,7 @@ func (a *App) applyMirrorDelete(ruleID string, copyIDs []string) {
 		cnt, err := a.node.ApplyMirrorDelete(a.ctx, ruleID, copyIDs)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupMirrorTrashed(strconv.Itoa(cnt))
 				a.bkMirrorPreviewID = ""
@@ -572,7 +572,7 @@ func (a *App) exportMetadataArchive() {
 		rep, err := a.node.ExportMetadataBundle(a.ctx, libID, dest, incUD, pass, false)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupExportedNotice(filepath.Base(rep.Path))
 			}
@@ -608,7 +608,7 @@ func (a *App) importMetadataArchive() {
 		rep, err := a.node.ImportMetadataBundle(a.ctx, files[0], targetRoot, incUD, pass)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupImportedNotice(strconv.Itoa(rep.WorksRestored), strconv.Itoa(rep.AssetsRestored))
 			}
@@ -636,7 +636,7 @@ func (a *App) restoreMetadataSnapshot(snap storage.BackupMetadataSnapshot) {
 		rep, err := a.node.RestoreBackupMetadataSnapshot(a.ctx, snap.SnapshotID, roots[0], incUD)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupImportedNotice(strconv.Itoa(rep.WorksRestored), strconv.Itoa(rep.AssetsRestored))
 			}
@@ -687,7 +687,7 @@ func (a *App) restoreBackupCopy(cp storage.BackupCopy) {
 		err := a.node.RestoreBackupCopy(a.ctx, cp.CopyID, destPath)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupRestore() + ": " + filepath.Base(destPath)
 			}
@@ -721,7 +721,7 @@ func (a *App) runBackupRule(ruleID string) {
 		n, err := a.node.RunBackupRule(a.ctx, ruleID)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupRunVerified(strconv.Itoa(n))
 			}
@@ -738,7 +738,7 @@ func (a *App) runRestoreDrill() {
 		rec, err := a.node.RunRestoreDrill(a.ctx)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = rec.Summary
 			}
@@ -755,7 +755,7 @@ func (a *App) runUserdataSync() {
 		n, err := a.node.SyncUserdataAllPeers(a.ctx)
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = err.Error()
+				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = L.BackupUserdataSynced(strconv.Itoa(n))
 			}

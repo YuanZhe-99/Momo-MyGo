@@ -2,6 +2,11 @@
 
 ## 未发布（0.0.15 之后） · 2026-12-17
 
+2026-12-17 计划终审排查、自启动/无头与容器部署/CI 补齐及文档与 README 重写（基于 `8f15b53`，版本号保持 `0.0.15`，待用户确认发布与打标）：
+- **桌面生命周期与跨模式互斥锁：** 将 `platform.BuildAutostartSpec` 从 `--headless` 更新为 `--mygo-opened-at-login`，使登录自启动静默驻留系统托盘/菜单栏并持有桌面单实例锁；新增跨 GUI 与 `--headless` 模式的内核托管 `<dataDir>/momo.instance.lock` 排他锁（`platform.LockDataDir`，基于 `LockFileEx` / `flock`）；补齐 Windows/Linux 首次及第二实例 `momo://` 深链接参数转发；修复 `StartMinimized` 下 macOS 点击程序坞图标恢复窗口；并保持最小化至托盘启动时的常驻/更新/通知能力（`SetDesktopRuntime`）。
+- **无头 / Docker / CI 与安全细节加固：** 新增 `--data-dir`（`MOMO_DATA_DIR`）、`--remote-access`、`--peer-listen`、无头模式 `MOMO_AUTOPAIR_URI`、`PeerListenAddr` 实时重绑与可选的 `>= 32` 字符纯内存 `MOMO_API_TOKEN`（`server.NewWithToken`，绝不落盘或入日志）；在 Peach 迁移与元数据归档校验中统一采用 RFC 3986 只读 SQLite URI 转义（`storage.ReadOnlySQLiteDSN`）；将界面错误提示统一接入 `uiErr` 路径/令牌脱敏；新增 `.github/workflows/ci.yml`、多阶段 `Dockerfile` 与 `.dockerignore`；整理同步双语文档与 `ROADMAP.md` 并重写根目录 `README.md`。
+Go 1.27.5 与 MyGo v1.0.0-beta.14 已检查，版本不变。
+
 2026-12-17 MyGo 升级与界面/文档细化（基于 `ba1ffd8`，版本号保持 `0.0.15`，待用户确认发布与打标）：
 - **MyGo `v1.0.0-beta.14` 升级：** 将 `github.com/egoist/mygo` 从 `v1.0.0-beta.13` 升级至 `v1.0.0-beta.14` 并执行 `go tool mygo migrate-ui -write .`（迁移 6 个文件、0 处 TODO，`mygo vet` 通过）。源码核查确认 `mygo/ui/video` 仍未提供桌面端音轨或字幕轨切换接口。
 - **桌面界面细化与缺陷修复：** 为桌面端 `WorkDetail` 新增可折叠的**定向获取**面板（补全缺失、全量刷新、含 `cover` 在内的单字段未锁定刷新与跳过缓存的单来源重试），在字段锁列表中加入 `cover`，严格按当前选中版本过滤桌面端可播状态与播放来源列表，在 `WorkDetail` 与 `Explore` 渲染圆形演员头像或首字母徽章，使用等宽 `fmtDurationMs` 格式化版本时长，在 `WorkDetail` 下保持侧边栏/窄栏/顶栏「媒体库」高亮，将 `RestoreOptimizedOriginal` 错误提示至 `workDetailNotice`，并在切换作品时重置临时面板与提示状态（`openWork`/`openWorkEdition`）。在备份页本地归档卡片内直接提供源媒体库选择与「包含已授权用户数据」开关，为窄宽度的备份规则行与 `settingsRow` 补齐换行布局，编辑规则时显示编辑标题；来源页展示「已存凭据」徽章与自定义接口地址，字段优先级标签全面本地化并增加保存反馈与不覆盖未保存输入的刷新同步；AV1 优化页在探测后展示在线远程 AV1 工作节点；移除设置 › 更新标签页重复副标题并将快照关键词纳入设置搜索；本地化 `relativeTimeLabel`；`relaunch()` 在关闭 SQLite 前于 UI 线程同步落盘播放进度；四语言 ARB 目录由 631 条扩展至 **645** 条（新增 `TestWorkDetailTargetedFetchEditionScopingAndReset` 并扩充 `TestRemainingViewsAndHonestCredentialStatus`）。

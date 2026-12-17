@@ -16,7 +16,7 @@ cmd/momo (desktop GUI or --headless)
 
 ## 无窗口运行一致性
 
-向 `momo` 传入 `--headless` 会运行完全相同的 `internal/core`、`internal/storage` 与 `internal/server`，仅不创建图形窗口。Linux 或 NAS 无窗口部署与桌面端是同一产品。
+向 `momo` 传入 `--headless` 会运行完全相同的 `internal/core`、`internal/storage` 与 `internal/server`，仅不创建图形窗口。Linux 服务器、NAS 或 Docker 容器运行（根目录 `Dockerfile`）与桌面端是同一产品：`--data-dir`（或 `MOMO_DATA_DIR`）可指定挂载的数据目录，`--remote-access` 与 `--peer-listen` 可在启动时开启并指定双向 TLS 1.3 `/peer/v1` 监听地址，`MOMO_AUTOPAIR_URI` 支持首次启动自动配对，可选的内存环境变量 `MOMO_API_TOKEN`（至少 32 个非空白可打印 ASCII 字符，绝不落盘或写入日志）允许本机运维脚本安全调用 `/api/v1/...`。
 
 ## 本地 API 边界
 

@@ -13,8 +13,9 @@ rollback.
   and enforces a 30-second cooldown after 5 consecutive failed attempts.
 - **Screen privacy**: `Ctrl+Shift+B` / `Cmd+Shift+B` (or the footer eye button) instantly blurs
   covers and hides titles; `HideHistoryHome` keeps Continue Watching hidden on Home.
-- **Redacted notifications & diagnostics**: `FormatRedactedNotification` (delivered via
-  `mygo.NewNotification` when enabled on desktop) and `Node.WriteDiagnosticsJSON` /
+- **Redacted notifications, UI notices & diagnostics**: `FormatRedactedNotification` (delivered via
+  `mygo.NewNotification` when enabled on desktop, including tray-minimized startup), `uiErr` notice
+  formatting across desktop and mobile views, and `Node.WriteDiagnosticsJSON` /
   `Node.ExportDiagnosticsBundle` (`GET /api/v1/diagnostics`) scrub tokens, user paths, titles, and
   covers.
 
@@ -31,35 +32,43 @@ rollback.
 - **User-space autostart & OS credential storage** (`internal/platform`): builds
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entries on Windows,
   `~/.config/autostart/momo-mygo.desktop` on Linux, and
-  `~/Library/LaunchAgents/io.momomygo.momo.plist` on macOS (validated with `plutil -lint`) — zero
-  admin privilege escalation. `internal/platform/secrets.go` wraps MyGo OS credential storage
-  (Keychain / Credential Manager / Secret Service) and is injected by `cmd/momo` into `core.Node`
-  (profile-scoped when `--profile` is set) to persist optional Fetch API keys/cookies; Settings
-  honestly displays `Encrypted` only when an OS store is attached (`Memory only` otherwise).
-- **Single-instance lock & signed updates** (`cmd/momo`, `internal/gui/update.go`,
-  `internal/updater`): GUI launches call `mygo.App.RequestSingleInstanceLock()` **before**
-  `core.Open` so a second instance never touches live SQLite files or runs crash recovery. On
-  startup, `mygo.Updater.RolledBack()` automatically restores the matching
-  `upgrade-backup-<version>` snapshot before opening databases, and `WhenReady` calls
-  `mygo.Updater.ConfirmStart()`. `internal/updater` verifies Ed25519 release manifests and artifact
-  SHA-256 checksums, creates a consistent `VACUUM INTO` pre-upgrade snapshot of `catalog.db`,
-  `media.db`, and `userdata.db` (`PrepareSafeUpgrade`) before `mygo.Update.Install`, and restores
-  all three databases cleanly (`RollbackUpgrade` / `StageLocalDBRestore`) if a migration or startup
-  health check fails.
+  `~/Library/LaunchAgents/io.momomygo.momo.plist` on macOS (validated with `plutil -lint`) passing
+  `--mygo-opened-at-login` so login launches start quietly in the system tray / menu bar while
+  owning the desktop single-instance lock — zero admin privilege escalation.
+  `internal/platform/secrets.go` wraps MyGo OS credential storage (Keychain / Credential Manager /
+  Secret Service) and is injected by `cmd/momo` into `core.Node` (scoped by `--profile` or
+  `--data-dir`) to persist optional Fetch API keys/cookies; Settings honestly displays `Encrypted`
+  only when an OS store is attached (`Memory only` otherwise).
+- **Single-instance & data-dir locks, signed updates & rollback** (`cmd/momo`, `internal/platform`,
+  `internal/gui/update.go`, `internal/updater`): GUI launches call
+  `mygo.App.RequestSingleInstanceLock()` (forwarding `momo://` deep-link arguments on Windows and
+  Linux to the running instance), and both GUI and `--headless` launches acquire an OS-kernel
+  exclusive lock on `<dataDir>/momo.instance.lock` (`platform.LockDataDir`) **before** `core.Open`
+  so concurrent processes never touch live SQLite files or collide on peer ports. On startup,
+  `mygo.Updater.RolledBack()` automatically restores the matching `upgrade-backup-<version>`
+  snapshot before opening databases, and `WhenReady` calls `mygo.Updater.ConfirmStart()`.
+  `internal/updater` verifies Ed25519 release manifests and artifact SHA-256 checksums, creates a
+  consistent `VACUUM INTO` pre-upgrade snapshot of `catalog.db`, `media.db`, and `userdata.db`
+  (`PrepareSafeUpgrade`) before `mygo.Update.Install`, and restores all three databases cleanly
+  (`RollbackUpgrade` / `StageLocalDBRestore`) if a migration or startup health check fails.
 
 ## Packaging and headless deployment
 
 Every PC binary (`cmd/momo`) builds across all six desktop targets (`windows/{arm64,amd64}` and
 `linux/{arm64,amd64}` with `CGO_ENABLED=0`, plus native `darwin/{arm64,amd64}` and pure-Go
 `CGO_ENABLED=0` core packages) and runs identically in desktop GUI mode or `--headless` mode
-(including Linux servers and Docker containers). On macOS, `go tool mygo build -platform
-darwin/arm64` packages `Momo MyGo.app` with `packaging/icon.png` (`AppIcon.icns`), `Info.plist`,
-all four `.lproj` localizations, and valid `codesign -vv --deep --strict` signatures.
+(including Linux servers, NAS units, and unprivileged multi-stage Docker containers via
+`Dockerfile`). On macOS, `go tool mygo build -platform darwin/arm64` packages `Momo MyGo.app` with
+`packaging/icon.png` (`AppIcon.icns`), `Info.plist`, all four `.lproj` localizations, and valid
+`codesign -vv --deep --strict` signatures.
 
-## Release signing
+## CI and release signing
 
-`.github/workflows/release.yml` mirrors Kyokai's release signing conventions without requiring a
-privileged helper-bundle key (Momo MyGo ships a single user-space binary):
+`.github/workflows/ci.yml` runs formatting, multi-OS `go vet`, four-locale ARB parity,
+`tools/checkdocs`, `govulncheck`, `gitleaks`, Linux/macOS/Windows tests (`default`, `CGO_ENABLED=0`,
+`-race`, and `mygo vet`), and 16 KB page-aligned Android `arm64-v8a` APK verification on pushes and
+pull requests. `.github/workflows/release.yml` mirrors Kyokai's release signing conventions without
+requiring a privileged helper-bundle key (Momo MyGo ships a single user-space binary):
 
 - **Updates (Ed25519):** `mygo.json` carries the public key (`updates.publicKey`) for the MyGo
   updater. Release builds sign update archives, deltas, and `update-<target>.json` when the

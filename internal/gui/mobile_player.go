@@ -126,7 +126,7 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 		a.later(func() {
 			if err != nil {
 				if !a.tryMobileFailover(cand, resumeMs) {
-					ms.playErr = err.Error()
+					ms.playErr = uiErr(err)
 				}
 				return
 			}

@@ -48,9 +48,9 @@ amane 29 家官方厂商标识为 ATTACKERS、BEFREE、BI、BIBIAN、DAS、EBODY
 - macOS `x64`（Intel）真机运行；macOS `arm64`（Apple M1）原生界面、AVFoundation 播放、`.app` 打包、LaunchAgent 与 FFmpeg 9.1/VideoToolbox 已于 2026-12-17 完成实测（Touch ID / Keychain 交互授权保持按需启用）。
 - Windows 与 Linux `x64` 真机运行（已完成 `CGO_ENABLED=0` 交叉编译；ARM64 Windows 与 WSL2 Debian ARM64 已实测运行）。
 - 多台实体 PC 的局域网/虚拟网卡跨节点互联（WSL2 与宿主机实测结果会单独标注虚拟网络差异）。
-- 独显硬件 AV1 编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）、`libvmaf` 二进制分发与 FFmpeg 许可审查（工作流 09）。
-- 嵌入 `libmpv` / 外部 MPV/VLC 播放、MKV/ASS 字幕、全屏与画中画（工作流 02、07）。
-- 逐来源 Go Fetch 适配器实现与契约测试（工作流 03）。
+- 配备对应独显硬件时的 AV1 硬编（`av1_nvenc`、`av1_qsv`、`av1_amf`）、Windows 平台 `libvmaf` 构建（macOS Apple M1 FFmpeg 9.1 已实测 `libvmaf`，Windows ARM64 FFmpeg 8.1.3 已实测 SSIM 回退）及外部 FFmpeg 可选分发策略。
+- 待上游 `mygo/ui/video` 开放轨道接口后的桌面内置音字幕轨切换（桌面内置 `ui/video`、`mygo.Shell.OpenPath` 外部播放器交接、全屏、画中画及 Android Media3 1.5.1 应用内轨道切换均已实现）。
+- 用户授权凭据下的外部线上 Fetch 上游实网核验（各来源 Go 适配器与确定性 `httptest` 契约测试已在 `internal/fetch` 实现，默认关闭并诚实标记为 `unverified` 或 `waiting_auth`）。
 
 ### 待用户确认问题
 

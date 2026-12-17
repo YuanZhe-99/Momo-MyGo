@@ -243,14 +243,14 @@ func (a *App) MobileView() {
 
 	lastPal := ms.palette
 	lastAccent := a.prefs.Accent
-	applyMobileThemes(c, lastPal, lastAccent)
+	applyMobileThemes(lastPal, lastAccent)
 	ui.Watch(func() uint64 {
 		return a.rev.Get()
 	}, func(_, _ uint64) {
 		if ms.palette != lastPal || a.prefs.Accent != lastAccent {
 			lastPal = ms.palette
 			lastAccent = a.prefs.Accent
-			applyMobileThemes(c, lastPal, lastAccent)
+			applyMobileThemes(lastPal, lastAccent)
 		}
 	})
 
@@ -691,7 +691,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 		ui.ScrollView().Key("mob-lib-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(14),
-				s.PaddingBottom(func() float32 { return mobileNavBottomPad(c, split, false) }),
+				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
 				type libKey struct {
 					nodeFilter  string
@@ -954,7 +954,7 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 						)
 					}
 					if it.EditionCount > 1 {
-						ui.Text(fmt.Sprintf("%d ED", it.EditionCount)).Style(
+						ui.Textf("%d ED", it.EditionCount).Style(
 							s.FontSize(10), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")),
 							s.Background(s.RGBA(12, 14, 20, 0.72)), s.Padding(2, 6), s.Radius(6),
 						)
@@ -1063,7 +1063,6 @@ func (a *App) mobMiniThumb(mid identity.MediaID, code, coverAsset string, mc mob
 }
 
 func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
-	c := ui.Current()
 	ms := a.ensureMobile()
 	ui.Column().Key("mob-fav-root").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 16, 10, 16), s.NoShrink(true)).Children(func() {
@@ -1079,7 +1078,7 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 		ui.ScrollView().Key("mob-fav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(10),
-				s.PaddingBottom(func() float32 { return mobileNavBottomPad(c, split, false) }),
+				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
 				type favKey struct {
 					sub      int
@@ -1217,13 +1216,12 @@ func (a *App) mobWorkListRow(key string, mid identity.MediaID, code, title, sub,
 }
 
 func (a *App) mobileNodesTab(mc mobileColors, split bool) {
-	c := ui.Current()
 	ms := a.ensureMobile()
 	ui.ScrollView().Key("mob-nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
-				s.PaddingBottom(func() float32 { return mobileNavBottomPad(c, split, false) }),
+				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
 				// 1. Connected PC nodes card.
 				type peerListKey struct {
@@ -1543,13 +1541,12 @@ func (a *App) mobileClearCache() {
 }
 
 func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
-	c := ui.Current()
 	ms := a.ensureMobile()
 	ui.ScrollView().Key("mob-set-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
-				s.PaddingBottom(func() float32 { return mobileNavBottomPad(c, split, false) }),
+				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
 				// Appearance card (mobile-only: no desktop sidebar/detached-window/autostart).
 				m3SectionLabel(mc, L.SettingsGeneral())

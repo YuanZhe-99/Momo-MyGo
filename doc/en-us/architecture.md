@@ -32,7 +32,13 @@ Passing `--headless` to `momo` runs the exact same `internal/core`, `internal/st
 | `POST /api/v1/works/{mediaID}/favorite` | Update favorite, rating, and note | Stored in `userdata.db` |
 | `POST /api/v1/editions/{editionID}/progress` | Save playback progress for one edition | Scoped to `EditionID` |
 | `GET /api/v1/files/{fileID}/stream` | HTTP Range stream of a local file | `FileID` only; symlink/root guard |
-| `GET /api/v1/events` | SSE live change stream | Bearer token required |
+| `POST /api/v1/libraries/{libraryID}/nfo/export` | Batch-export companion `.nfo` sidecars | Non-overwriting by default |
+| `/api/v1/sources/*` & `/api/v1/fetch/*` | Provider matrix, credentials, endpoints, custom CRUD (`POST /sources/custom`, `DELETE /sources/{providerID}`), field priorities (`/fetch/field-priorities[/{field}]`), and batch/single-work Fetch (`/fetch/work`) | Credentials stay out of SQLite/logs/sync; built-in rows cannot be deleted |
+| `/api/v1/review/*`, `/organize/*`, `/tasks/*`, `/import/*` | Conflict review, Dry Run / Apply / Undo organize, task pause/resume/cancel, and read-only Peach/Jellyfin import | No overwrite by default; redacted logs |
+| `/api/v1/peers/*` & `/api/v1/userdata/sync` | Remote access toggle, pairing invite/join, per-library and userdata permissions, sync, probe, revoke | Remote access off by default; pinned mTLS 1.3 |
+| `/api/v1/backup/*` | Rules CRUD, run, mirror-delete preview/apply, received metadata snapshots, local archive export/import, 3-DB snapshot list/export/staged restore, drill, copy restore | Non-overwriting; `.momo-trash/` for confirmed mirror-delete |
+| `/api/v1/optimizer/*` | Local encoder probe, online remote workers, per-library policy, jobs, recoveries, run, restore, purge-expired | SHA-256 verified restore & safe commit |
+| `GET /api/v1/diagnostics` & `GET /api/v1/events` | Redacted diagnostics JSON bundle & SSE live change stream | Bearer token required |
 
 When `RemoteAccessEnabled` is `false` (the default), `internal/server` refuses to bind any
 non-loopback address and authenticates every route with a per-process 256-bit bearer token using

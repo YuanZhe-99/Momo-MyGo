@@ -375,9 +375,13 @@ func (a *App) sbSection(title, right string) {
 	})
 }
 
+func (a *App) isNavActive(target page) bool {
+	return a.page == target || (target == pageLibrary && a.page == pageWorkDetail)
+}
+
 func (a *App) sbItem(key string, target page, ic *ui.SVG, isMark bool, label, badge string) {
 	p := a.pal()
-	active := a.page == target
+	active := a.isNavActive(target)
 	bg := s.Transparent
 	fg := p.text
 	if active {
@@ -424,7 +428,7 @@ func (a *App) rail() {
 			a.savePrefs(pr)
 		}))
 		a.iconBtn("rl-home", icHome, L.NavHome(), a.page == pageHome, func() { a.navigateTo(pageHome) })
-		a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.page == pageLibrary, func() { a.navigateTo(pageLibrary) })
+		a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.isNavActive(pageLibrary), func() { a.navigateTo(pageLibrary) })
 		a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.page == pageExplore, func() { a.navigateTo(pageExplore) })
 		a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.page == pageFavorites, func() { a.navigateTo(pageFavorites) })
 		a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.page == pageHistory, func() { a.navigateTo(pageHistory) })
@@ -465,7 +469,7 @@ func (a *App) topBar() {
 		s.Gap(4), s.Align(s.Center),
 	).Children(func() {
 		tab := func(key string, target page, label string) {
-			active := a.page == target
+			active := a.isNavActive(target)
 			bg, fg := s.Transparent, p.text
 			if active {
 				bg, fg = p.tint, p.accentText

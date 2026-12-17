@@ -6,7 +6,7 @@ Momo MyGo 采用 AGPL-3.0-only 许可，与沿用其平台与界面模式的 Kyo
 
 | 组件 | 许可证 | 用途 | 义务 |
 |---|---|---|---|
-| MyGo（`v1.0.0-beta.13`） | MIT | 应用框架、原生 UI、多语言与构建工具 | 保留版权与许可声明 |
+| MyGo（`v1.0.0-beta.14`） | MIT | 应用框架、原生 UI、多语言与构建工具 | 保留版权与许可声明 |
 | `modernc.org/sqlite`（`v1.64.0`） | BSD-3-Clause | 纯 Go SQLite + FTS5 存储（`CGO_ENABLED=0`） | 保留版权、条款与免责声明，不得背书宣传 |
 | Lucide icons | ISC | `design/` 与 `internal/gui` 中的线性图标 | 保留版权与许可声明 |
 | `androidx.media3`（`1.5.1`） | Apache-2.0 | Android Media3 / ExoPlayer 原生视频播放与音字幕轨切换（`internal/androidhost`） | 保留许可、版权与 NOTICE 声明 |

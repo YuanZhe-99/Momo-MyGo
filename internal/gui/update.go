@@ -126,14 +126,23 @@ func (a *App) installAppUpdate() {
 	})
 }
 
-// relaunch cleanly closes playback, cancels background work, releases the node
-// and SQLite handles via shutdownHook, and asks MyGo to restart the process.
+// relaunch cleanly closes playback on the UI thread, cancels background work,
+// releases the node and SQLite handles via shutdownHook, and asks MyGo to
+// restart the process.
 func (a *App) relaunch() {
-	a.quitting = true
-	a.later(func() {
-		a.savePlayerProgress()
-		a.closeVideoPlayer()
-	})
+	if a.window != nil {
+		done := make(chan struct{})
+		a.later(func() {
+			defer close(done)
+			a.quitting = true
+			a.savePlayerProgress()
+			a.closeVideoPlayer()
+		})
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+		}
+	}
 	a.cancel()
 	if a.shutdownHook != nil {
 		a.shutdownHook()

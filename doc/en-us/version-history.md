@@ -2,8 +2,37 @@
 
 ## Unreleased (post-0.0.15) · 2026-12-17
 
-2026-12-17 Completed remaining code-solvable items from the post-`0.0.15` audit (version remains
-`0.0.15` pending user confirmation for release/tag):
+2026-12-17 MyGo upgrade & UI/documentation polish (on top of `ba1ffd8`, version remains `0.0.15`
+pending user confirmation for release/tag):
+- **MyGo `v1.0.0-beta.14` upgrade:** Upgraded `github.com/egoist/mygo` from `v1.0.0-beta.13` to
+  `v1.0.0-beta.14` and ran `go tool mygo migrate-ui -write .` (6 files migrated, 0 TODOs, clean
+  `mygo vet`). Confirmed via source inspection that `mygo/ui/video` still exposes no desktop audio
+  or subtitle track-selection APIs.
+- **Desktop UI refinements & bug fixes:** Added a collapsible **Targeted fetch** drawer to desktop
+  `WorkDetail` (`Fill missing`, `Full refresh`, single-field unlocked refresh including `cover`,
+  and cache-bypassing single-provider retry), added `cover` to per-field locks, scoped desktop
+  `WorkDetail` playability and playback source rows strictly to the selected edition, rendered
+  circular performer avatars/initials across `WorkDetail` and `Explore`, formatted edition durations
+  with tabular `fmtDurationMs`, kept `Library` highlighted across Sidebar/Rail/Top tabs on
+  `WorkDetail`, surfaced `RestoreOptimizedOriginal` errors in `workDetailNotice`, and reset
+  transient drawer/notice state when switching works (`openWork`/`openWorkEdition`). Added source
+  library selection and the authorized user data toggle directly inside Backup's local archive card,
+  wrapped narrow Backup rule rows and `settingsRow` action slots, showed `Edit` heading when editing
+  a backup rule, added a `Key saved` badge and endpoint URL line in Sources, localized per-field
+  priority labels with save feedback and edit-preserving refresh sync, listed probed online remote
+  AV1 workers in Optimizer, removed the duplicate Updates tab subtitle and added snapshot keywords
+  to Settings search, localized `relativeTimeLabel`, synchronized `relaunch()` player flush on the
+  UI thread before closing SQLite, and expanded four-locale ARB catalogs from 631 to **645**
+  messages (`TestWorkDetailTargetedFetchEditionScopingAndReset` + updated
+  `TestRemainingViewsAndHonestCredentialStatus`).
+- **Documentation sync:** Updated mirrored `en-us`/`zh-cn` `README.md`, `development.md`,
+  `third-party.md`, `upstream.md`, `interface.md`, `architecture.md` (full `/api/v1` route groups
+  including `DELETE /api/v1/sources/{providerID}` and `/api/v1/fetch/field-priorities[/{field}]`),
+  `platform-notes.md`, and `ROADMAP.md`.
+Go 1.27.5 checked, unchanged; MyGo upgraded from v1.0.0-beta.13 to v1.0.0-beta.14.
+
+2026-12-17 Completed remaining code-solvable items from the post-`0.0.15` audit (commit `ba1ffd8`,
+version remains `0.0.15` pending user confirmation for release/tag):
 - **Storage & startup safety:** Added `media.db` migration v9 (`performers.avatar_asset`,
   `fetch_providers.endpoint_url`, `backup_rules.{schedule_hours,mirror_delete,manual_media_ids_json}`,
   `optimizer_policies.{archive_node_id,max_threads,only_on_ac,only_when_idle,min_free_gb}`,

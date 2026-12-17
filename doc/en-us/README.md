@@ -36,12 +36,12 @@ identifies where observed behavior differs from those contracts and earlier mile
 ## Upstream versions
 
 Go and MyGo are not pinned: they follow their latest release. The table shows the latest release
-at the last check (2026-12-16).
+at the last check (2026-12-17).
 
 | Component | Policy | Latest at last check |
 |---|---|---|
 | Go | latest release | 1.27.5 |
-| MyGo | latest tag | v1.0.0-beta.13 |
+| MyGo | latest tag | v1.0.0-beta.14 |
 | Peach | fixed reference commit, moved by decision | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0`) |
 | SQLite driver | chosen in Workflow 01 | `modernc.org/sqlite v1.64.0` |
 | Built-in player | chosen in Workflow 02 | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) + `mygo.Shell.OpenPath` |

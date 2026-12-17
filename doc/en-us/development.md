@@ -3,7 +3,7 @@
 ## Requirements
 
 - The latest Go release, named in `go.mod` (`1.27.5`). MyGo is a Go tool dependency
-  (`go tool mygo …`) at its latest tag (`v1.0.0-beta.13`).
+  (`go tool mygo …`) at its latest tag (`v1.0.0-beta.14`).
 - A browser for the interface drafts in `design/` (`file://` works).
 
 ## Commands

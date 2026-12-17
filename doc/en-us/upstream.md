@@ -52,7 +52,8 @@ workflow**, and **open user decisions**.
   `TestReaderFrames` failed 4/4 times returning frame 4 at 233.3333 ms instead of frame 0; source
   inspection of `ui/video/reader_windows.go` confirmed Windows-on-Arm `IMFSourceReader` ignores
   MPEG-4 edit lists and incurs H.264 B-frame reorder latency. Do not rely on `ui/video.NewReader`
-  alone for frame-zero accuracy.
+  alone for frame-zero accuracy. Source inspection of MyGo `v1.0.0-beta.14` (2026-12-17) confirmed
+  `ui/video` still exposes no desktop audio or subtitle track-selection APIs.
 
 ### Source-confirmed
 

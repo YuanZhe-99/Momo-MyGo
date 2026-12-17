@@ -720,5 +720,19 @@
   "LibFetchingCount": "Fetching metadata for {count} works…",
   "LibFetchedCount": "Fetched {count} works ({updated} updated)",
   "LibBulkBackup": "Add to backup",
-  "PlayerShortcutsHint": "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed"
+  "PlayerShortcutsHint": "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed",
+  "WorkRefreshDone": "{action} ({updated} updated, {conflicts} conflicts)",
+  "WorkFetchOptions": "Targeted fetch",
+  "WorkFetchByField": "Refresh single field (unlocked)",
+  "WorkRetryProvider": "Retry single source (bypass cache)",
+  "WorkNoEnabledSources": "No enabled metadata sources.",
+  "WorkCover": "Cover",
+  "FetchKeyBadge": "Key saved",
+  "FetchFieldPrioritySaved": "Saved field priority: {field}",
+  "OptRemoteWorkersTitle": "Online remote AV1 workers",
+  "OptRemoteWorkersNone": "No online peer with AV1 encoding available.",
+  "TimeJustNow": "just now",
+  "TimeMinutesAgo": "{count}m ago",
+  "TimeHoursAgo": "{count}h ago",
+  "TimeDaysAgo": "{count}d ago"
 }

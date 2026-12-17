@@ -8,7 +8,7 @@ adds it; `THIRD_PARTY_NOTICES.md` lists the same components for packages.
 
 | Component | License | Use | Obligations |
 |---|---|---|---|
-| MyGo (`v1.0.0-beta.13`) | MIT | Application framework, native UI, i18n, and build tool | Keep the copyright and license notice |
+| MyGo (`v1.0.0-beta.14`) | MIT | Application framework, native UI, i18n, and build tool | Keep the copyright and license notice |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | Pure-Go SQLite + FTS5 storage (`CGO_ENABLED=0`) | Retain notices, terms, and disclaimer; avoid endorsement |
 | Lucide icons | ISC | Line icons in `design/` and `internal/gui` | Keep the copyright and license notice |
 | `androidx.media3` (`1.5.1`) | Apache-2.0 | Android Media3 / ExoPlayer native video playback and track selection (`internal/androidhost`) | Retain license, copyright, and NOTICE |

@@ -15,6 +15,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -621,27 +622,18 @@ func (a *App) workDetailPage() {
 		actions: func() {
 			if d != nil {
 				deskLabelBtn("wd-refresh-meta", icRefresh, L.WorkRefreshMeta(), p.subtle, p.text, p.border, func() {
-					mid := d.Work.MediaID
-					var libID identity.LibraryID
-					if len(d.Files) > 0 {
-						libID = d.Files[0].LibraryID
-					} else if len(a.libraries) > 0 {
-						libID = a.libraries[0].LibraryID
-					}
-					a.workDetailNotice = L.WorkRefreshMeta() + "…"
-					a.changed()
-					a.async(func() {
-						rep, err := a.node.RunFetchWork(a.ctx, libID, mid, fetch.ModeFillMissing)
-						a.later(func() {
-							if err != nil {
-								a.workDetailNotice = err.Error()
-							} else {
-								a.workDetailNotice = fmt.Sprintf("%s (%d updated, %d conflicts)", L.WorkRefreshMeta(), rep.UpdatedWorks, rep.ConflictsFound)
-							}
-							a.Refresh()
-						})
+					a.runWorkFetch(d, L.WorkRefreshMeta(), fetch.FetchOptions{
+						Mode:          fetch.ModeFillMissing,
+						DownloadMedia: true,
 					})
 				})
+				fBg, fFg, fBrd := p.subtle, p.text, p.border
+				if a.workDetailFetchOpen {
+					fBg, fFg, fBrd = p.tint, p.accentText, p.tintBorder
+				}
+				deskLabelBtn("wd-fetch-opts", icSliders, L.WorkFetchOptions(), fBg, fFg, fBrd, a.act(func() {
+					a.workDetailFetchOpen = !a.workDetailFetchOpen
+				}))
 			}
 			deskLabelBtn("wd-back", icArrowLeft, L.ActionBack(), p.subtle, p.text, p.border, a.act(func() { a.page = pageLibrary }))
 		},
@@ -668,7 +660,13 @@ func (a *App) workDetailPage() {
 			break
 		}
 	}
-	playable := len(a.workDetailSources) > 0
+	var edSources []resolver.Candidate
+	for _, src := range a.workDetailSources {
+		if selectedEd == "" || src.EditionID == "" || src.EditionID == selectedEd {
+			edSources = append(edSources, src)
+		}
+	}
+	playable := len(edSources) > 0
 	var localPath string
 	for _, f := range d.Files {
 		if f.Available && (selectedEd == "" || f.EditionID == selectedEd) {
@@ -812,6 +810,94 @@ func (a *App) workDetailPage() {
 				ui.Text(a.workDetailNotice).Style(s.FontSize(12.5), s.TextColor(p.accentText))
 			}
 
+			// Targeted metadata Fetch & single-provider retry drawer.
+			if a.workDetailFetchOpen {
+				ui.Column().Key("wd-fetch-drawer").Style(
+					s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCtl),
+					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.tintBorder), s.Gap(10),
+				).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(L.WorkFetchOptions()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+						ui.Button(L.SourcesFetchMissing()).Key("wd-ft-missing").Style(
+							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+							s.BorderWidth(1), s.BorderColor(p.border),
+						).OnClick(func() {
+							a.runWorkFetch(d, L.SourcesFetchMissing(), fetch.FetchOptions{
+								Mode:          fetch.ModeFillMissing,
+								DownloadMedia: true,
+							})
+						})
+						ui.Button(L.SourcesFullRefresh()).Key("wd-ft-full").Style(
+							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+							s.BorderWidth(1), s.BorderColor(p.border),
+						).OnClick(func() {
+							a.runWorkFetch(d, L.SourcesFullRefresh(), fetch.FetchOptions{
+								Mode:          fetch.ModeFullRefresh,
+								DownloadMedia: true,
+							})
+						})
+					})
+					ui.Text(L.WorkFetchByField()).Style(s.FontSize(11.5), s.TextColor(p.muted))
+					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+						for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover"} {
+							fName := field
+							fLbl := workFieldLabel(fName)
+							isLocked := lockedSet[fName]
+							bg, fg, brd := p.pane, p.text, p.border
+							if isLocked {
+								bg, fg = p.subtle, p.muted
+							}
+							btn := ui.ButtonBase().Key("wd-ftf-"+fName).Label(fLbl).Style(
+								s.Padding(3, 9), s.Radius(999), s.Background(bg),
+								s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.Gap(4),
+							).Children(func() {
+								if isLocked {
+									ui.Icon(icLock).Style(s.Width(10), s.Height(10), s.TextColor(fg), s.NoShrink(true))
+								} else {
+									ui.Icon(icRefresh).Style(s.Width(10), s.Height(10), s.TextColor(p.accentText), s.NoShrink(true))
+								}
+								ui.Text(fLbl).Style(s.FontSize(11.5), s.TextColor(fg))
+							})
+							if isLocked {
+								btn.Disabled(true)
+							} else {
+								btn.OnClick(func() {
+									a.runWorkFetch(d, fLbl, fetch.FetchOptions{
+										Mode:          fetch.ModeFields,
+										Fields:        []string{fName},
+										DownloadMedia: true,
+									})
+								})
+							}
+						}
+					})
+					ui.Text(L.WorkRetryProvider()).Style(s.FontSize(11.5), s.TextColor(p.muted))
+					enabledCount := 0
+					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+						for i, prov := range a.fetchProviders {
+							if !prov.Enabled {
+								continue
+							}
+							enabledCount++
+							pid, pname := prov.ProviderID, prov.Name
+							ui.Button(pname).Key("wd-ftp-"+strconv.Itoa(i)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 9),
+								s.BorderWidth(1), s.BorderColor(p.border), s.FontSize(11.5),
+							).OnClick(func() {
+								a.runWorkFetch(d, pname, fetch.FetchOptions{
+									Mode:           fetch.ModeFillMissing,
+									OnlyProviderID: pid,
+									DownloadMedia:  true,
+								})
+							})
+						}
+					})
+					if enabledCount == 0 {
+						ui.Text(L.WorkNoEnabledSources()).Style(s.FontSize(11.5), s.TextColor(p.muted))
+					}
+				})
+			}
+
 			// Custom list assignment drawer when Add to list is toggled.
 			if a.workDetailListPicker {
 				ui.Column().Key("wd-list-picker").Style(
@@ -897,10 +983,12 @@ func (a *App) workDetailPage() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 					ui.Text(L.WorkPerformers()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
 					for i, perf := range d.Relations.Performers {
-						id, name := perf.ID, perf.Name
+						id, name, av := perf.ID, perf.Name, perf.AvatarAsset
 						ui.ButtonBase().Key("wd-perf-"+strconv.Itoa(i)).Label(name).Style(
-							s.Padding(3, 9), s.Radius(999), s.Background(p.tint),
+							s.Padding(2, 9, 2, 3), s.Radius(999), s.Background(p.tint),
+							s.Align(s.Center), s.Gap(5),
 						).Children(func() {
+							a.deskAvatarCircle(name, av, 20)
 							ui.Text(name).Style(s.FontSize(12), s.TextColor(p.accentText))
 						}).OnClick(func() { a.filterLibraryByEntity(storage.EntityPerformer, id, name) })
 					}
@@ -940,7 +1028,11 @@ func (a *App) workDetailPage() {
 					}
 					progText := L.WorkDetailNoProgress()
 					if ed.Progress.PositionMs > 0 {
-						progText = fmt.Sprintf("%d min / %d min", ed.Progress.PositionMs/60000, max(ed.Edition.DurationMs/60000, 1))
+						if ed.Edition.DurationMs > 0 {
+							progText = fmtDurationMs(ed.Progress.PositionMs) + " / " + fmtDurationMs(ed.Edition.DurationMs)
+						} else {
+							progText = fmtDurationMs(ed.Progress.PositionMs)
+						}
 					}
 					ui.ButtonBase().Key("wd-ed-"+strconv.Itoa(i)).Label(ed.Edition.Label).Style(
 						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
@@ -948,8 +1040,10 @@ func (a *App) workDetailPage() {
 					).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 							ui.Text(ed.Edition.Label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-							ui.Text(fmt.Sprintf("%d min", ed.Edition.DurationMs/60000)).Style(s.FontSize(12), s.TextColor(p.muted))
-							ui.Text(progText).Style(s.FontSize(12), s.TextColor(p.accentText))
+							if ed.Edition.DurationMs > 0 {
+								ui.Text(fmtDurationMs(ed.Edition.DurationMs)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
+							}
+							ui.Text(progText).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.accentText))
 						})
 					}).OnClick(a.act(func() { a.selectedEd = edID }))
 				}
@@ -968,6 +1062,7 @@ func (a *App) workDetailPage() {
 						{"performers", L.WorkPerformers()},
 						{"tags", L.WorkTags()},
 						{"synopsis", L.WorkSynopsis()},
+						{"cover", L.WorkCover()},
 					}
 					for _, lf := range lockFields {
 						fName := lf.field
@@ -997,7 +1092,7 @@ func (a *App) workDetailPage() {
 			// (local + online peers + offline peers + verified backups + recovery originals).
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Text(L.WorkAllSources()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				for i, src := range a.workDetailSources {
+				for i, src := range edSources {
 					cand := src
 					ui.Row().Style(
 						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
@@ -1081,7 +1176,13 @@ func (a *App) workDetailPage() {
 						ui.Button(L.OptRestore()).Key("wd-rec-restore-"+strconv.Itoa(i)).Style(
 							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
 						).OnClick(func() {
-							a.async(func() { _ = a.node.RestoreOptimizedOriginal(a.ctx, recID) })
+							a.async(func() {
+								if err := a.node.RestoreOptimizedOriginal(a.ctx, recID); err != nil {
+									a.later(func() { a.workDetailNotice = err.Error() })
+								} else {
+									a.later(func() { a.workDetailNotice = L.OptRestoredNotice() })
+								}
+							})
 						})
 					})
 				}
@@ -1132,6 +1233,103 @@ func (a *App) workDetailPage() {
 			})
 		})
 	})
+}
+
+// workFieldLabel returns the localized display label for a canonical metadata
+// field identifier used by field locks, targeted Fetch, and priority rules.
+func workFieldLabel(field string) string {
+	switch strings.ToLower(strings.TrimSpace(field)) {
+	case "title":
+		return L.WorkTitle()
+	case "studio":
+		return L.WorkStudio()
+	case "series":
+		return L.WorkSeries()
+	case "release_date":
+		return L.WorkReleaseDate()
+	case "performers":
+		return L.WorkPerformers()
+	case "tags":
+		return L.WorkTags()
+	case "synopsis":
+		return L.WorkSynopsis()
+	case "cover":
+		return L.WorkCover()
+	default:
+		return humanizeToken(field)
+	}
+}
+
+// runWorkFetch runs a single-work metadata Fetch (fill missing, full refresh,
+// targeted field subset, or single-provider retry) and reports the localized
+// outcome in workDetailNotice.
+func (a *App) runWorkFetch(d *core.WorkDetail, label string, opts fetch.FetchOptions) {
+	if a.node == nil || d == nil {
+		return
+	}
+	mid := d.Work.MediaID
+	var libID identity.LibraryID
+	if len(d.Files) > 0 {
+		libID = d.Files[0].LibraryID
+	} else if len(a.libraries) > 0 {
+		libID = a.libraries[0].LibraryID
+	}
+	a.workDetailNotice = label + "…"
+	a.changed()
+	a.async(func() {
+		rep, err := a.node.RunFetchWorkWithOptions(a.ctx, libID, mid, opts)
+		a.later(func() {
+			if err != nil {
+				a.workDetailNotice = err.Error()
+			} else {
+				a.workDetailNotice = L.WorkRefreshDone(label, strconv.Itoa(rep.UpdatedWorks), strconv.Itoa(rep.ConflictsFound))
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// deskAvatarCircle renders a circular performer avatar image (respecting
+// PrivacyBlur) or a tinted initials badge matching design/WorkDetail.html.
+func (a *App) deskAvatarCircle(name, avatarAsset string, size float32) {
+	p := a.pal()
+	tone := m3PosterTone(name)
+	var bmp *ui.Bitmap
+	if avatarAsset != "" && !a.prefs.PrivacyBlur {
+		bmp = a.coverBitmapForWork("", avatarAsset)
+	}
+	ui.Box().Style(
+		s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Overflow(s.Clip),
+		s.Background(tone), s.Align(s.Center), s.Justify(s.Center),
+	).Children(func() {
+		if bmp != nil {
+			ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+			return
+		}
+		if a.prefs.PrivacyBlur {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.subtle))
+			return
+		}
+		init := avatarInitials(name)
+		fs := max(size*0.44, 9)
+		ui.Text(init).Style(s.FontSize(fs), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")), s.SingleLine(true))
+	})
+}
+
+func avatarInitials(name string) string {
+	parts := strings.Fields(strings.TrimSpace(name))
+	if len(parts) == 0 {
+		return "?"
+	}
+	r0 := []rune(parts[0])
+	if len(parts) >= 2 {
+		r1 := []rune(parts[1])
+		return strings.ToUpper(string(r0[0]) + string(r1[0]))
+	}
+	if len(r0) >= 2 && r0[0] < 128 && r0[1] < 128 {
+		return strings.ToUpper(string(r0[:2]))
+	}
+	return strings.ToUpper(string(r0[0]))
 }
 
 func (a *App) populateEditForm(d *core.WorkDetail) {

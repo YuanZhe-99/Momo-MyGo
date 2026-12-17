@@ -24,7 +24,7 @@
   - Debian WSL2 ARM64（`FFmpeg 7.1.6`）：`libaom-av1` 与 `libsvtav1` 合成编码通过；`av1_nvenc` 因缺少 `libcuda.so.1` 失败；不含 QSV、AMF 与 `libvmaf`。
   - macOS Apple M1 ARM64（2026-12-17，Homebrew `ffmpeg 9.1_1`）：`libsvtav1`（`4.3.0`，10-bit）通过真实多轨道编码与三点 `libvmaf`（`3.2.1`，99.09 分，体积 -78.5%）及 `ssim` 验证；VideoToolbox H.264/HEVC 硬件编解码已验证并严格限定于实时转码（`HasH264HWEncode=true`、`HasHEVCHWEncode=true`）；Apple M1 不支持 AV1 硬解与硬编（`HasAV1HWDecode=false`，无 `av1_videotoolbox`），不与 AV1 编码器混淆。
   - 结论：编码器可用性必须以实际合成编码测试为准。
-- **MyGo `v1.0.0-beta.13` `ui/video`：** Windows 11 ARM64 上游 `TestPlays` 与 `TestSeek` 通过；`TestReaderFrames` 连续 4 次失败（第 0 帧返回 233.3333 毫秒处的第 4 帧）。核查 `ui/video/reader_windows.go` 确认系 Windows on Arm 的 `IMFSourceReader` 忽略 MPEG-4 编辑列表及 H.264 B 帧重排延迟所致，精确零帧读取不可单独依赖 `ui/video.NewReader`。
+- **MyGo `v1.0.0-beta.13` `ui/video`：** Windows 11 ARM64 上游 `TestPlays` 与 `TestSeek` 通过；`TestReaderFrames` 连续 4 次失败（第 0 帧返回 233.3333 毫秒处的第 4 帧）。核查 `ui/video/reader_windows.go` 确认系 Windows on Arm 的 `IMFSourceReader` 忽略 MPEG-4 编辑列表及 H.264 B 帧重排延迟所致，精确零帧读取不可单独依赖 `ui/video.NewReader`。2026-12-17 核查 MyGo `v1.0.0-beta.14` 源码确认，`ui/video` 仍未提供桌面端音轨或字幕轨切换接口。
 
 ### 已通过源码确认
 

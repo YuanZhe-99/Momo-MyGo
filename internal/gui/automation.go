@@ -530,15 +530,21 @@ func (a *App) sourcesPage() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-								ui.Text(fmt.Sprintf("#%d %s", pr.Priority, pr.Name)).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+								ui.Textf("#%d %s", pr.Priority, pr.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
 								if pr.AccessMode != "" {
 									a.pill(humanizeToken(pr.AccessMode), p.muted, p.pane)
 								}
+								if pr.AccessMode != "local" && a.node != nil && a.node.HasFetchCredential(pr.ProviderID) {
+									a.pill(L.FetchKeyBadge(), p.success, p.successBg)
+								}
 								if pr.LastLatencyMs > 0 {
-									ui.Text(fmt.Sprintf("%d ms", pr.LastLatencyMs)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
+									ui.Textf("%d ms", pr.LastLatencyMs).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
 								}
 							})
 							ui.Text(pr.SourcesDesc).Style(s.FontSize(11), s.TextColor(p.muted))
+							if pr.EndpointURL != "" {
+								ui.Text(pr.EndpointURL).Style(s.FontSize(10.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+							}
 							if pr.LastError != "" {
 								ui.Text(pr.LastError).Style(s.FontSize(11), s.TextColor(p.warn))
 							}
@@ -728,8 +734,9 @@ func (a *App) sourcesPage() {
 						sig = ui.NewSignal(strings.Join(a.fetchFieldPrios[f], ", "))
 						a.fetchPrioInputs[f] = sig
 					}
+					fLbl := workFieldLabel(f)
 					ui.Row().Key("src-fp-"+f).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(humanizeToken(f)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Width(100))
+						ui.Text(fLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Width(100))
 						ui.TextInput(sig).Key("src-fpi-" + f).Style(s.Grow(1))
 						ui.Button(L.ActionSave()).Key("src-fps-"+f).Style(
 							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
@@ -739,12 +746,18 @@ func (a *App) sourcesPage() {
 							var list []string
 							if raw != "" {
 								for _, part := range strings.Split(raw, ",") {
-									if s := strings.TrimSpace(part); s != "" {
-										list = append(list, s)
+									if item := strings.TrimSpace(part); item != "" {
+										list = append(list, item)
 									}
 								}
 							}
-							a.async(func() { _ = a.node.SetFetchFieldPriority(a.ctx, f, list) })
+							a.async(func() {
+								if err := a.node.SetFetchFieldPriority(a.ctx, f, list); err != nil {
+									a.later(func() { a.fetchCredNotice = err.Error() })
+									return
+								}
+								a.later(func() { a.fetchCredNotice = L.FetchFieldPrioritySaved(fLbl) })
+							})
 						})
 					})
 				}
@@ -807,7 +820,7 @@ func (a *App) tasksPage() {
 						if !t.CreatedAt.IsZero() && !t.UpdatedAt.IsZero() && t.UpdatedAt.After(t.CreatedAt) {
 							ui.Text(t.UpdatedAt.Sub(t.CreatedAt).Truncate(100*time.Millisecond).String()).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
 						}
-						ui.Text(fmt.Sprintf("%d%%", t.ProgressPct)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
+						ui.Textf("%d%%", t.ProgressPct).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
 						a.pill(statusLbl, fg, bg)
 						if t.Status == "running" {
 							ui.Button(L.TaskPause()).Key("task-pause-"+strconv.Itoa(i)).Style(

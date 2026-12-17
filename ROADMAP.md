@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-`0.0.15`（2026-12-17；含 post-`0.0.15` 剩余能力补齐工作区，当前版本保持 `0.0.15`）已完成 [实现审查](doc/zh-cn/implementation-review.md) 与二次审查三项 P0 缺陷修复及审查清单中全部代码可解剩余事项，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2` 与原生实时窗口）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 APK/AAB；`0.0.14` 正式签名 APK/AAB 已通过 `zipalign` 与 `apksigner` 校验）上完成复验（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）；因双实体 PC 局域网、`x64` 真机、实体 Android 相机扫码与生物识别、独显硬编（`NVENC`/`QSV`/`AMF`）、Windows 高 DPI 与 `libvmaf`、macOS 正式公证、GitHub 远端 Actions 实跑及外部线上 Fetch 上游尚待真实验证，**v0.1.0 仍未标记为最终通过验收**。下表保留各阶段历史核验，当前结论以工作流 01–16 表为准。
+`0.0.15`（2026-12-17；含 post-`0.0.15` 剩余能力补齐 `ba1ffd8` 与 MyGo `v1.0.0-beta.14` 界面/文档细化，当前版本保持 `0.0.15`）已完成 [实现审查](doc/zh-cn/implementation-review.md) 与二次审查三项 P0 缺陷修复及审查清单中全部代码可解剩余事项，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2`、原生实时窗口与 645 条 ARB / `ui.NewTester` 截图复核）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 APK/AAB；`0.0.14` 正式签名 APK/AAB 已通过 `zipalign` 与 `apksigner` 校验）上完成复验（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）；因双实体 PC 局域网、`x64` 真机、实体 Android 相机扫码与生物识别、独显硬编（`NVENC`/`QSV`/`AMF`）、Windows 高 DPI 与 `libvmaf`、macOS 正式公证、GitHub 远端 Actions 实跑及外部线上 Fetch 上游尚待真实验证，**v0.1.0 仍未标记为最终通过验收**。下表保留各阶段历史核验，当前结论以工作流 01–16 表为准。
 
 | 项目 | 开发阶段记录（复核前） |
 |---|---|
@@ -57,14 +57,14 @@ PC 节点提供 Android 客户端复用的协议与核心功能。
 |---|---|---|
 | 01 工程与数据基线 | Kyokai/MyGo 工程、Go Core、SQLite、身份模型、双层数据库、API、构建矩阵。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（连接池 URI 统一启用外键与 `busy_timeout`、三库 v1→最新完整升级链、启动批量 O(N) `ReconcileCatalog`、`safefs` 原子防覆盖重命名、5 万条业务基准、6 目标交叉编译）；x64 真机待测 |
 | 02 本地媒体库 | 扫描、完整元数据、搜索、标签、厂家、人物、收藏、NFO、本地播放。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（APFS/NFC-NFD/离线卷、原生 AVPlayer 实播与切页自动落盘、原位换片隔离旧进度、多剪辑与多分段、手工审核与字段锁优先、无 NFO 重扫保留标题与探测字段） |
-| 03 自动化管理 | Peach 全来源 Fetch 兼容、文件监听、模板重命名、批量整理、任务中心、安全撤销。 | 已修复并在 macOS 实测契约单测与 Dry Run（amane 29 厂商域、FC2 纯数字 ID、AVBase `__NEXT_DATA__`、StashDB/ThePornDB 凭据回退、Gfriends 缓存与演员传播、`watcher` 清理消失未稳定文件、任务取消、跨卷先提交后删与部分失败撤销）；外部线上 Fetch 上游实测待外部授权/网络环境 |
+| 03 自动化管理 | Peach 全来源 Fetch 兼容、文件监听、模板重命名、批量整理、任务中心、安全撤销。 | 已修复并在 Windows ARM64 / WSL2 `-race` / macOS 实测契约单测与 Dry Run（9 默认来源含自定义 JSON 目录 API、29/29 amane 厂商域与前缀、同源搜索跳详情、EUC-JP 解码、封面/演员头像下载、`ModeFields` 与 `OnlyProviderID` 单来源重试及桌面详情定向获取面板、字段级优先级、批量 NFO 导出、`watcher` 高置信度自动整理、任务暂停/继续/取消、跨卷先提交后删与部分失败撤销）；外部线上 Fetch 上游实测待外部授权/网络环境 |
 | 04 数据迁移 | Peach / Jellyfin / 本地文件联合导入、自动番号匹配、路径映射、字段合并、幂等。 | 已在 Windows ARM64 / WSL2 / macOS 实测（逐条独立解析、最长前缀 `RootMappings`、时长未知多版本暂缓进度、`ImportEditionProgress` 水位防回退与重复历史） |
 | 05 PC 节点互联 | Client/Server 合一、发现、配对、安全连接、权限、后台运行。 | 已在 Windows↔WSL2 及 macOS 双独立进程实测（纯 Go QR 配对、Ed25519 双向 TLS 1.3、按库与按作品作用域、独立 `CanSyncUserdata`、周期同步、撤权清理票据与封面）；双实体 PC 局域网待测 |
 | 06 全局媒体库 | 轻量索引增量交换、按需完整信息、缓存、跨节点去重、分布式查询。 | 已在 Windows↔WSL2 及 macOS 双独立进程实测（跨 500 隐藏条目、增权回填、撤权清理、改名刷新、FTS 重放保护、确定性跨节点分页搜索与过期缓存回收） |
 | 07 播放及路由 | 本地/远程多来源选择、直播放、换封装、按需转码、兼容版本故障恢复。 | 已在 macOS 真实 FFmpeg 9.1 实测（`can_play` 校验、实测 RTT、故障切换、Direct Play HTTP 206 Range、Direct Stream 与 480p/720p 实时转码且原文件零改动、按对端复用连接池实现 `delta=+0` goroutines） |
-| 08 备份及同步 | 多节点选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 | 已在 Windows↔WSL2 及 macOS 双独立进程实测（P0-1 双向对称授权与 `userdata.db` v4 游标、P0-2 单库白名单 `metadata_only` 导出/恢复、5 种模式、断点续传、SHA-256 校验、防循环备份与恢复演练） |
-| 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 | 已在 macOS Apple M1 真实 FFmpeg 9.1 实测（P0-3 哈希校验崩溃恢复与 `needs_attention` 冲突保护、诚实区分 VideoToolbox H.264/HEVC 与 AV1、`libsvtav1` 10-bit + 三点 `libvmaf` 99.09 / -78.5%、4 轨道保留与双向 SHA-256 还原）；独显硬编（`NVENC`/`QSV`/`AMF`）待对应硬件 |
-| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（26 份设计稿逐屏核对、`⌘K` 命令面板、`Momo MyGo.app` 打包与 `codesign --strict`、LaunchAgent `plutil -lint`、5 万条基准与零泄漏验证、签名升级与回滚）；x64 真机与正式公证待测 |
+| 08 备份及同步 | 多节点选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 | 已在 Windows↔WSL2（含 `-race`）及 macOS 双独立进程实测（P0-1 双向对称授权与 `userdata.db` v4 游标、P0-2 单库白名单 `metadata_only` 导出/恢复、5 种模式、本地归档导入导出与 `MOMOENC1` AES-256-GCM 加密、定时备份、规则编辑/删除、手动选片、可选镜像删除预览与 `.momo-trash/`、跨节点 `ArchiveFileToPeer`、三库快照导出与重启前暂存恢复、断点续传、SHA-256 校验、防循环备份与恢复演练） |
+| 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 | 已在 Windows ARM64 / WSL2 `-race` 及 macOS Apple M1 真实 FFmpeg 9.1 实测（P0-3 哈希校验崩溃恢复与 `needs_attention` 冲突保护、分布式 `can_av1` 工作节点与 `RemoteRunner`、跨节点归档联动、资源保护与过期恢复自动清理、诚实区分 VideoToolbox H.264/HEVC 与 AV1、`libsvtav1` 10-bit + 三点 `libvmaf` 99.09 / -78.5%、4 轨道保留与双向 SHA-256 还原）；独显硬编（`NVENC`/`QSV`/`AMF`）待对应硬件 |
+| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（MyGo `v1.0.0-beta.14`、26 份设计稿逐屏核对、645 条四语言 ARB、`⌘K`/`Ctrl+K` 命令面板、前置单实例锁、OS 凭据库注入与如实徽章、应用内签名更新与 `RolledBack()` 自动回滚、托盘隐藏与脱敏通知、诊断报告原子保存、`Momo MyGo.app` 打包与 `codesign --strict`、LaunchAgent `plutil -lint`、5 万条基准与零泄漏验证）；x64 真机、正式公证与 GitHub 远端 Actions 实跑待测 |
 
 ### v0.1.0 PC 端退出条件
 

@@ -249,11 +249,13 @@ type App struct {
 	selectedFetchLib identity.LibraryID
 	selectedOptLib   identity.LibraryID
 
-	optProbe      *optimizer.ProbeReport
-	optPolicy     storage.OptimizerPolicy
-	optJobs       []storage.OptimizerJob
-	optRecoveries []storage.OptimizerRecovery
-	optNotice     string
+	optProbe         *optimizer.ProbeReport
+	optRemoteWorkers []core.RemoteWorkerCap
+	optWorkersProbed bool
+	optPolicy        storage.OptimizerPolicy
+	optJobs          []storage.OptimizerJob
+	optRecoveries    []storage.OptimizerRecovery
+	optNotice        string
 
 	locked           bool
 	lockPINBuf       string
@@ -288,6 +290,7 @@ type App struct {
 	workDetailOfflinePeers []storage.PairedPeer
 	workDetailCustomLists  map[string]bool
 	workDetailListPicker   bool
+	workDetailFetchOpen    bool
 	workDetailNotice       string
 	selectedEd             identity.EditionID
 	playerMediaID          identity.MediaID
@@ -901,7 +904,13 @@ func (a *App) Refresh() {
 			a.metaSnapshots = mSnaps
 			a.localSnapshots = lSnaps
 			if fPrios != nil {
+				prev := a.fetchFieldPrios
 				a.fetchFieldPrios = fPrios
+				for f, sig := range a.fetchPrioInputs {
+					if sig != nil && strings.TrimSpace(sig.Peek()) == strings.Join(prev[f], ", ") {
+						sig.Set(strings.Join(fPrios[f], ", "))
+					}
+				}
 			}
 			a.optJobs = oJobs
 			a.optRecoveries = oRecs
@@ -1203,6 +1212,9 @@ func (a *App) openWork(mid identity.MediaID) {
 	a.selectedWork = mid
 	a.selectedEd = ""
 	a.editingWork = false
+	a.workDetailListPicker = false
+	a.workDetailFetchOpen = false
+	a.workDetailNotice = ""
 	a.nfoNotice = ""
 	a.nfoConflict = false
 	a.navigateTo(pageWorkDetail)
@@ -1213,6 +1225,9 @@ func (a *App) openWorkEdition(mid identity.MediaID, edID identity.EditionID) {
 	a.selectedWork = mid
 	a.selectedEd = edID
 	a.editingWork = false
+	a.workDetailListPicker = false
+	a.workDetailFetchOpen = false
+	a.workDetailNotice = ""
 	a.nfoNotice = ""
 	a.nfoConflict = false
 	a.navigateTo(pageWorkDetail)

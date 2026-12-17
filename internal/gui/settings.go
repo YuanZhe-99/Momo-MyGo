@@ -284,7 +284,7 @@ func (a *App) settingsRow(ic *ui.SVG, tileTint string, title, desc string, contr
 		tileBg, tileFg = p.successBg, p.success
 	}
 	ui.Row().Style(
-		s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Align(s.Center),
+		s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Align(s.Center), s.Wrap(true),
 	).Children(func() {
 		if ic != nil {
 			ui.Box().Style(
@@ -294,7 +294,7 @@ func (a *App) settingsRow(ic *ui.SVG, tileTint string, title, desc string, contr
 				ui.Icon(ic).Style(s.Width(16), s.Height(16), s.TextColor(tileFg))
 			})
 		}
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(2)).Children(func() {
 			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 			if desc != "" {
 				ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -689,8 +689,6 @@ func (a *App) settingsPrivacyBodyFor(isMobile bool) {
 }
 
 func (a *App) settingsUpdatesBody() {
-	p := a.pal()
-	ui.Text(L.SettingsUpdateDesc()).Style(s.FontSize(13), s.TextColor(p.muted))
 	a.settingsUpdatesGroup(false)
 }
 
@@ -813,7 +811,7 @@ func (a *App) settingsSearchResults(query string) {
 	if match(L.SettingsPrivacy(), L.SettingsAppLock(), L.SettingsPrivacyBlur(), L.SettingsHideHistory(), L.LockIdleMinutes(), L.SettingsTelemetryTitle(), L.SettingsCredTitle()) {
 		a.settingsPrivacyBody()
 	}
-	if match(L.SettingsNavUpdatesDiag(), L.SettingsDiagnostics(), L.SettingsCheckUpdates(), L.SettingsCreateSnapshot(), L.SettingsExportDiag()) {
+	if match(L.SettingsNavUpdatesDiag(), L.SettingsDiagnostics(), L.SettingsCheckUpdates(), L.SettingsCreateSnapshot(), L.SettingsExportDiag(), L.SettingsSnapListTitle(), L.SettingsSnapExport(), L.SettingsSnapImport()) {
 		a.settingsUpdatesBody()
 	}
 	if !matched {

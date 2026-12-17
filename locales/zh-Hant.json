@@ -632,5 +632,19 @@
   "LibFetchingCount": "正在為 {count} 部作品擷取中繼資料…",
   "LibFetchedCount": "已擷取 {count} 部作品（更新 {updated} 部）",
   "LibBulkBackup": "加入備份",
-  "PlayerShortcutsHint": "空白鍵 播放/暫停 · ←/→ ±10秒 · ↑/↓ 音量 · M 靜音 · F 全螢幕 · [ / ] 倍速"
+  "PlayerShortcutsHint": "空白鍵 播放/暫停 · ←/→ ±10秒 · ↑/↓ 音量 · M 靜音 · F 全螢幕 · [ / ] 倍速",
+  "WorkRefreshDone": "{action}（更新 {updated} 項，衝突 {conflicts} 項）",
+  "WorkFetchOptions": "定向擷取",
+  "WorkFetchByField": "重新整理單一欄位（未鎖定）",
+  "WorkRetryProvider": "重試單一來源（略過快取）",
+  "WorkNoEnabledSources": "尚無已啟用的中繼資料來源。",
+  "WorkCover": "封面",
+  "FetchKeyBadge": "已存憑證",
+  "FetchFieldPrioritySaved": "已儲存欄位優先順序：{field}",
+  "OptRemoteWorkersTitle": "線上遠端 AV1 節點",
+  "OptRemoteWorkersNone": "尚無可用的線上 AV1 編碼節點。",
+  "TimeJustNow": "剛剛",
+  "TimeMinutesAgo": "{count} 分鐘前",
+  "TimeHoursAgo": "{count} 小時前",
+  "TimeDaysAgo": "{count} 天前"
 }

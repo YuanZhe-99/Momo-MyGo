@@ -230,9 +230,11 @@ func mobileUITheme(base *ui.Theme, mc mobileColors) *ui.Theme {
 	return &r
 }
 
-// applyMobileThemes installs Material 3 light and dark themes on c so built-in
-// widgets (TextInput, Slider, mobile.Switch) inherit the active tonal palette.
-func applyMobileThemes(c *ui.Context, pal androidhost.MaterialPalette, accent string) {
+// applyMobileThemes installs Material 3 light and dark themes on the current
+// window context so built-in widgets (TextInput, Slider, mobile.Switch) inherit
+// the active tonal palette.
+func applyMobileThemes(pal androidhost.MaterialPalette, accent string) {
+	c := ui.Current()
 	c.SetThemes(
 		mobileUITheme(ui.LightTheme(), resolveMobileColorsForAccent(false, pal, accent)),
 		mobileUITheme(ui.DarkTheme(), resolveMobileColorsForAccent(true, pal, accent)),
@@ -255,7 +257,8 @@ func isMobileSplitLayout(w, h float32, posture androidhost.Posture) bool {
 // mobileNavBottomPad returns the bottom scroll padding needed so content clears
 // the floating navigation dock on phones while staying compact when the
 // keyboard or side navigation rail is active.
-func mobileNavBottomPad(c *ui.Context, split, detail bool) float32 {
+func mobileNavBottomPad(split, detail bool) float32 {
+	c := ui.Current()
 	if split || detail || c.SafeArea().Get().Bottom > mobileKeyboardThreshold {
 		return 24
 	}

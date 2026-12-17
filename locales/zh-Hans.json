@@ -632,5 +632,19 @@
   "LibFetchingCount": "正在为 {count} 部作品获取元数据…",
   "LibFetchedCount": "已获取 {count} 部作品（更新 {updated} 部）",
   "LibBulkBackup": "加入备份",
-  "PlayerShortcutsHint": "空格 播放/暂停 · ←/→ ±10秒 · ↑/↓ 音量 · M 静音 · F 全屏 · [ / ] 倍速"
+  "PlayerShortcutsHint": "空格 播放/暂停 · ←/→ ±10秒 · ↑/↓ 音量 · M 静音 · F 全屏 · [ / ] 倍速",
+  "WorkRefreshDone": "{action}（更新 {updated} 项，冲突 {conflicts} 项）",
+  "WorkFetchOptions": "定向获取",
+  "WorkFetchByField": "刷新单个字段（未锁定）",
+  "WorkRetryProvider": "重试单个来源（跳过缓存）",
+  "WorkNoEnabledSources": "暂无已启用的元数据来源。",
+  "WorkCover": "封面",
+  "FetchKeyBadge": "已存凭据",
+  "FetchFieldPrioritySaved": "已保存字段优先级：{field}",
+  "OptRemoteWorkersTitle": "在线远程 AV1 节点",
+  "OptRemoteWorkersNone": "暂无可用的在线 AV1 编码节点。",
+  "TimeJustNow": "刚刚",
+  "TimeMinutesAgo": "{count} 分钟前",
+  "TimeHoursAgo": "{count} 小时前",
+  "TimeDaysAgo": "{count} 天前"
 }

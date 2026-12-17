@@ -632,5 +632,19 @@
   "LibFetchingCount": "{count} 作品のメタデータを取得中…",
   "LibFetchedCount": "{count} 作品を取得（{updated} 件更新）",
   "LibBulkBackup": "バックアップに追加",
-  "PlayerShortcutsHint": "Space 再生/一時停止 · ←/→ ±10秒 · ↑/↓ 音量 · M ミュート · F 全画面 · [ / ] 速度"
+  "PlayerShortcutsHint": "Space 再生/一時停止 · ←/→ ±10秒 · ↑/↓ 音量 · M ミュート · F 全画面 · [ / ] 速度",
+  "WorkRefreshDone": "{action}（{updated} 件更新、{conflicts} 件競合）",
+  "WorkFetchOptions": "指定取得",
+  "WorkFetchByField": "単一フィールドを更新（未ロック）",
+  "WorkRetryProvider": "単一ソースを再試行（キャッシュ無視）",
+  "WorkNoEnabledSources": "有効なメタデータソースがありません。",
+  "WorkCover": "カバー",
+  "FetchKeyBadge": "認証情報あり",
+  "FetchFieldPrioritySaved": "フィールド優先順位を保存しました：{field}",
+  "OptRemoteWorkersTitle": "オンラインのリモート AV1 ワーカー",
+  "OptRemoteWorkersNone": "利用可能なオンラインの AV1 エンコードノードがありません。",
+  "TimeJustNow": "たった今",
+  "TimeMinutesAgo": "{count} 分前",
+  "TimeHoursAgo": "{count} 時間前",
+  "TimeDaysAgo": "{count} 日前"
 }

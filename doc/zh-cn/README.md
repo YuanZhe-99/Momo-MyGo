@@ -29,12 +29,12 @@ Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完
 
 ## 上游版本
 
-Go 与 MyGo 不固定旧版本，始终跟进最新稳定发布。下表记录最近一次检查时的最新版本（2026-12-16）。
+Go 与 MyGo 不固定旧版本，始终跟进最新稳定发布。下表记录最近一次检查时的最新版本（2026-12-17）。
 
 | 组件 | 策略 | 最近检查版本 |
 |---|---|---|
 | Go | 最新稳定版 | 1.27.5 |
-| MyGo | 最新标签 | v1.0.0-beta.13 |
+| MyGo | 最新标签 | v1.0.0-beta.14 |
 | Peach | 固定参考提交，按决策推进 | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0`） |
 | SQLite 驱动 | 在工作流 01 选定 | `modernc.org/sqlite v1.64.0` |
 | 内置播放器 | 在工作流 02 选定 | MyGo `ui/video`（`Media Foundation` / `AVFoundation` / `GStreamer`）+ `mygo.Shell.OpenPath` |

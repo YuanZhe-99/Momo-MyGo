@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -319,6 +320,25 @@ func (a *App) optimizerPage() {
 						})
 					}
 				}
+				if a.optWorkersProbed || len(a.optRemoteWorkers) > 0 {
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border), s.Margin(4, 0))
+					ui.Text(L.OptRemoteWorkersTitle()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
+					if len(a.optRemoteWorkers) == 0 {
+						ui.Text(L.OptRemoteWorkersNone()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					} else {
+						for _, rw := range a.optRemoteWorkers {
+							enc := rw.Report.Preferred
+							if enc == "" {
+								enc = L.OptEncoderUnavailable()
+							}
+							ui.Row().Key("rwk-"+string(rw.Peer.NodeID)).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+								ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.accent), s.NoShrink(true))
+								ui.Text(rw.Peer.DisplayName).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+								a.pill(enc, p.accentText, p.tint)
+							})
+						}
+					}
+				}
 			})
 
 			// Recovery area card (human-friendly work titles + total bytes + days left, NEVER raw paths).
@@ -411,7 +431,7 @@ func (a *App) optimizerPage() {
 								ui.Text(j.Encoder).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							}
 							if j.QualityMetric != "" {
-								ui.Text(fmt.Sprintf("%s %.2f · -%.1f%%", strings.ToUpper(j.QualityMetric), j.QualityScore, j.EstSavingsPct)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+								ui.Textf("%s %.2f · -%.1f%%", strings.ToUpper(j.QualityMetric), j.QualityScore, j.EstSavingsPct).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							}
 							ui.Box().Style(s.Grow(1))
 							ui.Text(j.Detail).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -439,10 +459,23 @@ func (a *App) probeAV1Encoders() {
 	if a.node == nil {
 		return
 	}
+	hasOnlinePeer := false
+	for _, pr := range a.peerOverview.Paired {
+		if pr.Online {
+			hasOnlinePeer = true
+			break
+		}
+	}
 	a.async(func() {
 		rep := a.node.ProbeAV1Encoders(a.ctx)
+		var workers []core.RemoteWorkerCap
+		if hasOnlinePeer {
+			workers, _ = a.node.ListRemoteAV1Workers(a.ctx)
+		}
 		a.later(func() {
 			a.optProbe = &rep
+			a.optRemoteWorkers = workers
+			a.optWorkersProbed = hasOnlinePeer || len(workers) > 0
 			if rep.Preferred != "" {
 				a.optNotice = L.OptPreferredEncoder(rep.Preferred)
 			} else {

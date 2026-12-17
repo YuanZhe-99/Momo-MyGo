@@ -40,7 +40,7 @@ func In(locale string) Messages { return Messages{locale} }
 // AppTitle says "Momo MyGo"
 // in the language the app shows.
 func AppTitle() string {
-	return i18n.Say(func(l string) string { return In(l).AppTitle() })
+	return Catalog.Say("AppTitle", nil)
 }
 
 // AppTitle says "Momo MyGo"
@@ -52,7 +52,7 @@ func (msgs Messages) AppTitle() string {
 // ThisPC says "This PC"
 // in the language the app shows.
 func ThisPC() string {
-	return i18n.Say(func(l string) string { return In(l).ThisPC() })
+	return Catalog.Say("ThisPC", nil)
 }
 
 // ThisPC says "This PC"
@@ -64,7 +64,7 @@ func (msgs Messages) ThisPC() string {
 // ThisMac says "This Mac"
 // in the language the app shows.
 func ThisMac() string {
-	return i18n.Say(func(l string) string { return In(l).ThisMac() })
+	return Catalog.Say("ThisMac", nil)
 }
 
 // ThisMac says "This Mac"
@@ -76,7 +76,7 @@ func (msgs Messages) ThisMac() string {
 // WindowMinimize says "Minimize"
 // in the language the app shows.
 func WindowMinimize() string {
-	return i18n.Say(func(l string) string { return In(l).WindowMinimize() })
+	return Catalog.Say("WindowMinimize", nil)
 }
 
 // WindowMinimize says "Minimize"
@@ -88,7 +88,7 @@ func (msgs Messages) WindowMinimize() string {
 // WindowMaximize says "Maximize"
 // in the language the app shows.
 func WindowMaximize() string {
-	return i18n.Say(func(l string) string { return In(l).WindowMaximize() })
+	return Catalog.Say("WindowMaximize", nil)
 }
 
 // WindowMaximize says "Maximize"
@@ -100,7 +100,7 @@ func (msgs Messages) WindowMaximize() string {
 // WindowRestore says "Restore"
 // in the language the app shows.
 func WindowRestore() string {
-	return i18n.Say(func(l string) string { return In(l).WindowRestore() })
+	return Catalog.Say("WindowRestore", nil)
 }
 
 // WindowRestore says "Restore"
@@ -112,7 +112,7 @@ func (msgs Messages) WindowRestore() string {
 // WindowClose says "Close"
 // in the language the app shows.
 func WindowClose() string {
-	return i18n.Say(func(l string) string { return In(l).WindowClose() })
+	return Catalog.Say("WindowClose", nil)
 }
 
 // WindowClose says "Close"
@@ -124,7 +124,7 @@ func (msgs Messages) WindowClose() string {
 // NavHome says "Home"
 // in the language the app shows.
 func NavHome() string {
-	return i18n.Say(func(l string) string { return In(l).NavHome() })
+	return Catalog.Say("NavHome", nil)
 }
 
 // NavHome says "Home"
@@ -136,7 +136,7 @@ func (msgs Messages) NavHome() string {
 // NavLibrary says "Library"
 // in the language the app shows.
 func NavLibrary() string {
-	return i18n.Say(func(l string) string { return In(l).NavLibrary() })
+	return Catalog.Say("NavLibrary", nil)
 }
 
 // NavLibrary says "Library"
@@ -148,7 +148,7 @@ func (msgs Messages) NavLibrary() string {
 // NavExplore says "Explore"
 // in the language the app shows.
 func NavExplore() string {
-	return i18n.Say(func(l string) string { return In(l).NavExplore() })
+	return Catalog.Say("NavExplore", nil)
 }
 
 // NavExplore says "Explore"
@@ -160,7 +160,7 @@ func (msgs Messages) NavExplore() string {
 // NavFavorites says "Favorites"
 // in the language the app shows.
 func NavFavorites() string {
-	return i18n.Say(func(l string) string { return In(l).NavFavorites() })
+	return Catalog.Say("NavFavorites", nil)
 }
 
 // NavFavorites says "Favorites"
@@ -172,7 +172,7 @@ func (msgs Messages) NavFavorites() string {
 // NavHistory says "History"
 // in the language the app shows.
 func NavHistory() string {
-	return i18n.Say(func(l string) string { return In(l).NavHistory() })
+	return Catalog.Say("NavHistory", nil)
 }
 
 // NavHistory says "History"
@@ -184,7 +184,7 @@ func (msgs Messages) NavHistory() string {
 // NavSectionManage says "Manage"
 // in the language the app shows.
 func NavSectionManage() string {
-	return i18n.Say(func(l string) string { return In(l).NavSectionManage() })
+	return Catalog.Say("NavSectionManage", nil)
 }
 
 // NavSectionManage says "Manage"
@@ -196,7 +196,7 @@ func (msgs Messages) NavSectionManage() string {
 // NavReview says "Review"
 // in the language the app shows.
 func NavReview() string {
-	return i18n.Say(func(l string) string { return In(l).NavReview() })
+	return Catalog.Say("NavReview", nil)
 }
 
 // NavReview says "Review"
@@ -208,7 +208,7 @@ func (msgs Messages) NavReview() string {
 // NavOrganize says "Organize"
 // in the language the app shows.
 func NavOrganize() string {
-	return i18n.Say(func(l string) string { return In(l).NavOrganize() })
+	return Catalog.Say("NavOrganize", nil)
 }
 
 // NavOrganize says "Organize"
@@ -220,7 +220,7 @@ func (msgs Messages) NavOrganize() string {
 // NavSources says "Sources"
 // in the language the app shows.
 func NavSources() string {
-	return i18n.Say(func(l string) string { return In(l).NavSources() })
+	return Catalog.Say("NavSources", nil)
 }
 
 // NavSources says "Sources"
@@ -232,7 +232,7 @@ func (msgs Messages) NavSources() string {
 // NavImport says "Import"
 // in the language the app shows.
 func NavImport() string {
-	return i18n.Say(func(l string) string { return In(l).NavImport() })
+	return Catalog.Say("NavImport", nil)
 }
 
 // NavImport says "Import"
@@ -244,7 +244,7 @@ func (msgs Messages) NavImport() string {
 // NavBackup says "Backup"
 // in the language the app shows.
 func NavBackup() string {
-	return i18n.Say(func(l string) string { return In(l).NavBackup() })
+	return Catalog.Say("NavBackup", nil)
 }
 
 // NavBackup says "Backup"
@@ -256,7 +256,7 @@ func (msgs Messages) NavBackup() string {
 // NavOptimizer says "AV1 Optimize"
 // in the language the app shows.
 func NavOptimizer() string {
-	return i18n.Say(func(l string) string { return In(l).NavOptimizer() })
+	return Catalog.Say("NavOptimizer", nil)
 }
 
 // NavOptimizer says "AV1 Optimize"
@@ -268,7 +268,7 @@ func (msgs Messages) NavOptimizer() string {
 // NavSectionNodes says "Nodes"
 // in the language the app shows.
 func NavSectionNodes() string {
-	return i18n.Say(func(l string) string { return In(l).NavSectionNodes() })
+	return Catalog.Say("NavSectionNodes", nil)
 }
 
 // NavSectionNodes says "Nodes"
@@ -280,7 +280,7 @@ func (msgs Messages) NavSectionNodes() string {
 // NavNodes says "Nodes"
 // in the language the app shows.
 func NavNodes() string {
-	return i18n.Say(func(l string) string { return In(l).NavNodes() })
+	return Catalog.Say("NavNodes", nil)
 }
 
 // NavNodes says "Nodes"
@@ -292,7 +292,7 @@ func (msgs Messages) NavNodes() string {
 // NavTasks says "Tasks"
 // in the language the app shows.
 func NavTasks() string {
-	return i18n.Say(func(l string) string { return In(l).NavTasks() })
+	return Catalog.Say("NavTasks", nil)
 }
 
 // NavTasks says "Tasks"
@@ -304,7 +304,7 @@ func (msgs Messages) NavTasks() string {
 // NavSettings says "Settings"
 // in the language the app shows.
 func NavSettings() string {
-	return i18n.Say(func(l string) string { return In(l).NavSettings() })
+	return Catalog.Say("NavSettings", nil)
 }
 
 // NavSettings says "Settings"
@@ -316,7 +316,7 @@ func (msgs Messages) NavSettings() string {
 // NavCollapseSidebar says "Hide sidebar"
 // in the language the app shows.
 func NavCollapseSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).NavCollapseSidebar() })
+	return Catalog.Say("NavCollapseSidebar", nil)
 }
 
 // NavCollapseSidebar says "Hide sidebar"
@@ -328,7 +328,7 @@ func (msgs Messages) NavCollapseSidebar() string {
 // NavExpandSidebar says "Show sidebar"
 // in the language the app shows.
 func NavExpandSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).NavExpandSidebar() })
+	return Catalog.Say("NavExpandSidebar", nil)
 }
 
 // NavExpandSidebar says "Show sidebar"
@@ -340,7 +340,7 @@ func (msgs Messages) NavExpandSidebar() string {
 // NavAddLibrary says "Add library"
 // in the language the app shows.
 func NavAddLibrary() string {
-	return i18n.Say(func(l string) string { return In(l).NavAddLibrary() })
+	return Catalog.Say("NavAddLibrary", nil)
 }
 
 // NavAddLibrary says "Add library"
@@ -352,7 +352,7 @@ func (msgs Messages) NavAddLibrary() string {
 // NavPrivacyBlur says "Blur covers and titles"
 // in the language the app shows.
 func NavPrivacyBlur() string {
-	return i18n.Say(func(l string) string { return In(l).NavPrivacyBlur() })
+	return Catalog.Say("NavPrivacyBlur", nil)
 }
 
 // NavPrivacyBlur says "Blur covers and titles"
@@ -364,7 +364,7 @@ func (msgs Messages) NavPrivacyBlur() string {
 // NavPrivacyShow says "Show covers and titles"
 // in the language the app shows.
 func NavPrivacyShow() string {
-	return i18n.Say(func(l string) string { return In(l).NavPrivacyShow() })
+	return Catalog.Say("NavPrivacyShow", nil)
 }
 
 // NavPrivacyShow says "Show covers and titles"
@@ -376,7 +376,7 @@ func (msgs Messages) NavPrivacyShow() string {
 // NavAppearance says "Switch appearance"
 // in the language the app shows.
 func NavAppearance() string {
-	return i18n.Say(func(l string) string { return In(l).NavAppearance() })
+	return Catalog.Say("NavAppearance", nil)
 }
 
 // NavAppearance says "Switch appearance"
@@ -388,7 +388,7 @@ func (msgs Messages) NavAppearance() string {
 // StatusLocalOnly says "Local only"
 // in the language the app shows.
 func StatusLocalOnly() string {
-	return i18n.Say(func(l string) string { return In(l).StatusLocalOnly() })
+	return Catalog.Say("StatusLocalOnly", nil)
 }
 
 // StatusLocalOnly says "Local only"
@@ -400,7 +400,7 @@ func (msgs Messages) StatusLocalOnly() string {
 // StatusRemoteOff says "Remote access off"
 // in the language the app shows.
 func StatusRemoteOff() string {
-	return i18n.Say(func(l string) string { return In(l).StatusRemoteOff() })
+	return Catalog.Say("StatusRemoteOff", nil)
 }
 
 // StatusRemoteOff says "Remote access off"
@@ -412,7 +412,7 @@ func (msgs Messages) StatusRemoteOff() string {
 // StatusRemoteOn says "Remote access on"
 // in the language the app shows.
 func StatusRemoteOn() string {
-	return i18n.Say(func(l string) string { return In(l).StatusRemoteOn() })
+	return Catalog.Say("StatusRemoteOn", nil)
 }
 
 // StatusRemoteOn says "Remote access on"
@@ -424,7 +424,7 @@ func (msgs Messages) StatusRemoteOn() string {
 // StatusOnline says "Online"
 // in the language the app shows.
 func StatusOnline() string {
-	return i18n.Say(func(l string) string { return In(l).StatusOnline() })
+	return Catalog.Say("StatusOnline", nil)
 }
 
 // StatusOnline says "Online"
@@ -436,7 +436,7 @@ func (msgs Messages) StatusOnline() string {
 // StatusOffline says "Offline"
 // in the language the app shows.
 func StatusOffline() string {
-	return i18n.Say(func(l string) string { return In(l).StatusOffline() })
+	return Catalog.Say("StatusOffline", nil)
 }
 
 // StatusOffline says "Offline"
@@ -448,7 +448,7 @@ func (msgs Messages) StatusOffline() string {
 // StatusIndexReady says "Index ready"
 // in the language the app shows.
 func StatusIndexReady() string {
-	return i18n.Say(func(l string) string { return In(l).StatusIndexReady() })
+	return Catalog.Say("StatusIndexReady", nil)
 }
 
 // StatusIndexReady says "Index ready"
@@ -460,7 +460,7 @@ func (msgs Messages) StatusIndexReady() string {
 // HomeSubtitle says "{works, plural, =0 {No works indexed yet} one {# work across {libraries} libraries} other {# works across {libraries}…"
 // in the language the app shows.
 func HomeSubtitle(works int, libraries int) string {
-	return i18n.Say(func(l string) string { return In(l).HomeSubtitle(works, libraries) })
+	return Catalog.Say("HomeSubtitle", map[string]any{"works": works, "libraries": libraries})
 }
 
 // HomeSubtitle says "{works, plural, =0 {No works indexed yet} one {# work across {libraries} libraries} other {# works across {libraries}…"
@@ -472,7 +472,7 @@ func (msgs Messages) HomeSubtitle(works int, libraries int) string {
 // StatGlobalCatalog says "Global catalog"
 // in the language the app shows.
 func StatGlobalCatalog() string {
-	return i18n.Say(func(l string) string { return In(l).StatGlobalCatalog() })
+	return Catalog.Say("StatGlobalCatalog", nil)
 }
 
 // StatGlobalCatalog says "Global catalog"
@@ -484,7 +484,7 @@ func (msgs Messages) StatGlobalCatalog() string {
 // StatDeduplicated says "Deduplicated"
 // in the language the app shows.
 func StatDeduplicated() string {
-	return i18n.Say(func(l string) string { return In(l).StatDeduplicated() })
+	return Catalog.Say("StatDeduplicated", nil)
 }
 
 // StatDeduplicated says "Deduplicated"
@@ -496,7 +496,7 @@ func (msgs Messages) StatDeduplicated() string {
 // StatLocalWorks says "{count, plural, =0 {No local works} one {# local work} other {# local works}}"
 // in the language the app shows.
 func StatLocalWorks(count int) string {
-	return i18n.Say(func(l string) string { return In(l).StatLocalWorks(count) })
+	return Catalog.Say("StatLocalWorks", map[string]any{"count": count})
 }
 
 // StatLocalWorks says "{count, plural, =0 {No local works} one {# local work} other {# local works}}"
@@ -508,7 +508,7 @@ func (msgs Messages) StatLocalWorks(count int) string {
 // StatPeerNodes says "Peer nodes"
 // in the language the app shows.
 func StatPeerNodes() string {
-	return i18n.Say(func(l string) string { return In(l).StatPeerNodes() })
+	return Catalog.Say("StatPeerNodes", nil)
 }
 
 // StatPeerNodes says "Peer nodes"
@@ -520,7 +520,7 @@ func (msgs Messages) StatPeerNodes() string {
 // StatPeersSummary says "{online} of {total} online"
 // in the language the app shows.
 func StatPeersSummary(online int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).StatPeersSummary(online, total) })
+	return Catalog.Say("StatPeersSummary", map[string]any{"online": online, "total": total})
 }
 
 // StatPeersSummary says "{online} of {total} online"
@@ -532,7 +532,7 @@ func (msgs Messages) StatPeersSummary(online int, total int) string {
 // StatLibraries says "Libraries"
 // in the language the app shows.
 func StatLibraries() string {
-	return i18n.Say(func(l string) string { return In(l).StatLibraries() })
+	return Catalog.Say("StatLibraries", nil)
 }
 
 // StatLibraries says "Libraries"
@@ -544,7 +544,7 @@ func (msgs Messages) StatLibraries() string {
 // StatLibrariesSub says "Local disks and mounted NAS"
 // in the language the app shows.
 func StatLibrariesSub() string {
-	return i18n.Say(func(l string) string { return In(l).StatLibrariesSub() })
+	return Catalog.Say("StatLibrariesSub", nil)
 }
 
 // StatLibrariesSub says "Local disks and mounted NAS"
@@ -556,7 +556,7 @@ func (msgs Messages) StatLibrariesSub() string {
 // StatReviewQueue says "Review queue"
 // in the language the app shows.
 func StatReviewQueue() string {
-	return i18n.Say(func(l string) string { return In(l).StatReviewQueue() })
+	return Catalog.Say("StatReviewQueue", nil)
 }
 
 // StatReviewQueue says "Review queue"
@@ -568,7 +568,7 @@ func (msgs Messages) StatReviewQueue() string {
 // StatReviewPending says "{count, plural, =0 {All clear} one {# item waiting} other {# items waiting}}"
 // in the language the app shows.
 func StatReviewPending(count int) string {
-	return i18n.Say(func(l string) string { return In(l).StatReviewPending(count) })
+	return Catalog.Say("StatReviewPending", map[string]any{"count": count})
 }
 
 // StatReviewPending says "{count, plural, =0 {All clear} one {# item waiting} other {# items waiting}}"
@@ -580,7 +580,7 @@ func (msgs Messages) StatReviewPending(count int) string {
 // HomeContinueWatching says "Continue watching"
 // in the language the app shows.
 func HomeContinueWatching() string {
-	return i18n.Say(func(l string) string { return In(l).HomeContinueWatching() })
+	return Catalog.Say("HomeContinueWatching", nil)
 }
 
 // HomeContinueWatching says "Continue watching"
@@ -592,7 +592,7 @@ func (msgs Messages) HomeContinueWatching() string {
 // HomeRecentlyAdded says "Recently added"
 // in the language the app shows.
 func HomeRecentlyAdded() string {
-	return i18n.Say(func(l string) string { return In(l).HomeRecentlyAdded() })
+	return Catalog.Say("HomeRecentlyAdded", nil)
 }
 
 // HomeRecentlyAdded says "Recently added"
@@ -604,7 +604,7 @@ func (msgs Messages) HomeRecentlyAdded() string {
 // HomeEmptyTitle says "Your local library is ready"
 // in the language the app shows.
 func HomeEmptyTitle() string {
-	return i18n.Say(func(l string) string { return In(l).HomeEmptyTitle() })
+	return Catalog.Say("HomeEmptyTitle", nil)
 }
 
 // HomeEmptyTitle says "Your local library is ready"
@@ -616,7 +616,7 @@ func (msgs Messages) HomeEmptyTitle() string {
 // HomeEmptyBody says "Add a folder on this machine or a mounted NAS path to start indexing. Remote access stays off until you enable it."
 // in the language the app shows.
 func HomeEmptyBody() string {
-	return i18n.Say(func(l string) string { return In(l).HomeEmptyBody() })
+	return Catalog.Say("HomeEmptyBody", nil)
 }
 
 // HomeEmptyBody says "Add a folder on this machine or a mounted NAS path to start indexing. Remote access stays off until you enable it."
@@ -628,7 +628,7 @@ func (msgs Messages) HomeEmptyBody() string {
 // ActionAddLibrary says "Add library"
 // in the language the app shows.
 func ActionAddLibrary() string {
-	return i18n.Say(func(l string) string { return In(l).ActionAddLibrary() })
+	return Catalog.Say("ActionAddLibrary", nil)
 }
 
 // ActionAddLibrary says "Add library"
@@ -640,7 +640,7 @@ func (msgs Messages) ActionAddLibrary() string {
 // ActionOpenSettings says "Open settings"
 // in the language the app shows.
 func ActionOpenSettings() string {
-	return i18n.Say(func(l string) string { return In(l).ActionOpenSettings() })
+	return Catalog.Say("ActionOpenSettings", nil)
 }
 
 // ActionOpenSettings says "Open settings"
@@ -652,7 +652,7 @@ func (msgs Messages) ActionOpenSettings() string {
 // ActionBack says "Back"
 // in the language the app shows.
 func ActionBack() string {
-	return i18n.Say(func(l string) string { return In(l).ActionBack() })
+	return Catalog.Say("ActionBack", nil)
 }
 
 // ActionBack says "Back"
@@ -664,7 +664,7 @@ func (msgs Messages) ActionBack() string {
 // ActionCancel says "Cancel"
 // in the language the app shows.
 func ActionCancel() string {
-	return i18n.Say(func(l string) string { return In(l).ActionCancel() })
+	return Catalog.Say("ActionCancel", nil)
 }
 
 // ActionCancel says "Cancel"
@@ -676,7 +676,7 @@ func (msgs Messages) ActionCancel() string {
 // ActionCreate says "Create library"
 // in the language the app shows.
 func ActionCreate() string {
-	return i18n.Say(func(l string) string { return In(l).ActionCreate() })
+	return Catalog.Say("ActionCreate", nil)
 }
 
 // ActionCreate says "Create library"
@@ -688,7 +688,7 @@ func (msgs Messages) ActionCreate() string {
 // ActionSkipSetup says "Open app without adding yet"
 // in the language the app shows.
 func ActionSkipSetup() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSkipSetup() })
+	return Catalog.Say("ActionSkipSetup", nil)
 }
 
 // ActionSkipSetup says "Open app without adding yet"
@@ -700,7 +700,7 @@ func (msgs Messages) ActionSkipSetup() string {
 // ActionPlay says "Play"
 // in the language the app shows.
 func ActionPlay() string {
-	return i18n.Say(func(l string) string { return In(l).ActionPlay() })
+	return Catalog.Say("ActionPlay", nil)
 }
 
 // ActionPlay says "Play"
@@ -712,7 +712,7 @@ func (msgs Messages) ActionPlay() string {
 // ActionPopOutPlayer says "Pop out window"
 // in the language the app shows.
 func ActionPopOutPlayer() string {
-	return i18n.Say(func(l string) string { return In(l).ActionPopOutPlayer() })
+	return Catalog.Say("ActionPopOutPlayer", nil)
 }
 
 // ActionPopOutPlayer says "Pop out window"
@@ -724,7 +724,7 @@ func (msgs Messages) ActionPopOutPlayer() string {
 // ActionDockPlayer says "Return to main pane"
 // in the language the app shows.
 func ActionDockPlayer() string {
-	return i18n.Say(func(l string) string { return In(l).ActionDockPlayer() })
+	return Catalog.Say("ActionDockPlayer", nil)
 }
 
 // ActionDockPlayer says "Return to main pane"
@@ -736,7 +736,7 @@ func (msgs Messages) ActionDockPlayer() string {
 // ActionLockTitle says "Lock title"
 // in the language the app shows.
 func ActionLockTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ActionLockTitle() })
+	return Catalog.Say("ActionLockTitle", nil)
 }
 
 // ActionLockTitle says "Lock title"
@@ -748,7 +748,7 @@ func (msgs Messages) ActionLockTitle() string {
 // ActionUnlockTitle says "Unlock title"
 // in the language the app shows.
 func ActionUnlockTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ActionUnlockTitle() })
+	return Catalog.Say("ActionUnlockTitle", nil)
 }
 
 // ActionUnlockTitle says "Unlock title"
@@ -760,7 +760,7 @@ func (msgs Messages) ActionUnlockTitle() string {
 // ActionFavorite says "Favorite"
 // in the language the app shows.
 func ActionFavorite() string {
-	return i18n.Say(func(l string) string { return In(l).ActionFavorite() })
+	return Catalog.Say("ActionFavorite", nil)
 }
 
 // ActionFavorite says "Favorite"
@@ -772,7 +772,7 @@ func (msgs Messages) ActionFavorite() string {
 // ActionUnfavorite says "Remove favorite"
 // in the language the app shows.
 func ActionUnfavorite() string {
-	return i18n.Say(func(l string) string { return In(l).ActionUnfavorite() })
+	return Catalog.Say("ActionUnfavorite", nil)
 }
 
 // ActionUnfavorite says "Remove favorite"
@@ -784,7 +784,7 @@ func (msgs Messages) ActionUnfavorite() string {
 // ScopeAll says "All"
 // in the language the app shows.
 func ScopeAll() string {
-	return i18n.Say(func(l string) string { return In(l).ScopeAll() })
+	return Catalog.Say("ScopeAll", nil)
 }
 
 // ScopeAll says "All"
@@ -796,7 +796,7 @@ func (msgs Messages) ScopeAll() string {
 // ScopeLocal says "Local"
 // in the language the app shows.
 func ScopeLocal() string {
-	return i18n.Say(func(l string) string { return In(l).ScopeLocal() })
+	return Catalog.Say("ScopeLocal", nil)
 }
 
 // ScopeLocal says "Local"
@@ -808,7 +808,7 @@ func (msgs Messages) ScopeLocal() string {
 // ScopeRemote says "Remote"
 // in the language the app shows.
 func ScopeRemote() string {
-	return i18n.Say(func(l string) string { return In(l).ScopeRemote() })
+	return Catalog.Say("ScopeRemote", nil)
 }
 
 // ScopeRemote says "Remote"
@@ -820,7 +820,7 @@ func (msgs Messages) ScopeRemote() string {
 // ViewGrid says "Grid"
 // in the language the app shows.
 func ViewGrid() string {
-	return i18n.Say(func(l string) string { return In(l).ViewGrid() })
+	return Catalog.Say("ViewGrid", nil)
 }
 
 // ViewGrid says "Grid"
@@ -832,7 +832,7 @@ func (msgs Messages) ViewGrid() string {
 // ViewList says "List"
 // in the language the app shows.
 func ViewList() string {
-	return i18n.Say(func(l string) string { return In(l).ViewList() })
+	return Catalog.Say("ViewList", nil)
 }
 
 // ViewList says "List"
@@ -844,7 +844,7 @@ func (msgs Messages) ViewList() string {
 // SearchPlaceholder says "Search by code..."
 // in the language the app shows.
 func SearchPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SearchPlaceholder() })
+	return Catalog.Say("SearchPlaceholder", nil)
 }
 
 // SearchPlaceholder says "Search by code..."
@@ -856,7 +856,7 @@ func (msgs Messages) SearchPlaceholder() string {
 // LibraryEmpty says "No works match the current filter."
 // in the language the app shows.
 func LibraryEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).LibraryEmpty() })
+	return Catalog.Say("LibraryEmpty", nil)
 }
 
 // LibraryEmpty says "No works match the current filter."
@@ -868,7 +868,7 @@ func (msgs Messages) LibraryEmpty() string {
 // PrivacyHiddenTitle says "Hidden in privacy mode"
 // in the language the app shows.
 func PrivacyHiddenTitle() string {
-	return i18n.Say(func(l string) string { return In(l).PrivacyHiddenTitle() })
+	return Catalog.Say("PrivacyHiddenTitle", nil)
 }
 
 // PrivacyHiddenTitle says "Hidden in privacy mode"
@@ -880,7 +880,7 @@ func (msgs Messages) PrivacyHiddenTitle() string {
 // EditionsCount says "{count, plural, =0 {No editions} one {# edition} other {# editions}}"
 // in the language the app shows.
 func EditionsCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).EditionsCount(count) })
+	return Catalog.Say("EditionsCount", map[string]any{"count": count})
 }
 
 // EditionsCount says "{count, plural, =0 {No editions} one {# edition} other {# editions}}"
@@ -892,7 +892,7 @@ func (msgs Messages) EditionsCount(count int) string {
 // WorkDetailEditions says "Editions"
 // in the language the app shows.
 func WorkDetailEditions() string {
-	return i18n.Say(func(l string) string { return In(l).WorkDetailEditions() })
+	return Catalog.Say("WorkDetailEditions", nil)
 }
 
 // WorkDetailEditions says "Editions"
@@ -904,7 +904,7 @@ func (msgs Messages) WorkDetailEditions() string {
 // WorkDetailFiles says "Media files"
 // in the language the app shows.
 func WorkDetailFiles() string {
-	return i18n.Say(func(l string) string { return In(l).WorkDetailFiles() })
+	return Catalog.Say("WorkDetailFiles", nil)
 }
 
 // WorkDetailFiles says "Media files"
@@ -916,7 +916,7 @@ func (msgs Messages) WorkDetailFiles() string {
 // WorkDetailLocked says "Locked"
 // in the language the app shows.
 func WorkDetailLocked() string {
-	return i18n.Say(func(l string) string { return In(l).WorkDetailLocked() })
+	return Catalog.Say("WorkDetailLocked", nil)
 }
 
 // WorkDetailLocked says "Locked"
@@ -928,7 +928,7 @@ func (msgs Messages) WorkDetailLocked() string {
 // WorkDetailNoProgress says "Not started"
 // in the language the app shows.
 func WorkDetailNoProgress() string {
-	return i18n.Say(func(l string) string { return In(l).WorkDetailNoProgress() })
+	return Catalog.Say("WorkDetailNoProgress", nil)
 }
 
 // WorkDetailNoProgress says "Not started"
@@ -940,7 +940,7 @@ func (msgs Messages) WorkDetailNoProgress() string {
 // WorkDetailEditionHint says "Playback progress belongs to each edition separately."
 // in the language the app shows.
 func WorkDetailEditionHint() string {
-	return i18n.Say(func(l string) string { return In(l).WorkDetailEditionHint() })
+	return Catalog.Say("WorkDetailEditionHint", nil)
 }
 
 // WorkDetailEditionHint says "Playback progress belongs to each edition separately."
@@ -952,7 +952,7 @@ func (msgs Messages) WorkDetailEditionHint() string {
 // PlayerTitle says "Player"
 // in the language the app shows.
 func PlayerTitle() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerTitle() })
+	return Catalog.Say("PlayerTitle", nil)
 }
 
 // PlayerTitle says "Player"
@@ -964,7 +964,7 @@ func (msgs Messages) PlayerTitle() string {
 // PlayerSubtitle says "Direct Play ready · Live transcoding never modifies originals"
 // in the language the app shows.
 func PlayerSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerSubtitle() })
+	return Catalog.Say("PlayerSubtitle", nil)
 }
 
 // PlayerSubtitle says "Direct Play ready · Live transcoding never modifies originals"
@@ -976,7 +976,7 @@ func (msgs Messages) PlayerSubtitle() string {
 // PlayerNoMedia says "Select a work edition with an available media file to start playback."
 // in the language the app shows.
 func PlayerNoMedia() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerNoMedia() })
+	return Catalog.Say("PlayerNoMedia", nil)
 }
 
 // PlayerNoMedia says "Select a work edition with an available media file to start playback."
@@ -988,7 +988,7 @@ func (msgs Messages) PlayerNoMedia() string {
 // SetupTitle says "Welcome to Momo MyGo"
 // in the language the app shows.
 func SetupTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SetupTitle() })
+	return Catalog.Say("SetupTitle", nil)
 }
 
 // SetupTitle says "Welcome to Momo MyGo"
@@ -1000,7 +1000,7 @@ func (msgs Messages) SetupTitle() string {
 // SetupSubtitle says "Local-first private media management. Your files stay on your disks and remote access starts turned off."
 // in the language the app shows.
 func SetupSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).SetupSubtitle() })
+	return Catalog.Say("SetupSubtitle", nil)
 }
 
 // SetupSubtitle says "Local-first private media management. Your files stay on your disks and remote access starts turned off."
@@ -1012,7 +1012,7 @@ func (msgs Messages) SetupSubtitle() string {
 // SetupLibNameLabel says "Library name"
 // in the language the app shows.
 func SetupLibNameLabel() string {
-	return i18n.Say(func(l string) string { return In(l).SetupLibNameLabel() })
+	return Catalog.Say("SetupLibNameLabel", nil)
 }
 
 // SetupLibNameLabel says "Library name"
@@ -1024,7 +1024,7 @@ func (msgs Messages) SetupLibNameLabel() string {
 // SetupLibNameDefault says "Local Media"
 // in the language the app shows.
 func SetupLibNameDefault() string {
-	return i18n.Say(func(l string) string { return In(l).SetupLibNameDefault() })
+	return Catalog.Say("SetupLibNameDefault", nil)
 }
 
 // SetupLibNameDefault says "Local Media"
@@ -1036,7 +1036,7 @@ func (msgs Messages) SetupLibNameDefault() string {
 // SetupRootLabel says "Folder path"
 // in the language the app shows.
 func SetupRootLabel() string {
-	return i18n.Say(func(l string) string { return In(l).SetupRootLabel() })
+	return Catalog.Say("SetupRootLabel", nil)
 }
 
 // SetupRootLabel says "Folder path"
@@ -1048,7 +1048,7 @@ func (msgs Messages) SetupRootLabel() string {
 // SetupModeLabel says "Library mode"
 // in the language the app shows.
 func SetupModeLabel() string {
-	return i18n.Say(func(l string) string { return In(l).SetupModeLabel() })
+	return Catalog.Say("SetupModeLabel", nil)
 }
 
 // SetupModeLabel says "Library mode"
@@ -1060,7 +1060,7 @@ func (msgs Messages) SetupModeLabel() string {
 // SetupModeIndex says "Index only (Recommended)"
 // in the language the app shows.
 func SetupModeIndex() string {
-	return i18n.Say(func(l string) string { return In(l).SetupModeIndex() })
+	return Catalog.Say("SetupModeIndex", nil)
 }
 
 // SetupModeIndex says "Index only (Recommended)"
@@ -1072,7 +1072,7 @@ func (msgs Messages) SetupModeIndex() string {
 // SetupModeIndexDesc says "Reads your folders without moving or renaming any files."
 // in the language the app shows.
 func SetupModeIndexDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SetupModeIndexDesc() })
+	return Catalog.Say("SetupModeIndexDesc", nil)
 }
 
 // SetupModeIndexDesc says "Reads your folders without moving or renaming any files."
@@ -1084,7 +1084,7 @@ func (msgs Messages) SetupModeIndexDesc() string {
 // SetupModeOrganize says "Organize with Dry Run"
 // in the language the app shows.
 func SetupModeOrganize() string {
-	return i18n.Say(func(l string) string { return In(l).SetupModeOrganize() })
+	return Catalog.Say("SetupModeOrganize", nil)
 }
 
 // SetupModeOrganize says "Organize with Dry Run"
@@ -1096,7 +1096,7 @@ func (msgs Messages) SetupModeOrganize() string {
 // SetupModeOrganizeDesc says "Applies path templates only after preview, conflict checks, and undo logging."
 // in the language the app shows.
 func SetupModeOrganizeDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SetupModeOrganizeDesc() })
+	return Catalog.Say("SetupModeOrganizeDesc", nil)
 }
 
 // SetupModeOrganizeDesc says "Applies path templates only after preview, conflict checks, and undo logging."
@@ -1108,7 +1108,7 @@ func (msgs Messages) SetupModeOrganizeDesc() string {
 // SetupErrorPath says "Choose an existing folder on this machine."
 // in the language the app shows.
 func SetupErrorPath() string {
-	return i18n.Say(func(l string) string { return In(l).SetupErrorPath() })
+	return Catalog.Say("SetupErrorPath", nil)
 }
 
 // SetupErrorPath says "Choose an existing folder on this machine."
@@ -1120,7 +1120,7 @@ func (msgs Messages) SetupErrorPath() string {
 // SectionUpcoming says "Ready for upcoming workflow"
 // in the language the app shows.
 func SectionUpcoming() string {
-	return i18n.Say(func(l string) string { return In(l).SectionUpcoming() })
+	return Catalog.Say("SectionUpcoming", nil)
 }
 
 // SectionUpcoming says "Ready for upcoming workflow"
@@ -1132,7 +1132,7 @@ func (msgs Messages) SectionUpcoming() string {
 // UpcomingDesc says "This destination is wired into the native shell and backed by the node's databases. Its automation engine lands in a …"
 // in the language the app shows.
 func UpcomingDesc() string {
-	return i18n.Say(func(l string) string { return In(l).UpcomingDesc() })
+	return Catalog.Say("UpcomingDesc", nil)
 }
 
 // UpcomingDesc says "This destination is wired into the native shell and backed by the node's databases. Its automation engine lands in a …"
@@ -1144,7 +1144,7 @@ func (msgs Messages) UpcomingDesc() string {
 // NodesLocalCard says "This node runs both client and server locally. Remote access is turned off by default."
 // in the language the app shows.
 func NodesLocalCard() string {
-	return i18n.Say(func(l string) string { return In(l).NodesLocalCard() })
+	return Catalog.Say("NodesLocalCard", nil)
 }
 
 // NodesLocalCard says "This node runs both client and server locally. Remote access is turned off by default."
@@ -1156,7 +1156,7 @@ func (msgs Messages) NodesLocalCard() string {
 // FavoritesEmpty says "No favorite works yet."
 // in the language the app shows.
 func FavoritesEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).FavoritesEmpty() })
+	return Catalog.Say("FavoritesEmpty", nil)
 }
 
 // FavoritesEmpty says "No favorite works yet."
@@ -1168,7 +1168,7 @@ func (msgs Messages) FavoritesEmpty() string {
 // HistoryEmpty says "No playback history recorded yet."
 // in the language the app shows.
 func HistoryEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).HistoryEmpty() })
+	return Catalog.Say("HistoryEmpty", nil)
 }
 
 // HistoryEmpty says "No playback history recorded yet."
@@ -1180,7 +1180,7 @@ func (msgs Messages) HistoryEmpty() string {
 // SettingsGeneral says "General"
 // in the language the app shows.
 func SettingsGeneral() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsGeneral() })
+	return Catalog.Say("SettingsGeneral", nil)
 }
 
 // SettingsGeneral says "General"
@@ -1192,7 +1192,7 @@ func (msgs Messages) SettingsGeneral() string {
 // SettingsPrivacy says "Privacy and Diagnostics"
 // in the language the app shows.
 func SettingsPrivacy() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPrivacy() })
+	return Catalog.Say("SettingsPrivacy", nil)
 }
 
 // SettingsPrivacy says "Privacy and Diagnostics"
@@ -1204,7 +1204,7 @@ func (msgs Messages) SettingsPrivacy() string {
 // SettingsLanguage says "Language"
 // in the language the app shows.
 func SettingsLanguage() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLanguage() })
+	return Catalog.Say("SettingsLanguage", nil)
 }
 
 // SettingsLanguage says "Language"
@@ -1216,7 +1216,7 @@ func (msgs Messages) SettingsLanguage() string {
 // SettingsLangSystem says "Follow system"
 // in the language the app shows.
 func SettingsLangSystem() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLangSystem() })
+	return Catalog.Say("SettingsLangSystem", nil)
 }
 
 // SettingsLangSystem says "Follow system"
@@ -1228,7 +1228,7 @@ func (msgs Messages) SettingsLangSystem() string {
 // SettingsTheme says "Appearance"
 // in the language the app shows.
 func SettingsTheme() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTheme() })
+	return Catalog.Say("SettingsTheme", nil)
 }
 
 // SettingsTheme says "Appearance"
@@ -1240,7 +1240,7 @@ func (msgs Messages) SettingsTheme() string {
 // SettingsThemeSystem says "System"
 // in the language the app shows.
 func SettingsThemeSystem() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsThemeSystem() })
+	return Catalog.Say("SettingsThemeSystem", nil)
 }
 
 // SettingsThemeSystem says "System"
@@ -1252,7 +1252,7 @@ func (msgs Messages) SettingsThemeSystem() string {
 // SettingsThemeLight says "Light"
 // in the language the app shows.
 func SettingsThemeLight() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsThemeLight() })
+	return Catalog.Say("SettingsThemeLight", nil)
 }
 
 // SettingsThemeLight says "Light"
@@ -1264,7 +1264,7 @@ func (msgs Messages) SettingsThemeLight() string {
 // SettingsThemeDark says "Dark"
 // in the language the app shows.
 func SettingsThemeDark() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsThemeDark() })
+	return Catalog.Say("SettingsThemeDark", nil)
 }
 
 // SettingsThemeDark says "Dark"
@@ -1276,7 +1276,7 @@ func (msgs Messages) SettingsThemeDark() string {
 // SettingsAccent says "Accent color"
 // in the language the app shows.
 func SettingsAccent() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAccent() })
+	return Catalog.Say("SettingsAccent", nil)
 }
 
 // SettingsAccent says "Accent color"
@@ -1288,7 +1288,7 @@ func (msgs Messages) SettingsAccent() string {
 // SettingsAccentSystem says "Follow system"
 // in the language the app shows.
 func SettingsAccentSystem() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAccentSystem() })
+	return Catalog.Say("SettingsAccentSystem", nil)
 }
 
 // SettingsAccentSystem says "Follow system"
@@ -1300,7 +1300,7 @@ func (msgs Messages) SettingsAccentSystem() string {
 // SettingsAccentPeach says "Momo Peach"
 // in the language the app shows.
 func SettingsAccentPeach() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAccentPeach() })
+	return Catalog.Say("SettingsAccentPeach", nil)
 }
 
 // SettingsAccentPeach says "Momo Peach"
@@ -1312,7 +1312,7 @@ func (msgs Messages) SettingsAccentPeach() string {
 // SettingsNavLayout says "Navigation layout"
 // in the language the app shows.
 func SettingsNavLayout() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavLayout() })
+	return Catalog.Say("SettingsNavLayout", nil)
 }
 
 // SettingsNavLayout says "Navigation layout"
@@ -1324,7 +1324,7 @@ func (msgs Messages) SettingsNavLayout() string {
 // SettingsNavSidebar says "Sidebar"
 // in the language the app shows.
 func SettingsNavSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavSidebar() })
+	return Catalog.Say("SettingsNavSidebar", nil)
 }
 
 // SettingsNavSidebar says "Sidebar"
@@ -1336,7 +1336,7 @@ func (msgs Messages) SettingsNavSidebar() string {
 // SettingsNavRail says "Rail"
 // in the language the app shows.
 func SettingsNavRail() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavRail() })
+	return Catalog.Say("SettingsNavRail", nil)
 }
 
 // SettingsNavRail says "Rail"
@@ -1348,7 +1348,7 @@ func (msgs Messages) SettingsNavRail() string {
 // SettingsNavTabs says "Top tabs"
 // in the language the app shows.
 func SettingsNavTabs() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavTabs() })
+	return Catalog.Say("SettingsNavTabs", nil)
 }
 
 // SettingsNavTabs says "Top tabs"
@@ -1360,7 +1360,7 @@ func (msgs Messages) SettingsNavTabs() string {
 // SettingsPlayerMode says "Player default"
 // in the language the app shows.
 func SettingsPlayerMode() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPlayerMode() })
+	return Catalog.Say("SettingsPlayerMode", nil)
 }
 
 // SettingsPlayerMode says "Player default"
@@ -1372,7 +1372,7 @@ func (msgs Messages) SettingsPlayerMode() string {
 // SettingsPlayerPane says "Main pane"
 // in the language the app shows.
 func SettingsPlayerPane() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPlayerPane() })
+	return Catalog.Say("SettingsPlayerPane", nil)
 }
 
 // SettingsPlayerPane says "Main pane"
@@ -1384,7 +1384,7 @@ func (msgs Messages) SettingsPlayerPane() string {
 // SettingsPlayerWindow says "Separate window"
 // in the language the app shows.
 func SettingsPlayerWindow() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPlayerWindow() })
+	return Catalog.Say("SettingsPlayerWindow", nil)
 }
 
 // SettingsPlayerWindow says "Separate window"
@@ -1396,7 +1396,7 @@ func (msgs Messages) SettingsPlayerWindow() string {
 // SettingsCloseQuits says "Quit when closing the window"
 // in the language the app shows.
 func SettingsCloseQuits() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCloseQuits() })
+	return Catalog.Say("SettingsCloseQuits", nil)
 }
 
 // SettingsCloseQuits says "Quit when closing the window"
@@ -1408,7 +1408,7 @@ func (msgs Messages) SettingsCloseQuits() string {
 // SettingsPrivacyBlur says "Blur covers and hide titles"
 // in the language the app shows.
 func SettingsPrivacyBlur() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPrivacyBlur() })
+	return Catalog.Say("SettingsPrivacyBlur", nil)
 }
 
 // SettingsPrivacyBlur says "Blur covers and hide titles"
@@ -1420,7 +1420,7 @@ func (msgs Messages) SettingsPrivacyBlur() string {
 // SettingsZeroTelemetry says "Zero telemetry. No usage data leaves this node."
 // in the language the app shows.
 func SettingsZeroTelemetry() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsZeroTelemetry() })
+	return Catalog.Say("SettingsZeroTelemetry", nil)
 }
 
 // SettingsZeroTelemetry says "Zero telemetry. No usage data leaves this node."
@@ -1432,7 +1432,7 @@ func (msgs Messages) SettingsZeroTelemetry() string {
 // SettingsDiagnostics says "Diagnostics"
 // in the language the app shows.
 func SettingsDiagnostics() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDiagnostics() })
+	return Catalog.Say("SettingsDiagnostics", nil)
 }
 
 // SettingsDiagnostics says "Diagnostics"
@@ -1444,7 +1444,7 @@ func (msgs Messages) SettingsDiagnostics() string {
 // SettingsDiagVersion says "Version {version} · Protocol v{protocol}"
 // in the language the app shows.
 func SettingsDiagVersion(version string, protocol int) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDiagVersion(version, protocol) })
+	return Catalog.Say("SettingsDiagVersion", map[string]any{"version": version, "protocol": protocol})
 }
 
 // SettingsDiagVersion says "Version {version} · Protocol v{protocol}"
@@ -1456,7 +1456,7 @@ func (msgs Messages) SettingsDiagVersion(version string, protocol int) string {
 // SettingsDiagAPI says "Local API: {addr}"
 // in the language the app shows.
 func SettingsDiagAPI(addr string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDiagAPI(addr) })
+	return Catalog.Say("SettingsDiagAPI", map[string]any{"addr": addr})
 }
 
 // SettingsDiagAPI says "Local API: {addr}"
@@ -1468,7 +1468,7 @@ func (msgs Messages) SettingsDiagAPI(addr string) string {
 // SettingsDiagDB says "Databases: catalog.db, media.db, userdata.db"
 // in the language the app shows.
 func SettingsDiagDB() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDiagDB() })
+	return Catalog.Say("SettingsDiagDB", nil)
 }
 
 // SettingsDiagDB says "Databases: catalog.db, media.db, userdata.db"
@@ -1480,7 +1480,7 @@ func (msgs Messages) SettingsDiagDB() string {
 // TrayOpen says "Open Momo MyGo"
 // in the language the app shows.
 func TrayOpen() string {
-	return i18n.Say(func(l string) string { return In(l).TrayOpen() })
+	return Catalog.Say("TrayOpen", nil)
 }
 
 // TrayOpen says "Open Momo MyGo"
@@ -1492,7 +1492,7 @@ func (msgs Messages) TrayOpen() string {
 // TrayPrivacy says "Toggle privacy blur"
 // in the language the app shows.
 func TrayPrivacy() string {
-	return i18n.Say(func(l string) string { return In(l).TrayPrivacy() })
+	return Catalog.Say("TrayPrivacy", nil)
 }
 
 // TrayPrivacy says "Toggle privacy blur"
@@ -1504,7 +1504,7 @@ func (msgs Messages) TrayPrivacy() string {
 // TrayQuit says "Quit Momo MyGo"
 // in the language the app shows.
 func TrayQuit() string {
-	return i18n.Say(func(l string) string { return In(l).TrayQuit() })
+	return Catalog.Say("TrayQuit", nil)
 }
 
 // TrayQuit says "Quit Momo MyGo"
@@ -1516,7 +1516,7 @@ func (msgs Messages) TrayQuit() string {
 // ActionScanNow says "Scan now"
 // in the language the app shows.
 func ActionScanNow() string {
-	return i18n.Say(func(l string) string { return In(l).ActionScanNow() })
+	return Catalog.Say("ActionScanNow", nil)
 }
 
 // ActionScanNow says "Scan now"
@@ -1528,7 +1528,7 @@ func (msgs Messages) ActionScanNow() string {
 // ActionScanning says "Scanning…"
 // in the language the app shows.
 func ActionScanning() string {
-	return i18n.Say(func(l string) string { return In(l).ActionScanning() })
+	return Catalog.Say("ActionScanning", nil)
 }
 
 // ActionScanning says "Scanning…"
@@ -1540,7 +1540,7 @@ func (msgs Messages) ActionScanning() string {
 // ScanSummary says "Scanned {scanned} · Added {added} · Updated {updated}"
 // in the language the app shows.
 func ScanSummary(scanned int, added int, updated int) string {
-	return i18n.Say(func(l string) string { return In(l).ScanSummary(scanned, added, updated) })
+	return Catalog.Say("ScanSummary", map[string]any{"scanned": scanned, "added": added, "updated": updated})
 }
 
 // ScanSummary says "Scanned {scanned} · Added {added} · Updated {updated}"
@@ -1552,7 +1552,7 @@ func (msgs Messages) ScanSummary(scanned int, added int, updated int) string {
 // ActionPrevPage says "Previous"
 // in the language the app shows.
 func ActionPrevPage() string {
-	return i18n.Say(func(l string) string { return In(l).ActionPrevPage() })
+	return Catalog.Say("ActionPrevPage", nil)
 }
 
 // ActionPrevPage says "Previous"
@@ -1564,7 +1564,7 @@ func (msgs Messages) ActionPrevPage() string {
 // ActionNextPage says "Next"
 // in the language the app shows.
 func ActionNextPage() string {
-	return i18n.Say(func(l string) string { return In(l).ActionNextPage() })
+	return Catalog.Say("ActionNextPage", nil)
 }
 
 // ActionNextPage says "Next"
@@ -1576,7 +1576,7 @@ func (msgs Messages) ActionNextPage() string {
 // PageIndicator says "Page {page} of {total}"
 // in the language the app shows.
 func PageIndicator(page int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).PageIndicator(page, total) })
+	return Catalog.Say("PageIndicator", map[string]any{"page": page, "total": total})
 }
 
 // PageIndicator says "Page {page} of {total}"
@@ -1588,7 +1588,7 @@ func (msgs Messages) PageIndicator(page int, total int) string {
 // ActionClearFilter says "Clear filter"
 // in the language the app shows.
 func ActionClearFilter() string {
-	return i18n.Say(func(l string) string { return In(l).ActionClearFilter() })
+	return Catalog.Say("ActionClearFilter", nil)
 }
 
 // ActionClearFilter says "Clear filter"
@@ -1600,7 +1600,7 @@ func (msgs Messages) ActionClearFilter() string {
 // BadgeOffline says "Offline"
 // in the language the app shows.
 func BadgeOffline() string {
-	return i18n.Say(func(l string) string { return In(l).BadgeOffline() })
+	return Catalog.Say("BadgeOffline", nil)
 }
 
 // BadgeOffline says "Offline"
@@ -1612,7 +1612,7 @@ func (msgs Messages) BadgeOffline() string {
 // ExploreTitle says "Explore"
 // in the language the app shows.
 func ExploreTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreTitle() })
+	return Catalog.Say("ExploreTitle", nil)
 }
 
 // ExploreTitle says "Explore"
@@ -1624,7 +1624,7 @@ func (msgs Messages) ExploreTitle() string {
 // ExploreTabPerformers says "Performers"
 // in the language the app shows.
 func ExploreTabPerformers() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreTabPerformers() })
+	return Catalog.Say("ExploreTabPerformers", nil)
 }
 
 // ExploreTabPerformers says "Performers"
@@ -1636,7 +1636,7 @@ func (msgs Messages) ExploreTabPerformers() string {
 // ExploreTabStudios says "Studios"
 // in the language the app shows.
 func ExploreTabStudios() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreTabStudios() })
+	return Catalog.Say("ExploreTabStudios", nil)
 }
 
 // ExploreTabStudios says "Studios"
@@ -1648,7 +1648,7 @@ func (msgs Messages) ExploreTabStudios() string {
 // ExploreTabSeries says "Series"
 // in the language the app shows.
 func ExploreTabSeries() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreTabSeries() })
+	return Catalog.Say("ExploreTabSeries", nil)
 }
 
 // ExploreTabSeries says "Series"
@@ -1660,7 +1660,7 @@ func (msgs Messages) ExploreTabSeries() string {
 // ExploreTabTags says "Tags"
 // in the language the app shows.
 func ExploreTabTags() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreTabTags() })
+	return Catalog.Say("ExploreTabTags", nil)
 }
 
 // ExploreTabTags says "Tags"
@@ -1672,7 +1672,7 @@ func (msgs Messages) ExploreTabTags() string {
 // ExploreEmpty says "No entries in this category yet. Scan a library to index NFO metadata."
 // in the language the app shows.
 func ExploreEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreEmpty() })
+	return Catalog.Say("ExploreEmpty", nil)
 }
 
 // ExploreEmpty says "No entries in this category yet. Scan a library to index NFO metadata."
@@ -1684,7 +1684,7 @@ func (msgs Messages) ExploreEmpty() string {
 // ExploreWorksCount says "{count} works"
 // in the language the app shows.
 func ExploreWorksCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ExploreWorksCount(count) })
+	return Catalog.Say("ExploreWorksCount", map[string]any{"count": count})
 }
 
 // ExploreWorksCount says "{count} works"
@@ -1696,7 +1696,7 @@ func (msgs Messages) ExploreWorksCount(count int) string {
 // ExploreMerge says "Merge duplicate"
 // in the language the app shows.
 func ExploreMerge() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreMerge() })
+	return Catalog.Say("ExploreMerge", nil)
 }
 
 // ExploreMerge says "Merge duplicate"
@@ -1708,7 +1708,7 @@ func (msgs Messages) ExploreMerge() string {
 // ExploreMergeInto says "Merge into this"
 // in the language the app shows.
 func ExploreMergeInto() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreMergeInto() })
+	return Catalog.Say("ExploreMergeInto", nil)
 }
 
 // ExploreMergeInto says "Merge into this"
@@ -1720,7 +1720,7 @@ func (msgs Messages) ExploreMergeInto() string {
 // ExploreMergeCancel says "Cancel merge"
 // in the language the app shows.
 func ExploreMergeCancel() string {
-	return i18n.Say(func(l string) string { return In(l).ExploreMergeCancel() })
+	return Catalog.Say("ExploreMergeCancel", nil)
 }
 
 // ExploreMergeCancel says "Cancel merge"
@@ -1732,7 +1732,7 @@ func (msgs Messages) ExploreMergeCancel() string {
 // WorkStudio says "Studio"
 // in the language the app shows.
 func WorkStudio() string {
-	return i18n.Say(func(l string) string { return In(l).WorkStudio() })
+	return Catalog.Say("WorkStudio", nil)
 }
 
 // WorkStudio says "Studio"
@@ -1744,7 +1744,7 @@ func (msgs Messages) WorkStudio() string {
 // WorkTitle says "Title"
 // in the language the app shows.
 func WorkTitle() string {
-	return i18n.Say(func(l string) string { return In(l).WorkTitle() })
+	return Catalog.Say("WorkTitle", nil)
 }
 
 // WorkTitle says "Title"
@@ -1756,7 +1756,7 @@ func (msgs Messages) WorkTitle() string {
 // WorkSeries says "Series"
 // in the language the app shows.
 func WorkSeries() string {
-	return i18n.Say(func(l string) string { return In(l).WorkSeries() })
+	return Catalog.Say("WorkSeries", nil)
 }
 
 // WorkSeries says "Series"
@@ -1768,7 +1768,7 @@ func (msgs Messages) WorkSeries() string {
 // WorkReleaseDate says "Release date"
 // in the language the app shows.
 func WorkReleaseDate() string {
-	return i18n.Say(func(l string) string { return In(l).WorkReleaseDate() })
+	return Catalog.Say("WorkReleaseDate", nil)
 }
 
 // WorkReleaseDate says "Release date"
@@ -1780,7 +1780,7 @@ func (msgs Messages) WorkReleaseDate() string {
 // WorkPerformers says "Performers"
 // in the language the app shows.
 func WorkPerformers() string {
-	return i18n.Say(func(l string) string { return In(l).WorkPerformers() })
+	return Catalog.Say("WorkPerformers", nil)
 }
 
 // WorkPerformers says "Performers"
@@ -1792,7 +1792,7 @@ func (msgs Messages) WorkPerformers() string {
 // WorkTags says "Tags"
 // in the language the app shows.
 func WorkTags() string {
-	return i18n.Say(func(l string) string { return In(l).WorkTags() })
+	return Catalog.Say("WorkTags", nil)
 }
 
 // WorkTags says "Tags"
@@ -1804,7 +1804,7 @@ func (msgs Messages) WorkTags() string {
 // WorkSynopsis says "Synopsis"
 // in the language the app shows.
 func WorkSynopsis() string {
-	return i18n.Say(func(l string) string { return In(l).WorkSynopsis() })
+	return Catalog.Say("WorkSynopsis", nil)
 }
 
 // WorkSynopsis says "Synopsis"
@@ -1816,7 +1816,7 @@ func (msgs Messages) WorkSynopsis() string {
 // WorkRating says "Rating"
 // in the language the app shows.
 func WorkRating() string {
-	return i18n.Say(func(l string) string { return In(l).WorkRating() })
+	return Catalog.Say("WorkRating", nil)
 }
 
 // WorkRating says "Rating"
@@ -1828,7 +1828,7 @@ func (msgs Messages) WorkRating() string {
 // ActionEditMetadata says "Edit metadata"
 // in the language the app shows.
 func ActionEditMetadata() string {
-	return i18n.Say(func(l string) string { return In(l).ActionEditMetadata() })
+	return Catalog.Say("ActionEditMetadata", nil)
 }
 
 // ActionEditMetadata says "Edit metadata"
@@ -1840,7 +1840,7 @@ func (msgs Messages) ActionEditMetadata() string {
 // ActionSave says "Save"
 // in the language the app shows.
 func ActionSave() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSave() })
+	return Catalog.Say("ActionSave", nil)
 }
 
 // ActionSave says "Save"
@@ -1852,7 +1852,7 @@ func (msgs Messages) ActionSave() string {
 // ActionExportNFO says "Export NFO"
 // in the language the app shows.
 func ActionExportNFO() string {
-	return i18n.Say(func(l string) string { return In(l).ActionExportNFO() })
+	return Catalog.Say("ActionExportNFO", nil)
 }
 
 // ActionExportNFO says "Export NFO"
@@ -1864,7 +1864,7 @@ func (msgs Messages) ActionExportNFO() string {
 // ActionOverwriteNFO says "Overwrite NFO"
 // in the language the app shows.
 func ActionOverwriteNFO() string {
-	return i18n.Say(func(l string) string { return In(l).ActionOverwriteNFO() })
+	return Catalog.Say("ActionOverwriteNFO", nil)
 }
 
 // ActionOverwriteNFO says "Overwrite NFO"
@@ -1876,7 +1876,7 @@ func (msgs Messages) ActionOverwriteNFO() string {
 // NFOExported says "NFO saved beside the media file."
 // in the language the app shows.
 func NFOExported() string {
-	return i18n.Say(func(l string) string { return In(l).NFOExported() })
+	return Catalog.Say("NFOExported", nil)
 }
 
 // NFOExported says "NFO saved beside the media file."
@@ -1888,7 +1888,7 @@ func (msgs Messages) NFOExported() string {
 // NFOExistsHint says "An NFO file already exists beside this media file."
 // in the language the app shows.
 func NFOExistsHint() string {
-	return i18n.Say(func(l string) string { return In(l).NFOExistsHint() })
+	return Catalog.Say("NFOExistsHint", nil)
 }
 
 // NFOExistsHint says "An NFO file already exists beside this media file."
@@ -1900,7 +1900,7 @@ func (msgs Messages) NFOExistsHint() string {
 // WorkLockEdited says "Lock edited fields against Fetch"
 // in the language the app shows.
 func WorkLockEdited() string {
-	return i18n.Say(func(l string) string { return In(l).WorkLockEdited() })
+	return Catalog.Say("WorkLockEdited", nil)
 }
 
 // WorkLockEdited says "Lock edited fields against Fetch"
@@ -1912,7 +1912,7 @@ func (msgs Messages) WorkLockEdited() string {
 // PlayerPlay says "Play"
 // in the language the app shows.
 func PlayerPlay() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerPlay() })
+	return Catalog.Say("PlayerPlay", nil)
 }
 
 // PlayerPlay says "Play"
@@ -1924,7 +1924,7 @@ func (msgs Messages) PlayerPlay() string {
 // PlayerPause says "Pause"
 // in the language the app shows.
 func PlayerPause() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerPause() })
+	return Catalog.Say("PlayerPause", nil)
 }
 
 // PlayerPause says "Pause"
@@ -1936,7 +1936,7 @@ func (msgs Messages) PlayerPause() string {
 // PlayerSeekBack says "-10s"
 // in the language the app shows.
 func PlayerSeekBack() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerSeekBack() })
+	return Catalog.Say("PlayerSeekBack", nil)
 }
 
 // PlayerSeekBack says "-10s"
@@ -1948,7 +1948,7 @@ func (msgs Messages) PlayerSeekBack() string {
 // PlayerSeekForward says "+10s"
 // in the language the app shows.
 func PlayerSeekForward() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerSeekForward() })
+	return Catalog.Say("PlayerSeekForward", nil)
 }
 
 // PlayerSeekForward says "+10s"
@@ -1960,7 +1960,7 @@ func (msgs Messages) PlayerSeekForward() string {
 // PlayerMute says "Mute"
 // in the language the app shows.
 func PlayerMute() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerMute() })
+	return Catalog.Say("PlayerMute", nil)
 }
 
 // PlayerMute says "Mute"
@@ -1972,7 +1972,7 @@ func (msgs Messages) PlayerMute() string {
 // PlayerUnmute says "Unmute"
 // in the language the app shows.
 func PlayerUnmute() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerUnmute() })
+	return Catalog.Say("PlayerUnmute", nil)
 }
 
 // PlayerUnmute says "Unmute"
@@ -1984,7 +1984,7 @@ func (msgs Messages) PlayerUnmute() string {
 // PlayerPiP says "Picture in Picture"
 // in the language the app shows.
 func PlayerPiP() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerPiP() })
+	return Catalog.Say("PlayerPiP", nil)
 }
 
 // PlayerPiP says "Picture in Picture"
@@ -1996,7 +1996,7 @@ func (msgs Messages) PlayerPiP() string {
 // PlayerFullscreen says "Fullscreen"
 // in the language the app shows.
 func PlayerFullscreen() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerFullscreen() })
+	return Catalog.Say("PlayerFullscreen", nil)
 }
 
 // PlayerFullscreen says "Fullscreen"
@@ -2008,7 +2008,7 @@ func (msgs Messages) PlayerFullscreen() string {
 // PlayerExternal says "External player"
 // in the language the app shows.
 func PlayerExternal() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerExternal() })
+	return Catalog.Say("PlayerExternal", nil)
 }
 
 // PlayerExternal says "External player"
@@ -2020,7 +2020,7 @@ func (msgs Messages) PlayerExternal() string {
 // PlayerLoadError says "Could not open media in the built-in player. Try the external player."
 // in the language the app shows.
 func PlayerLoadError() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerLoadError() })
+	return Catalog.Say("PlayerLoadError", nil)
 }
 
 // PlayerLoadError says "Could not open media in the built-in player. Try the external player."
@@ -2032,7 +2032,7 @@ func (msgs Messages) PlayerLoadError() string {
 // ReviewTitle says "Review queue"
 // in the language the app shows.
 func ReviewTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewTitle() })
+	return Catalog.Say("ReviewTitle", nil)
 }
 
 // ReviewTitle says "Review queue"
@@ -2044,7 +2044,7 @@ func (msgs Messages) ReviewTitle() string {
 // ReviewSubtitle says "Locked fields stay protected"
 // in the language the app shows.
 func ReviewSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewSubtitle() })
+	return Catalog.Say("ReviewSubtitle", nil)
 }
 
 // ReviewSubtitle says "Locked fields stay protected"
@@ -2056,7 +2056,7 @@ func (msgs Messages) ReviewSubtitle() string {
 // ReviewEmpty says "No items waiting for review."
 // in the language the app shows.
 func ReviewEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewEmpty() })
+	return Catalog.Say("ReviewEmpty", nil)
 }
 
 // ReviewEmpty says "No items waiting for review."
@@ -2068,7 +2068,7 @@ func (msgs Messages) ReviewEmpty() string {
 // ReviewApply says "Apply & lock"
 // in the language the app shows.
 func ReviewApply() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewApply() })
+	return Catalog.Say("ReviewApply", nil)
 }
 
 // ReviewApply says "Apply & lock"
@@ -2080,7 +2080,7 @@ func (msgs Messages) ReviewApply() string {
 // ReviewDismiss says "Dismiss"
 // in the language the app shows.
 func ReviewDismiss() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewDismiss() })
+	return Catalog.Say("ReviewDismiss", nil)
 }
 
 // ReviewDismiss says "Dismiss"
@@ -2092,7 +2092,7 @@ func (msgs Messages) ReviewDismiss() string {
 // OrganizeTitle says "Organize"
 // in the language the app shows.
 func OrganizeTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeTitle() })
+	return Catalog.Say("OrganizeTitle", nil)
 }
 
 // OrganizeTitle says "Organize"
@@ -2104,7 +2104,7 @@ func (msgs Messages) OrganizeTitle() string {
 // OrganizeSubtitle says "Path templates, Dry Run preview, safe moves & undo"
 // in the language the app shows.
 func OrganizeSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeSubtitle() })
+	return Catalog.Say("OrganizeSubtitle", nil)
 }
 
 // OrganizeSubtitle says "Path templates, Dry Run preview, safe moves & undo"
@@ -2116,7 +2116,7 @@ func (msgs Messages) OrganizeSubtitle() string {
 // OrganizeTemplateLabel says "Path template"
 // in the language the app shows.
 func OrganizeTemplateLabel() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeTemplateLabel() })
+	return Catalog.Say("OrganizeTemplateLabel", nil)
 }
 
 // OrganizeTemplateLabel says "Path template"
@@ -2128,7 +2128,7 @@ func (msgs Messages) OrganizeTemplateLabel() string {
 // OrganizeRunDryRun says "Run Dry Run"
 // in the language the app shows.
 func OrganizeRunDryRun() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeRunDryRun() })
+	return Catalog.Say("OrganizeRunDryRun", nil)
 }
 
 // OrganizeRunDryRun says "Run Dry Run"
@@ -2140,7 +2140,7 @@ func (msgs Messages) OrganizeRunDryRun() string {
 // OrganizeApplyMoves says "Apply safe moves"
 // in the language the app shows.
 func OrganizeApplyMoves() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeApplyMoves() })
+	return Catalog.Say("OrganizeApplyMoves", nil)
 }
 
 // OrganizeApplyMoves says "Apply safe moves"
@@ -2152,7 +2152,7 @@ func (msgs Messages) OrganizeApplyMoves() string {
 // OrganizeReadyCount says "Ready to move"
 // in the language the app shows.
 func OrganizeReadyCount() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeReadyCount() })
+	return Catalog.Say("OrganizeReadyCount", nil)
 }
 
 // OrganizeReadyCount says "Ready to move"
@@ -2164,7 +2164,7 @@ func (msgs Messages) OrganizeReadyCount() string {
 // OrganizeCrossVolCount says "Cross-volume"
 // in the language the app shows.
 func OrganizeCrossVolCount() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeCrossVolCount() })
+	return Catalog.Say("OrganizeCrossVolCount", nil)
 }
 
 // OrganizeCrossVolCount says "Cross-volume"
@@ -2176,7 +2176,7 @@ func (msgs Messages) OrganizeCrossVolCount() string {
 // OrganizeConflictCount says "Conflicts skipped"
 // in the language the app shows.
 func OrganizeConflictCount() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeConflictCount() })
+	return Catalog.Say("OrganizeConflictCount", nil)
 }
 
 // OrganizeConflictCount says "Conflicts skipped"
@@ -2188,7 +2188,7 @@ func (msgs Messages) OrganizeConflictCount() string {
 // OrganizeNoFilesYet says "No files changed yet"
 // in the language the app shows.
 func OrganizeNoFilesYet() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeNoFilesYet() })
+	return Catalog.Say("OrganizeNoFilesYet", nil)
 }
 
 // OrganizeNoFilesYet says "No files changed yet"
@@ -2200,7 +2200,7 @@ func (msgs Messages) OrganizeNoFilesYet() string {
 // OrganizeRecentBatches says "Recent batches · undoable"
 // in the language the app shows.
 func OrganizeRecentBatches() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeRecentBatches() })
+	return Catalog.Say("OrganizeRecentBatches", nil)
 }
 
 // OrganizeRecentBatches says "Recent batches · undoable"
@@ -2212,7 +2212,7 @@ func (msgs Messages) OrganizeRecentBatches() string {
 // OrganizeUndoBatch says "Undo batch"
 // in the language the app shows.
 func OrganizeUndoBatch() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeUndoBatch() })
+	return Catalog.Say("OrganizeUndoBatch", nil)
 }
 
 // OrganizeUndoBatch says "Undo batch"
@@ -2224,7 +2224,7 @@ func (msgs Messages) OrganizeUndoBatch() string {
 // OrganizeBatchUndone says "Undone"
 // in the language the app shows.
 func OrganizeBatchUndone() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeBatchUndone() })
+	return Catalog.Say("OrganizeBatchUndone", nil)
 }
 
 // OrganizeBatchUndone says "Undone"
@@ -2236,7 +2236,7 @@ func (msgs Messages) OrganizeBatchUndone() string {
 // OrganizeConflictProtected says "Existing files are never overwritten by default."
 // in the language the app shows.
 func OrganizeConflictProtected() string {
-	return i18n.Say(func(l string) string { return In(l).OrganizeConflictProtected() })
+	return Catalog.Say("OrganizeConflictProtected", nil)
 }
 
 // OrganizeConflictProtected says "Existing files are never overwritten by default."
@@ -2248,7 +2248,7 @@ func (msgs Messages) OrganizeConflictProtected() string {
 // SourcesTitle says "Fetch & sources"
 // in the language the app shows.
 func SourcesTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesTitle() })
+	return Catalog.Say("SourcesTitle", nil)
 }
 
 // SourcesTitle says "Fetch & sources"
@@ -2260,7 +2260,7 @@ func (msgs Messages) SourcesTitle() string {
 // SourcesSubtitle says "Authorized metadata sources · Peach full compatibility matrix"
 // in the language the app shows.
 func SourcesSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesSubtitle() })
+	return Catalog.Say("SourcesSubtitle", nil)
 }
 
 // SourcesSubtitle says "Authorized metadata sources · Peach full compatibility matrix"
@@ -2272,7 +2272,7 @@ func (msgs Messages) SourcesSubtitle() string {
 // SourcesFetchMissing says "Fetch missing"
 // in the language the app shows.
 func SourcesFetchMissing() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesFetchMissing() })
+	return Catalog.Say("SourcesFetchMissing", nil)
 }
 
 // SourcesFetchMissing says "Fetch missing"
@@ -2284,7 +2284,7 @@ func (msgs Messages) SourcesFetchMissing() string {
 // SourcesFullRefresh says "Full refresh"
 // in the language the app shows.
 func SourcesFullRefresh() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesFullRefresh() })
+	return Catalog.Say("SourcesFullRefresh", nil)
 }
 
 // SourcesFullRefresh says "Full refresh"
@@ -2296,7 +2296,7 @@ func (msgs Messages) SourcesFullRefresh() string {
 // SourcesTermsTitle says "Metadata only — within each source's terms"
 // in the language the app shows.
 func SourcesTermsTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesTermsTitle() })
+	return Catalog.Say("SourcesTermsTitle", nil)
 }
 
 // SourcesTermsTitle says "Metadata only — within each source's terms"
@@ -2308,7 +2308,7 @@ func (msgs Messages) SourcesTermsTitle() string {
 // SourcesTermsBody says "Fetches catalog metadata for media you own. No downloads, resource searches, or access-control bypassing."
 // in the language the app shows.
 func SourcesTermsBody() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesTermsBody() })
+	return Catalog.Say("SourcesTermsBody", nil)
 }
 
 // SourcesTermsBody says "Fetches catalog metadata for media you own. No downloads, resource searches, or access-control bypassing."
@@ -2320,7 +2320,7 @@ func (msgs Messages) SourcesTermsBody() string {
 // SourcesEnabled says "Enabled"
 // in the language the app shows.
 func SourcesEnabled() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesEnabled() })
+	return Catalog.Say("SourcesEnabled", nil)
 }
 
 // SourcesEnabled says "Enabled"
@@ -2332,7 +2332,7 @@ func (msgs Messages) SourcesEnabled() string {
 // SourcesDisabled says "Disabled"
 // in the language the app shows.
 func SourcesDisabled() string {
-	return i18n.Say(func(l string) string { return In(l).SourcesDisabled() })
+	return Catalog.Say("SourcesDisabled", nil)
 }
 
 // SourcesDisabled says "Disabled"
@@ -2344,7 +2344,7 @@ func (msgs Messages) SourcesDisabled() string {
 // TasksTitle says "Task center"
 // in the language the app shows.
 func TasksTitle() string {
-	return i18n.Say(func(l string) string { return In(l).TasksTitle() })
+	return Catalog.Say("TasksTitle", nil)
 }
 
 // TasksTitle says "Task center"
@@ -2356,7 +2356,7 @@ func (msgs Messages) TasksTitle() string {
 // TasksSubtitle says "Scan, Fetch, and Organize activity"
 // in the language the app shows.
 func TasksSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).TasksSubtitle() })
+	return Catalog.Say("TasksSubtitle", nil)
 }
 
 // TasksSubtitle says "Scan, Fetch, and Organize activity"
@@ -2368,7 +2368,7 @@ func (msgs Messages) TasksSubtitle() string {
 // TasksClearFinished says "Clear finished"
 // in the language the app shows.
 func TasksClearFinished() string {
-	return i18n.Say(func(l string) string { return In(l).TasksClearFinished() })
+	return Catalog.Say("TasksClearFinished", nil)
 }
 
 // TasksClearFinished says "Clear finished"
@@ -2380,7 +2380,7 @@ func (msgs Messages) TasksClearFinished() string {
 // TasksEmpty says "No background tasks recorded yet."
 // in the language the app shows.
 func TasksEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).TasksEmpty() })
+	return Catalog.Say("TasksEmpty", nil)
 }
 
 // TasksEmpty says "No background tasks recorded yet."
@@ -2392,7 +2392,7 @@ func (msgs Messages) TasksEmpty() string {
 // TasksFilterAll says "All"
 // in the language the app shows.
 func TasksFilterAll() string {
-	return i18n.Say(func(l string) string { return In(l).TasksFilterAll() })
+	return Catalog.Say("TasksFilterAll", nil)
 }
 
 // TasksFilterAll says "All"
@@ -2404,7 +2404,7 @@ func (msgs Messages) TasksFilterAll() string {
 // TasksFilterRunning says "Running"
 // in the language the app shows.
 func TasksFilterRunning() string {
-	return i18n.Say(func(l string) string { return In(l).TasksFilterRunning() })
+	return Catalog.Say("TasksFilterRunning", nil)
 }
 
 // TasksFilterRunning says "Running"
@@ -2416,7 +2416,7 @@ func (msgs Messages) TasksFilterRunning() string {
 // TasksFilterAttention says "Needs attention"
 // in the language the app shows.
 func TasksFilterAttention() string {
-	return i18n.Say(func(l string) string { return In(l).TasksFilterAttention() })
+	return Catalog.Say("TasksFilterAttention", nil)
 }
 
 // TasksFilterAttention says "Needs attention"
@@ -2428,7 +2428,7 @@ func (msgs Messages) TasksFilterAttention() string {
 // TasksFilterDone says "Completed"
 // in the language the app shows.
 func TasksFilterDone() string {
-	return i18n.Say(func(l string) string { return In(l).TasksFilterDone() })
+	return Catalog.Say("TasksFilterDone", nil)
 }
 
 // TasksFilterDone says "Completed"
@@ -2440,7 +2440,7 @@ func (msgs Messages) TasksFilterDone() string {
 // TasksRedactedHint says "Logs automatically redact credentials, tokens, and private paths."
 // in the language the app shows.
 func TasksRedactedHint() string {
-	return i18n.Say(func(l string) string { return In(l).TasksRedactedHint() })
+	return Catalog.Say("TasksRedactedHint", nil)
 }
 
 // TasksRedactedHint says "Logs automatically redact credentials, tokens, and private paths."
@@ -2452,7 +2452,7 @@ func (msgs Messages) TasksRedactedHint() string {
 // ImportTitle says "Import & migration"
 // in the language the app shows.
 func ImportTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ImportTitle() })
+	return Catalog.Say("ImportTitle", nil)
 }
 
 // ImportTitle says "Import & migration"
@@ -2464,7 +2464,7 @@ func (msgs Messages) ImportTitle() string {
 // ImportSubtitle says "Read-only, idempotent merge of Peach, Jellyfin & local files"
 // in the language the app shows.
 func ImportSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).ImportSubtitle() })
+	return Catalog.Say("ImportSubtitle", nil)
 }
 
 // ImportSubtitle says "Read-only, idempotent merge of Peach, Jellyfin & local files"
@@ -2476,7 +2476,7 @@ func (msgs Messages) ImportSubtitle() string {
 // ImportReadOnlyPill says "Read-only to sources"
 // in the language the app shows.
 func ImportReadOnlyPill() string {
-	return i18n.Say(func(l string) string { return In(l).ImportReadOnlyPill() })
+	return Catalog.Say("ImportReadOnlyPill", nil)
 }
 
 // ImportReadOnlyPill says "Read-only to sources"
@@ -2488,7 +2488,7 @@ func (msgs Messages) ImportReadOnlyPill() string {
 // ImportPreviewBtn says "Preview matches"
 // in the language the app shows.
 func ImportPreviewBtn() string {
-	return i18n.Say(func(l string) string { return In(l).ImportPreviewBtn() })
+	return Catalog.Say("ImportPreviewBtn", nil)
 }
 
 // ImportPreviewBtn says "Preview matches"
@@ -2500,7 +2500,7 @@ func (msgs Messages) ImportPreviewBtn() string {
 // ImportApplyBtn says "Import matched works"
 // in the language the app shows.
 func ImportApplyBtn() string {
-	return i18n.Say(func(l string) string { return In(l).ImportApplyBtn() })
+	return Catalog.Say("ImportApplyBtn", nil)
 }
 
 // ImportApplyBtn says "Import matched works"
@@ -2512,7 +2512,7 @@ func (msgs Messages) ImportApplyBtn() string {
 // ImportPeachPath says "Peach SQLite database path"
 // in the language the app shows.
 func ImportPeachPath() string {
-	return i18n.Say(func(l string) string { return In(l).ImportPeachPath() })
+	return Catalog.Say("ImportPeachPath", nil)
 }
 
 // ImportPeachPath says "Peach SQLite database path"
@@ -2524,7 +2524,7 @@ func (msgs Messages) ImportPeachPath() string {
 // ImportJellyfinURL says "Jellyfin server URL"
 // in the language the app shows.
 func ImportJellyfinURL() string {
-	return i18n.Say(func(l string) string { return In(l).ImportJellyfinURL() })
+	return Catalog.Say("ImportJellyfinURL", nil)
 }
 
 // ImportJellyfinURL says "Jellyfin server URL"
@@ -2536,7 +2536,7 @@ func (msgs Messages) ImportJellyfinURL() string {
 // ImportJellyfinUser says "Jellyfin User ID"
 // in the language the app shows.
 func ImportJellyfinUser() string {
-	return i18n.Say(func(l string) string { return In(l).ImportJellyfinUser() })
+	return Catalog.Say("ImportJellyfinUser", nil)
 }
 
 // ImportJellyfinUser says "Jellyfin User ID"
@@ -2548,7 +2548,7 @@ func (msgs Messages) ImportJellyfinUser() string {
 // ImportJellyfinToken says "Jellyfin API token (not saved)"
 // in the language the app shows.
 func ImportJellyfinToken() string {
-	return i18n.Say(func(l string) string { return In(l).ImportJellyfinToken() })
+	return Catalog.Say("ImportJellyfinToken", nil)
 }
 
 // ImportJellyfinToken says "Jellyfin API token (not saved)"
@@ -2560,7 +2560,7 @@ func (msgs Messages) ImportJellyfinToken() string {
 // ImportFieldMetadata says "Titles, studio, performers & tags"
 // in the language the app shows.
 func ImportFieldMetadata() string {
-	return i18n.Say(func(l string) string { return In(l).ImportFieldMetadata() })
+	return Catalog.Say("ImportFieldMetadata", nil)
 }
 
 // ImportFieldMetadata says "Titles, studio, performers & tags"
@@ -2572,7 +2572,7 @@ func (msgs Messages) ImportFieldMetadata() string {
 // ImportFieldFavorites says "Favorites & ratings"
 // in the language the app shows.
 func ImportFieldFavorites() string {
-	return i18n.Say(func(l string) string { return In(l).ImportFieldFavorites() })
+	return Catalog.Say("ImportFieldFavorites", nil)
 }
 
 // ImportFieldFavorites says "Favorites & ratings"
@@ -2584,7 +2584,7 @@ func (msgs Messages) ImportFieldFavorites() string {
 // ImportFieldProgress says "Progress (matching editions only)"
 // in the language the app shows.
 func ImportFieldProgress() string {
-	return i18n.Say(func(l string) string { return In(l).ImportFieldProgress() })
+	return Catalog.Say("ImportFieldProgress", nil)
 }
 
 // ImportFieldProgress says "Progress (matching editions only)"
@@ -2596,7 +2596,7 @@ func (msgs Messages) ImportFieldProgress() string {
 // ImportTimelineGuard says "Timeline protection: playback progress applies only when duration matches the local edition; differing cuts go to Rev…"
 // in the language the app shows.
 func ImportTimelineGuard() string {
-	return i18n.Say(func(l string) string { return In(l).ImportTimelineGuard() })
+	return Catalog.Say("ImportTimelineGuard", nil)
 }
 
 // ImportTimelineGuard says "Timeline protection: playback progress applies only when duration matches the local edition; differing cuts go to Rev…"
@@ -2608,7 +2608,7 @@ func (msgs Messages) ImportTimelineGuard() string {
 // ImportStatMatched says "Auto-matched works"
 // in the language the app shows.
 func ImportStatMatched() string {
-	return i18n.Say(func(l string) string { return In(l).ImportStatMatched() })
+	return Catalog.Say("ImportStatMatched", nil)
 }
 
 // ImportStatMatched says "Auto-matched works"
@@ -2620,7 +2620,7 @@ func (msgs Messages) ImportStatMatched() string {
 // ImportStatConflicts says "Conflicts to review"
 // in the language the app shows.
 func ImportStatConflicts() string {
-	return i18n.Say(func(l string) string { return In(l).ImportStatConflicts() })
+	return Catalog.Say("ImportStatConflicts", nil)
 }
 
 // ImportStatConflicts says "Conflicts to review"
@@ -2632,7 +2632,7 @@ func (msgs Messages) ImportStatConflicts() string {
 // ImportStatUnmatched says "Unmatched records"
 // in the language the app shows.
 func ImportStatUnmatched() string {
-	return i18n.Say(func(l string) string { return In(l).ImportStatUnmatched() })
+	return Catalog.Say("ImportStatUnmatched", nil)
 }
 
 // ImportStatUnmatched says "Unmatched records"
@@ -2644,7 +2644,7 @@ func (msgs Messages) ImportStatUnmatched() string {
 // ImportStatDuplicates says "Duplicates created"
 // in the language the app shows.
 func ImportStatDuplicates() string {
-	return i18n.Say(func(l string) string { return In(l).ImportStatDuplicates() })
+	return Catalog.Say("ImportStatDuplicates", nil)
 }
 
 // ImportStatDuplicates says "Duplicates created"
@@ -2656,7 +2656,7 @@ func (msgs Messages) ImportStatDuplicates() string {
 // ImportRecentBatches says "Recent import batches"
 // in the language the app shows.
 func ImportRecentBatches() string {
-	return i18n.Say(func(l string) string { return In(l).ImportRecentBatches() })
+	return Catalog.Say("ImportRecentBatches", nil)
 }
 
 // ImportRecentBatches says "Recent import batches"
@@ -2668,7 +2668,7 @@ func (msgs Messages) ImportRecentBatches() string {
 // NodesSubtitle says "Every PC is a complete node · lightweight index shared on trust"
 // in the language the app shows.
 func NodesSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).NodesSubtitle() })
+	return Catalog.Say("NodesSubtitle", nil)
 }
 
 // NodesSubtitle says "Every PC is a complete node · lightweight index shared on trust"
@@ -2680,7 +2680,7 @@ func (msgs Messages) NodesSubtitle() string {
 // NodesAllowPeers says "Allow paired peers"
 // in the language the app shows.
 func NodesAllowPeers() string {
-	return i18n.Say(func(l string) string { return In(l).NodesAllowPeers() })
+	return Catalog.Say("NodesAllowPeers", nil)
 }
 
 // NodesAllowPeers says "Allow paired peers"
@@ -2692,7 +2692,7 @@ func (msgs Messages) NodesAllowPeers() string {
 // NodesPairDevice says "Pair a device"
 // in the language the app shows.
 func NodesPairDevice() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPairDevice() })
+	return Catalog.Say("NodesPairDevice", nil)
 }
 
 // NodesPairDevice says "Pair a device"
@@ -2704,7 +2704,7 @@ func (msgs Messages) NodesPairDevice() string {
 // NodesSyncNow says "Sync index now"
 // in the language the app shows.
 func NodesSyncNow() string {
-	return i18n.Say(func(l string) string { return In(l).NodesSyncNow() })
+	return Catalog.Say("NodesSyncNow", nil)
 }
 
 // NodesSyncNow says "Sync index now"
@@ -2716,7 +2716,7 @@ func (msgs Messages) NodesSyncNow() string {
 // NodesPairedDevices says "Paired devices"
 // in the language the app shows.
 func NodesPairedDevices() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPairedDevices() })
+	return Catalog.Say("NodesPairedDevices", nil)
 }
 
 // NodesPairedDevices says "Paired devices"
@@ -2728,7 +2728,7 @@ func (msgs Messages) NodesPairedDevices() string {
 // NodesNoPeers says "No paired devices yet. Enable remote access and pair another PC to form a global library."
 // in the language the app shows.
 func NodesNoPeers() string {
-	return i18n.Say(func(l string) string { return In(l).NodesNoPeers() })
+	return Catalog.Say("NodesNoPeers", nil)
 }
 
 // NodesNoPeers says "No paired devices yet. Enable remote access and pair another PC to form a global library."
@@ -2740,7 +2740,7 @@ func (msgs Messages) NodesNoPeers() string {
 // NodesTestConn says "Test connection"
 // in the language the app shows.
 func NodesTestConn() string {
-	return i18n.Say(func(l string) string { return In(l).NodesTestConn() })
+	return Catalog.Say("NodesTestConn", nil)
 }
 
 // NodesTestConn says "Test connection"
@@ -2752,7 +2752,7 @@ func (msgs Messages) NodesTestConn() string {
 // NodesRevoke says "Revoke"
 // in the language the app shows.
 func NodesRevoke() string {
-	return i18n.Say(func(l string) string { return In(l).NodesRevoke() })
+	return Catalog.Say("NodesRevoke", nil)
 }
 
 // NodesRevoke says "Revoke"
@@ -2764,7 +2764,7 @@ func (msgs Messages) NodesRevoke() string {
 // NodesPermissionsTitle says "Library permissions"
 // in the language the app shows.
 func NodesPermissionsTitle() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermissionsTitle() })
+	return Catalog.Say("NodesPermissionsTitle", nil)
 }
 
 // NodesPermissionsTitle says "Library permissions"
@@ -2776,7 +2776,7 @@ func (msgs Messages) NodesPermissionsTitle() string {
 // NodesPermBrowse says "Browse"
 // in the language the app shows.
 func NodesPermBrowse() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermBrowse() })
+	return Catalog.Say("NodesPermBrowse", nil)
 }
 
 // NodesPermBrowse says "Browse"
@@ -2788,7 +2788,7 @@ func (msgs Messages) NodesPermBrowse() string {
 // NodesPermPlay says "Play"
 // in the language the app shows.
 func NodesPermPlay() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermPlay() })
+	return Catalog.Say("NodesPermPlay", nil)
 }
 
 // NodesPermPlay says "Play"
@@ -2800,7 +2800,7 @@ func (msgs Messages) NodesPermPlay() string {
 // NodesPermEdit says "Edit"
 // in the language the app shows.
 func NodesPermEdit() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermEdit() })
+	return Catalog.Say("NodesPermEdit", nil)
 }
 
 // NodesPermEdit says "Edit"
@@ -2812,7 +2812,7 @@ func (msgs Messages) NodesPermEdit() string {
 // NodesPermBackup says "Backup"
 // in the language the app shows.
 func NodesPermBackup() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermBackup() })
+	return Catalog.Say("NodesPermBackup", nil)
 }
 
 // NodesPermBackup says "Backup"
@@ -2824,7 +2824,7 @@ func (msgs Messages) NodesPermBackup() string {
 // NodesPermAV1 says "AV1"
 // in the language the app shows.
 func NodesPermAV1() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermAV1() })
+	return Catalog.Say("NodesPermAV1", nil)
 }
 
 // NodesPermAV1 says "AV1"
@@ -2836,7 +2836,7 @@ func (msgs Messages) NodesPermAV1() string {
 // NodesPermFiles says "Files"
 // in the language the app shows.
 func NodesPermFiles() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermFiles() })
+	return Catalog.Say("NodesPermFiles", nil)
 }
 
 // NodesPermFiles says "Files"
@@ -2848,7 +2848,7 @@ func (msgs Messages) NodesPermFiles() string {
 // NodesFileIDHint says "Remote access uses FileIDs only — never raw disk paths."
 // in the language the app shows.
 func NodesFileIDHint() string {
-	return i18n.Say(func(l string) string { return In(l).NodesFileIDHint() })
+	return Catalog.Say("NodesFileIDHint", nil)
 }
 
 // NodesFileIDHint says "Remote access uses FileIDs only — never raw disk paths."
@@ -2860,7 +2860,7 @@ func (msgs Messages) NodesFileIDHint() string {
 // PairDialogTitle says "Pair another PC or phone"
 // in the language the app shows.
 func PairDialogTitle() string {
-	return i18n.Say(func(l string) string { return In(l).PairDialogTitle() })
+	return Catalog.Say("PairDialogTitle", nil)
 }
 
 // PairDialogTitle says "Pair another PC or phone"
@@ -2872,7 +2872,7 @@ func (msgs Messages) PairDialogTitle() string {
 // PairDialogSubtitle says "Devices trust each other only after pairing. Nothing is shared until you choose library permissions."
 // in the language the app shows.
 func PairDialogSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).PairDialogSubtitle() })
+	return Catalog.Say("PairDialogSubtitle", nil)
 }
 
 // PairDialogSubtitle says "Devices trust each other only after pairing. Nothing is shared until you choose library permissions."
@@ -2884,7 +2884,7 @@ func (msgs Messages) PairDialogSubtitle() string {
 // PairNewCode says "New code"
 // in the language the app shows.
 func PairNewCode() string {
-	return i18n.Say(func(l string) string { return In(l).PairNewCode() })
+	return Catalog.Say("PairNewCode", nil)
 }
 
 // PairNewCode says "New code"
@@ -2896,7 +2896,7 @@ func (msgs Messages) PairNewCode() string {
 // PairCodeHint says "Single-use 6-digit code · expires in 5 minutes"
 // in the language the app shows.
 func PairCodeHint() string {
-	return i18n.Say(func(l string) string { return In(l).PairCodeHint() })
+	return Catalog.Say("PairCodeHint", nil)
 }
 
 // PairCodeHint says "Single-use 6-digit code · expires in 5 minutes"
@@ -2908,7 +2908,7 @@ func (msgs Messages) PairCodeHint() string {
 // PairJoinAddr says "Peer address (host:port) or momo://pair URI"
 // in the language the app shows.
 func PairJoinAddr() string {
-	return i18n.Say(func(l string) string { return In(l).PairJoinAddr() })
+	return Catalog.Say("PairJoinAddr", nil)
 }
 
 // PairJoinAddr says "Peer address (host:port) or momo://pair URI"
@@ -2920,7 +2920,7 @@ func (msgs Messages) PairJoinAddr() string {
 // PairJoinCode says "6-digit pairing code"
 // in the language the app shows.
 func PairJoinCode() string {
-	return i18n.Say(func(l string) string { return In(l).PairJoinCode() })
+	return Catalog.Say("PairJoinCode", nil)
 }
 
 // PairJoinCode says "6-digit pairing code"
@@ -2932,7 +2932,7 @@ func (msgs Messages) PairJoinCode() string {
 // PairJoinBtn says "Pair now"
 // in the language the app shows.
 func PairJoinBtn() string {
-	return i18n.Say(func(l string) string { return In(l).PairJoinBtn() })
+	return Catalog.Say("PairJoinBtn", nil)
 }
 
 // PairJoinBtn says "Pair now"
@@ -2944,7 +2944,7 @@ func (msgs Messages) PairJoinBtn() string {
 // PairDiscoveredTitle says "Discovered on local network"
 // in the language the app shows.
 func PairDiscoveredTitle() string {
-	return i18n.Say(func(l string) string { return In(l).PairDiscoveredTitle() })
+	return Catalog.Say("PairDiscoveredTitle", nil)
 }
 
 // PairDiscoveredTitle says "Discovered on local network"
@@ -2956,7 +2956,7 @@ func (msgs Messages) PairDiscoveredTitle() string {
 // BackupTitle says "Backup & sync"
 // in the language the app shows.
 func BackupTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupTitle() })
+	return Catalog.Say("BackupTitle", nil)
 }
 
 // BackupTitle says "Backup & sync"
@@ -2968,7 +2968,7 @@ func (msgs Messages) BackupTitle() string {
 // BackupSubtitle says "Selective multi-node backup · restore verification · user state sync"
 // in the language the app shows.
 func BackupSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupSubtitle() })
+	return Catalog.Say("BackupSubtitle", nil)
 }
 
 // BackupSubtitle says "Selective multi-node backup · restore verification · user state sync"
@@ -2980,7 +2980,7 @@ func (msgs Messages) BackupSubtitle() string {
 // BackupBannerTitle says "Backup is not mirroring"
 // in the language the app shows.
 func BackupBannerTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupBannerTitle() })
+	return Catalog.Say("BackupBannerTitle", nil)
 }
 
 // BackupBannerTitle says "Backup is not mirroring"
@@ -2992,7 +2992,7 @@ func (msgs Messages) BackupBannerTitle() string {
 // BackupBannerDesc says "Deleting a file at the source never deletes its backup copy. Every transferred file is SHA-256 verified before it cou…"
 // in the language the app shows.
 func BackupBannerDesc() string {
-	return i18n.Say(func(l string) string { return In(l).BackupBannerDesc() })
+	return Catalog.Say("BackupBannerDesc", nil)
 }
 
 // BackupBannerDesc says "Deleting a file at the source never deletes its backup copy. Every transferred file is SHA-256 verified before it cou…"
@@ -3004,7 +3004,7 @@ func (msgs Messages) BackupBannerDesc() string {
 // BackupStatIndex says "Lightweight index"
 // in the language the app shows.
 func BackupStatIndex() string {
-	return i18n.Say(func(l string) string { return In(l).BackupStatIndex() })
+	return Catalog.Say("BackupStatIndex", nil)
 }
 
 // BackupStatIndex says "Lightweight index"
@@ -3016,7 +3016,7 @@ func (msgs Messages) BackupStatIndex() string {
 // BackupStatUserdata says "User data sync"
 // in the language the app shows.
 func BackupStatUserdata() string {
-	return i18n.Say(func(l string) string { return In(l).BackupStatUserdata() })
+	return Catalog.Say("BackupStatUserdata", nil)
 }
 
 // BackupStatUserdata says "User data sync"
@@ -3028,7 +3028,7 @@ func (msgs Messages) BackupStatUserdata() string {
 // BackupStatCopies says "Verified copies"
 // in the language the app shows.
 func BackupStatCopies() string {
-	return i18n.Say(func(l string) string { return In(l).BackupStatCopies() })
+	return Catalog.Say("BackupStatCopies", nil)
 }
 
 // BackupStatCopies says "Verified copies"
@@ -3040,7 +3040,7 @@ func (msgs Messages) BackupStatCopies() string {
 // BackupStatDrill says "Last restore drill"
 // in the language the app shows.
 func BackupStatDrill() string {
-	return i18n.Say(func(l string) string { return In(l).BackupStatDrill() })
+	return Catalog.Say("BackupStatDrill", nil)
 }
 
 // BackupStatDrill says "Last restore drill"
@@ -3052,7 +3052,7 @@ func (msgs Messages) BackupStatDrill() string {
 // BackupRulesTitle says "Per-library backup rules"
 // in the language the app shows.
 func BackupRulesTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRulesTitle() })
+	return Catalog.Say("BackupRulesTitle", nil)
 }
 
 // BackupRulesTitle says "Per-library backup rules"
@@ -3064,7 +3064,7 @@ func (msgs Messages) BackupRulesTitle() string {
 // BackupAddRule says "Add backup rule"
 // in the language the app shows.
 func BackupAddRule() string {
-	return i18n.Say(func(l string) string { return In(l).BackupAddRule() })
+	return Catalog.Say("BackupAddRule", nil)
 }
 
 // BackupAddRule says "Add backup rule"
@@ -3076,7 +3076,7 @@ func (msgs Messages) BackupAddRule() string {
 // BackupRunNow says "Run now"
 // in the language the app shows.
 func BackupRunNow() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRunNow() })
+	return Catalog.Say("BackupRunNow", nil)
 }
 
 // BackupRunNow says "Run now"
@@ -3088,7 +3088,7 @@ func (msgs Messages) BackupRunNow() string {
 // BackupRunDrill says "Run restore drill"
 // in the language the app shows.
 func BackupRunDrill() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRunDrill() })
+	return Catalog.Say("BackupRunDrill", nil)
 }
 
 // BackupRunDrill says "Run restore drill"
@@ -3100,7 +3100,7 @@ func (msgs Messages) BackupRunDrill() string {
 // BackupSyncUserdata says "Sync user data"
 // in the language the app shows.
 func BackupSyncUserdata() string {
-	return i18n.Say(func(l string) string { return In(l).BackupSyncUserdata() })
+	return Catalog.Say("BackupSyncUserdata", nil)
 }
 
 // BackupSyncUserdata says "Sync user data"
@@ -3112,7 +3112,7 @@ func (msgs Messages) BackupSyncUserdata() string {
 // BackupNoRules says "No backup rules configured yet. Pair a PC and add a selective rule to back up favorites, metadata, or full libraries."
 // in the language the app shows.
 func BackupNoRules() string {
-	return i18n.Say(func(l string) string { return In(l).BackupNoRules() })
+	return Catalog.Say("BackupNoRules", nil)
 }
 
 // BackupNoRules says "No backup rules configured yet. Pair a PC and add a selective rule to back up favorites, metadata, or full libraries."
@@ -3124,7 +3124,7 @@ func (msgs Messages) BackupNoRules() string {
 // BackupDrillPassed says "Passed"
 // in the language the app shows.
 func BackupDrillPassed() string {
-	return i18n.Say(func(l string) string { return In(l).BackupDrillPassed() })
+	return Catalog.Say("BackupDrillPassed", nil)
 }
 
 // BackupDrillPassed says "Passed"
@@ -3136,7 +3136,7 @@ func (msgs Messages) BackupDrillPassed() string {
 // BackupDrillPending says "Not run yet"
 // in the language the app shows.
 func BackupDrillPending() string {
-	return i18n.Say(func(l string) string { return In(l).BackupDrillPending() })
+	return Catalog.Say("BackupDrillPending", nil)
 }
 
 // BackupDrillPending says "Not run yet"
@@ -3148,7 +3148,7 @@ func (msgs Messages) BackupDrillPending() string {
 // BackupPolicyTitle says "User data sync policy"
 // in the language the app shows.
 func BackupPolicyTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupPolicyTitle() })
+	return Catalog.Say("BackupPolicyTitle", nil)
 }
 
 // BackupPolicyTitle says "User data sync policy"
@@ -3160,7 +3160,7 @@ func (msgs Messages) BackupPolicyTitle() string {
 // BackupPolicyDesc says "Favorites (including explicit removals), ratings, lists, and per-edition progress sync via logical op-log — never a…"
 // in the language the app shows.
 func BackupPolicyDesc() string {
-	return i18n.Say(func(l string) string { return In(l).BackupPolicyDesc() })
+	return Catalog.Say("BackupPolicyDesc", nil)
 }
 
 // BackupPolicyDesc says "Favorites (including explicit removals), ratings, lists, and per-edition progress sync via logical op-log — never a…"
@@ -3172,7 +3172,7 @@ func (msgs Messages) BackupPolicyDesc() string {
 // OptTitle says "AV1 Optimizer"
 // in the language the app shows.
 func OptTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OptTitle() })
+	return Catalog.Say("OptTitle", nil)
 }
 
 // OptTitle says "AV1 Optimizer"
@@ -3184,7 +3184,7 @@ func (msgs Messages) OptTitle() string {
 // OptSubtitle says "Verified permanent AV1 encoding · strictly separate from live playback transcoding"
 // in the language the app shows.
 func OptSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).OptSubtitle() })
+	return Catalog.Say("OptSubtitle", nil)
 }
 
 // OptSubtitle says "Verified permanent AV1 encoding · strictly separate from live playback transcoding"
@@ -3196,7 +3196,7 @@ func (msgs Messages) OptSubtitle() string {
 // OptScanEligible says "Scan eligible"
 // in the language the app shows.
 func OptScanEligible() string {
-	return i18n.Say(func(l string) string { return In(l).OptScanEligible() })
+	return Catalog.Say("OptScanEligible", nil)
 }
 
 // OptScanEligible says "Scan eligible"
@@ -3208,7 +3208,7 @@ func (msgs Messages) OptScanEligible() string {
 // OptProbeEncoders says "Probe encoders"
 // in the language the app shows.
 func OptProbeEncoders() string {
-	return i18n.Say(func(l string) string { return In(l).OptProbeEncoders() })
+	return Catalog.Say("OptProbeEncoders", nil)
 }
 
 // OptProbeEncoders says "Probe encoders"
@@ -3220,7 +3220,7 @@ func (msgs Messages) OptProbeEncoders() string {
 // OptPipelineTitle says "5-stage verified AV1 pipeline"
 // in the language the app shows.
 func OptPipelineTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OptPipelineTitle() })
+	return Catalog.Say("OptPipelineTitle", nil)
 }
 
 // OptPipelineTitle says "5-stage verified AV1 pipeline"
@@ -3232,7 +3232,7 @@ func (msgs Messages) OptPipelineTitle() string {
 // OptPipelineDesc says "Analyze → Trial encode → VMAF/SSIM & ≥20% savings gate → Full encode → Decode verify & recovery-area commit."
 // in the language the app shows.
 func OptPipelineDesc() string {
-	return i18n.Say(func(l string) string { return In(l).OptPipelineDesc() })
+	return Catalog.Say("OptPipelineDesc", nil)
 }
 
 // OptPipelineDesc says "Analyze → Trial encode → VMAF/SSIM & ≥20% savings gate → Full encode → Decode verify & recovery-area commit."
@@ -3244,7 +3244,7 @@ func (msgs Messages) OptPipelineDesc() string {
 // OptPolicyTitle says "Library optimization policy"
 // in the language the app shows.
 func OptPolicyTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OptPolicyTitle() })
+	return Catalog.Say("OptPolicyTitle", nil)
 }
 
 // OptPolicyTitle says "Library optimization policy"
@@ -3256,7 +3256,7 @@ func (msgs Messages) OptPolicyTitle() string {
 // OptAutoEnable says "Auto-optimize this library"
 // in the language the app shows.
 func OptAutoEnable() string {
-	return i18n.Say(func(l string) string { return In(l).OptAutoEnable() })
+	return Catalog.Say("OptAutoEnable", nil)
 }
 
 // OptAutoEnable says "Auto-optimize this library"
@@ -3268,7 +3268,7 @@ func (msgs Messages) OptAutoEnable() string {
 // OptAutoEnableDesc says "Off by default for new libraries; single works can lock Original"
 // in the language the app shows.
 func OptAutoEnableDesc() string {
-	return i18n.Say(func(l string) string { return In(l).OptAutoEnableDesc() })
+	return Catalog.Say("OptAutoEnableDesc", nil)
 }
 
 // OptAutoEnableDesc says "Off by default for new libraries; single works can lock Original"
@@ -3280,7 +3280,7 @@ func (msgs Messages) OptAutoEnableDesc() string {
 // OptProfile says "Quality profile"
 // in the language the app shows.
 func OptProfile() string {
-	return i18n.Say(func(l string) string { return In(l).OptProfile() })
+	return Catalog.Say("OptProfile", nil)
 }
 
 // OptProfile says "Quality profile"
@@ -3292,7 +3292,7 @@ func (msgs Messages) OptProfile() string {
 // OptProfileVisual says "Visual first"
 // in the language the app shows.
 func OptProfileVisual() string {
-	return i18n.Say(func(l string) string { return In(l).OptProfileVisual() })
+	return Catalog.Say("OptProfileVisual", nil)
 }
 
 // OptProfileVisual says "Visual first"
@@ -3304,7 +3304,7 @@ func (msgs Messages) OptProfileVisual() string {
 // OptProfileBalanced says "Balanced"
 // in the language the app shows.
 func OptProfileBalanced() string {
-	return i18n.Say(func(l string) string { return In(l).OptProfileBalanced() })
+	return Catalog.Say("OptProfileBalanced", nil)
 }
 
 // OptProfileBalanced says "Balanced"
@@ -3316,7 +3316,7 @@ func (msgs Messages) OptProfileBalanced() string {
 // OptProfileArchival says "Archival"
 // in the language the app shows.
 func OptProfileArchival() string {
-	return i18n.Say(func(l string) string { return In(l).OptProfileArchival() })
+	return Catalog.Say("OptProfileArchival", nil)
 }
 
 // OptProfileArchival says "Archival"
@@ -3328,7 +3328,7 @@ func (msgs Messages) OptProfileArchival() string {
 // OptReplaceMode says "Original file handling"
 // in the language the app shows.
 func OptReplaceMode() string {
-	return i18n.Say(func(l string) string { return In(l).OptReplaceMode() })
+	return Catalog.Say("OptReplaceMode", nil)
 }
 
 // OptReplaceMode says "Original file handling"
@@ -3340,7 +3340,7 @@ func (msgs Messages) OptReplaceMode() string {
 // OptModeReplace says "Replace"
 // in the language the app shows.
 func OptModeReplace() string {
-	return i18n.Say(func(l string) string { return In(l).OptModeReplace() })
+	return Catalog.Say("OptModeReplace", nil)
 }
 
 // OptModeReplace says "Replace"
@@ -3352,7 +3352,7 @@ func (msgs Messages) OptModeReplace() string {
 // OptModeKeepBoth says "Keep Both"
 // in the language the app shows.
 func OptModeKeepBoth() string {
-	return i18n.Say(func(l string) string { return In(l).OptModeKeepBoth() })
+	return Catalog.Say("OptModeKeepBoth", nil)
 }
 
 // OptModeKeepBoth says "Keep Both"
@@ -3364,7 +3364,7 @@ func (msgs Messages) OptModeKeepBoth() string {
 // OptModeArchive says "Archive"
 // in the language the app shows.
 func OptModeArchive() string {
-	return i18n.Say(func(l string) string { return In(l).OptModeArchive() })
+	return Catalog.Say("OptModeArchive", nil)
 }
 
 // OptModeArchive says "Archive"
@@ -3376,7 +3376,7 @@ func (msgs Messages) OptModeArchive() string {
 // OptEncodersTitle says "Detected AV1 encoders"
 // in the language the app shows.
 func OptEncodersTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OptEncodersTitle() })
+	return Catalog.Say("OptEncodersTitle", nil)
 }
 
 // OptEncodersTitle says "Detected AV1 encoders"
@@ -3388,7 +3388,7 @@ func (msgs Messages) OptEncodersTitle() string {
 // OptRecoveryTitle says "Recovery area"
 // in the language the app shows.
 func OptRecoveryTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OptRecoveryTitle() })
+	return Catalog.Say("OptRecoveryTitle", nil)
 }
 
 // OptRecoveryTitle says "Recovery area"
@@ -3400,7 +3400,7 @@ func (msgs Messages) OptRecoveryTitle() string {
 // OptRecoveryEmpty says "No originals waiting in the recovery area."
 // in the language the app shows.
 func OptRecoveryEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).OptRecoveryEmpty() })
+	return Catalog.Say("OptRecoveryEmpty", nil)
 }
 
 // OptRecoveryEmpty says "No originals waiting in the recovery area."
@@ -3412,7 +3412,7 @@ func (msgs Messages) OptRecoveryEmpty() string {
 // OptRestore says "Restore"
 // in the language the app shows.
 func OptRestore() string {
-	return i18n.Say(func(l string) string { return In(l).OptRestore() })
+	return Catalog.Say("OptRestore", nil)
 }
 
 // OptRestore says "Restore"
@@ -3424,7 +3424,7 @@ func (msgs Messages) OptRestore() string {
 // OptRecentJobs says "Recent optimization jobs"
 // in the language the app shows.
 func OptRecentJobs() string {
-	return i18n.Say(func(l string) string { return In(l).OptRecentJobs() })
+	return Catalog.Say("OptRecentJobs", nil)
 }
 
 // OptRecentJobs says "Recent optimization jobs"
@@ -3436,7 +3436,7 @@ func (msgs Messages) OptRecentJobs() string {
 // OptNoJobs says "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible."
 // in the language the app shows.
 func OptNoJobs() string {
-	return i18n.Say(func(l string) string { return In(l).OptNoJobs() })
+	return Catalog.Say("OptNoJobs", nil)
 }
 
 // OptNoJobs says "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible."
@@ -3448,7 +3448,7 @@ func (msgs Messages) OptNoJobs() string {
 // LockTitle says "Momo MyGo is locked"
 // in the language the app shows.
 func LockTitle() string {
-	return i18n.Say(func(l string) string { return In(l).LockTitle() })
+	return Catalog.Say("LockTitle", nil)
 }
 
 // LockTitle says "Momo MyGo is locked"
@@ -3460,7 +3460,7 @@ func (msgs Messages) LockTitle() string {
 // LockSubtitle says "Enter your PIN to view your library. Background sync and scheduled backups stay safe."
 // in the language the app shows.
 func LockSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).LockSubtitle() })
+	return Catalog.Say("LockSubtitle", nil)
 }
 
 // LockSubtitle says "Enter your PIN to view your library. Background sync and scheduled backups stay safe."
@@ -3472,7 +3472,7 @@ func (msgs Messages) LockSubtitle() string {
 // LockUnlock says "Unlock"
 // in the language the app shows.
 func LockUnlock() string {
-	return i18n.Say(func(l string) string { return In(l).LockUnlock() })
+	return Catalog.Say("LockUnlock", nil)
 }
 
 // LockUnlock says "Unlock"
@@ -3484,7 +3484,7 @@ func (msgs Messages) LockUnlock() string {
 // LockWrongPIN says "Incorrect PIN. Try again."
 // in the language the app shows.
 func LockWrongPIN() string {
-	return i18n.Say(func(l string) string { return In(l).LockWrongPIN() })
+	return Catalog.Say("LockWrongPIN", nil)
 }
 
 // LockWrongPIN says "Incorrect PIN. Try again."
@@ -3496,7 +3496,7 @@ func (msgs Messages) LockWrongPIN() string {
 // LockCooldown says "Too many failed attempts. Wait before retrying."
 // in the language the app shows.
 func LockCooldown() string {
-	return i18n.Say(func(l string) string { return In(l).LockCooldown() })
+	return Catalog.Say("LockCooldown", nil)
 }
 
 // LockCooldown says "Too many failed attempts. Wait before retrying."
@@ -3508,7 +3508,7 @@ func (msgs Messages) LockCooldown() string {
 // SettingsAppLock says "App lock (PIN)"
 // in the language the app shows.
 func SettingsAppLock() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAppLock() })
+	return Catalog.Say("SettingsAppLock", nil)
 }
 
 // SettingsAppLock says "App lock (PIN)"
@@ -3520,7 +3520,7 @@ func (msgs Messages) SettingsAppLock() string {
 // SettingsAppLockDesc says "Require PIN after idle or when locked manually. Stored as salted hash only."
 // in the language the app shows.
 func SettingsAppLockDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAppLockDesc() })
+	return Catalog.Say("SettingsAppLockDesc", nil)
 }
 
 // SettingsAppLockDesc says "Require PIN after idle or when locked manually. Stored as salted hash only."
@@ -3532,7 +3532,7 @@ func (msgs Messages) SettingsAppLockDesc() string {
 // SettingsLockNow says "Lock now"
 // in the language the app shows.
 func SettingsLockNow() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLockNow() })
+	return Catalog.Say("SettingsLockNow", nil)
 }
 
 // SettingsLockNow says "Lock now"
@@ -3544,7 +3544,7 @@ func (msgs Messages) SettingsLockNow() string {
 // SettingsHideHistory says "Hide watch history on Home"
 // in the language the app shows.
 func SettingsHideHistory() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsHideHistory() })
+	return Catalog.Say("SettingsHideHistory", nil)
 }
 
 // SettingsHideHistory says "Hide watch history on Home"
@@ -3556,7 +3556,7 @@ func (msgs Messages) SettingsHideHistory() string {
 // SettingsAutostart says "Start in background on login"
 // in the language the app shows.
 func SettingsAutostart() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAutostart() })
+	return Catalog.Say("SettingsAutostart", nil)
 }
 
 // SettingsAutostart says "Start in background on login"
@@ -3568,7 +3568,7 @@ func (msgs Messages) SettingsAutostart() string {
 // SettingsExportDiag says "Export redacted diagnostics"
 // in the language the app shows.
 func SettingsExportDiag() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsExportDiag() })
+	return Catalog.Say("SettingsExportDiag", nil)
 }
 
 // SettingsExportDiag says "Export redacted diagnostics"
@@ -3580,7 +3580,7 @@ func (msgs Messages) SettingsExportDiag() string {
 // SettingsSafeUpgrade says "Pre-update SQLite backup active"
 // in the language the app shows.
 func SettingsSafeUpgrade() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSafeUpgrade() })
+	return Catalog.Say("SettingsSafeUpgrade", nil)
 }
 
 // SettingsSafeUpgrade says "Pre-update SQLite backup active"
@@ -3592,7 +3592,7 @@ func (msgs Messages) SettingsSafeUpgrade() string {
 // MobAllNodes says "All nodes"
 // in the language the app shows.
 func MobAllNodes() string {
-	return i18n.Say(func(l string) string { return In(l).MobAllNodes() })
+	return Catalog.Say("MobAllNodes", nil)
 }
 
 // MobAllNodes says "All nodes"
@@ -3604,7 +3604,7 @@ func (msgs Messages) MobAllNodes() string {
 // MobAV1Filter says "AV1"
 // in the language the app shows.
 func MobAV1Filter() string {
-	return i18n.Say(func(l string) string { return In(l).MobAV1Filter() })
+	return Catalog.Say("MobAV1Filter", nil)
 }
 
 // MobAV1Filter says "AV1"
@@ -3616,7 +3616,7 @@ func (msgs Messages) MobAV1Filter() string {
 // MobConnectedNodes says "Connected PC nodes"
 // in the language the app shows.
 func MobConnectedNodes() string {
-	return i18n.Say(func(l string) string { return In(l).MobConnectedNodes() })
+	return Catalog.Say("MobConnectedNodes", nil)
 }
 
 // MobConnectedNodes says "Connected PC nodes"
@@ -3628,7 +3628,7 @@ func (msgs Messages) MobConnectedNodes() string {
 // MobScanQRPair says "Pair another PC"
 // in the language the app shows.
 func MobScanQRPair() string {
-	return i18n.Say(func(l string) string { return In(l).MobScanQRPair() })
+	return Catalog.Say("MobScanQRPair", nil)
 }
 
 // MobScanQRPair says "Pair another PC"
@@ -3640,7 +3640,7 @@ func (msgs Messages) MobScanQRPair() string {
 // MobCacheTitle says "Privacy & offline cache"
 // in the language the app shows.
 func MobCacheTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MobCacheTitle() })
+	return Catalog.Say("MobCacheTitle", nil)
 }
 
 // MobCacheTitle says "Privacy & offline cache"
@@ -3652,7 +3652,7 @@ func (msgs Messages) MobCacheTitle() string {
 // MobBiometricLock says "Biometric app lock"
 // in the language the app shows.
 func MobBiometricLock() string {
-	return i18n.Say(func(l string) string { return In(l).MobBiometricLock() })
+	return Catalog.Say("MobBiometricLock", nil)
 }
 
 // MobBiometricLock says "Biometric app lock"
@@ -3664,7 +3664,7 @@ func (msgs Messages) MobBiometricLock() string {
 // MobBiometricUnlock says "Unlock with biometrics"
 // in the language the app shows.
 func MobBiometricUnlock() string {
-	return i18n.Say(func(l string) string { return In(l).MobBiometricUnlock() })
+	return Catalog.Say("MobBiometricUnlock", nil)
 }
 
 // MobBiometricUnlock says "Unlock with biometrics"
@@ -3676,7 +3676,7 @@ func (msgs Messages) MobBiometricUnlock() string {
 // MobLockOnBg says "Lock on background"
 // in the language the app shows.
 func MobLockOnBg() string {
-	return i18n.Say(func(l string) string { return In(l).MobLockOnBg() })
+	return Catalog.Say("MobLockOnBg", nil)
 }
 
 // MobLockOnBg says "Lock on background"
@@ -3688,7 +3688,7 @@ func (msgs Messages) MobLockOnBg() string {
 // MobCacheStats says "Cached covers & offline media"
 // in the language the app shows.
 func MobCacheStats() string {
-	return i18n.Say(func(l string) string { return In(l).MobCacheStats() })
+	return Catalog.Say("MobCacheStats", nil)
 }
 
 // MobCacheStats says "Cached covers & offline media"
@@ -3700,7 +3700,7 @@ func (msgs Messages) MobCacheStats() string {
 // MobTapToClear says "Clear cache"
 // in the language the app shows.
 func MobTapToClear() string {
-	return i18n.Say(func(l string) string { return In(l).MobTapToClear() })
+	return Catalog.Say("MobTapToClear", nil)
 }
 
 // MobTapToClear says "Clear cache"
@@ -3712,7 +3712,7 @@ func (msgs Messages) MobTapToClear() string {
 // MobPlaybackSources says "Playback sources"
 // in the language the app shows.
 func MobPlaybackSources() string {
-	return i18n.Say(func(l string) string { return In(l).MobPlaybackSources() })
+	return Catalog.Say("MobPlaybackSources", nil)
 }
 
 // MobPlaybackSources says "Playback sources"
@@ -3724,7 +3724,7 @@ func (msgs Messages) MobPlaybackSources() string {
 // MobAV1HWReady says "AV1 HW decode ok"
 // in the language the app shows.
 func MobAV1HWReady() string {
-	return i18n.Say(func(l string) string { return In(l).MobAV1HWReady() })
+	return Catalog.Say("MobAV1HWReady", nil)
 }
 
 // MobAV1HWReady says "AV1 HW decode ok"
@@ -3736,7 +3736,7 @@ func (msgs Messages) MobAV1HWReady() string {
 // MobAV1SWFallback says "Software / transcode"
 // in the language the app shows.
 func MobAV1SWFallback() string {
-	return i18n.Say(func(l string) string { return In(l).MobAV1SWFallback() })
+	return Catalog.Say("MobAV1SWFallback", nil)
 }
 
 // MobAV1SWFallback says "Software / transcode"
@@ -3748,7 +3748,7 @@ func (msgs Messages) MobAV1SWFallback() string {
 // MobRemoteActions says "Remote PC actions (authorized)"
 // in the language the app shows.
 func MobRemoteActions() string {
-	return i18n.Say(func(l string) string { return In(l).MobRemoteActions() })
+	return Catalog.Say("MobRemoteActions", nil)
 }
 
 // MobRemoteActions says "Remote PC actions (authorized)"
@@ -3760,7 +3760,7 @@ func (msgs Messages) MobRemoteActions() string {
 // MobSaveOffline says "Save offline"
 // in the language the app shows.
 func MobSaveOffline() string {
-	return i18n.Say(func(l string) string { return In(l).MobSaveOffline() })
+	return Catalog.Say("MobSaveOffline", nil)
 }
 
 // MobSaveOffline says "Save offline"
@@ -3772,7 +3772,7 @@ func (msgs Messages) MobSaveOffline() string {
 // MobTriggerFetch says "Trigger Fetch"
 // in the language the app shows.
 func MobTriggerFetch() string {
-	return i18n.Say(func(l string) string { return In(l).MobTriggerFetch() })
+	return Catalog.Say("MobTriggerFetch", nil)
 }
 
 // MobTriggerFetch says "Trigger Fetch"
@@ -3784,7 +3784,7 @@ func (msgs Messages) MobTriggerFetch() string {
 // MobTriggerBackup says "Back up"
 // in the language the app shows.
 func MobTriggerBackup() string {
-	return i18n.Say(func(l string) string { return In(l).MobTriggerBackup() })
+	return Catalog.Say("MobTriggerBackup", nil)
 }
 
 // MobTriggerBackup says "Back up"
@@ -3796,7 +3796,7 @@ func (msgs Messages) MobTriggerBackup() string {
 // MobTriggerAV1 says "AV1 Optimize"
 // in the language the app shows.
 func MobTriggerAV1() string {
-	return i18n.Say(func(l string) string { return In(l).MobTriggerAV1() })
+	return Catalog.Say("MobTriggerAV1", nil)
 }
 
 // MobTriggerAV1 says "AV1 Optimize"
@@ -3808,7 +3808,7 @@ func (msgs Messages) MobTriggerAV1() string {
 // MobStreamMode says "Stream mode"
 // in the language the app shows.
 func MobStreamMode() string {
-	return i18n.Say(func(l string) string { return In(l).MobStreamMode() })
+	return Catalog.Say("MobStreamMode", nil)
 }
 
 // MobStreamMode says "Stream mode"
@@ -3820,7 +3820,7 @@ func (msgs Messages) MobStreamMode() string {
 // MobNeverEditsOrig says "Never edits original"
 // in the language the app shows.
 func MobNeverEditsOrig() string {
-	return i18n.Say(func(l string) string { return In(l).MobNeverEditsOrig() })
+	return Catalog.Say("MobNeverEditsOrig", nil)
 }
 
 // MobNeverEditsOrig says "Never edits original"
@@ -3832,7 +3832,7 @@ func (msgs Messages) MobNeverEditsOrig() string {
 // MobDirectPlay says "Direct Play"
 // in the language the app shows.
 func MobDirectPlay() string {
-	return i18n.Say(func(l string) string { return In(l).MobDirectPlay() })
+	return Catalog.Say("MobDirectPlay", nil)
 }
 
 // MobDirectPlay says "Direct Play"
@@ -3844,7 +3844,7 @@ func (msgs Messages) MobDirectPlay() string {
 // MobLive720p says "720p Live"
 // in the language the app shows.
 func MobLive720p() string {
-	return i18n.Say(func(l string) string { return In(l).MobLive720p() })
+	return Catalog.Say("MobLive720p", nil)
 }
 
 // MobLive720p says "720p Live"
@@ -3856,7 +3856,7 @@ func (msgs Messages) MobLive720p() string {
 // MobCellular480p says "480p Cellular"
 // in the language the app shows.
 func MobCellular480p() string {
-	return i18n.Say(func(l string) string { return In(l).MobCellular480p() })
+	return Catalog.Say("MobCellular480p", nil)
 }
 
 // MobCellular480p says "480p Cellular"
@@ -3868,7 +3868,7 @@ func (msgs Messages) MobCellular480p() string {
 // MobSelectWork says "Select a work to inspect editions and playback sources"
 // in the language the app shows.
 func MobSelectWork() string {
-	return i18n.Say(func(l string) string { return In(l).MobSelectWork() })
+	return Catalog.Say("MobSelectWork", nil)
 }
 
 // MobSelectWork says "Select a work to inspect editions and playback sources"
@@ -3880,7 +3880,7 @@ func (msgs Messages) MobSelectWork() string {
 // LockPINPlaceholder says "4-12 digits"
 // in the language the app shows.
 func LockPINPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).LockPINPlaceholder() })
+	return Catalog.Say("LockPINPlaceholder", nil)
 }
 
 // LockPINPlaceholder says "4-12 digits"
@@ -3892,7 +3892,7 @@ func (msgs Messages) LockPINPlaceholder() string {
 // LockPINConfirm says "Confirm PIN"
 // in the language the app shows.
 func LockPINConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).LockPINConfirm() })
+	return Catalog.Say("LockPINConfirm", nil)
 }
 
 // LockPINConfirm says "Confirm PIN"
@@ -3904,7 +3904,7 @@ func (msgs Messages) LockPINConfirm() string {
 // LockPINCurrent says "Current PIN"
 // in the language the app shows.
 func LockPINCurrent() string {
-	return i18n.Say(func(l string) string { return In(l).LockPINCurrent() })
+	return Catalog.Say("LockPINCurrent", nil)
 }
 
 // LockPINCurrent says "Current PIN"
@@ -3916,7 +3916,7 @@ func (msgs Messages) LockPINCurrent() string {
 // LockBlurOnStart says "Blur covers on launch"
 // in the language the app shows.
 func LockBlurOnStart() string {
-	return i18n.Say(func(l string) string { return In(l).LockBlurOnStart() })
+	return Catalog.Say("LockBlurOnStart", nil)
 }
 
 // LockBlurOnStart says "Blur covers on launch"
@@ -3928,7 +3928,7 @@ func (msgs Messages) LockBlurOnStart() string {
 // LockIdleMinutes says "Auto-lock after idle"
 // in the language the app shows.
 func LockIdleMinutes() string {
-	return i18n.Say(func(l string) string { return In(l).LockIdleMinutes() })
+	return Catalog.Say("LockIdleMinutes", nil)
 }
 
 // LockIdleMinutes says "Auto-lock after idle"
@@ -3940,7 +3940,7 @@ func (msgs Messages) LockIdleMinutes() string {
 // LockIdleOff says "Off"
 // in the language the app shows.
 func LockIdleOff() string {
-	return i18n.Say(func(l string) string { return In(l).LockIdleOff() })
+	return Catalog.Say("LockIdleOff", nil)
 }
 
 // LockIdleOff says "Off"
@@ -3952,7 +3952,7 @@ func (msgs Messages) LockIdleOff() string {
 // MobScanQRBtn says "Scan QR"
 // in the language the app shows.
 func MobScanQRBtn() string {
-	return i18n.Say(func(l string) string { return In(l).MobScanQRBtn() })
+	return Catalog.Say("MobScanQRBtn", nil)
 }
 
 // MobScanQRBtn says "Scan QR"
@@ -3964,7 +3964,7 @@ func (msgs Messages) MobScanQRBtn() string {
 // MobLoadMore says "Load more"
 // in the language the app shows.
 func MobLoadMore() string {
-	return i18n.Say(func(l string) string { return In(l).MobLoadMore() })
+	return Catalog.Say("MobLoadMore", nil)
 }
 
 // MobLoadMore says "Load more"
@@ -3976,7 +3976,7 @@ func (msgs Messages) MobLoadMore() string {
 // MobPageInfo says "Page {cur} of {total}"
 // in the language the app shows.
 func MobPageInfo(cur string, total string) string {
-	return i18n.Say(func(l string) string { return In(l).MobPageInfo(cur, total) })
+	return Catalog.Say("MobPageInfo", map[string]any{"cur": cur, "total": total})
 }
 
 // MobPageInfo says "Page {cur} of {total}"
@@ -3988,7 +3988,7 @@ func (msgs Messages) MobPageInfo(cur string, total string) string {
 // MobHistory says "History"
 // in the language the app shows.
 func MobHistory() string {
-	return i18n.Say(func(l string) string { return In(l).MobHistory() })
+	return Catalog.Say("MobHistory", nil)
 }
 
 // MobHistory says "History"
@@ -4000,7 +4000,7 @@ func (msgs Messages) MobHistory() string {
 // MobLists says "Lists"
 // in the language the app shows.
 func MobLists() string {
-	return i18n.Say(func(l string) string { return In(l).MobLists() })
+	return Catalog.Say("MobLists", nil)
 }
 
 // MobLists says "Lists"
@@ -4012,7 +4012,7 @@ func (msgs Messages) MobLists() string {
 // MobNewList says "New list name"
 // in the language the app shows.
 func MobNewList() string {
-	return i18n.Say(func(l string) string { return In(l).MobNewList() })
+	return Catalog.Say("MobNewList", nil)
 }
 
 // MobNewList says "New list name"
@@ -4024,7 +4024,7 @@ func (msgs Messages) MobNewList() string {
 // MobCreateList says "Create"
 // in the language the app shows.
 func MobCreateList() string {
-	return i18n.Say(func(l string) string { return In(l).MobCreateList() })
+	return Catalog.Say("MobCreateList", nil)
 }
 
 // MobCreateList says "Create"
@@ -4036,7 +4036,7 @@ func (msgs Messages) MobCreateList() string {
 // MobTargetPeer says "Target PC"
 // in the language the app shows.
 func MobTargetPeer() string {
-	return i18n.Say(func(l string) string { return In(l).MobTargetPeer() })
+	return Catalog.Say("MobTargetPeer", nil)
 }
 
 // MobTargetPeer says "Target PC"
@@ -4048,7 +4048,7 @@ func (msgs Messages) MobTargetPeer() string {
 // MobNoPermission says "Not granted by this PC"
 // in the language the app shows.
 func MobNoPermission() string {
-	return i18n.Say(func(l string) string { return In(l).MobNoPermission() })
+	return Catalog.Say("MobNoPermission", nil)
 }
 
 // MobNoPermission says "Not granted by this PC"
@@ -4060,7 +4060,7 @@ func (msgs Messages) MobNoPermission() string {
 // MobRotate says "Rotate"
 // in the language the app shows.
 func MobRotate() string {
-	return i18n.Say(func(l string) string { return In(l).MobRotate() })
+	return Catalog.Say("MobRotate", nil)
 }
 
 // MobRotate says "Rotate"
@@ -4072,7 +4072,7 @@ func (msgs Messages) MobRotate() string {
 // MobAudioTrack says "Audio"
 // in the language the app shows.
 func MobAudioTrack() string {
-	return i18n.Say(func(l string) string { return In(l).MobAudioTrack() })
+	return Catalog.Say("MobAudioTrack", nil)
 }
 
 // MobAudioTrack says "Audio"
@@ -4084,7 +4084,7 @@ func (msgs Messages) MobAudioTrack() string {
 // MobSubtitles says "Subtitles"
 // in the language the app shows.
 func MobSubtitles() string {
-	return i18n.Say(func(l string) string { return In(l).MobSubtitles() })
+	return Catalog.Say("MobSubtitles", nil)
 }
 
 // MobSubtitles says "Subtitles"
@@ -4096,7 +4096,7 @@ func (msgs Messages) MobSubtitles() string {
 // MobTrackOff says "Off"
 // in the language the app shows.
 func MobTrackOff() string {
-	return i18n.Say(func(l string) string { return In(l).MobTrackOff() })
+	return Catalog.Say("MobTrackOff", nil)
 }
 
 // MobTrackOff says "Off"
@@ -4108,7 +4108,7 @@ func (msgs Messages) MobTrackOff() string {
 // MobLockControls says "Lock"
 // in the language the app shows.
 func MobLockControls() string {
-	return i18n.Say(func(l string) string { return In(l).MobLockControls() })
+	return Catalog.Say("MobLockControls", nil)
 }
 
 // MobLockControls says "Lock"
@@ -4120,7 +4120,7 @@ func (msgs Messages) MobLockControls() string {
 // MobUnlockControls says "Unlock controls"
 // in the language the app shows.
 func MobUnlockControls() string {
-	return i18n.Say(func(l string) string { return In(l).MobUnlockControls() })
+	return Catalog.Say("MobUnlockControls", nil)
 }
 
 // MobUnlockControls says "Unlock controls"
@@ -4132,7 +4132,7 @@ func (msgs Messages) MobUnlockControls() string {
 // MobResumeAt says "Resume · {time}"
 // in the language the app shows.
 func MobResumeAt(time_ string) string {
-	return i18n.Say(func(l string) string { return In(l).MobResumeAt(time_) })
+	return Catalog.Say("MobResumeAt", map[string]any{"time": time_})
 }
 
 // MobResumeAt says "Resume · {time}"
@@ -4144,7 +4144,7 @@ func (msgs Messages) MobResumeAt(time_ string) string {
 // MobOffline says "Offline"
 // in the language the app shows.
 func MobOffline() string {
-	return i18n.Say(func(l string) string { return In(l).MobOffline() })
+	return Catalog.Say("MobOffline", nil)
 }
 
 // MobOffline says "Offline"
@@ -4156,7 +4156,7 @@ func (msgs Messages) MobOffline() string {
 // MobCached says "Downloaded"
 // in the language the app shows.
 func MobCached() string {
-	return i18n.Say(func(l string) string { return In(l).MobCached() })
+	return Catalog.Say("MobCached", nil)
 }
 
 // MobCached says "Downloaded"
@@ -4168,7 +4168,7 @@ func (msgs Messages) MobCached() string {
 // MobBest says "Best"
 // in the language the app shows.
 func MobBest() string {
-	return i18n.Say(func(l string) string { return In(l).MobBest() })
+	return Catalog.Say("MobBest", nil)
 }
 
 // MobBest says "Best"
@@ -4180,7 +4180,7 @@ func (msgs Messages) MobBest() string {
 // MobPerformers says "Performers"
 // in the language the app shows.
 func MobPerformers() string {
-	return i18n.Say(func(l string) string { return In(l).MobPerformers() })
+	return Catalog.Say("MobPerformers", nil)
 }
 
 // MobPerformers says "Performers"
@@ -4192,7 +4192,7 @@ func (msgs Messages) MobPerformers() string {
 // MobTags says "Tags"
 // in the language the app shows.
 func MobTags() string {
-	return i18n.Say(func(l string) string { return In(l).MobTags() })
+	return Catalog.Say("MobTags", nil)
 }
 
 // MobTags says "Tags"
@@ -4204,7 +4204,7 @@ func (msgs Messages) MobTags() string {
 // MobSeries says "Series"
 // in the language the app shows.
 func MobSeries() string {
-	return i18n.Say(func(l string) string { return In(l).MobSeries() })
+	return Catalog.Say("MobSeries", nil)
 }
 
 // MobSeries says "Series"
@@ -4216,7 +4216,7 @@ func (msgs Messages) MobSeries() string {
 // MobPairWelcome says "Pair with a PC running Momo MyGo to browse and play your library."
 // in the language the app shows.
 func MobPairWelcome() string {
-	return i18n.Say(func(l string) string { return In(l).MobPairWelcome() })
+	return Catalog.Say("MobPairWelcome", nil)
 }
 
 // MobPairWelcome says "Pair with a PC running Momo MyGo to browse and play your library."
@@ -4228,7 +4228,7 @@ func (msgs Messages) MobPairWelcome() string {
 // MobPairingBusy says "Pairing…"
 // in the language the app shows.
 func MobPairingBusy() string {
-	return i18n.Say(func(l string) string { return In(l).MobPairingBusy() })
+	return Catalog.Say("MobPairingBusy", nil)
 }
 
 // MobPairingBusy says "Pairing…"
@@ -4240,7 +4240,7 @@ func (msgs Messages) MobPairingBusy() string {
 // MobTriggerOrganize says "Organize"
 // in the language the app shows.
 func MobTriggerOrganize() string {
-	return i18n.Say(func(l string) string { return In(l).MobTriggerOrganize() })
+	return Catalog.Say("MobTriggerOrganize", nil)
 }
 
 // MobTriggerOrganize says "Organize"
@@ -4252,7 +4252,7 @@ func (msgs Messages) MobTriggerOrganize() string {
 // NodesPermUserdata says "Sync user data"
 // in the language the app shows.
 func NodesPermUserdata() string {
-	return i18n.Say(func(l string) string { return In(l).NodesPermUserdata() })
+	return Catalog.Say("NodesPermUserdata", nil)
 }
 
 // NodesPermUserdata says "Sync user data"
@@ -4264,7 +4264,7 @@ func (msgs Messages) NodesPermUserdata() string {
 // NodesPeersOnline says "{online}/{total} online"
 // in the language the app shows.
 func NodesPeersOnline(online string, total string) string {
-	return i18n.Say(func(l string) string { return In(l).NodesPeersOnline(online, total) })
+	return Catalog.Say("NodesPeersOnline", map[string]any{"online": online, "total": total})
 }
 
 // NodesPeersOnline says "{online}/{total} online"
@@ -4276,7 +4276,7 @@ func (msgs Messages) NodesPeersOnline(online string, total string) string {
 // BackupSelectLib says "Source library"
 // in the language the app shows.
 func BackupSelectLib() string {
-	return i18n.Say(func(l string) string { return In(l).BackupSelectLib() })
+	return Catalog.Say("BackupSelectLib", nil)
 }
 
 // BackupSelectLib says "Source library"
@@ -4288,7 +4288,7 @@ func (msgs Messages) BackupSelectLib() string {
 // BackupSelectPeer says "Target PC"
 // in the language the app shows.
 func BackupSelectPeer() string {
-	return i18n.Say(func(l string) string { return In(l).BackupSelectPeer() })
+	return Catalog.Say("BackupSelectPeer", nil)
 }
 
 // BackupSelectPeer says "Target PC"
@@ -4300,7 +4300,7 @@ func (msgs Messages) BackupSelectPeer() string {
 // BackupSelectMode says "Mode"
 // in the language the app shows.
 func BackupSelectMode() string {
-	return i18n.Say(func(l string) string { return In(l).BackupSelectMode() })
+	return Catalog.Say("BackupSelectMode", nil)
 }
 
 // BackupSelectMode says "Mode"
@@ -4312,7 +4312,7 @@ func (msgs Messages) BackupSelectMode() string {
 // BackupFilterStudio says "Studio filter (optional)"
 // in the language the app shows.
 func BackupFilterStudio() string {
-	return i18n.Say(func(l string) string { return In(l).BackupFilterStudio() })
+	return Catalog.Say("BackupFilterStudio", nil)
 }
 
 // BackupFilterStudio says "Studio filter (optional)"
@@ -4324,7 +4324,7 @@ func (msgs Messages) BackupFilterStudio() string {
 // BackupFilterTag says "Tag filter (optional)"
 // in the language the app shows.
 func BackupFilterTag() string {
-	return i18n.Say(func(l string) string { return In(l).BackupFilterTag() })
+	return Catalog.Say("BackupFilterTag", nil)
 }
 
 // BackupFilterTag says "Tag filter (optional)"
@@ -4336,7 +4336,7 @@ func (msgs Messages) BackupFilterTag() string {
 // BackupFilterCategory says "List filter (optional)"
 // in the language the app shows.
 func BackupFilterCategory() string {
-	return i18n.Say(func(l string) string { return In(l).BackupFilterCategory() })
+	return Catalog.Say("BackupFilterCategory", nil)
 }
 
 // BackupFilterCategory says "List filter (optional)"
@@ -4348,7 +4348,7 @@ func (msgs Messages) BackupFilterCategory() string {
 // BackupFilterEdition says "Edition filter (optional)"
 // in the language the app shows.
 func BackupFilterEdition() string {
-	return i18n.Say(func(l string) string { return In(l).BackupFilterEdition() })
+	return Catalog.Say("BackupFilterEdition", nil)
 }
 
 // BackupFilterEdition says "Edition filter (optional)"
@@ -4360,7 +4360,7 @@ func (msgs Messages) BackupFilterEdition() string {
 // BackupRateLimit says "Max KB/s (0 = unlimited)"
 // in the language the app shows.
 func BackupRateLimit() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRateLimit() })
+	return Catalog.Say("BackupRateLimit", nil)
 }
 
 // BackupRateLimit says "Max KB/s (0 = unlimited)"
@@ -4372,7 +4372,7 @@ func (msgs Messages) BackupRateLimit() string {
 // BackupCopiesTitle says "Verified backup copies"
 // in the language the app shows.
 func BackupCopiesTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupCopiesTitle() })
+	return Catalog.Say("BackupCopiesTitle", nil)
 }
 
 // BackupCopiesTitle says "Verified backup copies"
@@ -4384,7 +4384,7 @@ func (msgs Messages) BackupCopiesTitle() string {
 // BackupRestore says "Restore"
 // in the language the app shows.
 func BackupRestore() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRestore() })
+	return Catalog.Say("BackupRestore", nil)
 }
 
 // BackupRestore says "Restore"
@@ -4396,7 +4396,7 @@ func (msgs Messages) BackupRestore() string {
 // BackupSaveRule says "Save rule"
 // in the language the app shows.
 func BackupSaveRule() string {
-	return i18n.Say(func(l string) string { return In(l).BackupSaveRule() })
+	return Catalog.Say("BackupSaveRule", nil)
 }
 
 // BackupSaveRule says "Save rule"
@@ -4408,7 +4408,7 @@ func (msgs Messages) BackupSaveRule() string {
 // ActionSelectLibrary says "Library"
 // in the language the app shows.
 func ActionSelectLibrary() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSelectLibrary() })
+	return Catalog.Say("ActionSelectLibrary", nil)
 }
 
 // ActionSelectLibrary says "Library"
@@ -4420,7 +4420,7 @@ func (msgs Messages) ActionSelectLibrary() string {
 // TasksCancel says "Cancel"
 // in the language the app shows.
 func TasksCancel() string {
-	return i18n.Say(func(l string) string { return In(l).TasksCancel() })
+	return Catalog.Say("TasksCancel", nil)
 }
 
 // TasksCancel says "Cancel"
@@ -4432,7 +4432,7 @@ func (msgs Messages) TasksCancel() string {
 // MobWelcomeTitle says "Connect your library"
 // in the language the app shows.
 func MobWelcomeTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MobWelcomeTitle() })
+	return Catalog.Say("MobWelcomeTitle", nil)
 }
 
 // MobWelcomeTitle says "Connect your library"
@@ -4444,7 +4444,7 @@ func (msgs Messages) MobWelcomeTitle() string {
 // MobWelcomeStep1 says "Open Momo MyGo on your PC and turn on Remote access"
 // in the language the app shows.
 func MobWelcomeStep1() string {
-	return i18n.Say(func(l string) string { return In(l).MobWelcomeStep1() })
+	return Catalog.Say("MobWelcomeStep1", nil)
 }
 
 // MobWelcomeStep1 says "Open Momo MyGo on your PC and turn on Remote access"
@@ -4456,7 +4456,7 @@ func (msgs Messages) MobWelcomeStep1() string {
 // MobWelcomeStep2 says "Go to Nodes and show a QR code or 6-digit pairing code"
 // in the language the app shows.
 func MobWelcomeStep2() string {
-	return i18n.Say(func(l string) string { return In(l).MobWelcomeStep2() })
+	return Catalog.Say("MobWelcomeStep2", nil)
 }
 
 // MobWelcomeStep2 says "Go to Nodes and show a QR code or 6-digit pairing code"
@@ -4468,7 +4468,7 @@ func (msgs Messages) MobWelcomeStep2() string {
 // MobWelcomeStep3 says "Scan or enter it here — media streams over encrypted mTLS"
 // in the language the app shows.
 func MobWelcomeStep3() string {
-	return i18n.Say(func(l string) string { return In(l).MobWelcomeStep3() })
+	return Catalog.Say("MobWelcomeStep3", nil)
 }
 
 // MobWelcomeStep3 says "Scan or enter it here — media streams over encrypted mTLS"
@@ -4480,7 +4480,7 @@ func (msgs Messages) MobWelcomeStep3() string {
 // MobDirectStream says "Direct Stream"
 // in the language the app shows.
 func MobDirectStream() string {
-	return i18n.Say(func(l string) string { return In(l).MobDirectStream() })
+	return Catalog.Say("MobDirectStream", nil)
 }
 
 // MobDirectStream says "Direct Stream"
@@ -4492,7 +4492,7 @@ func (msgs Messages) MobDirectStream() string {
 // MobLiveTranscode says "Live Transcode"
 // in the language the app shows.
 func MobLiveTranscode() string {
-	return i18n.Say(func(l string) string { return In(l).MobLiveTranscode() })
+	return Catalog.Say("MobLiveTranscode", nil)
 }
 
 // MobLiveTranscode says "Live Transcode"
@@ -4504,7 +4504,7 @@ func (msgs Messages) MobLiveTranscode() string {
 // MobToggleFavorite says "Favorite"
 // in the language the app shows.
 func MobToggleFavorite() string {
-	return i18n.Say(func(l string) string { return In(l).MobToggleFavorite() })
+	return Catalog.Say("MobToggleFavorite", nil)
 }
 
 // MobToggleFavorite says "Favorite"
@@ -4516,7 +4516,7 @@ func (msgs Messages) MobToggleFavorite() string {
 // MobPrivacyToggle says "Privacy blur"
 // in the language the app shows.
 func MobPrivacyToggle() string {
-	return i18n.Say(func(l string) string { return In(l).MobPrivacyToggle() })
+	return Catalog.Say("MobPrivacyToggle", nil)
 }
 
 // MobPrivacyToggle says "Privacy blur"
@@ -4528,7 +4528,7 @@ func (msgs Messages) MobPrivacyToggle() string {
 // ActionChooseFolder says "Choose folder"
 // in the language the app shows.
 func ActionChooseFolder() string {
-	return i18n.Say(func(l string) string { return In(l).ActionChooseFolder() })
+	return Catalog.Say("ActionChooseFolder", nil)
 }
 
 // ActionChooseFolder says "Choose folder"
@@ -4540,7 +4540,7 @@ func (msgs Messages) ActionChooseFolder() string {
 // ActionChooseFile says "Choose file"
 // in the language the app shows.
 func ActionChooseFile() string {
-	return i18n.Say(func(l string) string { return In(l).ActionChooseFile() })
+	return Catalog.Say("ActionChooseFile", nil)
 }
 
 // ActionChooseFile says "Choose file"
@@ -4552,7 +4552,7 @@ func (msgs Messages) ActionChooseFile() string {
 // SettingsSearchPlaceholder says "Search settings"
 // in the language the app shows.
 func SettingsSearchPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSearchPlaceholder() })
+	return Catalog.Say("SettingsSearchPlaceholder", nil)
 }
 
 // SettingsSearchPlaceholder says "Search settings"
@@ -4564,7 +4564,7 @@ func (msgs Messages) SettingsSearchPlaceholder() string {
 // SettingsGroupPrefs says "Preferences"
 // in the language the app shows.
 func SettingsGroupPrefs() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsGroupPrefs() })
+	return Catalog.Say("SettingsGroupPrefs", nil)
 }
 
 // SettingsGroupPrefs says "Preferences"
@@ -4576,7 +4576,7 @@ func (msgs Messages) SettingsGroupPrefs() string {
 // SettingsNavLibraries says "Libraries & scan"
 // in the language the app shows.
 func SettingsNavLibraries() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavLibraries() })
+	return Catalog.Say("SettingsNavLibraries", nil)
 }
 
 // SettingsNavLibraries says "Libraries & scan"
@@ -4588,7 +4588,7 @@ func (msgs Messages) SettingsNavLibraries() string {
 // SettingsNavPlayback says "Playback"
 // in the language the app shows.
 func SettingsNavPlayback() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavPlayback() })
+	return Catalog.Say("SettingsNavPlayback", nil)
 }
 
 // SettingsNavPlayback says "Playback"
@@ -4600,7 +4600,7 @@ func (msgs Messages) SettingsNavPlayback() string {
 // SettingsNavNotifications says "Notifications"
 // in the language the app shows.
 func SettingsNavNotifications() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavNotifications() })
+	return Catalog.Say("SettingsNavNotifications", nil)
 }
 
 // SettingsNavNotifications says "Notifications"
@@ -4612,7 +4612,7 @@ func (msgs Messages) SettingsNavNotifications() string {
 // SettingsNavNodeNetwork says "Node & network"
 // in the language the app shows.
 func SettingsNavNodeNetwork() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavNodeNetwork() })
+	return Catalog.Say("SettingsNavNodeNetwork", nil)
 }
 
 // SettingsNavNodeNetwork says "Node & network"
@@ -4624,7 +4624,7 @@ func (msgs Messages) SettingsNavNodeNetwork() string {
 // SettingsNavAV1Hardware says "AV1 & hardware"
 // in the language the app shows.
 func SettingsNavAV1Hardware() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavAV1Hardware() })
+	return Catalog.Say("SettingsNavAV1Hardware", nil)
 }
 
 // SettingsNavAV1Hardware says "AV1 & hardware"
@@ -4636,7 +4636,7 @@ func (msgs Messages) SettingsNavAV1Hardware() string {
 // SettingsNavUpdatesDiag says "Updates & diagnostics"
 // in the language the app shows.
 func SettingsNavUpdatesDiag() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavUpdatesDiag() })
+	return Catalog.Say("SettingsNavUpdatesDiag", nil)
 }
 
 // SettingsNavUpdatesDiag says "Updates & diagnostics"
@@ -4648,7 +4648,7 @@ func (msgs Messages) SettingsNavUpdatesDiag() string {
 // SettingsGeneralLead says "How Momo MyGo looks, starts, stays running in the background and plays media."
 // in the language the app shows.
 func SettingsGeneralLead() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsGeneralLead() })
+	return Catalog.Say("SettingsGeneralLead", nil)
 }
 
 // SettingsGeneralLead says "How Momo MyGo looks, starts, stays running in the background and plays media."
@@ -4660,7 +4660,7 @@ func (msgs Messages) SettingsGeneralLead() string {
 // SettingsSecAppearance says "Language & appearance"
 // in the language the app shows.
 func SettingsSecAppearance() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSecAppearance() })
+	return Catalog.Say("SettingsSecAppearance", nil)
 }
 
 // SettingsSecAppearance says "Language & appearance"
@@ -4672,7 +4672,7 @@ func (msgs Messages) SettingsSecAppearance() string {
 // SettingsSecBackground says "Start, tray & background node"
 // in the language the app shows.
 func SettingsSecBackground() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSecBackground() })
+	return Catalog.Say("SettingsSecBackground", nil)
 }
 
 // SettingsSecBackground says "Start, tray & background node"
@@ -4684,7 +4684,7 @@ func (msgs Messages) SettingsSecBackground() string {
 // SettingsSecPlayback says "Playback defaults"
 // in the language the app shows.
 func SettingsSecPlayback() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSecPlayback() })
+	return Catalog.Say("SettingsSecPlayback", nil)
 }
 
 // SettingsSecPlayback says "Playback defaults"
@@ -4696,7 +4696,7 @@ func (msgs Messages) SettingsSecPlayback() string {
 // SettingsLangDesc says "English, 简体中文, 繁體中文 and 日本語 built in."
 // in the language the app shows.
 func SettingsLangDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLangDesc() })
+	return Catalog.Say("SettingsLangDesc", nil)
 }
 
 // SettingsLangDesc says "English, 简体中文, 繁體中文 and 日本語 built in."
@@ -4708,7 +4708,7 @@ func (msgs Messages) SettingsLangDesc() string {
 // SettingsThemeDesc says "The button in the sidebar footer switches light and dark too."
 // in the language the app shows.
 func SettingsThemeDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsThemeDesc() })
+	return Catalog.Say("SettingsThemeDesc", nil)
 }
 
 // SettingsThemeDesc says "The button in the sidebar footer switches light and dark too."
@@ -4720,7 +4720,7 @@ func (msgs Messages) SettingsThemeDesc() string {
 // SettingsNavLayoutDesc says "Sidebar or compact rail on window material, or top tabs across the top."
 // in the language the app shows.
 func SettingsNavLayoutDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNavLayoutDesc() })
+	return Catalog.Say("SettingsNavLayoutDesc", nil)
 }
 
 // SettingsNavLayoutDesc says "Sidebar or compact rail on window material, or top tabs across the top."
@@ -4732,7 +4732,7 @@ func (msgs Messages) SettingsNavLayoutDesc() string {
 // SettingsAccentDesc says "Follows your desktop accent color, or use Momo Peach."
 // in the language the app shows.
 func SettingsAccentDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAccentDesc() })
+	return Catalog.Say("SettingsAccentDesc", nil)
 }
 
 // SettingsAccentDesc says "Follows your desktop accent color, or use Momo Peach."
@@ -4744,7 +4744,7 @@ func (msgs Messages) SettingsAccentDesc() string {
 // SettingsAutostartDescMac says "Starts this node automatically when you log in to your Mac."
 // in the language the app shows.
 func SettingsAutostartDescMac() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAutostartDescMac() })
+	return Catalog.Say("SettingsAutostartDescMac", nil)
 }
 
 // SettingsAutostartDescMac says "Starts this node automatically when you log in to your Mac."
@@ -4756,7 +4756,7 @@ func (msgs Messages) SettingsAutostartDescMac() string {
 // SettingsAutostartDescPC says "Starts this node automatically when you sign in to this computer."
 // in the language the app shows.
 func SettingsAutostartDescPC() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAutostartDescPC() })
+	return Catalog.Say("SettingsAutostartDescPC", nil)
 }
 
 // SettingsAutostartDescPC says "Starts this node automatically when you sign in to this computer."
@@ -4768,7 +4768,7 @@ func (msgs Messages) SettingsAutostartDescPC() string {
 // SettingsStartTrayMac says "Start in the menu bar"
 // in the language the app shows.
 func SettingsStartTrayMac() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsStartTrayMac() })
+	return Catalog.Say("SettingsStartTrayMac", nil)
 }
 
 // SettingsStartTrayMac says "Start in the menu bar"
@@ -4780,7 +4780,7 @@ func (msgs Messages) SettingsStartTrayMac() string {
 // SettingsStartTrayPC says "Start in the system tray"
 // in the language the app shows.
 func SettingsStartTrayPC() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsStartTrayPC() })
+	return Catalog.Say("SettingsStartTrayPC", nil)
 }
 
 // SettingsStartTrayPC says "Start in the system tray"
@@ -4792,7 +4792,7 @@ func (msgs Messages) SettingsStartTrayPC() string {
 // SettingsStartTrayDesc says "Run the node quietly with no window open (headless-ready on Linux too)."
 // in the language the app shows.
 func SettingsStartTrayDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsStartTrayDesc() })
+	return Catalog.Say("SettingsStartTrayDesc", nil)
 }
 
 // SettingsStartTrayDesc says "Run the node quietly with no window open (headless-ready on Linux too)."
@@ -4804,7 +4804,7 @@ func (msgs Messages) SettingsStartTrayDesc() string {
 // SettingsCloseWindow says "Closing the window"
 // in the language the app shows.
 func SettingsCloseWindow() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCloseWindow() })
+	return Catalog.Say("SettingsCloseWindow", nil)
 }
 
 // SettingsCloseWindow says "Closing the window"
@@ -4816,7 +4816,7 @@ func (msgs Messages) SettingsCloseWindow() string {
 // SettingsCloseWindowDesc says "Node service stays decoupled from the UI so peers, backups and AV1 keep running."
 // in the language the app shows.
 func SettingsCloseWindowDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCloseWindowDesc() })
+	return Catalog.Say("SettingsCloseWindowDesc", nil)
 }
 
 // SettingsCloseWindowDesc says "Node service stays decoupled from the UI so peers, backups and AV1 keep running."
@@ -4828,7 +4828,7 @@ func (msgs Messages) SettingsCloseWindowDesc() string {
 // SettingsKeepMenuBar says "Keep in menu bar"
 // in the language the app shows.
 func SettingsKeepMenuBar() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsKeepMenuBar() })
+	return Catalog.Say("SettingsKeepMenuBar", nil)
 }
 
 // SettingsKeepMenuBar says "Keep in menu bar"
@@ -4840,7 +4840,7 @@ func (msgs Messages) SettingsKeepMenuBar() string {
 // SettingsKeepTray says "Keep in tray"
 // in the language the app shows.
 func SettingsKeepTray() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsKeepTray() })
+	return Catalog.Say("SettingsKeepTray", nil)
 }
 
 // SettingsKeepTray says "Keep in tray"
@@ -4852,7 +4852,7 @@ func (msgs Messages) SettingsKeepTray() string {
 // SettingsQuitNode says "Quit node"
 // in the language the app shows.
 func SettingsQuitNode() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsQuitNode() })
+	return Catalog.Say("SettingsQuitNode", nil)
 }
 
 // SettingsQuitNode says "Quit node"
@@ -4864,7 +4864,7 @@ func (msgs Messages) SettingsQuitNode() string {
 // SettingsHideDock says "Hide Dock icon while closed"
 // in the language the app shows.
 func SettingsHideDock() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsHideDock() })
+	return Catalog.Say("SettingsHideDock", nil)
 }
 
 // SettingsHideDock says "Hide Dock icon while closed"
@@ -4876,7 +4876,7 @@ func (msgs Messages) SettingsHideDock() string {
 // SettingsHideDockDesc says "Keep Momo MyGo in the menu bar only when no window is open."
 // in the language the app shows.
 func SettingsHideDockDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsHideDockDesc() })
+	return Catalog.Say("SettingsHideDockDesc", nil)
 }
 
 // SettingsHideDockDesc says "Keep Momo MyGo in the menu bar only when no window is open."
@@ -4888,7 +4888,7 @@ func (msgs Messages) SettingsHideDockDesc() string {
 // SettingsDefaultPlayer says "Default player"
 // in the language the app shows.
 func SettingsDefaultPlayer() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDefaultPlayer() })
+	return Catalog.Say("SettingsDefaultPlayer", nil)
 }
 
 // SettingsDefaultPlayer says "Default player"
@@ -4900,7 +4900,7 @@ func (msgs Messages) SettingsDefaultPlayer() string {
 // SettingsDefaultPlayerDesc says "Built-in player first; external MPV or VLC stays one click away."
 // in the language the app shows.
 func SettingsDefaultPlayerDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDefaultPlayerDesc() })
+	return Catalog.Say("SettingsDefaultPlayerDesc", nil)
 }
 
 // SettingsDefaultPlayerDesc says "Built-in player first; external MPV or VLC stays one click away."
@@ -4912,7 +4912,7 @@ func (msgs Messages) SettingsDefaultPlayerDesc() string {
 // SettingsPlayerBuiltin says "Built-in (Hardware decode)"
 // in the language the app shows.
 func SettingsPlayerBuiltin() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPlayerBuiltin() })
+	return Catalog.Say("SettingsPlayerBuiltin", nil)
 }
 
 // SettingsPlayerBuiltin says "Built-in (Hardware decode)"
@@ -4924,7 +4924,7 @@ func (msgs Messages) SettingsPlayerBuiltin() string {
 // SettingsPlayerExternal says "External player"
 // in the language the app shows.
 func SettingsPlayerExternal() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPlayerExternal() })
+	return Catalog.Say("SettingsPlayerExternal", nil)
 }
 
 // SettingsPlayerExternal says "External player"
@@ -4936,7 +4936,7 @@ func (msgs Messages) SettingsPlayerExternal() string {
 // SettingsPlayerWindowDesc says "Opens in the main pane by default; pop out into a separate window anytime."
 // in the language the app shows.
 func SettingsPlayerWindowDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPlayerWindowDesc() })
+	return Catalog.Say("SettingsPlayerWindowDesc", nil)
 }
 
 // SettingsPlayerWindowDesc says "Opens in the main pane by default; pop out into a separate window anytime."
@@ -4948,7 +4948,7 @@ func (msgs Messages) SettingsPlayerWindowDesc() string {
 // SettingsSourcePolicy says "Source selection preference"
 // in the language the app shows.
 func SettingsSourcePolicy() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSourcePolicy() })
+	return Catalog.Say("SettingsSourcePolicy", nil)
 }
 
 // SettingsSourcePolicy says "Source selection preference"
@@ -4960,7 +4960,7 @@ func (msgs Messages) SettingsSourcePolicy() string {
 // SettingsSourcePolicyDesc says "Balance local availability, video quality, codec decode and network speed."
 // in the language the app shows.
 func SettingsSourcePolicyDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSourcePolicyDesc() })
+	return Catalog.Say("SettingsSourcePolicyDesc", nil)
 }
 
 // SettingsSourcePolicyDesc says "Balance local availability, video quality, codec decode and network speed."
@@ -4972,7 +4972,7 @@ func (msgs Messages) SettingsSourcePolicyDesc() string {
 // SettingsSourceAuto says "Automatic"
 // in the language the app shows.
 func SettingsSourceAuto() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSourceAuto() })
+	return Catalog.Say("SettingsSourceAuto", nil)
 }
 
 // SettingsSourceAuto says "Automatic"
@@ -4984,7 +4984,7 @@ func (msgs Messages) SettingsSourceAuto() string {
 // SettingsSourceQuality says "Best quality"
 // in the language the app shows.
 func SettingsSourceQuality() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSourceQuality() })
+	return Catalog.Say("SettingsSourceQuality", nil)
 }
 
 // SettingsSourceQuality says "Best quality"
@@ -4996,7 +4996,7 @@ func (msgs Messages) SettingsSourceQuality() string {
 // SettingsSourceFastest says "Fastest start"
 // in the language the app shows.
 func SettingsSourceFastest() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSourceFastest() })
+	return Catalog.Say("SettingsSourceFastest", nil)
 }
 
 // SettingsSourceFastest says "Fastest start"
@@ -5008,7 +5008,7 @@ func (msgs Messages) SettingsSourceFastest() string {
 // SettingsLibsLead says "Manage local folders and mounted NAS paths, scan modes, and automatic Fetch policy."
 // in the language the app shows.
 func SettingsLibsLead() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLibsLead() })
+	return Catalog.Say("SettingsLibsLead", nil)
 }
 
 // SettingsLibsLead says "Manage local folders and mounted NAS paths, scan modes, and automatic Fetch policy."
@@ -5020,7 +5020,7 @@ func (msgs Messages) SettingsLibsLead() string {
 // SettingsLibsAutoFetch says "Auto-Fetch metadata"
 // in the language the app shows.
 func SettingsLibsAutoFetch() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLibsAutoFetch() })
+	return Catalog.Say("SettingsLibsAutoFetch", nil)
 }
 
 // SettingsLibsAutoFetch says "Auto-Fetch metadata"
@@ -5032,7 +5032,7 @@ func (msgs Messages) SettingsLibsAutoFetch() string {
 // SettingsNotifLead says "Notifications stay private by default and never expose media titles or cover art."
 // in the language the app shows.
 func SettingsNotifLead() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNotifLead() })
+	return Catalog.Say("SettingsNotifLead", nil)
 }
 
 // SettingsNotifLead says "Notifications stay private by default and never expose media titles or cover art."
@@ -5044,7 +5044,7 @@ func (msgs Messages) SettingsNotifLead() string {
 // SettingsNotifDesktop says "Desktop notifications"
 // in the language the app shows.
 func SettingsNotifDesktop() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNotifDesktop() })
+	return Catalog.Say("SettingsNotifDesktop", nil)
 }
 
 // SettingsNotifDesktop says "Desktop notifications"
@@ -5056,7 +5056,7 @@ func (msgs Messages) SettingsNotifDesktop() string {
 // SettingsNotifDesktopDesc says "Show task completion alerts for scans, backups, and AV1 optimization."
 // in the language the app shows.
 func SettingsNotifDesktopDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNotifDesktopDesc() })
+	return Catalog.Say("SettingsNotifDesktopDesc", nil)
 }
 
 // SettingsNotifDesktopDesc says "Show task completion alerts for scans, backups, and AV1 optimization."
@@ -5068,7 +5068,7 @@ func (msgs Messages) SettingsNotifDesktopDesc() string {
 // SettingsNotifRedacted says "Redacted notifications & logs"
 // in the language the app shows.
 func SettingsNotifRedacted() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNotifRedacted() })
+	return Catalog.Say("SettingsNotifRedacted", nil)
 }
 
 // SettingsNotifRedacted says "Redacted notifications & logs"
@@ -5080,7 +5080,7 @@ func (msgs Messages) SettingsNotifRedacted() string {
 // SettingsNotifRedactedDesc says "Desktop notifications never show titles or covers; logs scrub tokens and paths."
 // in the language the app shows.
 func SettingsNotifRedactedDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsNotifRedactedDesc() })
+	return Catalog.Say("SettingsNotifRedactedDesc", nil)
 }
 
 // SettingsNotifRedactedDesc says "Desktop notifications never show titles or covers; logs scrub tokens and paths."
@@ -5092,7 +5092,7 @@ func (msgs Messages) SettingsNotifRedactedDesc() string {
 // SettingsPrivacyLead says "Private by default. Zero telemetry, redacted logs, local lock and safe updates."
 // in the language the app shows.
 func SettingsPrivacyLead() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPrivacyLead() })
+	return Catalog.Say("SettingsPrivacyLead", nil)
 }
 
 // SettingsPrivacyLead says "Private by default. Zero telemetry, redacted logs, local lock and safe updates."
@@ -5104,7 +5104,7 @@ func (msgs Messages) SettingsPrivacyLead() string {
 // SettingsSecAppLock says "App lock & screen privacy"
 // in the language the app shows.
 func SettingsSecAppLock() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSecAppLock() })
+	return Catalog.Say("SettingsSecAppLock", nil)
 }
 
 // SettingsSecAppLock says "App lock & screen privacy"
@@ -5116,7 +5116,7 @@ func (msgs Messages) SettingsSecAppLock() string {
 // SettingsSecDataProtect says "Data protection & remote boundary"
 // in the language the app shows.
 func SettingsSecDataProtect() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSecDataProtect() })
+	return Catalog.Say("SettingsSecDataProtect", nil)
 }
 
 // SettingsSecDataProtect says "Data protection & remote boundary"
@@ -5128,7 +5128,7 @@ func (msgs Messages) SettingsSecDataProtect() string {
 // SettingsSecUpdates says "Updates & technical diagnostics"
 // in the language the app shows.
 func SettingsSecUpdates() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSecUpdates() })
+	return Catalog.Say("SettingsSecUpdates", nil)
 }
 
 // SettingsSecUpdates says "Updates & technical diagnostics"
@@ -5140,7 +5140,7 @@ func (msgs Messages) SettingsSecUpdates() string {
 // SettingsTelemetryTitle says "Telemetry & analytics"
 // in the language the app shows.
 func SettingsTelemetryTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTelemetryTitle() })
+	return Catalog.Say("SettingsTelemetryTitle", nil)
 }
 
 // SettingsTelemetryTitle says "Telemetry & analytics"
@@ -5152,7 +5152,7 @@ func (msgs Messages) SettingsTelemetryTitle() string {
 // SettingsTelemetryOff says "Permanently off"
 // in the language the app shows.
 func SettingsTelemetryOff() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTelemetryOff() })
+	return Catalog.Say("SettingsTelemetryOff", nil)
 }
 
 // SettingsTelemetryOff says "Permanently off"
@@ -5164,7 +5164,7 @@ func (msgs Messages) SettingsTelemetryOff() string {
 // SettingsCredTitle says "Credential storage"
 // in the language the app shows.
 func SettingsCredTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCredTitle() })
+	return Catalog.Say("SettingsCredTitle", nil)
 }
 
 // SettingsCredTitle says "Credential storage"
@@ -5176,7 +5176,7 @@ func (msgs Messages) SettingsCredTitle() string {
 // SettingsCredDescMac says "Peer keys and optional source tokens live in macOS Keychain only."
 // in the language the app shows.
 func SettingsCredDescMac() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCredDescMac() })
+	return Catalog.Say("SettingsCredDescMac", nil)
 }
 
 // SettingsCredDescMac says "Peer keys and optional source tokens live in macOS Keychain only."
@@ -5188,7 +5188,7 @@ func (msgs Messages) SettingsCredDescMac() string {
 // SettingsCredDescWin says "Peer keys and optional source tokens live in Windows Credential Manager only."
 // in the language the app shows.
 func SettingsCredDescWin() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCredDescWin() })
+	return Catalog.Say("SettingsCredDescWin", nil)
 }
 
 // SettingsCredDescWin says "Peer keys and optional source tokens live in Windows Credential Manager only."
@@ -5200,7 +5200,7 @@ func (msgs Messages) SettingsCredDescWin() string {
 // SettingsCredDescLinux says "Peer keys and optional source tokens live in the system keyring only."
 // in the language the app shows.
 func SettingsCredDescLinux() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCredDescLinux() })
+	return Catalog.Say("SettingsCredDescLinux", nil)
 }
 
 // SettingsCredDescLinux says "Peer keys and optional source tokens live in the system keyring only."
@@ -5212,7 +5212,7 @@ func (msgs Messages) SettingsCredDescLinux() string {
 // SettingsCredEncrypted says "Encrypted"
 // in the language the app shows.
 func SettingsCredEncrypted() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCredEncrypted() })
+	return Catalog.Say("SettingsCredEncrypted", nil)
 }
 
 // SettingsCredEncrypted says "Encrypted"
@@ -5224,7 +5224,7 @@ func (msgs Messages) SettingsCredEncrypted() string {
 // SettingsUpdateTitle says "Safe updates & rollback"
 // in the language the app shows.
 func SettingsUpdateTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateTitle() })
+	return Catalog.Say("SettingsUpdateTitle", nil)
 }
 
 // SettingsUpdateTitle says "Safe updates & rollback"
@@ -5236,7 +5236,7 @@ func (msgs Messages) SettingsUpdateTitle() string {
 // SettingsUpdateDesc says "Backs up SQLite databases before every update; automatic rollback if a migration fails."
 // in the language the app shows.
 func SettingsUpdateDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateDesc() })
+	return Catalog.Say("SettingsUpdateDesc", nil)
 }
 
 // SettingsUpdateDesc says "Backs up SQLite databases before every update; automatic rollback if a migration fails."
@@ -5248,7 +5248,7 @@ func (msgs Messages) SettingsUpdateDesc() string {
 // SettingsCreateSnapshot says "Backup databases now"
 // in the language the app shows.
 func SettingsCreateSnapshot() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCreateSnapshot() })
+	return Catalog.Say("SettingsCreateSnapshot", nil)
 }
 
 // SettingsCreateSnapshot says "Backup databases now"
@@ -5260,7 +5260,7 @@ func (msgs Messages) SettingsCreateSnapshot() string {
 // SettingsCheckUpdates says "Check for updates"
 // in the language the app shows.
 func SettingsCheckUpdates() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCheckUpdates() })
+	return Catalog.Say("SettingsCheckUpdates", nil)
 }
 
 // SettingsCheckUpdates says "Check for updates"
@@ -5272,7 +5272,7 @@ func (msgs Messages) SettingsCheckUpdates() string {
 // SettingsUpdateStatusLocal says "Running {version} · signed updates activate when a release channel is configured."
 // in the language the app shows.
 func SettingsUpdateStatusLocal(version string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateStatusLocal(version) })
+	return Catalog.Say("SettingsUpdateStatusLocal", map[string]any{"version": version})
 }
 
 // SettingsUpdateStatusLocal says "Running {version} · signed updates activate when a release channel is configured."
@@ -5284,7 +5284,7 @@ func (msgs Messages) SettingsUpdateStatusLocal(version string) string {
 // SettingsBlurShortcutMac says "Press ⌘⇧B or click the eye icon in the footer to toggle instantly."
 // in the language the app shows.
 func SettingsBlurShortcutMac() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBlurShortcutMac() })
+	return Catalog.Say("SettingsBlurShortcutMac", nil)
 }
 
 // SettingsBlurShortcutMac says "Press ⌘⇧B or click the eye icon in the footer to toggle instantly."
@@ -5296,7 +5296,7 @@ func (msgs Messages) SettingsBlurShortcutMac() string {
 // SettingsBlurShortcutPC says "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly."
 // in the language the app shows.
 func SettingsBlurShortcutPC() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBlurShortcutPC() })
+	return Catalog.Say("SettingsBlurShortcutPC", nil)
 }
 
 // SettingsBlurShortcutPC says "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly."
@@ -5308,7 +5308,7 @@ func (msgs Messages) SettingsBlurShortcutPC() string {
 // SettingsHideHistDesc says "Keep Continue Watching hidden until you open History directly."
 // in the language the app shows.
 func SettingsHideHistDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsHideHistDesc() })
+	return Catalog.Say("SettingsHideHistDesc", nil)
 }
 
 // SettingsHideHistDesc says "Keep Continue Watching hidden until you open History directly."
@@ -5320,7 +5320,7 @@ func (msgs Messages) SettingsHideHistDesc() string {
 // PlayerVolume says "Volume"
 // in the language the app shows.
 func PlayerVolume() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerVolume() })
+	return Catalog.Say("PlayerVolume", nil)
 }
 
 // PlayerVolume says "Volume"
@@ -5332,7 +5332,7 @@ func (msgs Messages) PlayerVolume() string {
 // PlayerLive480p says "Live 480p"
 // in the language the app shows.
 func PlayerLive480p() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerLive480p() })
+	return Catalog.Say("PlayerLive480p", nil)
 }
 
 // PlayerLive480p says "Live 480p"
@@ -5344,7 +5344,7 @@ func (msgs Messages) PlayerLive480p() string {
 // PlayerLive720p says "Live 720p"
 // in the language the app shows.
 func PlayerLive720p() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerLive720p() })
+	return Catalog.Say("PlayerLive720p", nil)
 }
 
 // PlayerLive720p says "Live 720p"
@@ -5356,7 +5356,7 @@ func (msgs Messages) PlayerLive720p() string {
 // PlayerOtherEditions says "Other editions"
 // in the language the app shows.
 func PlayerOtherEditions() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerOtherEditions() })
+	return Catalog.Say("PlayerOtherEditions", nil)
 }
 
 // PlayerOtherEditions says "Other editions"
@@ -5368,7 +5368,7 @@ func (msgs Messages) PlayerOtherEditions() string {
 // PlayerSeparateTimeline says "Separate timeline · starts at its own bookmark"
 // in the language the app shows.
 func PlayerSeparateTimeline() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerSeparateTimeline() })
+	return Catalog.Say("PlayerSeparateTimeline", nil)
 }
 
 // PlayerSeparateTimeline says "Separate timeline · starts at its own bookmark"
@@ -5380,7 +5380,7 @@ func (msgs Messages) PlayerSeparateTimeline() string {
 // NodesBrowsePeer says "Browse"
 // in the language the app shows.
 func NodesBrowsePeer() string {
-	return i18n.Say(func(l string) string { return In(l).NodesBrowsePeer() })
+	return Catalog.Say("NodesBrowsePeer", nil)
 }
 
 // NodesBrowsePeer says "Browse"
@@ -5392,7 +5392,7 @@ func (msgs Messages) NodesBrowsePeer() string {
 // NodesClientServer says "Client + Server"
 // in the language the app shows.
 func NodesClientServer() string {
-	return i18n.Say(func(l string) string { return In(l).NodesClientServer() })
+	return Catalog.Say("NodesClientServer", nil)
 }
 
 // NodesClientServer says "Client + Server"
@@ -5404,7 +5404,7 @@ func (msgs Messages) NodesClientServer() string {
 // NodesLastSeen says "Last seen {when}"
 // in the language the app shows.
 func NodesLastSeen(when string) string {
-	return i18n.Say(func(l string) string { return In(l).NodesLastSeen(when) })
+	return Catalog.Say("NodesLastSeen", map[string]any{"when": when})
 }
 
 // NodesLastSeen says "Last seen {when}"
@@ -5416,7 +5416,7 @@ func (msgs Messages) NodesLastSeen(when string) string {
 // NodesRevokeWarning says "Revoking a device immediately removes its synced catalog entries, cached covers, and playback tickets."
 // in the language the app shows.
 func NodesRevokeWarning() string {
-	return i18n.Say(func(l string) string { return In(l).NodesRevokeWarning() })
+	return Catalog.Say("NodesRevokeWarning", nil)
 }
 
 // NodesRevokeWarning says "Revoking a device immediately removes its synced catalog entries, cached covers, and playback tickets."
@@ -5428,7 +5428,7 @@ func (msgs Messages) NodesRevokeWarning() string {
 // PairTabShowQR says "Show QR & code"
 // in the language the app shows.
 func PairTabShowQR() string {
-	return i18n.Say(func(l string) string { return In(l).PairTabShowQR() })
+	return Catalog.Say("PairTabShowQR", nil)
 }
 
 // PairTabShowQR says "Show QR & code"
@@ -5440,7 +5440,7 @@ func (msgs Messages) PairTabShowQR() string {
 // PairTabJoinLAN says "Join nearby (LAN)"
 // in the language the app shows.
 func PairTabJoinLAN() string {
-	return i18n.Say(func(l string) string { return In(l).PairTabJoinLAN() })
+	return Catalog.Say("PairTabJoinLAN", nil)
 }
 
 // PairTabJoinLAN says "Join nearby (LAN)"
@@ -5452,7 +5452,7 @@ func (msgs Messages) PairTabJoinLAN() string {
 // PairTabManual says "Manual / URI"
 // in the language the app shows.
 func PairTabManual() string {
-	return i18n.Say(func(l string) string { return In(l).PairTabManual() })
+	return Catalog.Say("PairTabManual", nil)
 }
 
 // PairTabManual says "Manual / URI"
@@ -5464,7 +5464,7 @@ func (msgs Messages) PairTabManual() string {
 // PairCopyURI says "Copy pairing URI"
 // in the language the app shows.
 func PairCopyURI() string {
-	return i18n.Say(func(l string) string { return In(l).PairCopyURI() })
+	return Catalog.Say("PairCopyURI", nil)
 }
 
 // PairCopyURI says "Copy pairing URI"
@@ -5476,7 +5476,7 @@ func (msgs Messages) PairCopyURI() string {
 // PairCopied says "Copied"
 // in the language the app shows.
 func PairCopied() string {
-	return i18n.Say(func(l string) string { return In(l).PairCopied() })
+	return Catalog.Say("PairCopied", nil)
 }
 
 // PairCopied says "Copied"
@@ -5488,7 +5488,7 @@ func (msgs Messages) PairCopied() string {
 // PairExpiresIn says "Expires in {time}"
 // in the language the app shows.
 func PairExpiresIn(time_ string) string {
-	return i18n.Say(func(l string) string { return In(l).PairExpiresIn(time_) })
+	return Catalog.Say("PairExpiresIn", map[string]any{"time": time_})
 }
 
 // PairExpiresIn says "Expires in {time}"
@@ -5500,7 +5500,7 @@ func (msgs Messages) PairExpiresIn(time_ string) string {
 // PairCancel says "Cancel"
 // in the language the app shows.
 func PairCancel() string {
-	return i18n.Say(func(l string) string { return In(l).PairCancel() })
+	return Catalog.Say("PairCancel", nil)
 }
 
 // PairCancel says "Cancel"
@@ -5512,7 +5512,7 @@ func (msgs Messages) PairCancel() string {
 // PairDone says "Done"
 // in the language the app shows.
 func PairDone() string {
-	return i18n.Say(func(l string) string { return In(l).PairDone() })
+	return Catalog.Say("PairDone", nil)
 }
 
 // PairDone says "Done"
@@ -5524,7 +5524,7 @@ func (msgs Messages) PairDone() string {
 // PairKeychainNote says "Mutual TLS 1.3 certificates are pinned and stored strictly in OS credential storage."
 // in the language the app shows.
 func PairKeychainNote() string {
-	return i18n.Say(func(l string) string { return In(l).PairKeychainNote() })
+	return Catalog.Say("PairKeychainNote", nil)
 }
 
 // PairKeychainNote says "Mutual TLS 1.3 certificates are pinned and stored strictly in OS credential storage."
@@ -5536,7 +5536,7 @@ func (msgs Messages) PairKeychainNote() string {
 // WorkRefreshMeta says "Refresh metadata"
 // in the language the app shows.
 func WorkRefreshMeta() string {
-	return i18n.Say(func(l string) string { return In(l).WorkRefreshMeta() })
+	return Catalog.Say("WorkRefreshMeta", nil)
 }
 
 // WorkRefreshMeta says "Refresh metadata"
@@ -5548,7 +5548,7 @@ func (msgs Messages) WorkRefreshMeta() string {
 // WorkKeepOriginal says "Keep original"
 // in the language the app shows.
 func WorkKeepOriginal() string {
-	return i18n.Say(func(l string) string { return In(l).WorkKeepOriginal() })
+	return Catalog.Say("WorkKeepOriginal", nil)
 }
 
 // WorkKeepOriginal says "Keep original"
@@ -5560,7 +5560,7 @@ func (msgs Messages) WorkKeepOriginal() string {
 // WorkKeepOriginalLocked says "Original protected"
 // in the language the app shows.
 func WorkKeepOriginalLocked() string {
-	return i18n.Say(func(l string) string { return In(l).WorkKeepOriginalLocked() })
+	return Catalog.Say("WorkKeepOriginalLocked", nil)
 }
 
 // WorkKeepOriginalLocked says "Original protected"
@@ -5572,7 +5572,7 @@ func (msgs Messages) WorkKeepOriginalLocked() string {
 // WorkAddToList says "Add to list"
 // in the language the app shows.
 func WorkAddToList() string {
-	return i18n.Say(func(l string) string { return In(l).WorkAddToList() })
+	return Catalog.Say("WorkAddToList", nil)
 }
 
 // WorkAddToList says "Add to list"
@@ -5584,7 +5584,7 @@ func (msgs Messages) WorkAddToList() string {
 // WorkAllSources says "Playback sources & copies"
 // in the language the app shows.
 func WorkAllSources() string {
-	return i18n.Say(func(l string) string { return In(l).WorkAllSources() })
+	return Catalog.Say("WorkAllSources", nil)
 }
 
 // WorkAllSources says "Playback sources & copies"
@@ -5596,7 +5596,7 @@ func (msgs Messages) WorkAllSources() string {
 // WorkBestSource says "Best source"
 // in the language the app shows.
 func WorkBestSource() string {
-	return i18n.Say(func(l string) string { return In(l).WorkBestSource() })
+	return Catalog.Say("WorkBestSource", nil)
 }
 
 // WorkBestSource says "Best source"
@@ -5608,7 +5608,7 @@ func (msgs Messages) WorkBestSource() string {
 // WorkBackupCopy says "Verified backup copy"
 // in the language the app shows.
 func WorkBackupCopy() string {
-	return i18n.Say(func(l string) string { return In(l).WorkBackupCopy() })
+	return Catalog.Say("WorkBackupCopy", nil)
 }
 
 // WorkBackupCopy says "Verified backup copy"
@@ -5620,7 +5620,7 @@ func (msgs Messages) WorkBackupCopy() string {
 // WorkRecoveryOriginal says "Recovery area original"
 // in the language the app shows.
 func WorkRecoveryOriginal() string {
-	return i18n.Say(func(l string) string { return In(l).WorkRecoveryOriginal() })
+	return Catalog.Say("WorkRecoveryOriginal", nil)
 }
 
 // WorkRecoveryOriginal says "Recovery area original"
@@ -5632,7 +5632,7 @@ func (msgs Messages) WorkRecoveryOriginal() string {
 // WorkAlsoKnownAs says "Also known as"
 // in the language the app shows.
 func WorkAlsoKnownAs() string {
-	return i18n.Say(func(l string) string { return In(l).WorkAlsoKnownAs() })
+	return Catalog.Say("WorkAlsoKnownAs", nil)
 }
 
 // WorkAlsoKnownAs says "Also known as"
@@ -5644,7 +5644,7 @@ func (msgs Messages) WorkAlsoKnownAs() string {
 // WorkTranslatedTitle says "Original / translated title"
 // in the language the app shows.
 func WorkTranslatedTitle() string {
-	return i18n.Say(func(l string) string { return In(l).WorkTranslatedTitle() })
+	return Catalog.Say("WorkTranslatedTitle", nil)
 }
 
 // WorkTranslatedTitle says "Original / translated title"
@@ -5656,7 +5656,7 @@ func (msgs Messages) WorkTranslatedTitle() string {
 // WorkFieldLocks says "Field locks (protected from Fetch & sync)"
 // in the language the app shows.
 func WorkFieldLocks() string {
-	return i18n.Say(func(l string) string { return In(l).WorkFieldLocks() })
+	return Catalog.Say("WorkFieldLocks", nil)
 }
 
 // WorkFieldLocks says "Field locks (protected from Fetch & sync)"
@@ -5668,7 +5668,7 @@ func (msgs Messages) WorkFieldLocks() string {
 // PalettePlaceholder says "Search works, studios, performers, or run an action…"
 // in the language the app shows.
 func PalettePlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).PalettePlaceholder() })
+	return Catalog.Say("PalettePlaceholder", nil)
 }
 
 // PalettePlaceholder says "Search works, studios, performers, or run an action…"
@@ -5680,7 +5680,7 @@ func (msgs Messages) PalettePlaceholder() string {
 // PaletteQuickActions says "Quick actions"
 // in the language the app shows.
 func PaletteQuickActions() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteQuickActions() })
+	return Catalog.Say("PaletteQuickActions", nil)
 }
 
 // PaletteQuickActions says "Quick actions"
@@ -5692,7 +5692,7 @@ func (msgs Messages) PaletteQuickActions() string {
 // PaletteEntities says "Performers, studios & tags"
 // in the language the app shows.
 func PaletteEntities() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteEntities() })
+	return Catalog.Say("PaletteEntities", nil)
 }
 
 // PaletteEntities says "Performers, studios & tags"
@@ -5704,7 +5704,7 @@ func (msgs Messages) PaletteEntities() string {
 // PaletteWorks says "Works"
 // in the language the app shows.
 func PaletteWorks() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteWorks() })
+	return Catalog.Say("PaletteWorks", nil)
 }
 
 // PaletteWorks says "Works"
@@ -5716,7 +5716,7 @@ func (msgs Messages) PaletteWorks() string {
 // LibFilterPlayable says "Playable now"
 // in the language the app shows.
 func LibFilterPlayable() string {
-	return i18n.Say(func(l string) string { return In(l).LibFilterPlayable() })
+	return Catalog.Say("LibFilterPlayable", nil)
 }
 
 // LibFilterPlayable says "Playable now"
@@ -5728,7 +5728,7 @@ func (msgs Messages) LibFilterPlayable() string {
 // LibFilterAV1 says "AV1"
 // in the language the app shows.
 func LibFilterAV1() string {
-	return i18n.Say(func(l string) string { return In(l).LibFilterAV1() })
+	return Catalog.Say("LibFilterAV1", nil)
 }
 
 // LibFilterAV1 says "AV1"
@@ -5740,7 +5740,7 @@ func (msgs Messages) LibFilterAV1() string {
 // LibBulkSelected says "{count} selected"
 // in the language the app shows.
 func LibBulkSelected(count string) string {
-	return i18n.Say(func(l string) string { return In(l).LibBulkSelected(count) })
+	return Catalog.Say("LibBulkSelected", map[string]any{"count": count})
 }
 
 // LibBulkSelected says "{count} selected"
@@ -5752,7 +5752,7 @@ func (msgs Messages) LibBulkSelected(count string) string {
 // LibBulkFetch says "Fetch metadata"
 // in the language the app shows.
 func LibBulkFetch() string {
-	return i18n.Say(func(l string) string { return In(l).LibBulkFetch() })
+	return Catalog.Say("LibBulkFetch", nil)
 }
 
 // LibBulkFetch says "Fetch metadata"
@@ -5764,7 +5764,7 @@ func (msgs Messages) LibBulkFetch() string {
 // LibBulkAV1 says "Queue AV1"
 // in the language the app shows.
 func LibBulkAV1() string {
-	return i18n.Say(func(l string) string { return In(l).LibBulkAV1() })
+	return Catalog.Say("LibBulkAV1", nil)
 }
 
 // LibBulkAV1 says "Queue AV1"
@@ -5776,7 +5776,7 @@ func (msgs Messages) LibBulkAV1() string {
 // LibBulkClear says "Clear"
 // in the language the app shows.
 func LibBulkClear() string {
-	return i18n.Say(func(l string) string { return In(l).LibBulkClear() })
+	return Catalog.Say("LibBulkClear", nil)
 }
 
 // LibBulkClear says "Clear"
@@ -5788,7 +5788,7 @@ func (msgs Messages) LibBulkClear() string {
 // LibSelectAll says "Select all"
 // in the language the app shows.
 func LibSelectAll() string {
-	return i18n.Say(func(l string) string { return In(l).LibSelectAll() })
+	return Catalog.Say("LibSelectAll", nil)
 }
 
 // LibSelectAll says "Select all"
@@ -5800,7 +5800,7 @@ func (msgs Messages) LibSelectAll() string {
 // FavTabAll says "Favorites"
 // in the language the app shows.
 func FavTabAll() string {
-	return i18n.Say(func(l string) string { return In(l).FavTabAll() })
+	return Catalog.Say("FavTabAll", nil)
 }
 
 // FavTabAll says "Favorites"
@@ -5812,7 +5812,7 @@ func (msgs Messages) FavTabAll() string {
 // FavTabFiveStar says "Rated 5★"
 // in the language the app shows.
 func FavTabFiveStar() string {
-	return i18n.Say(func(l string) string { return In(l).FavTabFiveStar() })
+	return Catalog.Say("FavTabFiveStar", nil)
 }
 
 // FavTabFiveStar says "Rated 5★"
@@ -5824,7 +5824,7 @@ func (msgs Messages) FavTabFiveStar() string {
 // FavTabLists says "Custom lists"
 // in the language the app shows.
 func FavTabLists() string {
-	return i18n.Say(func(l string) string { return In(l).FavTabLists() })
+	return Catalog.Say("FavTabLists", nil)
 }
 
 // FavTabLists says "Custom lists"
@@ -5836,7 +5836,7 @@ func (msgs Messages) FavTabLists() string {
 // FavNewList says "New list"
 // in the language the app shows.
 func FavNewList() string {
-	return i18n.Say(func(l string) string { return In(l).FavNewList() })
+	return Catalog.Say("FavNewList", nil)
 }
 
 // FavNewList says "New list"
@@ -5848,7 +5848,7 @@ func (msgs Messages) FavNewList() string {
 // FavCreateList says "Create"
 // in the language the app shows.
 func FavCreateList() string {
-	return i18n.Say(func(l string) string { return In(l).FavCreateList() })
+	return Catalog.Say("FavCreateList", nil)
 }
 
 // FavCreateList says "Create"
@@ -5860,7 +5860,7 @@ func (msgs Messages) FavCreateList() string {
 // FavListPlaceholder says "List name…"
 // in the language the app shows.
 func FavListPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FavListPlaceholder() })
+	return Catalog.Say("FavListPlaceholder", nil)
 }
 
 // FavListPlaceholder says "List name…"
@@ -5872,7 +5872,7 @@ func (msgs Messages) FavListPlaceholder() string {
 // FavBackupBanner says "Favorites Backup active · favorited works are included in your verified backup rules."
 // in the language the app shows.
 func FavBackupBanner() string {
-	return i18n.Say(func(l string) string { return In(l).FavBackupBanner() })
+	return Catalog.Say("FavBackupBanner", nil)
 }
 
 // FavBackupBanner says "Favorites Backup active · favorited works are included in your verified backup rules."
@@ -5884,7 +5884,7 @@ func (msgs Messages) FavBackupBanner() string {
 // HistFilterAll says "All activity"
 // in the language the app shows.
 func HistFilterAll() string {
-	return i18n.Say(func(l string) string { return In(l).HistFilterAll() })
+	return Catalog.Say("HistFilterAll", nil)
 }
 
 // HistFilterAll says "All activity"
@@ -5896,7 +5896,7 @@ func (msgs Messages) HistFilterAll() string {
 // HistFilterInProgress says "In progress"
 // in the language the app shows.
 func HistFilterInProgress() string {
-	return i18n.Say(func(l string) string { return In(l).HistFilterInProgress() })
+	return Catalog.Say("HistFilterInProgress", nil)
 }
 
 // HistFilterInProgress says "In progress"
@@ -5908,7 +5908,7 @@ func (msgs Messages) HistFilterInProgress() string {
 // HistFilterCompleted says "Completed"
 // in the language the app shows.
 func HistFilterCompleted() string {
-	return i18n.Say(func(l string) string { return In(l).HistFilterCompleted() })
+	return Catalog.Say("HistFilterCompleted", nil)
 }
 
 // HistFilterCompleted says "Completed"
@@ -5920,7 +5920,7 @@ func (msgs Messages) HistFilterCompleted() string {
 // HistClearAll says "Clear history"
 // in the language the app shows.
 func HistClearAll() string {
-	return i18n.Say(func(l string) string { return In(l).HistClearAll() })
+	return Catalog.Say("HistClearAll", nil)
 }
 
 // HistClearAll says "Clear history"
@@ -5932,7 +5932,7 @@ func (msgs Messages) HistClearAll() string {
 // HistRemove says "Remove"
 // in the language the app shows.
 func HistRemove() string {
-	return i18n.Say(func(l string) string { return In(l).HistRemove() })
+	return Catalog.Say("HistRemove", nil)
 }
 
 // HistRemove says "Remove"
@@ -5944,7 +5944,7 @@ func (msgs Messages) HistRemove() string {
 // HistToday says "Today"
 // in the language the app shows.
 func HistToday() string {
-	return i18n.Say(func(l string) string { return In(l).HistToday() })
+	return Catalog.Say("HistToday", nil)
 }
 
 // HistToday says "Today"
@@ -5956,7 +5956,7 @@ func (msgs Messages) HistToday() string {
 // HistYesterday says "Yesterday"
 // in the language the app shows.
 func HistYesterday() string {
-	return i18n.Say(func(l string) string { return In(l).HistYesterday() })
+	return Catalog.Say("HistYesterday", nil)
 }
 
 // HistYesterday says "Yesterday"
@@ -5968,7 +5968,7 @@ func (msgs Messages) HistYesterday() string {
 // HistEarlier says "Earlier"
 // in the language the app shows.
 func HistEarlier() string {
-	return i18n.Say(func(l string) string { return In(l).HistEarlier() })
+	return Catalog.Say("HistEarlier", nil)
 }
 
 // HistEarlier says "Earlier"
@@ -5980,7 +5980,7 @@ func (msgs Messages) HistEarlier() string {
 // HistResume says "Resume"
 // in the language the app shows.
 func HistResume() string {
-	return i18n.Say(func(l string) string { return In(l).HistResume() })
+	return Catalog.Say("HistResume", nil)
 }
 
 // HistResume says "Resume"
@@ -5992,7 +5992,7 @@ func (msgs Messages) HistResume() string {
 // HistWatchAgain says "Watch again"
 // in the language the app shows.
 func HistWatchAgain() string {
-	return i18n.Say(func(l string) string { return In(l).HistWatchAgain() })
+	return Catalog.Say("HistWatchAgain", nil)
 }
 
 // HistWatchAgain says "Watch again"
@@ -6004,7 +6004,7 @@ func (msgs Messages) HistWatchAgain() string {
 // HistPrivacyRules says "Privacy rules"
 // in the language the app shows.
 func HistPrivacyRules() string {
-	return i18n.Say(func(l string) string { return In(l).HistPrivacyRules() })
+	return Catalog.Say("HistPrivacyRules", nil)
 }
 
 // HistPrivacyRules says "Privacy rules"
@@ -6016,7 +6016,7 @@ func (msgs Messages) HistPrivacyRules() string {
 // SetupStepOf says "Step {step} of 2"
 // in the language the app shows.
 func SetupStepOf(step string) string {
-	return i18n.Say(func(l string) string { return In(l).SetupStepOf(step) })
+	return Catalog.Say("SetupStepOf", map[string]any{"step": step})
 }
 
 // SetupStepOf says "Step {step} of 2"
@@ -6028,7 +6028,7 @@ func (msgs Messages) SetupStepOf(step string) string {
 // SetupMoreTitle says "Bring existing data or pair a device"
 // in the language the app shows.
 func SetupMoreTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreTitle() })
+	return Catalog.Say("SetupMoreTitle", nil)
 }
 
 // SetupMoreTitle says "Bring existing data or pair a device"
@@ -6040,7 +6040,7 @@ func (msgs Messages) SetupMoreTitle() string {
 // SetupMoreLead says "Your local library is ready and scanning in the background. Everything below is optional and can be configured anytime."
 // in the language the app shows.
 func SetupMoreLead() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreLead() })
+	return Catalog.Say("SetupMoreLead", nil)
 }
 
 // SetupMoreLead says "Your local library is ready and scanning in the background. Everything below is optional and can be configured anytime."
@@ -6052,7 +6052,7 @@ func (msgs Messages) SetupMoreLead() string {
 // SetupMoreImport says "Import from Peach or Jellyfin"
 // in the language the app shows.
 func SetupMoreImport() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreImport() })
+	return Catalog.Say("SetupMoreImport", nil)
 }
 
 // SetupMoreImport says "Import from Peach or Jellyfin"
@@ -6064,7 +6064,7 @@ func (msgs Messages) SetupMoreImport() string {
 // SetupMoreImportDesc says "Read-only migration of metadata, favorites, and watch progress with root path mapping."
 // in the language the app shows.
 func SetupMoreImportDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreImportDesc() })
+	return Catalog.Say("SetupMoreImportDesc", nil)
 }
 
 // SetupMoreImportDesc says "Read-only migration of metadata, favorites, and watch progress with root path mapping."
@@ -6076,7 +6076,7 @@ func (msgs Messages) SetupMoreImportDesc() string {
 // SetupMorePair says "Pair another PC or phone"
 // in the language the app shows.
 func SetupMorePair() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMorePair() })
+	return Catalog.Say("SetupMorePair", nil)
 }
 
 // SetupMorePair says "Pair another PC or phone"
@@ -6088,7 +6088,7 @@ func (msgs Messages) SetupMorePair() string {
 // SetupMorePairDesc says "Turn on remote access when ready to share a deduplicated global library over mTLS 1.3."
 // in the language the app shows.
 func SetupMorePairDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMorePairDesc() })
+	return Catalog.Say("SetupMorePairDesc", nil)
 }
 
 // SetupMorePairDesc says "Turn on remote access when ready to share a deduplicated global library over mTLS 1.3."
@@ -6100,7 +6100,7 @@ func (msgs Messages) SetupMorePairDesc() string {
 // SetupMoreFetch says "Configure metadata sources (Fetch)"
 // in the language the app shows.
 func SetupMoreFetch() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreFetch() })
+	return Catalog.Say("SetupMoreFetch", nil)
 }
 
 // SetupMoreFetch says "Configure metadata sources (Fetch)"
@@ -6112,7 +6112,7 @@ func (msgs Messages) SetupMoreFetch() string {
 // SetupMoreFetchDesc says "Choose authorized sources, adjust priority, and review conflicts before saving."
 // in the language the app shows.
 func SetupMoreFetchDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreFetchDesc() })
+	return Catalog.Say("SetupMoreFetchDesc", nil)
 }
 
 // SetupMoreFetchDesc says "Choose authorized sources, adjust priority, and review conflicts before saving."
@@ -6124,7 +6124,7 @@ func (msgs Messages) SetupMoreFetchDesc() string {
 // SetupMoreAV1Note says "Permanent AV1 optimization stays off by default for every library until you explicitly opt in."
 // in the language the app shows.
 func SetupMoreAV1Note() string {
-	return i18n.Say(func(l string) string { return In(l).SetupMoreAV1Note() })
+	return Catalog.Say("SetupMoreAV1Note", nil)
 }
 
 // SetupMoreAV1Note says "Permanent AV1 optimization stays off by default for every library until you explicitly opt in."
@@ -6136,7 +6136,7 @@ func (msgs Messages) SetupMoreAV1Note() string {
 // SetupOpenApp says "Open Momo MyGo"
 // in the language the app shows.
 func SetupOpenApp() string {
-	return i18n.Say(func(l string) string { return In(l).SetupOpenApp() })
+	return Catalog.Say("SetupOpenApp", nil)
 }
 
 // SetupOpenApp says "Open Momo MyGo"
@@ -6148,7 +6148,7 @@ func (msgs Messages) SetupOpenApp() string {
 // SetupAddLibraryTitle says "Add a library"
 // in the language the app shows.
 func SetupAddLibraryTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SetupAddLibraryTitle() })
+	return Catalog.Say("SetupAddLibraryTitle", nil)
 }
 
 // SetupAddLibraryTitle says "Add a library"
@@ -6160,7 +6160,7 @@ func (msgs Messages) SetupAddLibraryTitle() string {
 // ReviewCurrent says "Current local value"
 // in the language the app shows.
 func ReviewCurrent() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewCurrent() })
+	return Catalog.Say("ReviewCurrent", nil)
 }
 
 // ReviewCurrent says "Current local value"
@@ -6172,7 +6172,7 @@ func (msgs Messages) ReviewCurrent() string {
 // ReviewApplySelected says "Apply selected"
 // in the language the app shows.
 func ReviewApplySelected() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewApplySelected() })
+	return Catalog.Say("ReviewApplySelected", nil)
 }
 
 // ReviewApplySelected says "Apply selected"
@@ -6184,7 +6184,7 @@ func (msgs Messages) ReviewApplySelected() string {
 // ReviewLockAndConfirm says "Lock all & confirm"
 // in the language the app shows.
 func ReviewLockAndConfirm() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewLockAndConfirm() })
+	return Catalog.Say("ReviewLockAndConfirm", nil)
 }
 
 // ReviewLockAndConfirm says "Lock all & confirm"
@@ -6196,7 +6196,7 @@ func (msgs Messages) ReviewLockAndConfirm() string {
 // ReviewFilterAll says "All"
 // in the language the app shows.
 func ReviewFilterAll() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewFilterAll() })
+	return Catalog.Say("ReviewFilterAll", nil)
 }
 
 // ReviewFilterAll says "All"
@@ -6208,7 +6208,7 @@ func (msgs Messages) ReviewFilterAll() string {
 // ReviewFilterConflict says "Conflicts"
 // in the language the app shows.
 func ReviewFilterConflict() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewFilterConflict() })
+	return Catalog.Say("ReviewFilterConflict", nil)
 }
 
 // ReviewFilterConflict says "Conflicts"
@@ -6220,7 +6220,7 @@ func (msgs Messages) ReviewFilterConflict() string {
 // ReviewFilterEdition says "Editions"
 // in the language the app shows.
 func ReviewFilterEdition() string {
-	return i18n.Say(func(l string) string { return In(l).ReviewFilterEdition() })
+	return Catalog.Say("ReviewFilterEdition", nil)
 }
 
 // ReviewFilterEdition says "Editions"
@@ -6232,7 +6232,7 @@ func (msgs Messages) ReviewFilterEdition() string {
 // OrgSavePolicy says "Save policy"
 // in the language the app shows.
 func OrgSavePolicy() string {
-	return i18n.Say(func(l string) string { return In(l).OrgSavePolicy() })
+	return Catalog.Say("OrgSavePolicy", nil)
 }
 
 // OrgSavePolicy says "Save policy"
@@ -6244,7 +6244,7 @@ func (msgs Messages) OrgSavePolicy() string {
 // OrgCompanionsCount says "+{count} companions"
 // in the language the app shows.
 func OrgCompanionsCount(count string) string {
-	return i18n.Say(func(l string) string { return In(l).OrgCompanionsCount(count) })
+	return Catalog.Say("OrgCompanionsCount", map[string]any{"count": count})
 }
 
 // OrgCompanionsCount says "+{count} companions"
@@ -6256,7 +6256,7 @@ func (msgs Messages) OrgCompanionsCount(count string) string {
 // OrgCrossVolume says "Cross-volume copy+verify"
 // in the language the app shows.
 func OrgCrossVolume() string {
-	return i18n.Say(func(l string) string { return In(l).OrgCrossVolume() })
+	return Catalog.Say("OrgCrossVolume", nil)
 }
 
 // OrgCrossVolume says "Cross-volume copy+verify"
@@ -6268,7 +6268,7 @@ func (msgs Messages) OrgCrossVolume() string {
 // OrgApplyCount says "Apply {count} safe moves"
 // in the language the app shows.
 func OrgApplyCount(count string) string {
-	return i18n.Say(func(l string) string { return In(l).OrgApplyCount(count) })
+	return Catalog.Say("OrgApplyCount", map[string]any{"count": count})
 }
 
 // OrgApplyCount says "Apply {count} safe moves"
@@ -6280,7 +6280,7 @@ func (msgs Messages) OrgApplyCount(count string) string {
 // FetchMoveUp says "Up"
 // in the language the app shows.
 func FetchMoveUp() string {
-	return i18n.Say(func(l string) string { return In(l).FetchMoveUp() })
+	return Catalog.Say("FetchMoveUp", nil)
 }
 
 // FetchMoveUp says "Up"
@@ -6292,7 +6292,7 @@ func (msgs Messages) FetchMoveUp() string {
 // FetchMoveDown says "Down"
 // in the language the app shows.
 func FetchMoveDown() string {
-	return i18n.Say(func(l string) string { return In(l).FetchMoveDown() })
+	return Catalog.Say("FetchMoveDown", nil)
 }
 
 // FetchMoveDown says "Down"
@@ -6304,7 +6304,7 @@ func (msgs Messages) FetchMoveDown() string {
 // FetchApiKeyPlaceholder says "API key / token (in-memory only)…"
 // in the language the app shows.
 func FetchApiKeyPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FetchApiKeyPlaceholder() })
+	return Catalog.Say("FetchApiKeyPlaceholder", nil)
 }
 
 // FetchApiKeyPlaceholder says "API key / token (in-memory only)…"
@@ -6316,7 +6316,7 @@ func (msgs Messages) FetchApiKeyPlaceholder() string {
 // FetchSaveKey says "Set key"
 // in the language the app shows.
 func FetchSaveKey() string {
-	return i18n.Say(func(l string) string { return In(l).FetchSaveKey() })
+	return Catalog.Say("FetchSaveKey", nil)
 }
 
 // FetchSaveKey says "Set key"
@@ -6328,7 +6328,7 @@ func (msgs Messages) FetchSaveKey() string {
 // FetchKeySaved says "Credential set in memory"
 // in the language the app shows.
 func FetchKeySaved() string {
-	return i18n.Say(func(l string) string { return In(l).FetchKeySaved() })
+	return Catalog.Say("FetchKeySaved", nil)
 }
 
 // FetchKeySaved says "Credential set in memory"
@@ -6340,7 +6340,7 @@ func (msgs Messages) FetchKeySaved() string {
 // ImportRootMappings says "Root path mappings"
 // in the language the app shows.
 func ImportRootMappings() string {
-	return i18n.Say(func(l string) string { return In(l).ImportRootMappings() })
+	return Catalog.Say("ImportRootMappings", nil)
 }
 
 // ImportRootMappings says "Root path mappings"
@@ -6352,7 +6352,7 @@ func (msgs Messages) ImportRootMappings() string {
 // ImportAddMapping says "Add mapping"
 // in the language the app shows.
 func ImportAddMapping() string {
-	return i18n.Say(func(l string) string { return In(l).ImportAddMapping() })
+	return Catalog.Say("ImportAddMapping", nil)
 }
 
 // ImportAddMapping says "Add mapping"
@@ -6364,7 +6364,7 @@ func (msgs Messages) ImportAddMapping() string {
 // ImportSourceRoot says "Source path (Peach / Jellyfin)"
 // in the language the app shows.
 func ImportSourceRoot() string {
-	return i18n.Say(func(l string) string { return In(l).ImportSourceRoot() })
+	return Catalog.Say("ImportSourceRoot", nil)
 }
 
 // ImportSourceRoot says "Source path (Peach / Jellyfin)"
@@ -6376,7 +6376,7 @@ func (msgs Messages) ImportSourceRoot() string {
 // ImportLocalRoot says "Local folder path"
 // in the language the app shows.
 func ImportLocalRoot() string {
-	return i18n.Say(func(l string) string { return In(l).ImportLocalRoot() })
+	return Catalog.Say("ImportLocalRoot", nil)
 }
 
 // ImportLocalRoot says "Local folder path"
@@ -6388,7 +6388,7 @@ func (msgs Messages) ImportLocalRoot() string {
 // BackupModeIndexOnly says "Index only"
 // in the language the app shows.
 func BackupModeIndexOnly() string {
-	return i18n.Say(func(l string) string { return In(l).BackupModeIndexOnly() })
+	return Catalog.Say("BackupModeIndexOnly", nil)
 }
 
 // BackupModeIndexOnly says "Index only"
@@ -6400,7 +6400,7 @@ func (msgs Messages) BackupModeIndexOnly() string {
 // BackupModeMetadataOnly says "Metadata & assets"
 // in the language the app shows.
 func BackupModeMetadataOnly() string {
-	return i18n.Say(func(l string) string { return In(l).BackupModeMetadataOnly() })
+	return Catalog.Say("BackupModeMetadataOnly", nil)
 }
 
 // BackupModeMetadataOnly says "Metadata & assets"
@@ -6412,7 +6412,7 @@ func (msgs Messages) BackupModeMetadataOnly() string {
 // BackupModeFavorites says "Favorites backup"
 // in the language the app shows.
 func BackupModeFavorites() string {
-	return i18n.Say(func(l string) string { return In(l).BackupModeFavorites() })
+	return Catalog.Say("BackupModeFavorites", nil)
 }
 
 // BackupModeFavorites says "Favorites backup"
@@ -6424,7 +6424,7 @@ func (msgs Messages) BackupModeFavorites() string {
 // BackupModeRule says "Filtered rule"
 // in the language the app shows.
 func BackupModeRule() string {
-	return i18n.Say(func(l string) string { return In(l).BackupModeRule() })
+	return Catalog.Say("BackupModeRule", nil)
 }
 
 // BackupModeRule says "Filtered rule"
@@ -6436,7 +6436,7 @@ func (msgs Messages) BackupModeRule() string {
 // BackupModeFull says "Full library"
 // in the language the app shows.
 func BackupModeFull() string {
-	return i18n.Say(func(l string) string { return In(l).BackupModeFull() })
+	return Catalog.Say("BackupModeFull", nil)
 }
 
 // BackupModeFull says "Full library"
@@ -6448,7 +6448,7 @@ func (msgs Messages) BackupModeFull() string {
 // BackupQuotaGB says "Quota (GB, 0 = unlimited)"
 // in the language the app shows.
 func BackupQuotaGB() string {
-	return i18n.Say(func(l string) string { return In(l).BackupQuotaGB() })
+	return Catalog.Say("BackupQuotaGB", nil)
 }
 
 // BackupQuotaGB says "Quota (GB, 0 = unlimited)"
@@ -6460,7 +6460,7 @@ func (msgs Messages) BackupQuotaGB() string {
 // BackupIncludeUserdata says "Include authorized user data"
 // in the language the app shows.
 func BackupIncludeUserdata() string {
-	return i18n.Say(func(l string) string { return In(l).BackupIncludeUserdata() })
+	return Catalog.Say("BackupIncludeUserdata", nil)
 }
 
 // BackupIncludeUserdata says "Include authorized user data"
@@ -6472,7 +6472,7 @@ func (msgs Messages) BackupIncludeUserdata() string {
 // BackupTargetOffline says "Target offline"
 // in the language the app shows.
 func BackupTargetOffline() string {
-	return i18n.Say(func(l string) string { return In(l).BackupTargetOffline() })
+	return Catalog.Say("BackupTargetOffline", nil)
 }
 
 // BackupTargetOffline says "Target offline"
@@ -6484,7 +6484,7 @@ func (msgs Messages) BackupTargetOffline() string {
 // BackupRestoreMetaBundle says "Restore metadata bundle…"
 // in the language the app shows.
 func BackupRestoreMetaBundle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRestoreMetaBundle() })
+	return Catalog.Say("BackupRestoreMetaBundle", nil)
 }
 
 // BackupRestoreMetaBundle says "Restore metadata bundle…"
@@ -6496,7 +6496,7 @@ func (msgs Messages) BackupRestoreMetaBundle() string {
 // OptDaysLeft says "{days} days left"
 // in the language the app shows.
 func OptDaysLeft(days string) string {
-	return i18n.Say(func(l string) string { return In(l).OptDaysLeft(days) })
+	return Catalog.Say("OptDaysLeft", map[string]any{"days": days})
 }
 
 // OptDaysLeft says "{days} days left"
@@ -6508,7 +6508,7 @@ func (msgs Messages) OptDaysLeft(days string) string {
 // OptAllowRemote says "Allow authorized remote workers"
 // in the language the app shows.
 func OptAllowRemote() string {
-	return i18n.Say(func(l string) string { return In(l).OptAllowRemote() })
+	return Catalog.Say("OptAllowRemote", nil)
 }
 
 // OptAllowRemote says "Allow authorized remote workers"
@@ -6520,7 +6520,7 @@ func (msgs Messages) OptAllowRemote() string {
 // OptMinSavings says "Min savings %"
 // in the language the app shows.
 func OptMinSavings() string {
-	return i18n.Say(func(l string) string { return In(l).OptMinSavings() })
+	return Catalog.Say("OptMinSavings", nil)
 }
 
 // OptMinSavings says "Min savings %"
@@ -6532,7 +6532,7 @@ func (msgs Messages) OptMinSavings() string {
 // OptRetentionDays says "Recovery retention (days)"
 // in the language the app shows.
 func OptRetentionDays() string {
-	return i18n.Say(func(l string) string { return In(l).OptRetentionDays() })
+	return Catalog.Say("OptRetentionDays", nil)
 }
 
 // OptRetentionDays says "Recovery retention (days)"
@@ -6544,7 +6544,7 @@ func (msgs Messages) OptRetentionDays() string {
 // OptHWDecodeAV1 says "AV1 hardware decode"
 // in the language the app shows.
 func OptHWDecodeAV1() string {
-	return i18n.Say(func(l string) string { return In(l).OptHWDecodeAV1() })
+	return Catalog.Say("OptHWDecodeAV1", nil)
 }
 
 // OptHWDecodeAV1 says "AV1 hardware decode"
@@ -6556,7 +6556,7 @@ func (msgs Messages) OptHWDecodeAV1() string {
 // OptHWEncodeVT says "VideoToolbox H.264/HEVC (live transcode only)"
 // in the language the app shows.
 func OptHWEncodeVT() string {
-	return i18n.Say(func(l string) string { return In(l).OptHWEncodeVT() })
+	return Catalog.Say("OptHWEncodeVT", nil)
 }
 
 // OptHWEncodeVT says "VideoToolbox H.264/HEVC (live transcode only)"
@@ -6568,7 +6568,7 @@ func (msgs Messages) OptHWEncodeVT() string {
 // OptEncoderUnavailable says "Unavailable"
 // in the language the app shows.
 func OptEncoderUnavailable() string {
-	return i18n.Say(func(l string) string { return In(l).OptEncoderUnavailable() })
+	return Catalog.Say("OptEncoderUnavailable", nil)
 }
 
 // OptEncoderUnavailable says "Unavailable"
@@ -6580,7 +6580,7 @@ func (msgs Messages) OptEncoderUnavailable() string {
 // TaskPause says "Pause"
 // in the language the app shows.
 func TaskPause() string {
-	return i18n.Say(func(l string) string { return In(l).TaskPause() })
+	return Catalog.Say("TaskPause", nil)
 }
 
 // TaskPause says "Pause"
@@ -6592,7 +6592,7 @@ func (msgs Messages) TaskPause() string {
 // TaskResume says "Resume"
 // in the language the app shows.
 func TaskResume() string {
-	return i18n.Say(func(l string) string { return In(l).TaskResume() })
+	return Catalog.Say("TaskResume", nil)
 }
 
 // TaskResume says "Resume"
@@ -6604,7 +6604,7 @@ func (msgs Messages) TaskResume() string {
 // TaskRunningNow says "Running now"
 // in the language the app shows.
 func TaskRunningNow() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRunningNow() })
+	return Catalog.Say("TaskRunningNow", nil)
 }
 
 // TaskRunningNow says "Running now"
@@ -6616,7 +6616,7 @@ func (msgs Messages) TaskRunningNow() string {
 // TaskNeedsAttention says "Needs attention"
 // in the language the app shows.
 func TaskNeedsAttention() string {
-	return i18n.Say(func(l string) string { return In(l).TaskNeedsAttention() })
+	return Catalog.Say("TaskNeedsAttention", nil)
 }
 
 // TaskNeedsAttention says "Needs attention"
@@ -6628,7 +6628,7 @@ func (msgs Messages) TaskNeedsAttention() string {
 // TaskRecentHistory says "Recent history"
 // in the language the app shows.
 func TaskRecentHistory() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRecentHistory() })
+	return Catalog.Say("TaskRecentHistory", nil)
 }
 
 // TaskRecentHistory says "Recent history"
@@ -6640,7 +6640,7 @@ func (msgs Messages) TaskRecentHistory() string {
 // TrayLockApp says "Lock Momo MyGo"
 // in the language the app shows.
 func TrayLockApp() string {
-	return i18n.Say(func(l string) string { return In(l).TrayLockApp() })
+	return Catalog.Say("TrayLockApp", nil)
 }
 
 // TrayLockApp says "Lock Momo MyGo"
@@ -6652,7 +6652,7 @@ func (msgs Messages) TrayLockApp() string {
 // TrayReviewPending says "Review queue ({count})"
 // in the language the app shows.
 func TrayReviewPending(count string) string {
-	return i18n.Say(func(l string) string { return In(l).TrayReviewPending(count) })
+	return Catalog.Say("TrayReviewPending", map[string]any{"count": count})
 }
 
 // TrayReviewPending says "Review queue ({count})"
@@ -6664,7 +6664,7 @@ func (msgs Messages) TrayReviewPending(count string) string {
 // LockBackgroundSafe says "Background index sync & scheduled backups remain safe while locked."
 // in the language the app shows.
 func LockBackgroundSafe() string {
-	return i18n.Say(func(l string) string { return In(l).LockBackgroundSafe() })
+	return Catalog.Say("LockBackgroundSafe", nil)
 }
 
 // LockBackgroundSafe says "Background index sync & scheduled backups remain safe while locked."
@@ -6676,7 +6676,7 @@ func (msgs Messages) LockBackgroundSafe() string {
 // SettingsCredMemoryOnly says "Memory only"
 // in the language the app shows.
 func SettingsCredMemoryOnly() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCredMemoryOnly() })
+	return Catalog.Say("SettingsCredMemoryOnly", nil)
 }
 
 // SettingsCredMemoryOnly says "Memory only"
@@ -6688,7 +6688,7 @@ func (msgs Messages) SettingsCredMemoryOnly() string {
 // SettingsDiagSaved says "Saved diagnostics to {file}"
 // in the language the app shows.
 func SettingsDiagSaved(file string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDiagSaved(file) })
+	return Catalog.Say("SettingsDiagSaved", map[string]any{"file": file})
 }
 
 // SettingsDiagSaved says "Saved diagnostics to {file}"
@@ -6700,7 +6700,7 @@ func (msgs Messages) SettingsDiagSaved(file string) string {
 // SettingsSnapSaved says "Saved database snapshot: {name}"
 // in the language the app shows.
 func SettingsSnapSaved(name string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapSaved(name) })
+	return Catalog.Say("SettingsSnapSaved", map[string]any{"name": name})
 }
 
 // SettingsSnapSaved says "Saved database snapshot: {name}"
@@ -6712,7 +6712,7 @@ func (msgs Messages) SettingsSnapSaved(name string) string {
 // SettingsSnapExport says "Export 3-DB snapshot…"
 // in the language the app shows.
 func SettingsSnapExport() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapExport() })
+	return Catalog.Say("SettingsSnapExport", nil)
 }
 
 // SettingsSnapExport says "Export 3-DB snapshot…"
@@ -6724,7 +6724,7 @@ func (msgs Messages) SettingsSnapExport() string {
 // SettingsSnapExported says "Exported 3-DB snapshot"
 // in the language the app shows.
 func SettingsSnapExported() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapExported() })
+	return Catalog.Say("SettingsSnapExported", nil)
 }
 
 // SettingsSnapExported says "Exported 3-DB snapshot"
@@ -6736,7 +6736,7 @@ func (msgs Messages) SettingsSnapExported() string {
 // SettingsSnapRestore says "Restore…"
 // in the language the app shows.
 func SettingsSnapRestore() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapRestore() })
+	return Catalog.Say("SettingsSnapRestore", nil)
 }
 
 // SettingsSnapRestore says "Restore…"
@@ -6748,7 +6748,7 @@ func (msgs Messages) SettingsSnapRestore() string {
 // SettingsSnapImport says "Import / Restore snapshot…"
 // in the language the app shows.
 func SettingsSnapImport() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapImport() })
+	return Catalog.Say("SettingsSnapImport", nil)
 }
 
 // SettingsSnapImport says "Import / Restore snapshot…"
@@ -6760,7 +6760,7 @@ func (msgs Messages) SettingsSnapImport() string {
 // SettingsSnapRestoring says "Snapshot staged. Restarting to apply safely…"
 // in the language the app shows.
 func SettingsSnapRestoring() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapRestoring() })
+	return Catalog.Say("SettingsSnapRestoring", nil)
 }
 
 // SettingsSnapRestoring says "Snapshot staged. Restarting to apply safely…"
@@ -6772,7 +6772,7 @@ func (msgs Messages) SettingsSnapRestoring() string {
 // SettingsSnapListTitle says "Local database snapshots"
 // in the language the app shows.
 func SettingsSnapListTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapListTitle() })
+	return Catalog.Say("SettingsSnapListTitle", nil)
 }
 
 // SettingsSnapListTitle says "Local database snapshots"
@@ -6784,7 +6784,7 @@ func (msgs Messages) SettingsSnapListTitle() string {
 // SettingsSnapEmpty says "No local snapshots yet."
 // in the language the app shows.
 func SettingsSnapEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSnapEmpty() })
+	return Catalog.Say("SettingsSnapEmpty", nil)
 }
 
 // SettingsSnapEmpty says "No local snapshots yet."
@@ -6796,7 +6796,7 @@ func (msgs Messages) SettingsSnapEmpty() string {
 // SettingsDBPath says "Database folder: {path}"
 // in the language the app shows.
 func SettingsDBPath(path string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDBPath(path) })
+	return Catalog.Say("SettingsDBPath", map[string]any{"path": path})
 }
 
 // SettingsDBPath says "Database folder: {path}"
@@ -6808,7 +6808,7 @@ func (msgs Messages) SettingsDBPath(path string) string {
 // SettingsUpdateChecking says "Checking for updates…"
 // in the language the app shows.
 func SettingsUpdateChecking() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChecking() })
+	return Catalog.Say("SettingsUpdateChecking", nil)
 }
 
 // SettingsUpdateChecking says "Checking for updates…"
@@ -6820,7 +6820,7 @@ func (msgs Messages) SettingsUpdateChecking() string {
 // SettingsUpdateUpToDate says "You are up to date ({version})."
 // in the language the app shows.
 func SettingsUpdateUpToDate(version string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateUpToDate(version) })
+	return Catalog.Say("SettingsUpdateUpToDate", map[string]any{"version": version})
 }
 
 // SettingsUpdateUpToDate says "You are up to date ({version})."
@@ -6832,7 +6832,7 @@ func (msgs Messages) SettingsUpdateUpToDate(version string) string {
 // SettingsUpdateAvailable says "Update available: {version}"
 // in the language the app shows.
 func SettingsUpdateAvailable(version string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateAvailable(version) })
+	return Catalog.Say("SettingsUpdateAvailable", map[string]any{"version": version})
 }
 
 // SettingsUpdateAvailable says "Update available: {version}"
@@ -6844,7 +6844,7 @@ func (msgs Messages) SettingsUpdateAvailable(version string) string {
 // SettingsUpdateInstall says "Install & restart"
 // in the language the app shows.
 func SettingsUpdateInstall() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateInstall() })
+	return Catalog.Say("SettingsUpdateInstall", nil)
 }
 
 // SettingsUpdateInstall says "Install & restart"
@@ -6856,7 +6856,7 @@ func (msgs Messages) SettingsUpdateInstall() string {
 // SettingsUpdateInstalling says "Installing update… {pct}%"
 // in the language the app shows.
 func SettingsUpdateInstalling(pct string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateInstalling(pct) })
+	return Catalog.Say("SettingsUpdateInstalling", map[string]any{"pct": pct})
 }
 
 // SettingsUpdateInstalling says "Installing update… {pct}%"
@@ -6868,7 +6868,7 @@ func (msgs Messages) SettingsUpdateInstalling(pct string) string {
 // SettingsUpdateFailed says "Update check failed: {err}"
 // in the language the app shows.
 func SettingsUpdateFailed(err string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUpdateFailed(err) })
+	return Catalog.Say("SettingsUpdateFailed", map[string]any{"err": err})
 }
 
 // SettingsUpdateFailed says "Update check failed: {err}"
@@ -6880,7 +6880,7 @@ func (msgs Messages) SettingsUpdateFailed(err string) string {
 // BackupLocalArchiveTitle says "Local library database archive"
 // in the language the app shows.
 func BackupLocalArchiveTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupLocalArchiveTitle() })
+	return Catalog.Say("BackupLocalArchiveTitle", nil)
 }
 
 // BackupLocalArchiveTitle says "Local library database archive"
@@ -6892,7 +6892,7 @@ func (msgs Messages) BackupLocalArchiveTitle() string {
 // BackupLocalArchiveDesc says "Export a single library's metadata and assets as .tar.gz (optional AES-256-GCM passphrase encryption), or restore it …"
 // in the language the app shows.
 func BackupLocalArchiveDesc() string {
-	return i18n.Say(func(l string) string { return In(l).BackupLocalArchiveDesc() })
+	return Catalog.Say("BackupLocalArchiveDesc", nil)
 }
 
 // BackupLocalArchiveDesc says "Export a single library's metadata and assets as .tar.gz (optional AES-256-GCM passphrase encryption), or restore it …"
@@ -6904,7 +6904,7 @@ func (msgs Messages) BackupLocalArchiveDesc() string {
 // BackupExportDB says "Export archive…"
 // in the language the app shows.
 func BackupExportDB() string {
-	return i18n.Say(func(l string) string { return In(l).BackupExportDB() })
+	return Catalog.Say("BackupExportDB", nil)
 }
 
 // BackupExportDB says "Export archive…"
@@ -6916,7 +6916,7 @@ func (msgs Messages) BackupExportDB() string {
 // BackupImportDB says "Import archive…"
 // in the language the app shows.
 func BackupImportDB() string {
-	return i18n.Say(func(l string) string { return In(l).BackupImportDB() })
+	return Catalog.Say("BackupImportDB", nil)
 }
 
 // BackupImportDB says "Import archive…"
@@ -6928,7 +6928,7 @@ func (msgs Messages) BackupImportDB() string {
 // BackupPassphrasePlaceholder says "Optional passphrase (AES-256-GCM)…"
 // in the language the app shows.
 func BackupPassphrasePlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).BackupPassphrasePlaceholder() })
+	return Catalog.Say("BackupPassphrasePlaceholder", nil)
 }
 
 // BackupPassphrasePlaceholder says "Optional passphrase (AES-256-GCM)…"
@@ -6940,7 +6940,7 @@ func (msgs Messages) BackupPassphrasePlaceholder() string {
 // BackupExportedNotice says "Exported archive: {file}"
 // in the language the app shows.
 func BackupExportedNotice(file string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupExportedNotice(file) })
+	return Catalog.Say("BackupExportedNotice", map[string]any{"file": file})
 }
 
 // BackupExportedNotice says "Exported archive: {file}"
@@ -6952,7 +6952,7 @@ func (msgs Messages) BackupExportedNotice(file string) string {
 // BackupImportedNotice says "Imported {works} works and {assets} assets"
 // in the language the app shows.
 func BackupImportedNotice(works string, assets string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupImportedNotice(works, assets) })
+	return Catalog.Say("BackupImportedNotice", map[string]any{"works": works, "assets": assets})
 }
 
 // BackupImportedNotice says "Imported {works} works and {assets} assets"
@@ -6964,7 +6964,7 @@ func (msgs Messages) BackupImportedNotice(works string, assets string) string {
 // BackupEditRule says "Edit"
 // in the language the app shows.
 func BackupEditRule() string {
-	return i18n.Say(func(l string) string { return In(l).BackupEditRule() })
+	return Catalog.Say("BackupEditRule", nil)
 }
 
 // BackupEditRule says "Edit"
@@ -6976,7 +6976,7 @@ func (msgs Messages) BackupEditRule() string {
 // BackupDeleteRule says "Delete"
 // in the language the app shows.
 func BackupDeleteRule() string {
-	return i18n.Say(func(l string) string { return In(l).BackupDeleteRule() })
+	return Catalog.Say("BackupDeleteRule", nil)
 }
 
 // BackupDeleteRule says "Delete"
@@ -6988,7 +6988,7 @@ func (msgs Messages) BackupDeleteRule() string {
 // BackupScheduleLabel says "Schedule"
 // in the language the app shows.
 func BackupScheduleLabel() string {
-	return i18n.Say(func(l string) string { return In(l).BackupScheduleLabel() })
+	return Catalog.Say("BackupScheduleLabel", nil)
 }
 
 // BackupScheduleLabel says "Schedule"
@@ -7000,7 +7000,7 @@ func (msgs Messages) BackupScheduleLabel() string {
 // BackupScheduleManual says "Manual"
 // in the language the app shows.
 func BackupScheduleManual() string {
-	return i18n.Say(func(l string) string { return In(l).BackupScheduleManual() })
+	return Catalog.Say("BackupScheduleManual", nil)
 }
 
 // BackupScheduleManual says "Manual"
@@ -7012,7 +7012,7 @@ func (msgs Messages) BackupScheduleManual() string {
 // BackupScheduleHours says "Every {hours}h"
 // in the language the app shows.
 func BackupScheduleHours(hours string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupScheduleHours(hours) })
+	return Catalog.Say("BackupScheduleHours", map[string]any{"hours": hours})
 }
 
 // BackupScheduleHours says "Every {hours}h"
@@ -7024,7 +7024,7 @@ func (msgs Messages) BackupScheduleHours(hours string) string {
 // BackupMirrorDelete says "Allow mirror delete (preview + trash only)"
 // in the language the app shows.
 func BackupMirrorDelete() string {
-	return i18n.Say(func(l string) string { return In(l).BackupMirrorDelete() })
+	return Catalog.Say("BackupMirrorDelete", nil)
 }
 
 // BackupMirrorDelete says "Allow mirror delete (preview + trash only)"
@@ -7036,7 +7036,7 @@ func (msgs Messages) BackupMirrorDelete() string {
 // BackupMirrorPreview says "Preview deletions"
 // in the language the app shows.
 func BackupMirrorPreview() string {
-	return i18n.Say(func(l string) string { return In(l).BackupMirrorPreview() })
+	return Catalog.Say("BackupMirrorPreview", nil)
 }
 
 // BackupMirrorPreview says "Preview deletions"
@@ -7048,7 +7048,7 @@ func (msgs Messages) BackupMirrorPreview() string {
 // BackupMirrorApply says "Move {count} to trash"
 // in the language the app shows.
 func BackupMirrorApply(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupMirrorApply(count) })
+	return Catalog.Say("BackupMirrorApply", map[string]any{"count": count})
 }
 
 // BackupMirrorApply says "Move {count} to trash"
@@ -7060,7 +7060,7 @@ func (msgs Messages) BackupMirrorApply(count string) string {
 // BackupMirrorEmpty says "No deleted source copies to clean up."
 // in the language the app shows.
 func BackupMirrorEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).BackupMirrorEmpty() })
+	return Catalog.Say("BackupMirrorEmpty", nil)
 }
 
 // BackupMirrorEmpty says "No deleted source copies to clean up."
@@ -7072,7 +7072,7 @@ func (msgs Messages) BackupMirrorEmpty() string {
 // BackupMirrorTrashed says "Moved {count} copy(ies) to remote trash"
 // in the language the app shows.
 func BackupMirrorTrashed(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupMirrorTrashed(count) })
+	return Catalog.Say("BackupMirrorTrashed", map[string]any{"count": count})
 }
 
 // BackupMirrorTrashed says "Moved {count} copy(ies) to remote trash"
@@ -7084,7 +7084,7 @@ func (msgs Messages) BackupMirrorTrashed(count string) string {
 // BackupMetaSnapshotsTitle says "Received metadata snapshots"
 // in the language the app shows.
 func BackupMetaSnapshotsTitle() string {
-	return i18n.Say(func(l string) string { return In(l).BackupMetaSnapshotsTitle() })
+	return Catalog.Say("BackupMetaSnapshotsTitle", nil)
 }
 
 // BackupMetaSnapshotsTitle says "Received metadata snapshots"
@@ -7096,7 +7096,7 @@ func (msgs Messages) BackupMetaSnapshotsTitle() string {
 // BackupVerifiedCount says "{count} verified"
 // in the language the app shows.
 func BackupVerifiedCount(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupVerifiedCount(count) })
+	return Catalog.Say("BackupVerifiedCount", map[string]any{"count": count})
 }
 
 // BackupVerifiedCount says "{count} verified"
@@ -7108,7 +7108,7 @@ func (msgs Messages) BackupVerifiedCount(count string) string {
 // BackupLastRun says "Last run: {when}"
 // in the language the app shows.
 func BackupLastRun(when string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupLastRun(when) })
+	return Catalog.Say("BackupLastRun", map[string]any{"when": when})
 }
 
 // BackupLastRun says "Last run: {when}"
@@ -7120,7 +7120,7 @@ func (msgs Messages) BackupLastRun(when string) string {
 // BackupRunVerified says "Verified {count} backup copies"
 // in the language the app shows.
 func BackupRunVerified(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupRunVerified(count) })
+	return Catalog.Say("BackupRunVerified", map[string]any{"count": count})
 }
 
 // BackupRunVerified says "Verified {count} backup copies"
@@ -7132,7 +7132,7 @@ func (msgs Messages) BackupRunVerified(count string) string {
 // BackupUserdataSynced says "Applied {count} synced user-data operations"
 // in the language the app shows.
 func BackupUserdataSynced(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupUserdataSynced(count) })
+	return Catalog.Say("BackupUserdataSynced", map[string]any{"count": count})
 }
 
 // BackupUserdataSynced says "Applied {count} synced user-data operations"
@@ -7144,7 +7144,7 @@ func (msgs Messages) BackupUserdataSynced(count string) string {
 // BackupRuleDeleted says "Backup rule deleted (remote files kept)"
 // in the language the app shows.
 func BackupRuleDeleted() string {
-	return i18n.Say(func(l string) string { return In(l).BackupRuleDeleted() })
+	return Catalog.Say("BackupRuleDeleted", nil)
 }
 
 // BackupRuleDeleted says "Backup rule deleted (remote files kept)"
@@ -7156,7 +7156,7 @@ func (msgs Messages) BackupRuleDeleted() string {
 // BackupManualCount says "{count} selected works pinned to this rule"
 // in the language the app shows.
 func BackupManualCount(count string) string {
-	return i18n.Say(func(l string) string { return In(l).BackupManualCount(count) })
+	return Catalog.Say("BackupManualCount", map[string]any{"count": count})
 }
 
 // BackupManualCount says "{count} selected works pinned to this rule"
@@ -7168,7 +7168,7 @@ func (msgs Messages) BackupManualCount(count string) string {
 // OptStageAnalyze says "1. Analyze"
 // in the language the app shows.
 func OptStageAnalyze() string {
-	return i18n.Say(func(l string) string { return In(l).OptStageAnalyze() })
+	return Catalog.Say("OptStageAnalyze", nil)
 }
 
 // OptStageAnalyze says "1. Analyze"
@@ -7180,7 +7180,7 @@ func (msgs Messages) OptStageAnalyze() string {
 // OptStageTrial says "2. Trial"
 // in the language the app shows.
 func OptStageTrial() string {
-	return i18n.Say(func(l string) string { return In(l).OptStageTrial() })
+	return Catalog.Say("OptStageTrial", nil)
 }
 
 // OptStageTrial says "2. Trial"
@@ -7192,7 +7192,7 @@ func (msgs Messages) OptStageTrial() string {
 // OptStageQuality says "3. VMAF / SSIM"
 // in the language the app shows.
 func OptStageQuality() string {
-	return i18n.Say(func(l string) string { return In(l).OptStageQuality() })
+	return Catalog.Say("OptStageQuality", nil)
 }
 
 // OptStageQuality says "3. VMAF / SSIM"
@@ -7204,7 +7204,7 @@ func (msgs Messages) OptStageQuality() string {
 // OptStageEncode says "4. Full AV1"
 // in the language the app shows.
 func OptStageEncode() string {
-	return i18n.Say(func(l string) string { return In(l).OptStageEncode() })
+	return Catalog.Say("OptStageEncode", nil)
 }
 
 // OptStageEncode says "4. Full AV1"
@@ -7216,7 +7216,7 @@ func (msgs Messages) OptStageEncode() string {
 // OptStageVerify says "5. Verify & Commit"
 // in the language the app shows.
 func OptStageVerify() string {
-	return i18n.Say(func(l string) string { return In(l).OptStageVerify() })
+	return Catalog.Say("OptStageVerify", nil)
 }
 
 // OptStageVerify says "5. Verify & Commit"
@@ -7228,7 +7228,7 @@ func (msgs Messages) OptStageVerify() string {
 // OptPreferredEncoder says "Preferred AV1 encoder: {name}"
 // in the language the app shows.
 func OptPreferredEncoder(name string) string {
-	return i18n.Say(func(l string) string { return In(l).OptPreferredEncoder(name) })
+	return Catalog.Say("OptPreferredEncoder", map[string]any{"name": name})
 }
 
 // OptPreferredEncoder says "Preferred AV1 encoder: {name}"
@@ -7240,7 +7240,7 @@ func (msgs Messages) OptPreferredEncoder(name string) string {
 // OptNoEncoder says "No working AV1 encoder detected on this machine"
 // in the language the app shows.
 func OptNoEncoder() string {
-	return i18n.Say(func(l string) string { return In(l).OptNoEncoder() })
+	return Catalog.Say("OptNoEncoder", nil)
 }
 
 // OptNoEncoder says "No working AV1 encoder detected on this machine"
@@ -7252,7 +7252,7 @@ func (msgs Messages) OptNoEncoder() string {
 // OptProcessedJobs says "Processed {count} AV1 optimization job(s)"
 // in the language the app shows.
 func OptProcessedJobs(count string) string {
-	return i18n.Say(func(l string) string { return In(l).OptProcessedJobs(count) })
+	return Catalog.Say("OptProcessedJobs", map[string]any{"count": count})
 }
 
 // OptProcessedJobs says "Processed {count} AV1 optimization job(s)"
@@ -7264,7 +7264,7 @@ func (msgs Messages) OptProcessedJobs(count string) string {
 // OptRestoredNotice says "Original file restored and SHA-256 verified"
 // in the language the app shows.
 func OptRestoredNotice() string {
-	return i18n.Say(func(l string) string { return In(l).OptRestoredNotice() })
+	return Catalog.Say("OptRestoredNotice", nil)
 }
 
 // OptRestoredNotice says "Original file restored and SHA-256 verified"
@@ -7276,7 +7276,7 @@ func (msgs Messages) OptRestoredNotice() string {
 // OptPurgeExpired says "Purge expired"
 // in the language the app shows.
 func OptPurgeExpired() string {
-	return i18n.Say(func(l string) string { return In(l).OptPurgeExpired() })
+	return Catalog.Say("OptPurgeExpired", nil)
 }
 
 // OptPurgeExpired says "Purge expired"
@@ -7288,7 +7288,7 @@ func (msgs Messages) OptPurgeExpired() string {
 // OptPurgedNotice says "Purged {count} expired recovery file(s)"
 // in the language the app shows.
 func OptPurgedNotice(count string) string {
-	return i18n.Say(func(l string) string { return In(l).OptPurgedNotice(count) })
+	return Catalog.Say("OptPurgedNotice", map[string]any{"count": count})
 }
 
 // OptPurgedNotice says "Purged {count} expired recovery file(s)"
@@ -7300,7 +7300,7 @@ func (msgs Messages) OptPurgedNotice(count string) string {
 // OptMaxThreads says "Max encoder threads"
 // in the language the app shows.
 func OptMaxThreads() string {
-	return i18n.Say(func(l string) string { return In(l).OptMaxThreads() })
+	return Catalog.Say("OptMaxThreads", nil)
 }
 
 // OptMaxThreads says "Max encoder threads"
@@ -7312,7 +7312,7 @@ func (msgs Messages) OptMaxThreads() string {
 // OptThreadsAuto says "Auto"
 // in the language the app shows.
 func OptThreadsAuto() string {
-	return i18n.Say(func(l string) string { return In(l).OptThreadsAuto() })
+	return Catalog.Say("OptThreadsAuto", nil)
 }
 
 // OptThreadsAuto says "Auto"
@@ -7324,7 +7324,7 @@ func (msgs Messages) OptThreadsAuto() string {
 // OptOnlyOnAC says "Run automatically only on AC power"
 // in the language the app shows.
 func OptOnlyOnAC() string {
-	return i18n.Say(func(l string) string { return In(l).OptOnlyOnAC() })
+	return Catalog.Say("OptOnlyOnAC", nil)
 }
 
 // OptOnlyOnAC says "Run automatically only on AC power"
@@ -7336,7 +7336,7 @@ func (msgs Messages) OptOnlyOnAC() string {
 // OptOnlyWhenIdle says "Run automatically only when idle"
 // in the language the app shows.
 func OptOnlyWhenIdle() string {
-	return i18n.Say(func(l string) string { return In(l).OptOnlyWhenIdle() })
+	return Catalog.Say("OptOnlyWhenIdle", nil)
 }
 
 // OptOnlyWhenIdle says "Run automatically only when idle"
@@ -7348,7 +7348,7 @@ func (msgs Messages) OptOnlyWhenIdle() string {
 // OptMinFreeGB says "Min free disk space"
 // in the language the app shows.
 func OptMinFreeGB() string {
-	return i18n.Say(func(l string) string { return In(l).OptMinFreeGB() })
+	return Catalog.Say("OptMinFreeGB", nil)
 }
 
 // OptMinFreeGB says "Min free disk space"
@@ -7360,7 +7360,7 @@ func (msgs Messages) OptMinFreeGB() string {
 // OptArchiveNode says "Archive original destination"
 // in the language the app shows.
 func OptArchiveNode() string {
-	return i18n.Say(func(l string) string { return In(l).OptArchiveNode() })
+	return Catalog.Say("OptArchiveNode", nil)
 }
 
 // OptArchiveNode says "Archive original destination"
@@ -7372,7 +7372,7 @@ func (msgs Messages) OptArchiveNode() string {
 // OptArchiveLocal says "Local folder (.momo-archive)"
 // in the language the app shows.
 func OptArchiveLocal() string {
-	return i18n.Say(func(l string) string { return In(l).OptArchiveLocal() })
+	return Catalog.Say("OptArchiveLocal", nil)
 }
 
 // OptArchiveLocal says "Local folder (.momo-archive)"
@@ -7384,7 +7384,7 @@ func (msgs Messages) OptArchiveLocal() string {
 // FetchCredPlaceholder says "API key, token, or cookie…"
 // in the language the app shows.
 func FetchCredPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FetchCredPlaceholder() })
+	return Catalog.Say("FetchCredPlaceholder", nil)
 }
 
 // FetchCredPlaceholder says "API key, token, or cookie…"
@@ -7396,7 +7396,7 @@ func (msgs Messages) FetchCredPlaceholder() string {
 // FetchKeySavedOS says "Saved in OS credential storage"
 // in the language the app shows.
 func FetchKeySavedOS() string {
-	return i18n.Say(func(l string) string { return In(l).FetchKeySavedOS() })
+	return Catalog.Say("FetchKeySavedOS", nil)
 }
 
 // FetchKeySavedOS says "Saved in OS credential storage"
@@ -7408,7 +7408,7 @@ func (msgs Messages) FetchKeySavedOS() string {
 // FetchClearKey says "Clear"
 // in the language the app shows.
 func FetchClearKey() string {
-	return i18n.Say(func(l string) string { return In(l).FetchClearKey() })
+	return Catalog.Say("FetchClearKey", nil)
 }
 
 // FetchClearKey says "Clear"
@@ -7420,7 +7420,7 @@ func (msgs Messages) FetchClearKey() string {
 // FetchCustomEndpoint says "Endpoint"
 // in the language the app shows.
 func FetchCustomEndpoint() string {
-	return i18n.Say(func(l string) string { return In(l).FetchCustomEndpoint() })
+	return Catalog.Say("FetchCustomEndpoint", nil)
 }
 
 // FetchCustomEndpoint says "Endpoint"
@@ -7432,7 +7432,7 @@ func (msgs Messages) FetchCustomEndpoint() string {
 // FetchCustomEndpointPlaceholder says "https://example.com/api/works"
 // in the language the app shows.
 func FetchCustomEndpointPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FetchCustomEndpointPlaceholder() })
+	return Catalog.Say("FetchCustomEndpointPlaceholder", nil)
 }
 
 // FetchCustomEndpointPlaceholder says "https://example.com/api/works"
@@ -7444,7 +7444,7 @@ func (msgs Messages) FetchCustomEndpointPlaceholder() string {
 // FetchCustomAddTitle says "Add custom JSON catalog API"
 // in the language the app shows.
 func FetchCustomAddTitle() string {
-	return i18n.Say(func(l string) string { return In(l).FetchCustomAddTitle() })
+	return Catalog.Say("FetchCustomAddTitle", nil)
 }
 
 // FetchCustomAddTitle says "Add custom JSON catalog API"
@@ -7456,7 +7456,7 @@ func (msgs Messages) FetchCustomAddTitle() string {
 // FetchCustomNamePlaceholder says "Provider name…"
 // in the language the app shows.
 func FetchCustomNamePlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FetchCustomNamePlaceholder() })
+	return Catalog.Say("FetchCustomNamePlaceholder", nil)
 }
 
 // FetchCustomNamePlaceholder says "Provider name…"
@@ -7468,7 +7468,7 @@ func (msgs Messages) FetchCustomNamePlaceholder() string {
 // FetchCustomAdd says "Add source"
 // in the language the app shows.
 func FetchCustomAdd() string {
-	return i18n.Say(func(l string) string { return In(l).FetchCustomAdd() })
+	return Catalog.Say("FetchCustomAdd", nil)
 }
 
 // FetchCustomAdd says "Add source"
@@ -7480,7 +7480,7 @@ func (msgs Messages) FetchCustomAdd() string {
 // FetchFieldPriority says "Per-field source priority"
 // in the language the app shows.
 func FetchFieldPriority() string {
-	return i18n.Say(func(l string) string { return In(l).FetchFieldPriority() })
+	return Catalog.Say("FetchFieldPriority", nil)
 }
 
 // FetchFieldPriority says "Per-field source priority"
@@ -7492,7 +7492,7 @@ func (msgs Messages) FetchFieldPriority() string {
 // FetchFieldPriorityHint says "Comma-separated provider IDs (empty = default order)"
 // in the language the app shows.
 func FetchFieldPriorityHint() string {
-	return i18n.Say(func(l string) string { return In(l).FetchFieldPriorityHint() })
+	return Catalog.Say("FetchFieldPriorityHint", nil)
 }
 
 // FetchFieldPriorityHint says "Comma-separated provider IDs (empty = default order)"
@@ -7504,7 +7504,7 @@ func (msgs Messages) FetchFieldPriorityHint() string {
 // OrgBatchSummary says "{library} · {moved} moved · {skipped} skipped"
 // in the language the app shows.
 func OrgBatchSummary(library string, moved string, skipped string) string {
-	return i18n.Say(func(l string) string { return In(l).OrgBatchSummary(library, moved, skipped) })
+	return Catalog.Say("OrgBatchSummary", map[string]any{"library": library, "moved": moved, "skipped": skipped})
 }
 
 // OrgBatchSummary says "{library} · {moved} moved · {skipped} skipped"
@@ -7516,7 +7516,7 @@ func (msgs Messages) OrgBatchSummary(library string, moved string, skipped strin
 // OrgExportNFOAll says "Export all NFOs"
 // in the language the app shows.
 func OrgExportNFOAll() string {
-	return i18n.Say(func(l string) string { return In(l).OrgExportNFOAll() })
+	return Catalog.Say("OrgExportNFOAll", nil)
 }
 
 // OrgExportNFOAll says "Export all NFOs"
@@ -7528,7 +7528,7 @@ func (msgs Messages) OrgExportNFOAll() string {
 // OrgExportNFONotice says "Exported {exported} NFOs · skipped {skipped}"
 // in the language the app shows.
 func OrgExportNFONotice(exported string, skipped string) string {
-	return i18n.Say(func(l string) string { return In(l).OrgExportNFONotice(exported, skipped) })
+	return Catalog.Say("OrgExportNFONotice", map[string]any{"exported": exported, "skipped": skipped})
 }
 
 // OrgExportNFONotice says "Exported {exported} NFOs · skipped {skipped}"
@@ -7540,7 +7540,7 @@ func (msgs Messages) OrgExportNFONotice(exported string, skipped string) string 
 // ImpInferredPrefix says "Inferred: "
 // in the language the app shows.
 func ImpInferredPrefix() string {
-	return i18n.Say(func(l string) string { return In(l).ImpInferredPrefix() })
+	return Catalog.Say("ImpInferredPrefix", nil)
 }
 
 // ImpInferredPrefix says "Inferred: "
@@ -7552,7 +7552,7 @@ func (msgs Messages) ImpInferredPrefix() string {
 // ImpBatchSummary says "{matched} matched · {conflicts} conflicts · {unmatched} unmatched"
 // in the language the app shows.
 func ImpBatchSummary(matched string, conflicts string, unmatched string) string {
-	return i18n.Say(func(l string) string { return In(l).ImpBatchSummary(matched, conflicts, unmatched) })
+	return Catalog.Say("ImpBatchSummary", map[string]any{"matched": matched, "conflicts": conflicts, "unmatched": unmatched})
 }
 
 // ImpBatchSummary says "{matched} matched · {conflicts} conflicts · {unmatched} unmatched"
@@ -7564,7 +7564,7 @@ func (msgs Messages) ImpBatchSummary(matched string, conflicts string, unmatched
 // LibFetchingCount says "Fetching metadata for {count} works…"
 // in the language the app shows.
 func LibFetchingCount(count string) string {
-	return i18n.Say(func(l string) string { return In(l).LibFetchingCount(count) })
+	return Catalog.Say("LibFetchingCount", map[string]any{"count": count})
 }
 
 // LibFetchingCount says "Fetching metadata for {count} works…"
@@ -7576,7 +7576,7 @@ func (msgs Messages) LibFetchingCount(count string) string {
 // LibFetchedCount says "Fetched {count} works ({updated} updated)"
 // in the language the app shows.
 func LibFetchedCount(count string, updated string) string {
-	return i18n.Say(func(l string) string { return In(l).LibFetchedCount(count, updated) })
+	return Catalog.Say("LibFetchedCount", map[string]any{"count": count, "updated": updated})
 }
 
 // LibFetchedCount says "Fetched {count} works ({updated} updated)"
@@ -7588,7 +7588,7 @@ func (msgs Messages) LibFetchedCount(count string, updated string) string {
 // LibBulkBackup says "Add to backup"
 // in the language the app shows.
 func LibBulkBackup() string {
-	return i18n.Say(func(l string) string { return In(l).LibBulkBackup() })
+	return Catalog.Say("LibBulkBackup", nil)
 }
 
 // LibBulkBackup says "Add to backup"
@@ -7600,11 +7600,179 @@ func (msgs Messages) LibBulkBackup() string {
 // PlayerShortcutsHint says "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed"
 // in the language the app shows.
 func PlayerShortcutsHint() string {
-	return i18n.Say(func(l string) string { return In(l).PlayerShortcutsHint() })
+	return Catalog.Say("PlayerShortcutsHint", nil)
 }
 
 // PlayerShortcutsHint says "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed"
 // in the language of msgs.
 func (msgs Messages) PlayerShortcutsHint() string {
 	return Catalog.Format(msgs.locale, "PlayerShortcutsHint", nil)
+}
+
+// WorkRefreshDone says "{action} ({updated} updated, {conflicts} conflicts)"
+// in the language the app shows.
+func WorkRefreshDone(action string, updated string, conflicts string) string {
+	return Catalog.Say("WorkRefreshDone", map[string]any{"action": action, "updated": updated, "conflicts": conflicts})
+}
+
+// WorkRefreshDone says "{action} ({updated} updated, {conflicts} conflicts)"
+// in the language of msgs.
+func (msgs Messages) WorkRefreshDone(action string, updated string, conflicts string) string {
+	return Catalog.Format(msgs.locale, "WorkRefreshDone", map[string]any{"action": action, "updated": updated, "conflicts": conflicts})
+}
+
+// WorkFetchOptions says "Targeted fetch"
+// in the language the app shows.
+func WorkFetchOptions() string {
+	return Catalog.Say("WorkFetchOptions", nil)
+}
+
+// WorkFetchOptions says "Targeted fetch"
+// in the language of msgs.
+func (msgs Messages) WorkFetchOptions() string {
+	return Catalog.Format(msgs.locale, "WorkFetchOptions", nil)
+}
+
+// WorkFetchByField says "Refresh single field (unlocked)"
+// in the language the app shows.
+func WorkFetchByField() string {
+	return Catalog.Say("WorkFetchByField", nil)
+}
+
+// WorkFetchByField says "Refresh single field (unlocked)"
+// in the language of msgs.
+func (msgs Messages) WorkFetchByField() string {
+	return Catalog.Format(msgs.locale, "WorkFetchByField", nil)
+}
+
+// WorkRetryProvider says "Retry single source (bypass cache)"
+// in the language the app shows.
+func WorkRetryProvider() string {
+	return Catalog.Say("WorkRetryProvider", nil)
+}
+
+// WorkRetryProvider says "Retry single source (bypass cache)"
+// in the language of msgs.
+func (msgs Messages) WorkRetryProvider() string {
+	return Catalog.Format(msgs.locale, "WorkRetryProvider", nil)
+}
+
+// WorkNoEnabledSources says "No enabled metadata sources."
+// in the language the app shows.
+func WorkNoEnabledSources() string {
+	return Catalog.Say("WorkNoEnabledSources", nil)
+}
+
+// WorkNoEnabledSources says "No enabled metadata sources."
+// in the language of msgs.
+func (msgs Messages) WorkNoEnabledSources() string {
+	return Catalog.Format(msgs.locale, "WorkNoEnabledSources", nil)
+}
+
+// WorkCover says "Cover"
+// in the language the app shows.
+func WorkCover() string {
+	return Catalog.Say("WorkCover", nil)
+}
+
+// WorkCover says "Cover"
+// in the language of msgs.
+func (msgs Messages) WorkCover() string {
+	return Catalog.Format(msgs.locale, "WorkCover", nil)
+}
+
+// FetchKeyBadge says "Key saved"
+// in the language the app shows.
+func FetchKeyBadge() string {
+	return Catalog.Say("FetchKeyBadge", nil)
+}
+
+// FetchKeyBadge says "Key saved"
+// in the language of msgs.
+func (msgs Messages) FetchKeyBadge() string {
+	return Catalog.Format(msgs.locale, "FetchKeyBadge", nil)
+}
+
+// FetchFieldPrioritySaved says "Saved field priority: {field}"
+// in the language the app shows.
+func FetchFieldPrioritySaved(field string) string {
+	return Catalog.Say("FetchFieldPrioritySaved", map[string]any{"field": field})
+}
+
+// FetchFieldPrioritySaved says "Saved field priority: {field}"
+// in the language of msgs.
+func (msgs Messages) FetchFieldPrioritySaved(field string) string {
+	return Catalog.Format(msgs.locale, "FetchFieldPrioritySaved", map[string]any{"field": field})
+}
+
+// OptRemoteWorkersTitle says "Online remote AV1 workers"
+// in the language the app shows.
+func OptRemoteWorkersTitle() string {
+	return Catalog.Say("OptRemoteWorkersTitle", nil)
+}
+
+// OptRemoteWorkersTitle says "Online remote AV1 workers"
+// in the language of msgs.
+func (msgs Messages) OptRemoteWorkersTitle() string {
+	return Catalog.Format(msgs.locale, "OptRemoteWorkersTitle", nil)
+}
+
+// OptRemoteWorkersNone says "No online peer with AV1 encoding available."
+// in the language the app shows.
+func OptRemoteWorkersNone() string {
+	return Catalog.Say("OptRemoteWorkersNone", nil)
+}
+
+// OptRemoteWorkersNone says "No online peer with AV1 encoding available."
+// in the language of msgs.
+func (msgs Messages) OptRemoteWorkersNone() string {
+	return Catalog.Format(msgs.locale, "OptRemoteWorkersNone", nil)
+}
+
+// TimeJustNow says "just now"
+// in the language the app shows.
+func TimeJustNow() string {
+	return Catalog.Say("TimeJustNow", nil)
+}
+
+// TimeJustNow says "just now"
+// in the language of msgs.
+func (msgs Messages) TimeJustNow() string {
+	return Catalog.Format(msgs.locale, "TimeJustNow", nil)
+}
+
+// TimeMinutesAgo says "{count}m ago"
+// in the language the app shows.
+func TimeMinutesAgo(count string) string {
+	return Catalog.Say("TimeMinutesAgo", map[string]any{"count": count})
+}
+
+// TimeMinutesAgo says "{count}m ago"
+// in the language of msgs.
+func (msgs Messages) TimeMinutesAgo(count string) string {
+	return Catalog.Format(msgs.locale, "TimeMinutesAgo", map[string]any{"count": count})
+}
+
+// TimeHoursAgo says "{count}h ago"
+// in the language the app shows.
+func TimeHoursAgo(count string) string {
+	return Catalog.Say("TimeHoursAgo", map[string]any{"count": count})
+}
+
+// TimeHoursAgo says "{count}h ago"
+// in the language of msgs.
+func (msgs Messages) TimeHoursAgo(count string) string {
+	return Catalog.Format(msgs.locale, "TimeHoursAgo", map[string]any{"count": count})
+}
+
+// TimeDaysAgo says "{count}d ago"
+// in the language the app shows.
+func TimeDaysAgo(count string) string {
+	return Catalog.Say("TimeDaysAgo", map[string]any{"count": count})
+}
+
+// TimeDaysAgo says "{count}d ago"
+// in the language of msgs.
+func (msgs Messages) TimeDaysAgo(count string) string {
+	return Catalog.Format(msgs.locale, "TimeDaysAgo", map[string]any{"count": count})
 }

@@ -428,15 +428,15 @@ func (a *App) pairManualTab() {
 func relativeTimeLabel(t time.Time) string {
 	d := time.Since(t)
 	if d < time.Minute {
-		return "just now"
+		return L.TimeJustNow()
 	}
 	if d < time.Hour {
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+		return L.TimeMinutesAgo(strconv.Itoa(int(d.Minutes())))
 	}
 	if d < 24*time.Hour {
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
+		return L.TimeHoursAgo(strconv.Itoa(int(d.Hours())))
 	}
-	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	return L.TimeDaysAgo(strconv.Itoa(int(d.Hours() / 24)))
 }
 
 func (a *App) peerPermissionsTable(peerID identity.NodeID) {

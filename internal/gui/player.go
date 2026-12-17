@@ -116,6 +116,9 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				vp.Seek(time.Duration(resumeMs) * time.Millisecond)
 			}
 			vp.Play()
+			if a.node != nil {
+				a.node.SetPlaybackActive(true)
+			}
 		})
 	})
 }
@@ -157,6 +160,9 @@ func (a *App) closeVideoPlayer() {
 	if a.videoPlayer != nil {
 		a.videoPlayer.Close()
 		a.videoPlayer = nil
+	}
+	if a.node != nil {
+		a.node.SetPlaybackActive(false)
 	}
 }
 
@@ -311,6 +317,90 @@ func (a *App) playerSurface(detached bool) {
 	}
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16), s.Gap(12)).Children(func() {
+		if a.videoPlayer != nil && (detached || (!a.settingsOpen && !a.paletteOpen && !a.locked)) {
+			vp := a.videoPlayer
+			ui.Shortcut(0, ui.KeySpace, func() {
+				if vp.IsPlaying() {
+					vp.Pause()
+					a.savePlayerProgress()
+					if a.node != nil {
+						a.node.SetPlaybackActive(false)
+					}
+				} else {
+					vp.Play()
+					if a.node != nil {
+						a.node.SetPlaybackActive(true)
+					}
+				}
+				a.changed()
+			})
+			ui.Shortcut(0, ui.KeyLeft, func() {
+				next := vp.Position() - 10*time.Second
+				if next < 0 {
+					next = 0
+				}
+				vp.Seek(next)
+				a.savePlayerProgress()
+				a.changed()
+			})
+			ui.Shortcut(0, ui.KeyRight, func() {
+				next := vp.Position() + 10*time.Second
+				if dur := vp.Duration(); dur > 0 && next > dur {
+					next = dur
+				}
+				vp.Seek(next)
+				a.savePlayerProgress()
+				a.changed()
+			})
+			ui.Shortcut(0, ui.KeyUp, func() {
+				v := a.playerVolSig.Peek() + 0.1
+				if v > 1 {
+					v = 1
+				}
+				a.playerVolSig.Set(v)
+				vp.SetVolume(v)
+				if v > 0 && vp.Muted() {
+					vp.SetMuted(false)
+				}
+				a.changed()
+			})
+			ui.Shortcut(0, ui.KeyDown, func() {
+				v := a.playerVolSig.Peek() - 0.1
+				if v < 0 {
+					v = 0
+				}
+				a.playerVolSig.Set(v)
+				vp.SetVolume(v)
+				a.changed()
+			})
+			ui.Shortcut(0, ui.KeyM, func() {
+				vp.SetMuted(!vp.Muted())
+				a.changed()
+			})
+			ui.Shortcut(0, ui.KeyF, func() {
+				w := a.window
+				if detached && a.playerW != nil {
+					w = a.playerW
+				}
+				if w != nil {
+					w.ToggleFullScreen()
+				}
+			})
+			ui.Shortcut(0, ui.KeyBracketLeft, func() {
+				if a.playerRateIdx > 0 {
+					a.playerRateIdx--
+					vp.SetRate(a.playerRates[a.playerRateIdx])
+					a.changed()
+				}
+			})
+			ui.Shortcut(0, ui.KeyBracketRight, func() {
+				if a.playerRateIdx+1 < len(a.playerRates) {
+					a.playerRateIdx++
+					vp.SetRate(a.playerRates[a.playerRateIdx])
+					a.changed()
+				}
+			})
+		}
 		// Video stage or fallback error panel (reactive to VideoPlayer.Err).
 		ui.DynamicOn(func() bool {
 			return a.videoPlayer != nil && a.videoPlayer.Err() == nil
@@ -391,8 +481,14 @@ func (a *App) playerSurface(detached bool) {
 					if vp.IsPlaying() {
 						vp.Pause()
 						a.savePlayerProgress()
+						if a.node != nil {
+							a.node.SetPlaybackActive(false)
+						}
 					} else {
 						vp.Play()
+						if a.node != nil {
+							a.node.SetPlaybackActive(true)
+						}
 					}
 					a.changed()
 				})
@@ -584,6 +680,7 @@ func (a *App) playerSurface(detached bool) {
 				}
 			})
 		}
+		ui.Text(L.PlayerShortcutsHint()).Style(s.FontSize(11), s.TextColor(p.muted))
 	})
 }
 

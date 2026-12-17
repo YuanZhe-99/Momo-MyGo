@@ -22,6 +22,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
@@ -36,26 +37,44 @@ const ProtocolVersion = 1
 // symlink traversal outside a registered library root.
 var ErrAccessDenied = errors.New("core: access denied")
 
+// ResourceSnapshot captures host power and user-idle state used to defer
+// background permanent AV1 optimization (PLAN.md §10.4).
+type ResourceSnapshot struct {
+	OnBattery bool
+	IdleTime  time.Duration
+}
+
+// TaskNotifier receives redacted task completion/failure events so the desktop
+// shell can show optional OS notifications without exposing titles or paths.
+type TaskNotifier func(kind, title, status string, count int)
+
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu          sync.RWMutex
-	dir         string
-	cfg         config.NodeConfig
-	store       *storage.Store
-	fetchEng    *fetch.Engine
-	peerID      peer.Identity
-	peerSrv     *peer.Server
-	discovery   *peer.Discovery
-	streams     *streaming.Manager
-	clock       func() time.Time
-	bgCancel    context.CancelFunc
-	watcher     *watcher.Watcher
-	taskMu      sync.Mutex
-	taskCancels map[string]context.CancelFunc
-	taskPaused  map[string]bool
-	subSeq      uint64
-	subs        map[uint64]func()
+	mu             sync.RWMutex
+	dir            string
+	cfg            config.NodeConfig
+	store          *storage.Store
+	fetchEng       *fetch.Engine
+	peerID         peer.Identity
+	peerSrv        *peer.Server
+	discovery      *peer.Discovery
+	streams        *streaming.Manager
+	secrets        *platform.SecretStore
+	taskNotifier   TaskNotifier
+	resourceProbe  func() ResourceSnapshot
+	playbackActive bool
+	clock          func() time.Time
+	bgCtx          context.Context
+	bgCancel       context.CancelFunc
+	watcher        *watcher.Watcher
+	optAutoMu      sync.Mutex
+	optAutoRunning map[identity.LibraryID]bool
+	taskMu         sync.Mutex
+	taskCancels    map[string]context.CancelFunc
+	taskPaused     map[string]bool
+	subSeq         uint64
+	subs           map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -176,6 +195,9 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	if err != nil {
 		return nil, err
 	}
+	if _, err := ApplyPendingDBRestore(dir); err != nil {
+		return nil, fmt.Errorf("core: apply pending DB restore: %w", err)
+	}
 	st, err := storage.Open(ctx, dir, cfg.NodeID, clock)
 	if err != nil {
 		return nil, err
@@ -191,16 +213,17 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		return nil, err
 	}
 	n := &Node{
-		dir:         dir,
-		cfg:         cfg,
-		store:       st,
-		fetchEng:    fe,
-		peerID:      pid,
-		streams:     streaming.NewManager(pid),
-		clock:       clock,
-		taskCancels: map[string]context.CancelFunc{},
-		taskPaused:  map[string]bool{},
-		subs:        map[uint64]func(){},
+		dir:            dir,
+		cfg:            cfg,
+		store:          st,
+		fetchEng:       fe,
+		peerID:         pid,
+		streams:        streaming.NewManager(pid),
+		clock:          clock,
+		optAutoRunning: map[identity.LibraryID]bool{},
+		taskCancels:    map[string]context.CancelFunc{},
+		taskPaused:     map[string]bool{},
+		subs:           map[uint64]func(){},
 	}
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
 	n.peerSrv.SetCanTranscodeFunc(func() bool {
@@ -210,7 +233,13 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
 	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
 	backup.RegisterPeerRoutes(n.peerSrv, st, n.ResolveLocalStreamFile)
-	optimizer.MountWorkerRoutes(n.peerSrv, st, n.ProbeAV1Encoders)
+	optimizer.MountWorkerRoutesWithRunner(n.peerSrv, st, filepath.Join(dir, "cache", "av1-worker"), n.ProbeAV1Encoders, func(rep optimizer.ProbeReport) optimizer.Runner {
+		return optimizer.FFmpegRunner{
+			FFmpegBin:  rep.FFmpegPath,
+			HasLibVMAF: rep.HasLibVMAF,
+			HasSSIM:    rep.HasSSIM,
+		}
+	})
 	n.peerSrv.RegisterManageRoute(n.handleInboundManageTrigger)
 	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
 	if cfg.RemoteAccessEnabled {
@@ -225,14 +254,24 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	n.ReconcileOfflineCache(ctx)
 	_, _ = st.ReconcileCatalog(ctx)
 	_, _ = st.PurgeExpiredCaches(ctx)
+	_, _, _ = optimizer.PurgeExpiredRecoveries(ctx, st)
 	bgCtx, bgCancel := context.WithCancel(context.Background())
+	n.bgCtx = bgCtx
 	n.bgCancel = bgCancel
 	n.watcher = watcher.New(st, 15*time.Second, 2, func(wctx context.Context, libID identity.LibraryID) {
 		if _, err := n.ScanLibrary(wctx, libID); err != nil {
 			return
 		}
-		if lib, err := n.findLibrary(wctx, libID); err == nil && lib.AutoFetch {
-			_, _ = n.RunFetchMissing(wctx, libID, fetch.ModeFillMissing)
+		if lib, err := n.findLibrary(wctx, libID); err == nil {
+			if lib.AutoFetch {
+				_, _ = n.RunFetchMissing(wctx, libID, fetch.ModeFillMissing)
+			}
+			if lib.Mode == storage.ModeOrganize {
+				_, _ = n.autoOrganizeHighConfidence(wctx, libID)
+			}
+		}
+		if pol, err := n.store.GetOptimizerPolicy(wctx, libID); err == nil && pol.Enabled {
+			n.triggerAutoOptimize(libID)
 		}
 	})
 	go n.watcher.Run(bgCtx)
@@ -282,6 +321,72 @@ func (n *Node) Config() config.NodeConfig {
 
 // Store returns the underlying triple-database store.
 func (n *Node) Store() *storage.Store { return n.store }
+
+// DataDir returns the node's root configuration and database directory.
+func (n *Node) DataDir() string { return n.dir }
+
+// SetSecretStore attaches an OS credential store for persisting optional Fetch
+// API keys and cookies outside SQLite and config files.
+func (n *Node) SetSecretStore(s *platform.SecretStore) {
+	n.mu.Lock()
+	n.secrets = s
+	n.mu.Unlock()
+}
+
+// SecretsBackedByOS reports whether an OS credential store is attached.
+func (n *Node) SecretsBackedByOS() bool {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.secrets != nil
+}
+
+// SetTaskNotifier registers an optional callback for redacted task events.
+func (n *Node) SetTaskNotifier(fn TaskNotifier) {
+	n.mu.Lock()
+	n.taskNotifier = fn
+	n.mu.Unlock()
+}
+
+func (n *Node) emitTaskNotification(kind, title, status string, count int) {
+	n.mu.RLock()
+	fn := n.taskNotifier
+	n.mu.RUnlock()
+	if fn != nil {
+		fn(kind, title, status, count)
+	}
+}
+
+// SetResourceProbe registers a callback returning host battery and idle status.
+func (n *Node) SetResourceProbe(fn func() ResourceSnapshot) {
+	n.mu.Lock()
+	n.resourceProbe = fn
+	n.mu.Unlock()
+}
+
+func (n *Node) resourceSnapshot() ResourceSnapshot {
+	n.mu.RLock()
+	fn := n.resourceProbe
+	n.mu.RUnlock()
+	if fn == nil {
+		return ResourceSnapshot{}
+	}
+	return fn()
+}
+
+// SetPlaybackActive informs the node whether interactive video playback is
+// currently running so background AV1 optimization defers automatically.
+func (n *Node) SetPlaybackActive(active bool) {
+	n.mu.Lock()
+	n.playbackActive = active
+	n.mu.Unlock()
+}
+
+// IsPlaybackActive reports whether local or remote playback is currently active.
+func (n *Node) IsPlaybackActive() bool {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.playbackActive
+}
 
 // Subscribe registers fn to be invoked asynchronously whenever node state changes.
 // Returns: an unsubscribe function.
@@ -957,6 +1062,32 @@ func (n *Node) ExportWorkNFO(ctx context.Context, mediaID identity.MediaID, over
 		return "", err
 	}
 	return nfoPath, nil
+}
+
+// ExportLibraryNFOs writes sidecar .nfo files for every work in libraryID (or
+// all local works if libraryID is empty). Existing .nfo files are skipped
+// unless overwrite is true.
+// Returns: exported count, skipped count, failed count, and any listing error.
+func (n *Node) ExportLibraryNFOs(ctx context.Context, libraryID identity.LibraryID, overwrite bool) (exported, skipped, failed int, err error) {
+	ids, err := n.store.ListLibraryMediaIDs(ctx, libraryID)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	for _, mid := range ids {
+		if ctx.Err() != nil {
+			return exported, skipped, failed, ctx.Err()
+		}
+		if _, werr := n.ExportWorkNFO(ctx, mid, overwrite); werr != nil {
+			if errors.Is(werr, os.ErrExist) {
+				skipped++
+			} else {
+				failed++
+			}
+			continue
+		}
+		exported++
+	}
+	return exported, skipped, failed, nil
 }
 
 // ListEntities returns paginated entities of kind (performer, studio, series,

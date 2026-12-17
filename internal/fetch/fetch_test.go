@@ -26,10 +26,11 @@ func TestFetchMatrixLocksConflictsPauseAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify 8-category Peach matrix seeded with optional amane & western disabled by default.
+	// Verify 9-row Peach matrix (8 categories + custom JSON catalog API) seeded
+	// with optional amane & western disabled by default.
 	provs, err := st.ListFetchProviders(ctx)
-	if err != nil || len(provs) != 8 {
-		t.Fatalf("ListFetchProviders = %d err=%v, want 8", len(provs), err)
+	if err != nil || len(provs) != 9 {
+		t.Fatalf("ListFetchProviders = %d err=%v, want 9", len(provs), err)
 	}
 	if len(AmaneOfficialMakers) != 29 {
 		t.Fatalf("AmaneOfficialMakers = %d, want 29", len(AmaneOfficialMakers))

@@ -52,17 +52,18 @@ type LookupQuery struct {
 
 // Candidate holds normalized metadata fields returned by one Provider.
 type Candidate struct {
-	ProviderID  string   `json:"providerId"`
-	ExternalID  string   `json:"externalId"`
-	Confidence  float64  `json:"confidence"`
-	Title       string   `json:"title"`
-	Studio      string   `json:"studio"`
-	Series      string   `json:"series"`
-	ReleaseDate string   `json:"releaseDate"`
-	Synopsis    string   `json:"synopsis"`
-	CoverURL    string   `json:"coverUrl"`
-	Performers  []string `json:"performers"`
-	Tags        []string `json:"tags"`
+	ProviderID       string            `json:"providerId"`
+	ExternalID       string            `json:"externalId"`
+	Confidence       float64           `json:"confidence"`
+	Title            string            `json:"title"`
+	Studio           string            `json:"studio"`
+	Series           string            `json:"series"`
+	ReleaseDate      string            `json:"releaseDate"`
+	Synopsis         string            `json:"synopsis"`
+	CoverURL         string            `json:"coverUrl"`
+	Performers       []string          `json:"performers"`
+	PerformerAvatars map[string]string `json:"performerAvatars,omitempty"`
+	Tags             []string          `json:"tags"`
 }
 
 // FieldMap converts non-empty candidate fields into a flat map for Review UI comparison.
@@ -176,12 +177,23 @@ func DefaultProviders() []storage.FetchProviderRecord {
 			ProviderID:   "people",
 			Category:     "people",
 			Name:         "Performers & identities",
-			SourcesDesc:  "Seesaa Wiki · av_neme · minnano-av · AVWikiDB · Gfriends",
+			SourcesDesc:  "Seesaa Wiki · av_neme · minnano-av · AVWikiDB · Instagram · Gfriends",
 			Capabilities: []string{"Performer", "Aliases", "Avatar"},
 			AccessMode:   "public",
 			Enabled:      false,
 			Priority:     70,
 			HealthStatus: "unverified",
+		},
+		{
+			ProviderID:   "custom",
+			Category:     "custom",
+			Name:         "Custom metadata API",
+			SourcesDesc:  "User-authorized JSON catalog endpoint (<base>/<code>.json)",
+			Capabilities: []string{"Work", "Cover", "Cast", "Tags"},
+			AccessMode:   "api_key",
+			Enabled:      false,
+			Priority:     80,
+			HealthStatus: "disabled",
 		},
 		{
 			ProviderID:   "local",
@@ -243,9 +255,12 @@ type JSONCatalogProvider struct {
 	ProviderID string
 	Ver        string
 	BaseURL    string
+	BaseURLFn  func() string
 	Namespaces map[string]bool
 	APIKey     string
+	APIKeyFn   func() string
 	Client     *http.Client
+	Limiter    *HostRateLimiter
 }
 
 func (p *JSONCatalogProvider) ID() string      { return p.ProviderID }
@@ -263,20 +278,41 @@ func (p *JSONCatalogProvider) Lookup(ctx context.Context, q LookupQuery) (Candid
 	if !p.SupportsNamespace(q.Namespace) {
 		return Candidate{}, ErrNamespaceSkip
 	}
-	if strings.TrimSpace(p.BaseURL) == "" || strings.TrimSpace(q.Code) == "" {
+	baseURL := strings.TrimSpace(p.BaseURL)
+	if p.BaseURLFn != nil {
+		if dynamic := strings.TrimSpace(p.BaseURLFn()); dynamic != "" {
+			baseURL = dynamic
+		}
+	}
+	if baseURL == "" || strings.TrimSpace(q.Code) == "" {
 		return Candidate{}, ErrNotFound
+	}
+	parsedBase, err := url.Parse(baseURL)
+	if err != nil || (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") {
+		return Candidate{}, fmt.Errorf("%w: invalid endpoint URL", ErrLayoutChanged)
+	}
+	if p.Limiter != nil {
+		if err := p.Limiter.Wait(ctx, strings.ToLower(parsedBase.Host)); err != nil {
+			return Candidate{}, err
+		}
 	}
 	cli := p.Client
 	if cli == nil {
-		cli = &http.Client{Timeout: 8 * time.Second}
+		cli = NewSafeHTTPClient(10 * time.Second)
 	}
-	endpoint := strings.TrimRight(p.BaseURL, "/") + "/" + url.PathEscape(q.Code) + ".json"
+	endpoint := strings.TrimRight(baseURL, "/") + "/" + url.PathEscape(q.Code) + ".json"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return Candidate{}, err
 	}
-	if p.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+p.APIKey)
+	apiKey := strings.TrimSpace(p.APIKey)
+	if p.APIKeyFn != nil {
+		if k := strings.TrimSpace(p.APIKeyFn()); k != "" {
+			apiKey = k
+		}
+	}
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	resp, err := cli.Do(req)
 	if err != nil {

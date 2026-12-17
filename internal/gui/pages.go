@@ -330,6 +330,20 @@ func (a *App) libraryPage() {
 				ui.Button(L.LibBulkFetch()).Key("lib-bulk-fetch").Style(
 					s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
 				).OnClick(func() { a.runBulkFetch() })
+				ui.Button(L.LibBulkBackup()).Key("lib-bulk-backup").Style(
+					s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+				).OnClick(a.act(func() {
+					ids := make([]identity.MediaID, 0, len(a.librarySelected))
+					for id := range a.librarySelected {
+						ids = append(ids, id)
+					}
+					a.librarySelected = map[identity.MediaID]bool{}
+					a.bkEditRuleID = ""
+					a.bkMode = storage.BackupRuleBased
+					a.bkManualIDs = ids
+					a.backupFormOpen = true
+					a.navigateTo(pageBackup)
+				}))
 				ui.Button(L.LibBulkClear()).Key("lib-bulk-clear").Style(
 					s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 				).OnClick(a.act(func() { a.librarySelected = map[identity.MediaID]bool{} }))
@@ -414,7 +428,7 @@ func (a *App) runBulkFetch() {
 		libID = a.libraries[0].LibraryID
 	}
 	a.librarySelected = map[identity.MediaID]bool{}
-	a.libraryBulkNotice = fmt.Sprintf("Fetching metadata for %d works…", len(ids))
+	a.libraryBulkNotice = L.LibFetchingCount(strconv.Itoa(len(ids)))
 	a.changed()
 	a.async(func() {
 		updated := 0
@@ -424,7 +438,7 @@ func (a *App) runBulkFetch() {
 			}
 		}
 		a.later(func() {
-			a.libraryBulkNotice = fmt.Sprintf("Fetched %d works (%d updated)", len(ids), updated)
+			a.libraryBulkNotice = L.LibFetchedCount(strconv.Itoa(len(ids)), strconv.Itoa(updated))
 			a.Refresh()
 		})
 	})

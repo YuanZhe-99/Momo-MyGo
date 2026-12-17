@@ -97,7 +97,7 @@ func (a *App) importPage() {
 					}
 					if a.importPreview != nil && len(a.importPreview.InferredMappings) > 0 {
 						for src, dst := range a.importPreview.InferredMappings {
-							ui.Text("Inferred: "+src+" → "+dst).Style(s.FontSize(11.5), s.TextColor(p.accentText))
+							ui.Text(L.ImpInferredPrefix()+src+" → "+dst).Style(s.FontSize(11.5), s.TextColor(p.accentText))
 						}
 					}
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -128,7 +128,7 @@ func (a *App) importPage() {
 			if rep := a.importPreview; rep != nil {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					a.statTile(L.ImportStatMatched(), strconv.Itoa(rep.MatchedCount), fmt.Sprintf("Peach %d · Jellyfin %d", rep.PeachCount, rep.JellyfinCount))
-					a.statTile(L.ImportStatConflicts(), strconv.Itoa(rep.ConflictCount), "Review")
+					a.statTile(L.ImportStatConflicts(), strconv.Itoa(rep.ConflictCount), L.ReviewTitle())
 					a.statTile(L.ImportStatUnmatched(), strconv.Itoa(rep.UnmatchedCount), "—")
 					a.statTile(L.ImportStatDuplicates(), strconv.Itoa(rep.DuplicateCount), L.ImportReadOnlyPill())
 				})
@@ -169,7 +169,7 @@ func (a *App) importPage() {
 							s.Align(s.Center), s.Gap(12),
 						).Children(func() {
 							ui.Text(b.SourcesSummary).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-							ui.Text(fmt.Sprintf("%d matched · %d conflicts · %d unmatched", b.MatchedCount, b.ConflictCount, b.UnmatchedCount)).Style(
+							ui.Text(L.ImpBatchSummary(strconv.Itoa(b.MatchedCount), strconv.Itoa(b.ConflictCount), strconv.Itoa(b.UnmatchedCount))).Style(
 								s.FontSize(12), s.TextColor(p.muted),
 							)
 						})

@@ -14,13 +14,22 @@ Each `backup_rules` row binds one local library (`library_id`) to one paired tar
 | `metadata_only` | Scoped single-library SQLite snapshot (works, editions, entities, locks, reviews, referenced assets, and optional scoped user data; no video files, unselected libraries, host paths, or peer credentials) |
 | `favorites` | Favorited works in the library |
 | `full` | All available media files in the library |
-| `rule` | Works matching studio/tag filters, quota, and rate limits |
+| `rule` | Works matching studio/tag filters, optional manual `ManualMediaIDs` selection, quota, and rate limits |
 
 ## Non-mirror safety and verified transfer
 
 Backup is strictly **not mirroring**:
 
-- Deleting a file on the source node never deletes its backup copy on the target node.
+- Deleting a file on the source node never deletes its backup copy on the target node unless the
+  user explicitly opts into `mirror_delete` on that rule, inspects `PreviewMirrorDelete` (which
+  returns zero candidates while the source root is offline/unmounted), and confirms
+  `ApplyMirrorDelete` — which moves confirmed copies into `<targetRoot>/.momo-trash/` via
+  `POST /peer/v1/backup/trash/{fileID}` rather than hard-deleting.
+- Rules support optional periodic scheduling (`schedule_hours`, executed by `RunScheduledBackups`
+  inside `SyncCycle`), in-place editing, deletion (preserving remote files), and Task Center
+  cancellation.
+- `ArchiveFileToPeer` uploads an original file over pinned mTLS 1.3 and independently verifies its
+  live SHA-256 on the target node before `OptModeArchive` cleans up the local staging copy.
 - Transfers use resumable mutual-TLS 1.3 staging (`HEAD` / `PUT /peer/v1/backup/upload/{copyID}`),
   gated by `can_backup = 1` on `peer_library_permissions`.
 - A copy never counts as backed up until `POST /peer/v1/backup/commit/{copyID}` verifies its full
@@ -30,7 +39,14 @@ Backup is strictly **not mirroring**:
 - **Restore**: `RestoreBackupCopy` restores verified media copies without overwriting existing
   files; `RestoreMetadataBundle` verifies (`integrity_check`, `foreign_key_check`, and single-library
   v2 manifest scope) and restores scoped `metadata_only` archives (remaining compatible with legacy
-  v1 bundles) while rebinding portable `root://N` slots to the target library root.
+  v1 bundles and legacy v8 schemas without v9 columns) while rebinding portable `root://N` slots to
+  the target library root.
+- **Local archive export/import & encryption (`MOMOENC1`):** `ExportMetadataBundle` and
+  `ImportMetadataBundle` (`/api/v1/backup/metadata/{export,import}`) export and restore a single
+  library's sanitized SQLite metadata and referenced assets (including performer avatars) as
+  `.tar.gz` without overwriting existing files by default. Supplying a passphrase wraps the archive
+  in chunked streaming AES-256-GCM (`MOMOENC1`, 16-byte salt, PBKDF2-HMAC-SHA256 210,000
+  iterations, 1 MiB frames with AAD sequence/final binding and trailing-byte rejection).
 
 ## Restore drill
 

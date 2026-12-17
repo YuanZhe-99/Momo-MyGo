@@ -28,7 +28,10 @@ savings, and decode integrity are verified.
    - `replace`: moves the original into `<libraryRoot>/.momo-recovery/` first, records its
      `orig_sha256` in `optimizer_recovery`, then moves the verified AV1 file into place.
    - `keep_both`: registers the verified AV1 output alongside the untouched original.
-   - `archive`: moves the original into `<libraryRoot>/.momo-archive/` before committing AV1.
+   - `archive`: moves the original into `<libraryRoot>/.momo-archive/` before committing AV1. When
+     `archive_node_id` is configured, `backup.ArchiveFileToPeer` uploads and independently verifies
+     the live SHA-256 on the target peer first; only after `media.db` commits does the source node
+     clean up the temporary local `.momo-archive/` staging copy.
 
 ## One-click restore, crash recovery, and distributed workers
 
@@ -44,5 +47,18 @@ savings, and decode integrity are verified.
 - All file commits use `internal/safefs` atomic no-overwrite primitives (`renameatx_np RENAME_EXCL`
   on macOS, `renameat2 RENAME_NOREPLACE` on Linux, `MoveFileExW` without replace on Windows,
   `os.Link`, or `O_CREATE|O_EXCL` verified copy-and-remove on exFAT/SMB).
-- Optional distributed AV1 capability queries (`GET /peer/v1/av1/capabilities`) run over pinned
-  mutual TLS 1.3 and are strictly gated by `can_av1 = 1` on `peer_library_permissions`.
+- `PurgeExpiredRecoveries` (`POST /api/v1/optimizer/purge-expired`, also run on startup and inside
+  `SyncCycle`) removes only expired `committed` recovery files after confirming the library root is
+  mounted, the replacement file is present, and the recovery file matches `orig_sha256`. Offline
+  roots and `needs_attention` conflicts are never deleted automatically.
+- **Resource guards & Task Center:** `optimizer_policies` (v9) adds `max_threads` (passed to
+  FFmpeg `-threads` for trial and full encodes), `only_on_ac`, `only_when_idle` (>= 5 min via
+  `mygo.Power`), and `min_free_gb` (`FreeDiskBytes`). Background auto-optimization also defers while
+  interactive playback is active (`Node.IsPlaybackActive`). Manual runs (`maxFiles <= 0` processes
+  all eligible files) and background runs register `av1` jobs in Task Center with pause/resume/cancel
+  and redacted completion notifications.
+- **Distributed AV1 workers:** `MountWorkerRoutesWithRunner` and `RemoteRunner` offload trial and
+  full AV1 encoding to authorized online paired peers over pinned mutual TLS 1.3 (`GET /peer/v1/av1/capabilities`,
+  `POST /peer/v1/av1/jobs` with dedup and 30-minute lease reaping, `PUT /peer/v1/av1/jobs/{jobID}/input`,
+  `GET /peer/v1/av1/jobs/{jobID}`, `GET /peer/v1/av1/jobs/{jobID}/output` with `X-Momo-SHA256`, and
+  `DELETE /peer/v1/av1/jobs/{jobID}`), strictly gated by `can_av1 = 1` on `peer_library_permissions`.

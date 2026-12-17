@@ -2,9 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
@@ -23,8 +26,18 @@ func (n *Node) ListBackupRules(ctx context.Context) ([]storage.BackupRule, error
 	return n.store.ListBackupRules(ctx)
 }
 
-// RunBackupRule executes a selective backup rule with SHA-256 verification and
-// logs progress to Task Center.
+// DeleteBackupRule removes a backup rule without touching remote backup files.
+func (n *Node) DeleteBackupRule(ctx context.Context, ruleID string) error {
+	if err := n.store.DeleteBackupRule(ctx, ruleID); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// RunBackupRule executes a selective backup rule with SHA-256 verification,
+// registers it with Task Center for cancellation/progress, and emits a task
+// notification on completion or failure.
 func (n *Node) RunBackupRule(ctx context.Context, ruleID string) (int, error) {
 	rules, err := n.store.ListBackupRules(ctx)
 	if err != nil {
@@ -47,15 +60,135 @@ func (n *Node) RunBackupRule(ctx context.Context, ruleID string) (int, error) {
 		Status:    "running",
 		LibraryID: string(target.LibraryID),
 	})
-	backed, err := backup.RunRule(ctx, n.store, n.peerID, *target, n.ResolveLocalStreamFile)
-	if err != nil {
-		_ = n.store.UpdateTask(ctx, task.TaskID, "failed", err.Error(), 100, err.Error())
+	n.notify()
+	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	defer cleanup()
+	if err := n.waitIfTaskPaused(taskCtx, task.TaskID); err != nil {
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", 0, "")
 		n.notify()
+		return 0, err
+	}
+	backed, err := backup.RunRule(taskCtx, n.store, n.peerID, *target, n.ResolveLocalStreamFile)
+	if err != nil {
+		status := "failed"
+		if errors.Is(err, context.Canceled) {
+			status = "cancelled"
+		}
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, status, err.Error(), 100, err.Error())
+		n.notify()
+		if status == "failed" {
+			n.emitTaskNotification("backup", task.Title, status, backed)
+		}
 		return backed, err
 	}
 	_ = n.store.UpdateTask(ctx, task.TaskID, "completed", fmt.Sprintf("Verified %d backup copies", backed), 100, "")
 	n.notify()
+	if backed > 0 {
+		n.emitTaskNotification("backup", task.Title, "completed", backed)
+	}
 	return backed, nil
+}
+
+// RunScheduledBackups executes every enabled backup rule whose ScheduleHours
+// interval has elapsed and whose target peer is currently online.
+func (n *Node) RunScheduledBackups(ctx context.Context) int {
+	rules, err := n.store.ListBackupRules(ctx)
+	if err != nil {
+		return 0
+	}
+	now := n.clock().UTC()
+	ran := 0
+	for _, r := range rules {
+		if !r.Enabled || r.ScheduleHours <= 0 {
+			continue
+		}
+		interval := time.Duration(r.ScheduleHours) * time.Hour
+		if !r.LastRunAt.IsZero() && now.Sub(r.LastRunAt) < interval {
+			continue
+		}
+		p, err := n.store.GetPairedPeer(ctx, r.TargetNodeID)
+		if err != nil || !p.Online || p.Address == "" {
+			continue
+		}
+		if _, err := n.RunBackupRule(ctx, r.RuleID); err == nil {
+			ran++
+		}
+	}
+	return ran
+}
+
+// ExportMetadataBundle exports one library's sanitized SQLite metadata and
+// referenced assets to destPath as .tar.gz (or encrypted MOMOENC1 when
+// passphrase is non-empty).
+func (n *Node) ExportMetadataBundle(ctx context.Context, libraryID identity.LibraryID, destPath string, includeUserdata bool, passphrase string, overwrite bool) (backup.MetadataExportReport, error) {
+	return backup.ExportMetadataBundle(ctx, n.store, libraryID, destPath, includeUserdata, passphrase, overwrite)
+}
+
+// ImportMetadataBundle verifies and restores a local .tar.gz or MOMOENC1
+// metadata archive into this node, rebinding portable root://N paths to targetRoot.
+func (n *Node) ImportMetadataBundle(ctx context.Context, bundlePath, targetRoot string, restoreUserdata bool, passphrase string) (backup.MetadataRestoreReport, error) {
+	rep, err := backup.ImportMetadataBundle(ctx, n.store, bundlePath, targetRoot, restoreUserdata, passphrase)
+	if err != nil {
+		return backup.MetadataRestoreReport{}, err
+	}
+	n.notify()
+	return rep, nil
+}
+
+// ListBackupMetadataSnapshots returns recorded metadata_only archives received
+// from paired peers or stored locally.
+func (n *Node) ListBackupMetadataSnapshots(ctx context.Context) ([]storage.BackupMetadataSnapshot, error) {
+	return n.store.ListBackupMetadataSnapshots(ctx, 50)
+}
+
+// RestoreBackupMetadataSnapshot restores a recorded metadata_only backup
+// snapshot identified by snapshotID into targetRoot.
+func (n *Node) RestoreBackupMetadataSnapshot(ctx context.Context, snapshotID, targetRoot string, restoreUserdata bool) (backup.MetadataRestoreReport, error) {
+	snap, err := n.store.GetBackupMetadataSnapshot(ctx, snapshotID)
+	if err != nil {
+		return backup.MetadataRestoreReport{}, err
+	}
+	rep, err := backup.RestoreMetadataBundle(ctx, snap.FilePath, n.store, targetRoot, restoreUserdata)
+	if err != nil {
+		return backup.MetadataRestoreReport{}, err
+	}
+	n.notify()
+	return rep, nil
+}
+
+// PreviewMirrorDelete returns verified backup copies eligible for recoverable
+// trash moves on the target peer when ruleID has MirrorDelete enabled.
+func (n *Node) PreviewMirrorDelete(ctx context.Context, ruleID string) ([]storage.BackupCopy, error) {
+	rules, err := n.store.ListBackupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rules {
+		if r.RuleID == ruleID {
+			return backup.PreviewMirrorDelete(ctx, n.store, r)
+		}
+	}
+	return nil, fmt.Errorf("core: backup rule %q not found", ruleID)
+}
+
+// ApplyMirrorDelete moves user-confirmed backup copies into the target peer's
+// recoverable .momo-trash/ folder (never hard-deleting).
+func (n *Node) ApplyMirrorDelete(ctx context.Context, ruleID string, copyIDs []string) (int, error) {
+	rules, err := n.store.ListBackupRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, r := range rules {
+		if r.RuleID == ruleID {
+			cnt, err := backup.ApplyMirrorDelete(ctx, n.store, n.peerID, r, copyIDs)
+			if err != nil {
+				return cnt, err
+			}
+			n.notify()
+			return cnt, nil
+		}
+	}
+	return 0, fmt.Errorf("core: backup rule %q not found", ruleID)
 }
 
 // RunRestoreDrill runs a non-destructive SQLite snapshot integrity check and

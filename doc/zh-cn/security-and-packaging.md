@@ -7,7 +7,7 @@ Momo MyGo 默认坚持零遥测、本地应用锁、脱敏通知与诊断、纯�
 - **零遥测**：Momo MyGo 绝不采集使用统计、崩溃影片名或媒体库内容。
 - **PIN 应用锁**：`LockState.SetPIN` 使用 100,000 轮加盐 HMAC-SHA256 派生摘要，绝不存储明文 PIN；`VerifyPIN` 使用恒定时间比较（`subtle.ConstantTimeCompare`），连续输错 5 次自动触发 30 秒冷却。
 - **屏幕隐私**：`Ctrl+Shift+B` / `Cmd+Shift+B`（或底栏眼睛图标）可一键模糊封面并隐藏标题；`HideHistoryHome` 可在首页隐藏继续观看记录。
-- **脱敏通知与诊断**：`FormatRedactedNotification` 与 `Node.ExportDiagnosticsBundle`（`GET /api/v1/diagnostics`）自动清洗令牌、用户路径、标题与封面信息。
+- **脱敏通知与诊断**：`FormatRedactedNotification`（桌面端开启后通过 `mygo.NewNotification` 发送）与 `Node.WriteDiagnosticsJSON` / `Node.ExportDiagnosticsBundle`（`GET /api/v1/diagnostics`）自动清洗令牌、用户路径、标题与封面信息。
 
 ## 访问边界与安全审计
 
@@ -16,8 +16,8 @@ Momo MyGo 默认坚持零遥测、本地应用锁、脱敏通知与诊断、纯�
 
 ## 自启动、签名更新与安全回滚
 
-- **用户态自启动与系统凭据存储**（`internal/platform`）：在 Windows 生成 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 项、在 Linux 写入 `~/.config/autostart/momo-mygo.desktop`、在 macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`（已通过 `plutil -lint` 校验），全程零提权；`internal/platform/secrets.go` 封装 MyGo 原生系统凭据存储（Keychain / 凭据管理器 / Secret Service）按需保管敏感凭据。
-- **签名更新与回滚**（`internal/updater`）：校验 Ed25519 发布清单签名与安装包 SHA-256；升级前通过 `PrepareSafeUpgrade` 对 `catalog.db`、`media.db` 与 `userdata.db` 执行 `VACUUM INTO` 一致性快照备份；若迁移或启动自检失败，可通过 `RollbackUpgrade` 完整回滚三库。
+- **用户态自启动与系统凭据存储**（`internal/platform`）：在 Windows 生成 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 项、在 Linux 写入 `~/.config/autostart/momo-mygo.desktop`、在 macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`（已通过 `plutil -lint` 校验），全程零提权；`internal/platform/secrets.go` 封装 MyGo 原生系统凭据存储（Keychain / 凭据管理器 / Secret Service），由 `cmd/momo` 注入 `core.Node`（指定 `--profile` 时按配置隔离）以持久化可选 Fetch API Key/Cookie；设置页仅在已挂载系统凭据库时如实显示「已加密」，否则显示「仅内存」。
+- **单实例锁、签名更新与安全回滚**（`cmd/momo`、`internal/gui/update.go`、`internal/updater`）：GUI 启动时在 `core.Open` **之前**获取 `mygo.App.RequestSingleInstanceLock()`，防止重复实例触碰活动 SQLite 文件或并发执行崩溃恢复。启动时若 `mygo.Updater.RolledBack()` 非空，则在打开数据库前自动恢复对应 `upgrade-backup-<version>` 快照，并在 `WhenReady` 调用 `mygo.Updater.ConfirmStart()`。`internal/updater` 校验 Ed25519 发布清单签名与安装包 SHA-256；调用 `mygo.Update.Install` 前先通过 `PrepareSafeUpgrade` 对 `catalog.db`、`media.db` 与 `userdata.db` 执行 `VACUUM INTO` 一致性快照备份；若迁移或启动自检失败，可通过 `RollbackUpgrade` / `StageLocalDBRestore` 完整回滚三库。
 
 ## 跨平台打包与无窗口部署
 

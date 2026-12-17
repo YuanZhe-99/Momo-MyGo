@@ -34,11 +34,27 @@ type BackupRule struct {
 	IncludeUserdata bool               `json:"includeUserdata,omitempty"`
 	QuotaBytes      int64              `json:"quotaBytes"`
 	RateLimitBps    int64              `json:"rateLimitBps"`
+	ScheduleHours   int                `json:"scheduleHours,omitempty"`
+	MirrorDelete    bool               `json:"mirrorDelete,omitempty"`
+	ManualMediaIDs  []identity.MediaID `json:"manualMediaIds,omitempty"`
 	Enabled         bool               `json:"enabled"`
 	LastRunAt       time.Time          `json:"lastRunAt,omitempty"`
 	VerifiedFiles   int                `json:"verifiedFiles"`
 	VerifiedBytes   int64              `json:"verifiedBytes"`
 	UpdatedAt       time.Time          `json:"updatedAt"`
+}
+
+// BackupMetadataSnapshot records a verified metadata_only .tar.gz archive
+// stored on this node (received from a peer or imported/exported locally).
+type BackupMetadataSnapshot struct {
+	SnapshotID      string             `json:"snapshotId"`
+	SourceNodeID    identity.NodeID    `json:"sourceNodeId"`
+	SourceLibraryID identity.LibraryID `json:"sourceLibraryId"`
+	TargetLibraryID identity.LibraryID `json:"targetLibraryId"`
+	PayloadSHA256   string             `json:"payloadSha256"`
+	SizeBytes       int64              `json:"sizeBytes"`
+	FilePath        string             `json:"filePath"`
+	CreatedAt       time.Time          `json:"createdAt"`
 }
 
 // BackupCopy records one verified backup file stored on a target node.
@@ -88,27 +104,40 @@ func (s *Store) UpsertBackupRule(ctx context.Context, r BackupRule) (BackupRule,
 	if r.Mode == "" {
 		r.Mode = BackupFavorites
 	}
+	if r.ScheduleHours < 0 {
+		r.ScheduleHours = 0
+	}
+	manualJSON := "[]"
+	if len(r.ManualMediaIDs) > 0 {
+		if b, err := json.Marshal(r.ManualMediaIDs); err == nil {
+			manualJSON = string(b)
+		}
+	}
 	now := s.nowUnix()
 	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO backup_rules (rule_id, library_id, target_node_id, target_library_id, mode, filter_studio, filter_tag, filter_category, filter_edition, include_userdata, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO backup_rules (rule_id, library_id, target_node_id, target_library_id, mode, filter_studio, filter_tag, filter_category, filter_edition, include_userdata, quota_bytes, rate_limit_bps, schedule_hours, mirror_delete, manual_media_ids_json, enabled, last_run_at, verified_files, verified_bytes, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (rule_id) DO UPDATE SET
-			library_id        = excluded.library_id,
-			target_node_id    = excluded.target_node_id,
-			target_library_id = excluded.target_library_id,
-			mode              = excluded.mode,
-			filter_studio     = excluded.filter_studio,
-			filter_tag        = excluded.filter_tag,
-			filter_category   = excluded.filter_category,
-			filter_edition    = excluded.filter_edition,
-			include_userdata  = excluded.include_userdata,
-			quota_bytes       = excluded.quota_bytes,
-			rate_limit_bps    = excluded.rate_limit_bps,
-			enabled           = excluded.enabled,
-			updated_at        = excluded.updated_at`,
+			library_id            = excluded.library_id,
+			target_node_id        = excluded.target_node_id,
+			target_library_id     = excluded.target_library_id,
+			mode                  = excluded.mode,
+			filter_studio         = excluded.filter_studio,
+			filter_tag            = excluded.filter_tag,
+			filter_category       = excluded.filter_category,
+			filter_edition        = excluded.filter_edition,
+			include_userdata      = excluded.include_userdata,
+			quota_bytes           = excluded.quota_bytes,
+			rate_limit_bps        = excluded.rate_limit_bps,
+			schedule_hours        = excluded.schedule_hours,
+			mirror_delete         = excluded.mirror_delete,
+			manual_media_ids_json = excluded.manual_media_ids_json,
+			enabled               = excluded.enabled,
+			updated_at            = excluded.updated_at`,
 		r.RuleID, string(r.LibraryID), string(r.TargetNodeID), string(r.TargetLibraryID), r.Mode,
 		r.FilterStudio, r.FilterTag, r.FilterCategory, r.FilterEdition, boolInt(r.IncludeUserdata),
-		r.QuotaBytes, r.RateLimitBps, boolInt(r.Enabled), 0, r.VerifiedFiles, r.VerifiedBytes, now,
+		r.QuotaBytes, r.RateLimitBps, r.ScheduleHours, boolInt(r.MirrorDelete), manualJSON,
+		boolInt(r.Enabled), 0, r.VerifiedFiles, r.VerifiedBytes, now,
 	)
 	if err != nil {
 		return BackupRule{}, err
@@ -120,7 +149,7 @@ func (s *Store) UpsertBackupRule(ctx context.Context, r BackupRule) (BackupRule,
 // ListBackupRules returns all configured backup rules with live verified copy counts.
 func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT rule_id, library_id, target_node_id, target_library_id, mode, filter_studio, filter_tag, filter_category, filter_edition, include_userdata, quota_bytes, rate_limit_bps, enabled, last_run_at, verified_files, verified_bytes, updated_at
+		SELECT rule_id, library_id, target_node_id, target_library_id, mode, filter_studio, filter_tag, filter_category, filter_edition, include_userdata, quota_bytes, rate_limit_bps, schedule_hours, mirror_delete, manual_media_ids_json, enabled, last_run_at, verified_files, verified_bytes, updated_at
 		FROM backup_rules ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
@@ -129,14 +158,20 @@ func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
 	var out []BackupRule
 	for rows.Next() {
 		var r BackupRule
-		var incUD, en int
+		var incUD, mirrorDel, en int
+		var manualJSON string
 		var lastRun, upd int64
 		if err := rows.Scan(&r.RuleID, &r.LibraryID, &r.TargetNodeID, &r.TargetLibraryID, &r.Mode,
 			&r.FilterStudio, &r.FilterTag, &r.FilterCategory, &r.FilterEdition, &incUD,
-			&r.QuotaBytes, &r.RateLimitBps, &en, &lastRun, &r.VerifiedFiles, &r.VerifiedBytes, &upd); err != nil {
+			&r.QuotaBytes, &r.RateLimitBps, &r.ScheduleHours, &mirrorDel, &manualJSON,
+			&en, &lastRun, &r.VerifiedFiles, &r.VerifiedBytes, &upd); err != nil {
 			return nil, err
 		}
 		r.IncludeUserdata = incUD != 0
+		r.MirrorDelete = mirrorDel != 0
+		if manualJSON != "" && manualJSON != "[]" {
+			_ = json.Unmarshal([]byte(manualJSON), &r.ManualMediaIDs)
+		}
 		r.Enabled = en != 0
 		if lastRun > 0 {
 			r.LastRunAt = time.Unix(lastRun, 0).UTC()
@@ -145,6 +180,29 @@ func (s *Store) ListBackupRules(ctx context.Context) ([]BackupRule, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// DeleteBackupRule removes a backup rule configuration without deleting any
+// remote backup files on peer nodes (non-mirror safety).
+func (s *Store) DeleteBackupRule(ctx context.Context, ruleID string) error {
+	if ruleID == "" {
+		return errors.New("storage: empty ruleID")
+	}
+	res, err := s.mediaDB.ExecContext(ctx, `DELETE FROM backup_rules WHERE rule_id = ?`, ruleID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// DeleteBackupCopy removes a single tracked backup_copies record after a
+// confirmed user-approved mirror deletion.
+func (s *Store) DeleteBackupCopy(ctx context.Context, copyID string) error {
+	_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM backup_copies WHERE copy_id = ?`, copyID)
+	return err
 }
 
 // TouchBackupRuleRun updates last_run_at and updated_at for a rule after execution.
@@ -359,6 +417,48 @@ func (s *Store) RecordBackupMetadataSnapshot(ctx context.Context, snapshotID str
 			created_at     = excluded.created_at`,
 		snapshotID, string(sourceNode), string(sourceLib), string(targetLib), sha256Hex, sizeBytes, filePath, s.nowUnix())
 	return err
+}
+
+// ListBackupMetadataSnapshots returns recorded metadata_only backup archives
+// ordered newest first.
+func (s *Store) ListBackupMetadataSnapshots(ctx context.Context, limit int) ([]BackupMetadataSnapshot, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT snapshot_id, source_node_id, source_library_id, target_library_id, payload_sha256, size_bytes, file_path, created_at
+		FROM backup_metadata_snapshots ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BackupMetadataSnapshot
+	for rows.Next() {
+		var m BackupMetadataSnapshot
+		var created int64
+		if err := rows.Scan(&m.SnapshotID, &m.SourceNodeID, &m.SourceLibraryID, &m.TargetLibraryID, &m.PayloadSHA256, &m.SizeBytes, &m.FilePath, &created); err != nil {
+			return nil, err
+		}
+		m.CreatedAt = time.Unix(created, 0).UTC()
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// GetBackupMetadataSnapshot returns one metadata_only backup snapshot by ID.
+func (s *Store) GetBackupMetadataSnapshot(ctx context.Context, snapshotID string) (BackupMetadataSnapshot, error) {
+	var m BackupMetadataSnapshot
+	var created int64
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT snapshot_id, source_node_id, source_library_id, target_library_id, payload_sha256, size_bytes, file_path, created_at
+		FROM backup_metadata_snapshots WHERE snapshot_id = ?`, snapshotID).Scan(
+		&m.SnapshotID, &m.SourceNodeID, &m.SourceLibraryID, &m.TargetLibraryID, &m.PayloadSHA256, &m.SizeBytes, &m.FilePath, &created,
+	)
+	if err != nil {
+		return BackupMetadataSnapshot{}, err
+	}
+	m.CreatedAt = time.Unix(created, 0).UTC()
+	return m, nil
 }
 
 // UserdataPushCursor returns the highest local userdata_oplog seq successfully

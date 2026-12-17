@@ -13,11 +13,60 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
+
+// BackupInfo describes one verified 3-database pre-upgrade snapshot directory
+// stored under <dataDir>/upgrade-backup-*.
+type BackupInfo struct {
+	Name       string    `json:"name"`
+	Dir        string    `json:"dir"`
+	TotalBytes int64     `json:"totalBytes"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// ListBackups enumerates valid local upgrade-backup-* directories under dataDir
+// containing all three non-empty SQLite files, ordered newest first.
+func ListBackups(dataDir string) ([]BackupInfo, error) {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []BackupInfo
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "upgrade-backup-") || strings.HasSuffix(e.Name(), ".tmp") || strings.HasSuffix(e.Name(), ".prev") {
+			continue
+		}
+		dir := filepath.Join(dataDir, e.Name())
+		var total int64
+		var mod time.Time
+		ok := true
+		for _, dbName := range []string{"catalog.db", "media.db", "userdata.db"} {
+			st, serr := os.Stat(filepath.Join(dir, dbName))
+			if serr != nil || st.IsDir() || st.Size() == 0 {
+				ok = false
+				break
+			}
+			total += st.Size()
+			if st.ModTime().After(mod) {
+				mod = st.ModTime()
+			}
+		}
+		if ok {
+			out = append(out, BackupInfo{Name: e.Name(), Dir: dir, TotalBytes: total, CreatedAt: mod.UTC()})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
+}
 
 // ReleaseManifest describes one signed Momo MyGo release artifact.
 type ReleaseManifest struct {
@@ -232,4 +281,15 @@ func copyFileTo(src, tmp string) error {
 		return err
 	}
 	return nil
+}
+
+// ExportSnapshotToDir writes a verified VACUUM INTO snapshot of catalog.db,
+// media.db, and userdata.db into destDir using temporary staging so an existing
+// snapshot in destDir is never left half-written.
+func ExportSnapshotToDir(ctx context.Context, store *storage.Store, destDir string) error {
+	destDir = filepath.Clean(strings.TrimSpace(destDir))
+	if destDir == "" {
+		return errors.New("updater: destination directory is required")
+	}
+	return store.SnapshotAll(ctx, destDir)
 }

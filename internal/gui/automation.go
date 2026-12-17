@@ -229,6 +229,9 @@ func (a *App) organizePage() {
 		title: L.OrganizeTitle(),
 		sub:   L.OrganizeSubtitle(),
 		actions: func() {
+			ui.Button(L.OrgExportNFOAll()).Key("org-export-nfos").Style(
+				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+			).OnClick(func() { a.exportAllLibraryNFOs() })
 			ui.Button(L.OrganizeRunDryRun()).Key("org-dryrun").Style(
 				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 			).OnClick(func() { a.runOrganizeDryRun() })
@@ -269,6 +272,9 @@ func (a *App) organizePage() {
 					})
 				}
 				a.choiceRow(L.ActionSelectLibrary(), opts)
+			}
+			if a.organizeNotice != "" {
+				ui.Text(a.organizeNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
 			// Library mode & template policy card matching design/Organize.html.
 			ui.Column().Style(
@@ -367,7 +373,7 @@ func (a *App) organizePage() {
 							s.Align(s.Center), s.Gap(12),
 						).Children(func() {
 							ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-								ui.Text(fmt.Sprintf("%s · %d moved · %d skipped", b.LibraryName, b.MovedCount, b.ConflictCount)).Style(
+								ui.Text(L.OrgBatchSummary(b.LibraryName, strconv.Itoa(b.MovedCount), strconv.Itoa(b.ConflictCount))).Style(
 									s.FontSize(13), s.FontWeight(600), s.TextColor(p.text),
 								)
 								ui.Text(b.Template).Style(s.FontSize(11), s.TextColor(p.muted))
@@ -417,6 +423,26 @@ func (a *App) applyOrganizePlan() {
 		if err == nil {
 			a.later(func() { a.organizePlan = nil })
 		}
+	})
+}
+
+func (a *App) exportAllLibraryNFOs() {
+	if a.node == nil || len(a.libraries) == 0 {
+		return
+	}
+	lid := a.selectedOrgLib
+	if lid == "" {
+		lid = a.libraries[0].LibraryID
+	}
+	a.async(func() {
+		exp, skip, _, err := a.node.ExportLibraryNFOs(a.ctx, lid, false)
+		a.later(func() {
+			if err != nil {
+				a.organizeNotice = err.Error()
+			} else {
+				a.organizeNotice = L.OrgExportNFONotice(strconv.Itoa(exp), strconv.Itoa(skip))
+			}
+		})
 	})
 }
 
@@ -551,7 +577,7 @@ func (a *App) sourcesPage() {
 							})
 						}
 
-						if pr.AccessMode == "api_key" || pr.HealthStatus == "waiting_auth" {
+						if pr.AccessMode != "local" {
 							ui.Button(L.FetchSaveKey()).Key("src-key-"+strconv.Itoa(idx)).Style(
 								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 9),
 							).OnClick(a.act(func() {
@@ -559,9 +585,35 @@ func (a *App) sourcesPage() {
 									a.fetchCredProv = ""
 								} else {
 									a.fetchCredProv = pr.ProviderID
+									a.fetchEndpointPrv = ""
 									a.fetchCredKey.Set("")
 								}
 							}))
+						}
+						if pr.Category == "custom" || pr.ProviderID == "custom" {
+							ui.Button(L.FetchCustomEndpoint()).Key("src-ep-"+strconv.Itoa(idx)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 9),
+							).OnClick(a.act(func() {
+								if a.fetchEndpointPrv == pr.ProviderID {
+									a.fetchEndpointPrv = ""
+								} else {
+									a.fetchEndpointPrv = pr.ProviderID
+									a.fetchCredProv = ""
+									a.fetchEndpointIn.Set(pr.EndpointURL)
+								}
+							}))
+							if pr.ProviderID != "custom" {
+								ui.Button(L.BackupDeleteRule()).Key("src-del-"+strconv.Itoa(idx)).Style(
+									s.Background(p.pane), s.TextColor(p.danger), s.Radius(radiusCtl), s.Padding(4, 9),
+								).OnClick(func() {
+									pid := pr.ProviderID
+									a.async(func() {
+										if err := a.node.DeleteCustomFetchProvider(a.ctx, pid); err != nil {
+											a.later(func() { a.fetchCredNotice = err.Error() })
+										}
+									})
+								})
+							}
 						}
 
 						toggleLbl := L.SourcesDisabled()
@@ -580,23 +632,123 @@ func (a *App) sourcesPage() {
 
 					if a.fetchCredProv == pr.ProviderID {
 						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.TextInput(a.fetchCredKey).Placeholder(L.FetchApiKeyPlaceholder()).Password(true).Key("src-cred-in").Style(s.Grow(1))
+							ui.TextInput(a.fetchCredKey).Placeholder(L.FetchCredPlaceholder()).Password(true).Key("src-cred-in").Style(s.Grow(1))
 							ui.Button(L.ActionSave()).Key("src-cred-save").Style(
 								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
 							).OnClick(func() {
 								secret := strings.TrimSpace(a.fetchCredKey.Peek())
-								if a.node != nil && a.node.FetchEngine() != nil {
-									a.node.FetchEngine().SetCredential(pr.ProviderID, secret)
-								}
+								pid := pr.ProviderID
+								pname := pr.Name
 								a.fetchCredKey.Set("")
 								a.fetchCredProv = ""
-								a.fetchCredNotice = pr.Name + ": " + L.FetchKeySaved()
-								a.changed()
+								a.async(func() {
+									if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
+										a.later(func() { a.fetchCredNotice = err.Error() })
+										return
+									}
+									msg := L.FetchKeySaved()
+									if a.node.SecretsBackedByOS() {
+										msg = L.FetchKeySavedOS()
+									}
+									a.later(func() { a.fetchCredNotice = pname + ": " + msg })
+								})
+							})
+							ui.Button(L.FetchClearKey()).Key("src-cred-clear").Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+							).OnClick(func() {
+								pid := pr.ProviderID
+								a.fetchCredKey.Set("")
+								a.fetchCredProv = ""
+								a.async(func() { _ = a.node.DeleteFetchCredential(a.ctx, pid) })
+							})
+						})
+					}
+					if a.fetchEndpointPrv == pr.ProviderID {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.TextInput(a.fetchEndpointIn).Placeholder(L.FetchCustomEndpointPlaceholder()).Key("src-ep-in").Style(s.Grow(1))
+							ui.Button(L.ActionSave()).Key("src-ep-save").Style(
+								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
+							).OnClick(func() {
+								ep := strings.TrimSpace(a.fetchEndpointIn.Peek())
+								pid := pr.ProviderID
+								a.fetchEndpointPrv = ""
+								a.async(func() {
+									if err := a.node.SetFetchProviderEndpoint(a.ctx, pid, ep); err != nil {
+										a.later(func() { a.fetchCredNotice = err.Error() })
+									}
+								})
 							})
 						})
 					}
 				})
 			}
+
+			// Add custom JSON catalog API card.
+			ui.Column().Key("src-custom-add").Style(
+				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+			).Children(func() {
+				ui.Text(L.FetchCustomAddTitle()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					ui.TextInput(a.fetchCustomName).Placeholder(L.FetchCustomNamePlaceholder()).Key("src-cn").Style(s.Width(180))
+					ui.TextInput(a.fetchCustomURL).Placeholder(L.FetchCustomEndpointPlaceholder()).Key("src-cu").Style(s.Grow(1), s.MinWidth(220))
+					ui.Button(L.FetchCustomAdd()).Key("src-ca").Style(
+						s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
+					).OnClick(func() {
+						name := strings.TrimSpace(a.fetchCustomName.Peek())
+						ep := strings.TrimSpace(a.fetchCustomURL.Peek())
+						a.async(func() {
+							if _, err := a.node.UpsertCustomFetchProvider(a.ctx, "", name, ep, ""); err != nil {
+								a.later(func() { a.fetchCredNotice = err.Error() })
+								return
+							}
+							a.later(func() {
+								a.fetchCustomName.Set("")
+								a.fetchCustomURL.Set("")
+							})
+						})
+					})
+				})
+			})
+
+			// Per-field provider priority overrides.
+			ui.Column().Key("src-field-prios").Style(
+				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+			).Children(func() {
+				ui.Text(L.FetchFieldPriority()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+				ui.Text(L.FetchFieldPriorityHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				for _, field := range []string{"title", "cover", "performers", "tags", "synopsis"} {
+					f := field
+					if a.fetchPrioInputs == nil {
+						a.fetchPrioInputs = map[string]*ui.Signal[string]{}
+					}
+					sig, ok := a.fetchPrioInputs[f]
+					if !ok {
+						sig = ui.NewSignal(strings.Join(a.fetchFieldPrios[f], ", "))
+						a.fetchPrioInputs[f] = sig
+					}
+					ui.Row().Key("src-fp-"+f).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(humanizeToken(f)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Width(100))
+						ui.TextInput(sig).Key("src-fpi-" + f).Style(s.Grow(1))
+						ui.Button(L.ActionSave()).Key("src-fps-"+f).Style(
+							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+							s.BorderWidth(1), s.BorderColor(p.border),
+						).OnClick(func() {
+							raw := strings.TrimSpace(sig.Peek())
+							var list []string
+							if raw != "" {
+								for _, part := range strings.Split(raw, ",") {
+									if s := strings.TrimSpace(part); s != "" {
+										list = append(list, s)
+									}
+								}
+							}
+							a.async(func() { _ = a.node.SetFetchFieldPriority(a.ctx, f, list) })
+						})
+					})
+				}
+			})
 		})
 	})
 }

@@ -1,5 +1,45 @@
 # Version history
 
+## Unreleased (post-0.0.15) · 2026-12-17
+
+2026-12-17 Completed remaining code-solvable items from the post-`0.0.15` audit (version remains
+`0.0.15` pending user confirmation for release/tag):
+- **Storage & startup safety:** Added `media.db` migration v9 (`performers.avatar_asset`,
+  `fetch_providers.endpoint_url`, `backup_rules.{schedule_hours,mirror_delete,manual_media_ids_json}`,
+  `optimizer_policies.{archive_node_id,max_threads,only_on_ac,only_when_idle,min_free_gb}`,
+  `fetch_field_priorities`), automatic pre-migration 3-DB snapshot (`upgrade-backup-pre-migrate/`),
+  `storage.ValidateSnapshotDir`, `Node.ExportLocalDBSnapshot`, and lock-safe staged restore
+  (`StageLocalDBRestore` + `ApplyPendingDBRestore` before `storage.Open`). Moved GUI
+  `RequestSingleInstanceLock()` ahead of `core.Open`, wired `mygo.Updater.RolledBack()` auto-restore,
+  `ConfirmStart()`, `internal/gui/update.go` (daily check + pre-upgrade snapshot + `Install` +
+  `Relaunch`), `OnClose` `PreventDefault()` + `Hide()` for tray persistence, profile-scoped
+  `platform.SecretStore` injection (honest `Encrypted` vs `Memory only` badge), redacted desktop
+  notifications (`mygo.NewNotification`), and atomic `WriteDiagnosticsJSON` save dialogs on desktop
+  and Android.
+- **Backup & local DB export/import:** Added `internal/backup/bundle.go` with chunked streaming
+  AES-256-GCM encryption (`MOMOENC1`, PBKDF2-HMAC-SHA256 210,000 iterations), standalone
+  `ExportMetadataBundle` / `ImportMetadataBundle` (no-overwrite default, performer avatars included,
+  legacy v8 compatible), scheduled backups (`RunScheduledBackups`), rule edit/delete, manual work
+  selection (`ManualMediaIDs` + Library bulk "Add to backup"), opt-in mirror-delete preview and
+  recoverable `.momo-trash/` endpoint (`POST /peer/v1/backup/trash/{fileID}`), and
+  `ArchiveFileToPeer` for cross-node AV1 archiving.
+- **Fetch & automation:** Added 9th default provider `custom` plus custom `custom_*` CRUD and
+  endpoint editing, filled all 29/29 `AmanePrefixToMaker` mappings, added same-host
+  `SearchLinkPattern` search-to-detail, EUC-JP decoding (`seesaa`), site DOM parsing,
+  `RequireHeader` (`instagram`), `DownloadImageAsset` persistence for covers and newly created
+  performer avatars (rendered in Explore), `ModeFields`, `OnlyProviderID` retry, per-field provider
+  priorities, batch `ExportLibraryNFOs`, and watcher-triggered `autoOrganizeHighConfidence`.
+- **AV1 optimizer & desktop UI:** Implemented distributed mTLS 1.3 AV1 worker endpoints
+  (`MountWorkerRoutesWithRunner`) and `RemoteRunner` with dedup, lease reaping, SHA-256 verification,
+  and cleanup; wired cross-node `OptModeArchive` (removing temporary local staging only after DB
+  commit), resource guards (`MaxThreads`, `OnlyOnAC`, `OnlyWhenIdle`, `MinFreeGB`, playback
+  deferral), unlimited `maxFiles <= 0` batches, Task Center pause/resume/cancel for backup and AV1,
+  and `PurgeExpiredRecoveries`. Added desktop player keyboard shortcuts (`Space`, arrows, `M`, `F`,
+  `[`/`]`), fixed the 5-stage stepper stage names, expanded four-locale ARB catalogs from 553 to 631
+  messages (removing hardcoded UI strings), and added permanent regression tests across `backup`,
+  `fetch`, `optimizer`, `core`, `server`, `storage`, and `gui`.
+Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
+
 ## 0.0.15 · 2026-12-17
 
 2026-12-17 Milestone release `0.0.15` (leaving `v0.0.14` intact on `6964f1b`; `v0.1.0` stays pending

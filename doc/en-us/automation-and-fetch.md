@@ -7,7 +7,8 @@ file organizer, a debounced filesystem stability watcher, and the Task Center â€
 ## Peach-compatible Fetch and source matrix
 
 `internal/fetch` registers the 8-category Peach (`945ae9b` / amane `0.30.0`) source capability
-matrix in `media.db` (`fetch_providers`):
+matrix plus a configurable `custom` JSON catalog API category (9 default rows) in `media.db`
+(`fetch_providers`):
 
 1. **Local NFO & sidecar (`local`):** Offline-ready companion `.nfo` enrichment.
 2. **Official studio catalogs (`official`):** 29 amane official manufacturer keys plus Prestige, FALENO, and DAHLIA.
@@ -16,7 +17,8 @@ matrix in `media.db` (`fetch_providers`):
 5. **FC2 catalogs (`fc2`):** FC2 product page, FC2CMADB, FC2PPV-DB, JAVten, and JavArchive.
 6. **Optional amane sources (`amane_opt`):** FC2Club, FreeJavBT, and AIRAV (disabled by default, matching Peach).
 7. **Regional catalogs (`western`):** Vixen Media Group, StashDB, and ThePornDB (disabled by default; API-key gated).
-8. **Performers & identities (`people`):** Seesaa Wiki, av_neme, minnano-av, AVWikiDB, and Gfriends.
+8. **Performers & identities (`people`):** Seesaa Wiki (with EUC-JP decoding), av_neme, minnano-av, AVWikiDB, Instagram (strictly requires user-supplied header/cookie; `RequireHeader`), and Gfriends.
+9. **Custom JSON catalog API (`custom`):** User-configurable HTTP(S) `JSONCatalogProvider` endpoints and optional API keys (plus user-added `custom_*` rows).
 
 Rules enforced by `internal/fetch`:
 
@@ -27,6 +29,16 @@ Rules enforced by `internal/fetch`:
   `__NEXT_DATA__` / JSON-LD / OpenGraph, route the 29 verified amane studio domains
   (`AmaneOfficialProvider`), share `western` API credentials with StashDB and ThePornDB, cache
   Gfriends `Filetree.json` in memory with TTL, and propagate work performers to `people` adapters.
+  All 29 amane makers have prefix mappings (`AmanePrefixToMaker`) and domains (`AmaneMakerDomains`).
+  `StructuredHTMLProvider` also supports same-host search-to-detail link following (`SearchLinkPattern`,
+  used by JavDB, AVSOX, `minnano_av`, `av_neme`), site DOM table/panel extraction, and EUC-JP decoding.
+- **Cover/avatar persistence, targeted refresh & field priority:** When `DownloadMedia` is enabled,
+  `FetchWorkWithOptions` downloads covers (`CoverAsset`, skipping `people` headshots) and performer
+  avatars (`PerformerAvatars` -> `SetPerformerAvatarByName`, run after `UpsertWork` so newly created
+  performers receive avatars) via `DownloadImageAsset` (http/https, 10 MiB ceiling, content-type
+  check, SHA-256 filename, atomic write). Supports `ModeFillMissing`, `ModeFields` (targeted field
+  subset), `ModeFullRefresh`, `OnlyProviderID` single-provider retry (bypassing cache), and
+  per-field provider priority overrides (`fetch_field_priorities`).
 - **Locks, manual review priority, and Review Queue:** User-locked fields (`field_locks`) and
   manually reviewed works (`ReviewState == "reviewed"`) always win over automated Fetch/Import
   updates (only empty unlocked fields may be filled on reviewed works). When enabled providers
@@ -56,6 +68,11 @@ length limits:
 - `internal/watcher` polls registered library roots and waits until `(size, mtime_ns)` stabilize
   across consecutive quiet ticks so partially copied NAS files are never scanned mid-write;
   vanished mid-copy files are pruned from `pending` on mounted roots while offline roots keep their
-  state intact.
-- `tasks` in `media.db` tracks Scan, Fetch, and Organize jobs; `storage.RedactLog` scrubs tokens,
-  cookies, API keys, and absolute user paths before persisting or displaying logs.
+  state intact. After scanning, `core.Node` optionally triggers `AutoFetch`, high-confidence
+  auto-organize (`autoOrganizeHighConfidence`, skipping `local` and `pending`-review works and all
+  conflicts) when `mode == organize`, and deduplicated background AV1 optimization when enabled.
+- `Node.ExportLibraryNFOs` (`POST /api/v1/libraries/{libraryID}/nfo/export`) batch-exports sidecar
+  `.nfo` files without overwriting existing files by default.
+- `tasks` in `media.db` tracks Scan, Fetch, Organize, Backup, and AV1 jobs with pause/resume/cancel;
+  `storage.RedactLog` scrubs tokens, cookies, API keys, and absolute user paths before persisting or
+  displaying logs.

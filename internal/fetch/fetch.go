@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -17,8 +19,19 @@ import (
 // RefreshMode controls how Fetch merges discovered fields into an existing work.
 const (
 	ModeFillMissing = "missing"
+	ModeFields      = "fields"
 	ModeFullRefresh = "full"
 )
+
+// FetchOptions configures a single FetchWorkWithOptions execution, supporting
+// fill-missing, targeted field refresh, full refresh, and single-provider retry.
+type FetchOptions struct {
+	Mode           string
+	Fields         []string
+	OnlyProviderID string
+	BatchID        string
+	DownloadMedia  bool
+}
 
 // BatchResult summarizes one Fetch run across one or more works.
 type BatchResult struct {
@@ -47,6 +60,9 @@ type Engine struct {
 	store       *storage.Store
 	providers   map[string]Provider
 	credentials map[string]string // in-memory only; never persisted to media.db, logs, or sync
+	endpoints   map[string]string // providerID -> configured custom base URL
+	httpClient  *http.Client
+	limiter     *HostRateLimiter
 	cacheTTL    time.Duration
 }
 
@@ -59,14 +75,17 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	if err := store.SeedFetchProviders(ctx, DefaultProviders()); err != nil {
 		return nil, err
 	}
+	cli := NewSafeHTTPClient(10 * time.Second)
+	lim := NewHostRateLimiter(750 * time.Millisecond)
 	e := &Engine{
 		store:       store,
 		providers:   map[string]Provider{},
 		credentials: map[string]string{},
+		endpoints:   map[string]string{},
+		httpClient:  cli,
+		limiter:     lim,
 		cacheTTL:    24 * time.Hour,
 	}
-	cli := NewSafeHTTPClient(10 * time.Second)
-	lim := NewHostRateLimiter(750 * time.Millisecond)
 
 	e.Register(LocalSidecarProvider{})
 	e.Register(&ChainProvider{
@@ -97,7 +116,7 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "")) }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm", "general")},
 			&StructuredHTMLProvider{ProviderID: "avbase", Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "javbus", Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus", "general")},
-			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb", "general")},
+			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`), Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb", "general")},
 		},
 	})
 	e.Register(&ChainProvider{
@@ -106,7 +125,7 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		Members: []Provider{
 			&OnePondoProvider{Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim, HeaderFn: cookieHeader("mgstage", "category")},
-			&StructuredHTMLProvider{ProviderID: "avsox", Ver: "1", URLTemplate: "https://avsox.click/cn/search/%s", Namespaces: map[string]bool{identity.NamespaceUncensored: true}, Confidence: 0.84, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "avsox", Ver: "1", URLTemplate: "https://avsox.click/cn/search/%s", SearchLinkPattern: regexp.MustCompile(`href=["']((?:https?://[^"']+)?/[a-z]+/movie/[A-Za-z0-9]+)["']`), Namespaces: map[string]bool{identity.NamespaceUncensored: true}, Confidence: 0.84, Client: cli, Limiter: lim},
 		},
 	})
 	e.Register(&ChainProvider{
@@ -152,12 +171,86 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		ProviderID: "people", Ver: "1",
 		Members: []Provider{
 			&GfriendsProvider{IndexURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Filetree.json", BaseURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master", Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "seesaa", Ver: "1", URLTemplate: "https://seesaawiki.jp/w/sougouwiki/d/%s", Confidence: 0.82, Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "minnano_av", Ver: "1", URLTemplate: "https://www.minnano-av.com/search_result.php?search_scope=actress&search_word=%s", Confidence: 0.82, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "seesaa", Ver: "1", URLTemplate: "https://seesaawiki.jp/w/sougouwiki/d/%s", DecodeEUCJP: true, Confidence: 0.82, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "av_neme", Ver: "1", URLTemplate: "https://avneme.com/?s=%s", SearchLinkPattern: regexp.MustCompile(`href=["'](https?://avneme\.com/[^"'?]+/)["']`), QueryPerformer: true, Confidence: 0.78, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "minnano_av", Ver: "1", URLTemplate: "https://www.minnano-av.com/search_result.php?search_scope=actress&search_word=%s", SearchLinkPattern: regexp.MustCompile(`href=["'](/actress\d+\.html)["']`), QueryPerformer: true, Confidence: 0.82, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "avwikidb", Ver: "1", URLTemplate: "https://avwikidb.com/work/%s", Confidence: 0.82, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "instagram", Ver: "1", URLTemplate: "https://www.instagram.com/%s/", QueryPerformer: true, RequireHeader: true, Confidence: 0.75, Client: cli, Limiter: lim, HeaderFn: cookieHeader("instagram", "people")},
 		},
 	})
+	e.Register(&JSONCatalogProvider{
+		ProviderID: "custom",
+		Ver:        "1",
+		BaseURLFn:  func() string { return e.Endpoint("custom") },
+		APIKeyFn:   func() string { return e.Credential("custom") },
+		Client:     cli,
+		Limiter:    lim,
+	})
+	_ = e.SyncCustomEndpoints(ctx)
 	return e, nil
+}
+
+// SetHTTPClient overrides the HTTP client used for cover/avatar downloads and
+// custom endpoints (primarily for deterministic httptest contract tests).
+func (e *Engine) SetHTTPClient(cli *http.Client) {
+	if cli == nil {
+		return
+	}
+	e.mu.Lock()
+	e.httpClient = cli
+	e.mu.Unlock()
+}
+
+// SetEndpoint sets the active base URL for a configurable/custom provider.
+func (e *Engine) SetEndpoint(providerID, baseURL string) {
+	e.mu.Lock()
+	if strings.TrimSpace(baseURL) == "" {
+		delete(e.endpoints, providerID)
+	} else {
+		e.endpoints[providerID] = strings.TrimSpace(baseURL)
+	}
+	e.mu.Unlock()
+}
+
+// Endpoint returns the configured base URL for providerID, or empty if unset.
+func (e *Engine) Endpoint(providerID string) string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.endpoints[providerID]
+}
+
+// SyncCustomEndpoints loads endpoint_url rows from fetch_providers and ensures
+// every user-added custom provider has a live JSONCatalogProvider registered.
+func (e *Engine) SyncCustomEndpoints(ctx context.Context) error {
+	recs, err := e.store.ListFetchProviders(ctx)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	cli := e.httpClient
+	lim := e.limiter
+	for _, r := range recs {
+		if strings.TrimSpace(r.EndpointURL) != "" {
+			e.endpoints[r.ProviderID] = strings.TrimSpace(r.EndpointURL)
+		} else {
+			delete(e.endpoints, r.ProviderID)
+		}
+		if r.Category == "custom" {
+			if _, ok := e.providers[r.ProviderID]; !ok {
+				pid := r.ProviderID
+				e.providers[pid] = &JSONCatalogProvider{
+					ProviderID: pid,
+					Ver:        "1",
+					BaseURLFn:  func() string { return e.Endpoint(pid) },
+					APIKeyFn:   func() string { return e.Credential(pid) },
+					Client:     cli,
+					Limiter:    lim,
+				}
+			}
+		}
+	}
+	e.mu.Unlock()
+	return nil
 }
 
 // SetCredential stores an in-memory API key or cookie for providerID.
@@ -196,13 +289,39 @@ func (e *Engine) Register(p Provider) {
 
 // FetchWork queries all enabled, matching providers for mediaID in priority
 // order, merges non-conflicting fields while respecting field_locks, routes
-// provider disagreements to review_items, and records provenance for undo.
+// provider disagreements to review_items, downloads missing covers/avatars,
+// and records provenance for undo.
 func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, batchID string) (updated bool, conflict bool, logs []string, err error) {
+	return e.FetchWorkWithOptions(ctx, mediaID, FetchOptions{
+		Mode:          mode,
+		BatchID:       batchID,
+		DownloadMedia: true,
+	})
+}
+
+// FetchWorkWithOptions runs Fetch for mediaID using explicit refresh mode,
+// optional targeted field list (ModeFields), and optional single-provider retry
+// (OnlyProviderID, bypassing cached misses/hits for that provider).
+func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.MediaID, opts FetchOptions) (updated bool, conflict bool, logs []string, err error) {
+	batchID := opts.BatchID
 	if batchID == "" {
 		batchID = string(identity.NewFileID())
 	}
+	mode := opts.Mode
 	if mode == "" {
 		mode = ModeFillMissing
+	}
+	targetFields := map[string]bool{}
+	for _, f := range opts.Fields {
+		if cf := strings.TrimSpace(storage.CanonicalFieldLockName(f)); cf != "" {
+			targetFields[cf] = true
+		}
+	}
+	fieldAllowed := func(field string) bool {
+		if mode != ModeFields || len(targetFields) == 0 {
+			return true
+		}
+		return targetFields[storage.CanonicalFieldLockName(field)]
 	}
 	w, err := e.store.GetWork(ctx, mediaID)
 	if err != nil {
@@ -251,7 +370,11 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 
 	var candidates []Candidate
 	for _, rec := range recs {
-		if !rec.Enabled {
+		if opts.OnlyProviderID != "" {
+			if rec.ProviderID != opts.OnlyProviderID {
+				continue
+			}
+		} else if !rec.Enabled {
 			continue
 		}
 		e.mu.RLock()
@@ -266,7 +389,7 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 		}
 
 		cacheKey := fmt.Sprintf("%s:%s:%s", mediaID, prov.ID(), prov.Version())
-		if mode != ModeFullRefresh {
+		if mode != ModeFullRefresh && opts.OnlyProviderID == "" {
 			if cached, hit, _ := e.store.GetFetchCache(ctx, cacheKey); hit {
 				if cached.Status == "ok" {
 					var c Candidate
@@ -365,16 +488,40 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 	var applied []string
 	winProvider := candidates[0].ProviderID
 
+	fieldPriorities, _ := e.store.ListFetchFieldPriorities(ctx)
+	orderedForField := func(field string) []Candidate {
+		canon := storage.CanonicalFieldLockName(field)
+		prefs := fieldPriorities[canon]
+		if len(prefs) == 0 {
+			return candidates
+		}
+		rank := make(map[string]int, len(prefs))
+		for i, pid := range prefs {
+			rank[pid] = i
+		}
+		cp := append([]Candidate(nil), candidates...)
+		sort.SliceStable(cp, func(i, j int) bool {
+			ri, oki := rank[cp[i].ProviderID]
+			rj, okj := rank[cp[j].ProviderID]
+			if oki && okj {
+				return ri < rj
+			}
+			return oki
+		})
+		return cp
+	}
+
 	reviewed := w.ReviewState == "reviewed"
+	overwriteAllowed := (mode == ModeFullRefresh || mode == ModeFields) && !reviewed
 	pickStr := func(field, cur string, get func(Candidate) string) string {
 		canon := storage.CanonicalFieldLockName(field)
-		if locked[field] || locked[canon] || conflictSet[field] || conflictSet[canon] {
+		if !fieldAllowed(canon) || locked[field] || locked[canon] || conflictSet[field] || conflictSet[canon] {
 			return ""
 		}
-		if (mode == ModeFillMissing || reviewed) && strings.TrimSpace(cur) != "" {
+		if !overwriteAllowed && strings.TrimSpace(cur) != "" {
 			return ""
 		}
-		for _, c := range candidates {
+		for _, c := range orderedForField(canon) {
 			if v := strings.TrimSpace(get(c)); v != "" && v != cur {
 				applied = append(applied, canon)
 				return v
@@ -389,51 +536,103 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 	upd.ReleaseDate = pickStr("release_date", w.ReleaseDate, func(c Candidate) string { return c.ReleaseDate })
 	upd.Synopsis = pickStr("synopsis", w.Synopsis, func(c Candidate) string { return c.Synopsis })
 
-	if !locked["performers"] && !conflictSet["performers"] && ((mode == ModeFullRefresh && !reviewed) || len(rel.Performers) == 0) {
-		for _, c := range candidates {
+	if fieldAllowed("performers") && !locked["performers"] && !conflictSet["performers"] && (overwriteAllowed || len(rel.Performers) == 0) {
+		for _, c := range orderedForField("performers") {
+			if c.ProviderID == "people" && c.Title == "" && len(c.PerformerAvatars) > 0 && len(rel.Performers) > 0 {
+				continue
+			}
 			if len(c.Performers) > 0 {
 				upd.Performers = c.Performers
-				upd.ReplacePerfs = mode == ModeFullRefresh && !reviewed
+				upd.ReplacePerfs = overwriteAllowed
 				applied = append(applied, "performers")
 				break
 			}
 		}
 	}
-	if !locked["tags"] && !conflictSet["tags"] && ((mode == ModeFullRefresh && !reviewed) || len(rel.Tags) == 0) {
-		for _, c := range candidates {
+	if fieldAllowed("tags") && !locked["tags"] && !conflictSet["tags"] && (overwriteAllowed || len(rel.Tags) == 0) {
+		for _, c := range orderedForField("tags") {
 			if len(c.Tags) > 0 {
 				upd.Tags = c.Tags
-				upd.ReplaceTags = mode == ModeFullRefresh && !reviewed
+				upd.ReplaceTags = overwriteAllowed
 				applied = append(applied, "tags")
 				break
 			}
 		}
 	}
 
-	if len(applied) == 0 {
-		return false, conflict, logs, nil
-	}
-
-	// Commit to media.db first, then sync catalog.db revision across all local libraries,
-	// and record undoable provenance.
-	_, err = e.store.UpsertWork(ctx, upd)
-	if err != nil {
-		return false, conflict, logs, err
-	}
-	if primaryLibID != "" {
-		if err := e.store.PublishWorkCatalogRevision(ctx, mediaID); err != nil {
-			return false, conflict, logs, err
+	// Download & persist cover image into assets/ when unlocked and permitted.
+	e.mu.RLock()
+	imgCli := e.httpClient
+	imgLim := e.limiter
+	e.mu.RUnlock()
+	if opts.DownloadMedia && fieldAllowed("cover") && !locked["cover"] && (overwriteAllowed || strings.TrimSpace(w.CoverAsset) == "") {
+		for _, c := range orderedForField("cover") {
+			if c.ProviderID == "people" && len(c.PerformerAvatars) > 0 {
+				continue // do not replace a work's cover poster with a performer headshot
+			}
+			if u := strings.TrimSpace(c.CoverURL); u != "" {
+				if assetName, derr := DownloadImageAsset(ctx, imgCli, imgLim, e.store.AssetsDir(), u, "cover"); derr == nil && assetName != "" && assetName != w.CoverAsset {
+					upd.CoverAsset = assetName
+					applied = append(applied, "cover")
+					break
+				}
+			}
 		}
 	}
-	prevBytes, _ := json.Marshal(prevSnap)
-	_ = e.store.RecordFetchProvenance(ctx, storage.FetchProvenance{
-		BatchID:          batchID,
-		MediaID:          mediaID,
-		ProviderID:       winProvider,
-		PrevSnapshotJSON: string(prevBytes),
-		AppliedFields:    applied,
-	})
-	logs = append(logs, fmt.Sprintf("[fetch] %s committed fields=%s (locked fields untouched)", w.Code, strings.Join(applied, ",")))
+
+	// Collect performer avatars returned by people/Gfriends adapters; persisted
+	// after UpsertWork so newly discovered performers already exist in media.db.
+	pendingAvatars := map[string]string{}
+	if opts.DownloadMedia && fieldAllowed("avatar") {
+		for _, c := range candidates {
+			for perfName, avatarURL := range c.PerformerAvatars {
+				if strings.TrimSpace(perfName) != "" && strings.TrimSpace(avatarURL) != "" {
+					if _, exists := pendingAvatars[perfName]; !exists {
+						pendingAvatars[perfName] = avatarURL
+					}
+				}
+			}
+		}
+	}
+
+	if len(applied) > 0 {
+		// Commit to media.db first, then sync catalog.db revision across all local libraries,
+		// and record undoable provenance.
+		_, err = e.store.UpsertWork(ctx, upd)
+		if err != nil {
+			return false, conflict, logs, err
+		}
+		if primaryLibID != "" {
+			if err := e.store.PublishWorkCatalogRevision(ctx, mediaID); err != nil {
+				return false, conflict, logs, err
+			}
+		}
+		prevBytes, _ := json.Marshal(prevSnap)
+		_ = e.store.RecordFetchProvenance(ctx, storage.FetchProvenance{
+			BatchID:          batchID,
+			MediaID:          mediaID,
+			ProviderID:       winProvider,
+			PrevSnapshotJSON: string(prevBytes),
+			AppliedFields:    applied,
+		})
+		logs = append(logs, fmt.Sprintf("[fetch] %s committed fields=%s (locked fields untouched)", w.Code, strings.Join(applied, ",")))
+	}
+
+	avatarsUpdated := 0
+	for perfName, avatarURL := range pendingAvatars {
+		if assetName, derr := DownloadImageAsset(ctx, imgCli, imgLim, e.store.AssetsDir(), avatarURL, "avatar"); derr == nil && assetName != "" {
+			if ok, aerr := e.store.SetPerformerAvatarByName(ctx, perfName, assetName, overwriteAllowed); aerr == nil && ok {
+				avatarsUpdated++
+			}
+		}
+	}
+	if avatarsUpdated > 0 {
+		logs = append(logs, fmt.Sprintf("[fetch] %s saved %d performer avatar(s)", w.Code, avatarsUpdated))
+	}
+
+	if len(applied) == 0 {
+		return avatarsUpdated > 0, conflict, logs, nil
+	}
 	return true, conflict, logs, nil
 }
 
@@ -495,7 +694,7 @@ func detectConflicts(cands []Candidate) []string {
 		if v := strings.TrimSpace(c.Studio); v != "" {
 			checks["studio"][strings.ToLower(v)] = true
 		}
-		if len(c.Performers) > 0 {
+		if len(c.Performers) > 0 && !(c.ProviderID == "people" && c.Title == "") {
 			cp := append([]string(nil), c.Performers...)
 			sort.Strings(cp)
 			checks["performers"][strings.ToLower(strings.Join(cp, ","))] = true

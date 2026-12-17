@@ -2,7 +2,10 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -67,30 +70,271 @@ func (n *Node) UpdateFetchProvider(ctx context.Context, providerID string, enabl
 	return fmt.Errorf("core: fetch provider %q not found", providerID)
 }
 
+var (
+	reProviderSlug   = regexp.MustCompile(`[^a-z0-9_]+`)
+	knownSubProvKeys = []string{"stashdb", "theporndb", "dmm", "javbus", "javdb", "mgstage", "instagram"}
+)
+
+// SetFetchCredential saves or clears a provider API key or cookie in memory
+// and, when an OS credential store is attached, persists it under
+// "fetch:<providerID>". Credentials never enter SQLite, logs, or sync.
+func (n *Node) SetFetchCredential(ctx context.Context, providerID, secret string) error {
+	pid := strings.TrimSpace(providerID)
+	if pid == "" {
+		return errors.New("core: provider ID is required")
+	}
+	clean := strings.TrimSpace(secret)
+	n.fetchEng.SetCredential(pid, clean)
+
+	n.mu.RLock()
+	ss := n.secrets
+	n.mu.RUnlock()
+	if ss != nil {
+		if clean == "" {
+			_ = ss.Delete("fetch:" + pid)
+		} else if err := ss.Set("fetch:"+pid, []byte(clean)); err != nil {
+			return fmt.Errorf("core: store credential in OS keychain: %w", err)
+		}
+	}
+
+	if provs, err := n.store.ListFetchProviders(ctx); err == nil {
+		for _, p := range provs {
+			if p.ProviderID != pid {
+				continue
+			}
+			newStatus := p.HealthStatus
+			if clean != "" && p.Enabled && p.HealthStatus == "waiting_auth" {
+				newStatus = "unverified"
+			} else if clean == "" && p.Enabled && p.AccessMode == "api_key" {
+				newStatus = "waiting_auth"
+			}
+			if newStatus != p.HealthStatus {
+				_ = n.store.UpdateFetchProvider(ctx, p.ProviderID, p.Enabled, p.Priority, newStatus, p.LastLatencyMs, p.LastError)
+			}
+			break
+		}
+	}
+	n.notify()
+	return nil
+}
+
+// DeleteFetchCredential removes a provider credential from memory and OS storage.
+func (n *Node) DeleteFetchCredential(ctx context.Context, providerID string) error {
+	return n.SetFetchCredential(ctx, providerID, "")
+}
+
+// HasFetchCredential reports whether a non-empty credential is loaded for providerID.
+func (n *Node) HasFetchCredential(providerID string) bool {
+	return strings.TrimSpace(n.fetchEng.Credential(strings.TrimSpace(providerID))) != ""
+}
+
+// LoadSavedFetchCredentials restores persisted provider credentials from the
+// attached OS credential store into the Fetch engine's in-memory map.
+func (n *Node) LoadSavedFetchCredentials(ctx context.Context) {
+	n.mu.RLock()
+	ss := n.secrets
+	n.mu.RUnlock()
+	if ss == nil {
+		return
+	}
+	seen := map[string]bool{}
+	loadKey := func(k string) {
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		if raw, err := ss.Get("fetch:" + k); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+			n.fetchEng.SetCredential(k, strings.TrimSpace(string(raw)))
+		}
+	}
+	if provs, err := n.store.ListFetchProviders(ctx); err == nil {
+		for _, p := range provs {
+			loadKey(p.ProviderID)
+		}
+	}
+	for _, k := range knownSubProvKeys {
+		loadKey(k)
+	}
+}
+
+func validateEndpointURL(raw string) (string, error) {
+	uStr := strings.TrimSpace(raw)
+	if uStr == "" {
+		return "", nil
+	}
+	u, err := url.Parse(uStr)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", errors.New("core: endpoint URL must be a valid http or https URL")
+	}
+	return uStr, nil
+}
+
+// SetFetchProviderEndpoint updates the base URL for a configurable/custom provider.
+func (n *Node) SetFetchProviderEndpoint(ctx context.Context, providerID, endpointURL string) error {
+	pid := strings.TrimSpace(providerID)
+	if pid == "" {
+		return errors.New("core: provider ID is required")
+	}
+	clean, err := validateEndpointURL(endpointURL)
+	if err != nil {
+		return err
+	}
+	if err := n.store.SetFetchProviderEndpoint(ctx, pid, clean); err != nil {
+		return err
+	}
+	n.fetchEng.SetEndpoint(pid, clean)
+	_ = n.fetchEng.SyncCustomEndpoints(ctx)
+	n.notify()
+	return nil
+}
+
+// UpsertCustomFetchProvider adds or updates a user-defined JSON catalog provider.
+func (n *Node) UpsertCustomFetchProvider(ctx context.Context, id, name, endpointURL, apiKey string) (storage.FetchProviderRecord, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return storage.FetchProviderRecord{}, errors.New("core: custom provider name is required")
+	}
+	cleanURL, err := validateEndpointURL(endpointURL)
+	if err != nil || cleanURL == "" {
+		return storage.FetchProviderRecord{}, errors.New("core: custom provider endpoint URL is required (http/https)")
+	}
+	pid := strings.ToLower(strings.TrimSpace(id))
+	if pid == "" {
+		slug := strings.Trim(reProviderSlug.ReplaceAllString(strings.ToLower(name), "_"), "_")
+		if slug == "" {
+			slug = string(identity.NewFileID())[:8]
+		}
+		pid = "custom_" + slug
+	} else if pid != "custom" && !strings.HasPrefix(pid, "custom_") {
+		pid = "custom_" + strings.Trim(reProviderSlug.ReplaceAllString(pid, "_"), "_")
+	}
+	rec := storage.FetchProviderRecord{
+		ProviderID:   pid,
+		Category:     "custom",
+		Name:         name,
+		SourcesDesc:  "Custom JSON Catalog API",
+		Capabilities: []string{"metadata", "cover"},
+		AccessMode:   "api_key",
+		EndpointURL:  cleanURL,
+		Enabled:      true,
+		Priority:     90,
+		HealthStatus: "unverified",
+	}
+	if err := n.store.UpsertFetchProvider(ctx, rec); err != nil {
+		return storage.FetchProviderRecord{}, err
+	}
+	n.fetchEng.SetEndpoint(pid, cleanURL)
+	if err := n.fetchEng.SyncCustomEndpoints(ctx); err != nil {
+		return storage.FetchProviderRecord{}, err
+	}
+	if strings.TrimSpace(apiKey) != "" {
+		if err := n.SetFetchCredential(ctx, pid, apiKey); err != nil {
+			return storage.FetchProviderRecord{}, err
+		}
+	}
+	n.notify()
+	return rec, nil
+}
+
+// DeleteCustomFetchProvider removes a user-added custom provider (refusing to
+// remove built-in categories) and clears its saved credential.
+func (n *Node) DeleteCustomFetchProvider(ctx context.Context, providerID string) error {
+	pid := strings.TrimSpace(providerID)
+	if pid == "" || pid == "custom" {
+		return errors.New("core: cannot delete built-in provider")
+	}
+	provs, err := n.store.ListFetchProviders(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, p := range provs {
+		if p.ProviderID == pid {
+			if p.Category != "custom" {
+				return errors.New("core: cannot delete built-in provider")
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("core: fetch provider %q not found", pid)
+	}
+	_ = n.DeleteFetchCredential(ctx, pid)
+	n.fetchEng.SetEndpoint(pid, "")
+	if err := n.store.DeleteFetchProvider(ctx, pid); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// ListFetchFieldPriorities returns configured per-field provider preference order.
+func (n *Node) ListFetchFieldPriorities(ctx context.Context) (map[string][]string, error) {
+	return n.store.ListFetchFieldPriorities(ctx)
+}
+
+// SetFetchFieldPriority updates the preferred provider order for fieldName.
+func (n *Node) SetFetchFieldPriority(ctx context.Context, field string, providers []string) error {
+	if err := n.store.SetFetchFieldPriority(ctx, field, providers); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+func normalizeFetchMode(mode string) string {
+	switch strings.TrimSpace(mode) {
+	case "", "missing", "fill_missing":
+		return fetch.ModeFillMissing
+	case fetch.ModeFields, fetch.ModeFullRefresh:
+		return strings.TrimSpace(mode)
+	default:
+		return fetch.ModeFillMissing
+	}
+}
+
 // RunFetchMissing runs metadata Fetch strictly across ALL works in libraryID
 // (or all local works if libraryID is empty), with no 100-item ceiling, and
 // publishes updated catalog revisions for modified works.
 func (n *Node) RunFetchMissing(ctx context.Context, libraryID identity.LibraryID, mode string) (fetch.BatchResult, error) {
-	if mode == "" || mode == "missing" {
-		mode = fetch.ModeFillMissing
-	}
 	ids, err := n.store.ListLibraryMediaIDs(ctx, libraryID)
 	if err != nil {
 		return fetch.BatchResult{}, err
 	}
-	return n.runFetchIDs(ctx, libraryID, ids, mode)
+	return n.runFetchIDsWithOptions(ctx, libraryID, ids, fetch.FetchOptions{
+		Mode:          normalizeFetchMode(mode),
+		DownloadMedia: true,
+	})
 }
 
 // RunFetchWork runs metadata Fetch for a single work (mediaID) and publishes
 // its updated catalog revision if modified.
 func (n *Node) RunFetchWork(ctx context.Context, libraryID identity.LibraryID, mediaID identity.MediaID, mode string) (fetch.BatchResult, error) {
-	if mode == "" || mode == "missing" {
-		mode = fetch.ModeFillMissing
-	}
-	return n.runFetchIDs(ctx, libraryID, []identity.MediaID{mediaID}, mode)
+	return n.runFetchIDsWithOptions(ctx, libraryID, []identity.MediaID{mediaID}, fetch.FetchOptions{
+		Mode:          normalizeFetchMode(mode),
+		DownloadMedia: true,
+	})
 }
 
-func (n *Node) runFetchIDs(ctx context.Context, libraryID identity.LibraryID, ids []identity.MediaID, mode string) (fetch.BatchResult, error) {
+// RunFetchWorkWithOptions executes metadata Fetch for one work with explicit
+// options (targeted fields, full refresh, or single-provider retry).
+func (n *Node) RunFetchWorkWithOptions(ctx context.Context, libraryID identity.LibraryID, mediaID identity.MediaID, opts fetch.FetchOptions) (fetch.BatchResult, error) {
+	opts.Mode = normalizeFetchMode(opts.Mode)
+	return n.runFetchIDsWithOptions(ctx, libraryID, []identity.MediaID{mediaID}, opts)
+}
+
+// RetryFetchProvider retries a single metadata provider for mediaID, bypassing
+// cached hits/misses for that provider while leaving other sources untouched.
+func (n *Node) RetryFetchProvider(ctx context.Context, libraryID identity.LibraryID, mediaID identity.MediaID, providerID string) (fetch.BatchResult, error) {
+	return n.runFetchIDsWithOptions(ctx, libraryID, []identity.MediaID{mediaID}, fetch.FetchOptions{
+		Mode:           fetch.ModeFillMissing,
+		OnlyProviderID: strings.TrimSpace(providerID),
+		DownloadMedia:  true,
+	})
+}
+
+func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.LibraryID, ids []identity.MediaID, opts fetch.FetchOptions) (fetch.BatchResult, error) {
 	task, _ := n.store.CreateTask(ctx, storage.TaskRecord{
 		Kind:      "fetch",
 		Title:     "Fetch metadata",
@@ -104,13 +348,17 @@ func (n *Node) runFetchIDs(ctx context.Context, libraryID identity.LibraryID, id
 	defer cleanup()
 
 	res := fetch.BatchResult{BatchID: string(identity.NewFileID())}
+	if opts.BatchID != "" {
+		res.BatchID = opts.BatchID
+	}
+	opts.BatchID = res.BatchID
 	for i, mid := range ids {
 		if err := n.waitIfTaskPaused(taskCtx, task.TaskID); err != nil {
 			_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", (i*100)/max(len(ids), 1), "")
 			n.notify()
 			return res, err
 		}
-		upd, conf, logs, ferr := n.fetchEng.FetchWork(taskCtx, mid, mode, res.BatchID)
+		upd, conf, logs, ferr := n.fetchEng.FetchWorkWithOptions(taskCtx, mid, opts)
 		res.ProcessedWorks++
 		if upd {
 			res.UpdatedWorks++
@@ -134,6 +382,9 @@ func (n *Node) runFetchIDs(ctx context.Context, libraryID identity.LibraryID, id
 	summary := fmt.Sprintf("Processed %d · Updated %d · Conflicts %d", res.ProcessedWorks, res.UpdatedWorks, res.ConflictsFound)
 	_ = n.store.UpdateTask(ctx, task.TaskID, finalStatus, summary, 100, strings.Join(res.LogLines, "\n"))
 	n.notify()
+	if res.UpdatedWorks > 0 || res.ConflictsFound > 0 {
+		n.emitTaskNotification("fetch", task.Title, finalStatus, res.UpdatedWorks)
+	}
 	return res, nil
 }
 
@@ -230,6 +481,7 @@ func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan)
 	if err != nil {
 		_ = n.store.UpdateTask(context.Background(), task.TaskID, "failed", err.Error(), 100, err.Error())
 		n.notify()
+		n.emitTaskNotification("organize", task.Title, "failed", batch.MovedCount)
 		return batch, err
 	}
 	tStatus := "completed"
@@ -239,7 +491,43 @@ func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan)
 	_ = n.store.UpdateTask(ctx, task.TaskID, tStatus,
 		fmt.Sprintf("Moved %d files · %d conflicts skipped · %d failed", batch.MovedCount, batch.ConflictCount, batch.FailedCount), 100, "")
 	n.notify()
+	if batch.MovedCount > 0 || batch.FailedCount > 0 {
+		n.emitTaskNotification("organize", task.Title, tStatus, batch.MovedCount)
+	}
 	return batch, nil
+}
+
+// autoOrganizeHighConfidence organizes only unambiguous, non-local,
+// non-pending-review files with status "ready" after a watcher scan of an
+// organize-mode library. Conflicts and unverified items stay untouched.
+func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identity.LibraryID) (storage.OrganizeBatch, error) {
+	plan, err := n.PlanLibraryOrganize(ctx, libraryID, "")
+	if err != nil {
+		return storage.OrganizeBatch{}, err
+	}
+	filtered := organize.Plan{
+		LibraryID:   plan.LibraryID,
+		LibraryName: plan.LibraryName,
+		Template:    plan.Template,
+	}
+	for _, it := range plan.Items {
+		if it.Status != "ready" {
+			continue
+		}
+		w, werr := n.store.GetWork(ctx, it.MediaID)
+		if werr != nil || w.Namespace == "local" || strings.TrimSpace(w.Code) == "" || w.ReviewState == "pending" {
+			continue
+		}
+		filtered.Items = append(filtered.Items, it)
+		filtered.ReadyCount++
+		if it.CrossVolume {
+			filtered.CrossVolCount++
+		}
+	}
+	if filtered.ReadyCount == 0 {
+		return storage.OrganizeBatch{}, nil
+	}
+	return n.ApplyLibraryOrganizePlan(ctx, filtered)
 }
 
 // ApplyLibraryOrganize builds a Dry Run plan for libraryID and executes it via

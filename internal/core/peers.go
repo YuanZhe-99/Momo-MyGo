@@ -218,11 +218,13 @@ func (n *Node) RefreshPeerAddresses(ctx context.Context) int {
 	return updated
 }
 
-// SyncCycle runs one maintenance round: refreshes discovered LAN addresses,
-// reconciles paired peer catalogs, and runs bidirectional user-data sync for
-// online peers with CanSyncUserdata enabled.
+// SyncCycle runs one maintenance round: purges expired caches and AV1 recovery
+// entries, refreshes discovered LAN addresses, reconciles paired peer catalogs,
+// runs bidirectional user-data sync for online peers with CanSyncUserdata
+// enabled, and triggers any elapsed scheduled backup rules.
 func (n *Node) SyncCycle(ctx context.Context) {
 	_, _ = n.store.PurgeExpiredCaches(ctx)
+	_, _, _ = n.PurgeExpiredOptimizerRecoveries(ctx)
 	n.RefreshPeerAddresses(ctx)
 	peers, err := n.store.ListPairedPeers(ctx)
 	if err != nil || len(peers) == 0 {
@@ -242,6 +244,7 @@ func (n *Node) SyncCycle(ctx context.Context) {
 		_, _ = backup.PushUserdataToPeer(sctx, n.store, n.peerID, fresh)
 		cancel()
 	}
+	n.RunScheduledBackups(ctx)
 }
 
 func (n *Node) runBackgroundSyncLoop(ctx context.Context) {

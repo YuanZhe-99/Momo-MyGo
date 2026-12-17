@@ -1,5 +1,14 @@
 # 版本历史
 
+## 未发布（0.0.15 之后） · 2026-12-17
+
+2026-12-17 完成 `0.0.15` 审查后全部可通过代码解决的剩余事项（版本号保持 `0.0.15`，待用户确认发布与打标）：
+- **存储与启动安全：** 新增 `media.db` 迁移 v9（`performers.avatar_asset`、`fetch_providers.endpoint_url`、`backup_rules.{schedule_hours,mirror_delete,manual_media_ids_json}`、`optimizer_policies.{archive_node_id,max_threads,only_on_ac,only_when_idle,min_free_gb}`、`fetch_field_priorities`）、迁移前自动三库快照（`upgrade-backup-pre-migrate/`）、`storage.ValidateSnapshotDir`、`Node.ExportLocalDBSnapshot` 与规避活动 WAL 文件锁的暂存恢复（`StageLocalDBRestore` + 在 `storage.Open` 前执行 `ApplyPendingDBRestore`）。将 GUI `RequestSingleInstanceLock()` 提前至 `core.Open` 之前，接入 `mygo.Updater.RolledBack()` 自动回滚、`ConfirmStart()`、`internal/gui/update.go`（每日检查 + 升级前快照 + `Install` + `Relaunch`）、托盘常驻 `OnClose` `PreventDefault()` + `Hide()`、按 profile 隔离的 `platform.SecretStore` 注入（设置页如实区分「已加密」与「仅内存」）、脱敏桌面通知（`mygo.NewNotification`）以及桌面/Android 诊断报告原子落盘保存（`WriteDiagnosticsJSON`）。
+- **备份与本地数据库导入导出：** 新增 `internal/backup/bundle.go`，实现分块流式 AES-256-GCM 加密（`MOMOENC1`、PBKDF2-HMAC-SHA256 210,000 次迭代）、独立 `ExportMetadataBundle` / `ImportMetadataBundle`（默认不覆盖、包含演员头像、兼容旧版 v8 结构）、定时备份（`RunScheduledBackups`）、规则编辑/删除、手动选择作品（`ManualMediaIDs` + 媒体库批量「加入备份」）、可选镜像删除预览与可恢复 `.momo-trash/` 接口（`POST /peer/v1/backup/trash/{fileID}`）以及跨节点 AV1 归档 `ArchiveFileToPeer`。
+- **Fetch 与自动化：** 新增第 9 个默认来源 `custom` 与用户自定义 `custom_*` 增删改查和接口编辑，补齐全部 29/29 家 `AmanePrefixToMaker` 前缀映射，新增同源 `SearchLinkPattern` 搜索跳详情、EUC-JP 解码（`seesaa`）、站点 DOM 解析、`RequireHeader`（`instagram`）、封面与新建演员头像下载落盘（`DownloadImageAsset`，探索页直接展示）、`ModeFields`、`OnlyProviderID` 单来源重试、字段级来源优先级、批量 `ExportLibraryNFOs` 与监听回调触发的高置信度自动整理（`autoOrganizeHighConfidence`）。
+- **AV1 优化器与桌面界面：** 实现分布式双向 TLS 1.3 AV1 工作节点接口（`MountWorkerRoutesWithRunner`）与 `RemoteRunner`（支持去重、租约回收、SHA-256 校验与清理）；接入跨节点 `OptModeArchive`（仅在数据库提交后清理本地临时归档副本）、资源保护（`MaxThreads`、`OnlyOnAC`、`OnlyWhenIdle`、`MinFreeGB` 与播放期延后）、`maxFiles <= 0` 全量批处理、备份与 AV1 任务中心暂停/继续/取消以及 `PurgeExpiredRecoveries`。新增桌面播放器快捷键（`Space`、方向键、`M`、`F`、`[`/`]`）、修复五阶段步进器阶段名映射、四语言 ARB 目录由 553 条扩展至 631 条（消除硬编码英文界面文案），并在 `backup`、`fetch`、`optimizer`、`core`、`server`、`storage` 与 `gui` 中补充永久回归测试。
+Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。
+
 ## 0.0.15 · 2026-12-17
 
 2026-12-17 发布里程碑版本 `0.0.15`（保留指向 `6964f1b` 的 `v0.0.14` 标签不变；`v0.1.0` 仍待最终验收）。汇总发布下方两项 2026-12-17 macOS、Windows 与 Android 端修复、复验与发布签名更新（`e9e7d7b` 与 `001248c`），并包含使用正式签名密钥构建的 Android ARM64 `0.0.14` APK（`24.71 MB`）与 AAB（`12.85 MB`）验证（通过 `zipalign -c -P 16 4` 与 `apksigner verify --print-certs`；私密签名材料严格保存在仓库外部）。Go 1.27.5 与 MyGo v1.0.0-beta.13 已检查，版本不变。

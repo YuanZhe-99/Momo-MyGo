@@ -25,11 +25,12 @@ func TestFetchAdaptersContractsHonestStatusAndChallengeRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// All 8 categories must have real registered adapters, and NO unverified network
-	// provider may claim "ready" or run unsolicited outbound traffic by default.
+	// All 9 default categories (8 Peach categories + custom JSON catalog API)
+	// must have real registered adapters, and NO unverified network provider
+	// may claim "ready" or run unsolicited outbound traffic by default.
 	provs, err := st.ListFetchProviders(ctx)
-	if err != nil || len(provs) != 8 {
-		t.Fatalf("expected 8 providers, got %d err=%v", len(provs), err)
+	if err != nil || len(provs) != 9 {
+		t.Fatalf("expected 9 providers, got %d err=%v", len(provs), err)
 	}
 	for _, p := range provs {
 		if !eng.IsRegistered(p.ProviderID) {

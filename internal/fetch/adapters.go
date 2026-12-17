@@ -2,6 +2,8 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,10 +11,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/transform"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
@@ -431,16 +438,20 @@ func (p *ThePornDBProvider) Lookup(ctx context.Context, q LookupQuery) (Candidat
 // pages. Bot-challenge or CAPTCHA responses return ErrUnauthorized immediately
 // without bypassing.
 type StructuredHTMLProvider struct {
-	ProviderID    string
-	Ver           string
-	URLTemplate   string // contains %s placeholder for escaped code
-	CodeTransform func(string) string
-	Namespaces    map[string]bool
-	StudioHint    string
-	Confidence    float64
-	Client        *http.Client
-	Limiter       *HostRateLimiter
-	HeaderFn      func() map[string]string
+	ProviderID        string
+	Ver               string
+	URLTemplate       string // contains %s placeholder for escaped code
+	CodeTransform     func(string) string
+	SearchLinkPattern *regexp.Regexp // optional submatch[1] to follow from a search results page to a detail page
+	DecodeEUCJP       bool
+	QueryPerformer    bool // when true, look up q.Performers[0] instead of q.Code
+	RequireHeader     bool // when true, return ErrUnauthorized unless HeaderFn supplies credentials
+	Namespaces        map[string]bool
+	StudioHint        string
+	Confidence        float64
+	Client            *http.Client
+	Limiter           *HostRateLimiter
+	HeaderFn          func() map[string]string
 }
 
 // FC2NumericID extracts the pure numeric FC2 article ID from canonical codes
@@ -474,10 +485,19 @@ func (p *StructuredHTMLProvider) SupportsNamespace(ns string) bool {
 }
 
 func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
-	if p.URLTemplate == "" || strings.TrimSpace(q.Code) == "" {
+	if p.URLTemplate == "" {
 		return Candidate{}, ErrNotFound
 	}
 	lookupCode := strings.TrimSpace(q.Code)
+	if p.QueryPerformer {
+		if len(q.Performers) == 0 || strings.TrimSpace(q.Performers[0]) == "" {
+			return Candidate{}, ErrNotFound
+		}
+		lookupCode = strings.TrimSpace(q.Performers[0])
+	}
+	if lookupCode == "" {
+		return Candidate{}, ErrNotFound
+	}
 	if p.CodeTransform != nil {
 		lookupCode = strings.TrimSpace(p.CodeTransform(lookupCode))
 		if lookupCode == "" {
@@ -488,21 +508,57 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 	if p.HeaderFn != nil {
 		hdrs = p.HeaderFn()
 	}
+	if p.RequireHeader && len(hdrs) == 0 {
+		return Candidate{}, ErrUnauthorized
+	}
 	rawURL := fmt.Sprintf(p.URLTemplate, url.PathEscape(lookupCode))
 	body, err := doMetadataGET(ctx, p.Client, p.Limiter, rawURL, hdrs)
 	if err != nil {
 		return Candidate{}, err
 	}
-	page := string(body)
+	page := decodeHTMLBytes(body, p.DecodeEUCJP)
 	if isChallengePage(page) {
 		return Candidate{}, ErrUnauthorized
 	}
+	// Multi-step search-to-detail resolution for catalogs whose entry point is
+	// a search listing page (e.g. JavDB, AVSOX, minnano-av).
+	if p.SearchLinkPattern != nil {
+		if m := p.SearchLinkPattern.FindStringSubmatch(page); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
+			if baseU, berr := url.Parse(rawURL); berr == nil {
+				if refU, rerr := url.Parse(html.UnescapeString(strings.TrimSpace(m[1]))); rerr == nil {
+					detailU := baseU.ResolveReference(refU)
+					if (detailU.Scheme == "http" || detailU.Scheme == "https") && strings.EqualFold(detailU.Host, baseU.Host) {
+						dBody, derr := doMetadataGET(ctx, p.Client, p.Limiter, detailU.String(), hdrs)
+						if derr != nil {
+							return Candidate{}, derr
+						}
+						page = decodeHTMLBytes(dBody, p.DecodeEUCJP)
+						if isChallengePage(page) {
+							return Candidate{}, ErrUnauthorized
+						}
+					}
+				}
+			}
+		} else {
+			return Candidate{}, ErrNotFound
+		}
+	}
 	cand := parseStructuredHTML(page)
-	if cand.Title == "" {
+	if cand.Title == "" && !p.QueryPerformer {
 		return Candidate{}, fmt.Errorf("%w: no structured title", ErrLayoutChanged)
 	}
-	if cand.Studio == "" {
+	if p.QueryPerformer && cand.Title == "" && cand.CoverURL == "" {
+		return Candidate{}, ErrNotFound
+	}
+	if cand.Studio == "" && !p.QueryPerformer {
 		cand.Studio = p.StudioHint
+	}
+	if p.QueryPerformer {
+		if cand.CoverURL != "" {
+			cand.PerformerAvatars = map[string]string{lookupCode: cand.CoverURL}
+		}
+		cand.Performers = []string{lookupCode}
+		cand.Title = ""
 	}
 	cand.ProviderID = p.ProviderID
 	cand.ExternalID = lookupCode
@@ -513,10 +569,34 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 	return cand, nil
 }
 
+func decodeHTMLBytes(raw []byte, forceEUCJP bool) string {
+	useEUC := forceEUCJP
+	if !useEUC {
+		head := strings.ToLower(string(raw[:min(len(raw), 2048)]))
+		if strings.Contains(head, "charset=euc-jp") || strings.Contains(head, `charset="euc-jp"`) || strings.Contains(head, "x-euc-jp") {
+			useEUC = true
+		}
+	}
+	if useEUC {
+		if dec, _, err := transform.Bytes(japanese.EUCJP.NewDecoder(), raw); err == nil {
+			return string(dec)
+		}
+	}
+	return string(raw)
+}
+
 var (
-	reJSONLD   = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
-	reNextData = regexp.MustCompile(`(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>`)
-	reMetaOG   = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["'](og:title|og:description|og:image|description)["'][^>]+content=["']([^"']*)["'][^>]*>`)
+	reJSONLD       = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
+	reNextData     = regexp.MustCompile(`(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>`)
+	reMetaOG       = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["'](og:title|og:description|og:image|description)["'][^>]+content=["']([^"']*)["'][^>]*>`)
+	reMetaOGRev    = regexp.MustCompile(`(?is)<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["'](og:title|og:description|og:image|description)["'][^>]*>`)
+	reH1           = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
+	reTableKV      = regexp.MustCompile(`(?is)<tr[^>]*>\s*<t[hd][^>]*>(.*?)</t[hd]>\s*<td[^>]*>(.*?)</td>`)
+	rePanelBlockKV = regexp.MustCompile(`(?is)<strong[^>]*>(.*?)</strong>\s*<span[^>]*class=["'][^"']*value[^"']*["'][^>]*>(.*?)</span>`)
+	reSpanHeaderKV = regexp.MustCompile(`(?is)<span[^>]*class=["'][^"']*header[^"']*["'][^>]*>(.*?)</span>(.*?)</p>`)
+	reAnchorText   = regexp.MustCompile(`(?is)<a[^>]*>(.*?)</a>`)
+	reHTMLTags     = regexp.MustCompile(`(?is)<[^>]+>`)
+	reDateISO      = regexp.MustCompile(`\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b`)
 )
 
 func parseStructuredHTML(page string) Candidate {
@@ -579,9 +659,9 @@ func parseStructuredHTML(page string) Candidate {
 	if m := reNextData.FindStringSubmatch(page); len(m) == 2 {
 		mergeNextDataCandidate(&cand, strings.TrimSpace(m[1]))
 	}
-	for _, m := range reMetaOG.FindAllStringSubmatch(page, 16) {
-		key := strings.ToLower(m[1])
-		val := strings.TrimSpace(html.UnescapeString(m[2]))
+	applyMeta := func(key, val string) {
+		key = strings.ToLower(strings.TrimSpace(key))
+		val = strings.TrimSpace(html.UnescapeString(val))
 		switch key {
 		case "og:title":
 			if cand.Title == "" {
@@ -597,7 +677,94 @@ func parseStructuredHTML(page string) Candidate {
 			}
 		}
 	}
+	for _, m := range reMetaOG.FindAllStringSubmatch(page, 16) {
+		applyMeta(m[1], m[2])
+	}
+	for _, m := range reMetaOGRev.FindAllStringSubmatch(page, 16) {
+		applyMeta(m[2], m[1])
+	}
+	parseSiteDOMMetadata(&cand, page)
 	return cand
+}
+
+func stripHTMLText(raw string) string {
+	s := reHTMLTags.ReplaceAllString(raw, " ")
+	s = html.UnescapeString(s)
+	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+}
+
+func extractLinkList(rawHTML string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range reAnchorText.FindAllStringSubmatch(rawHTML, 40) {
+		v := stripHTMLText(m[1])
+		if v == "" || v == "----" || seen[strings.ToLower(v)] {
+			continue
+		}
+		seen[strings.ToLower(v)] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+func parseSiteDOMMetadata(cand *Candidate, page string) {
+	if cand.Title == "" {
+		if m := reH1.FindStringSubmatch(page); len(m) == 2 {
+			cand.Title = stripHTMLText(m[1])
+		}
+	}
+	applyKV := func(rawKey, rawVal string) {
+		k := strings.ToLower(strings.TrimRight(stripHTMLText(rawKey), ":： "))
+		v := stripHTMLText(rawVal)
+		if k == "" || v == "" || v == "----" {
+			return
+		}
+		switch {
+		case strings.Contains(k, "発売日") || strings.Contains(k, "配信開始日") || strings.Contains(k, "發行日期") || strings.Contains(k, "日期") || k == "date" || k == "release date":
+			if cand.ReleaseDate == "" {
+				if dm := reDateISO.FindStringSubmatch(v); len(dm) == 4 {
+					if len(dm[2]) == 1 {
+						dm[2] = "0" + dm[2]
+					}
+					if len(dm[3]) == 1 {
+						dm[3] = "0" + dm[3]
+					}
+					cand.ReleaseDate = dm[1] + "-" + dm[2] + "-" + dm[3]
+				}
+			}
+		case strings.Contains(k, "メーカー") || strings.Contains(k, "製作商") || strings.Contains(k, "發行商") || strings.Contains(k, "片商") || k == "maker" || k == "studio":
+			if cand.Studio == "" {
+				cand.Studio = v
+			}
+		case strings.Contains(k, "シリーズ") || strings.Contains(k, "系列") || k == "series":
+			if cand.Series == "" {
+				cand.Series = v
+			}
+		case strings.Contains(k, "出演者") || strings.Contains(k, "演員") || strings.Contains(k, "女優") || k == "actor" || k == "actors" || k == "cast":
+			if len(cand.Performers) == 0 {
+				if links := extractLinkList(rawVal); len(links) > 0 {
+					cand.Performers = links
+				} else {
+					cand.Performers = []string{v}
+				}
+			}
+		case strings.Contains(k, "ジャンル") || strings.Contains(k, "類別") || strings.Contains(k, "標籤") || k == "tags" || k == "genre":
+			if len(cand.Tags) == 0 {
+				if links := extractLinkList(rawVal); len(links) > 0 {
+					cand.Tags = links
+				}
+			}
+		}
+	}
+	for _, m := range reTableKV.FindAllStringSubmatch(page, 64) {
+		applyKV(m[1], m[2])
+	}
+	for _, m := range rePanelBlockKV.FindAllStringSubmatch(page, 48) {
+		applyKV(m[1], m[2])
+	}
+	for _, m := range reSpanHeaderKV.FindAllStringSubmatch(page, 48) {
+		applyKV(m[1], m[2])
+	}
 }
 
 // mergeNextDataCandidate extracts work fields from Next.js __NEXT_DATA__
@@ -683,7 +850,8 @@ var AmanePrefixToMaker = map[string]string{
 	"ATID": "ATTACKERS", "RBD": "ATTACKERS", "SHKD": "ATTACKERS", "SSPD": "ATTACKERS",
 	"BF": "BEFREE", "CJOD": "BI", "BBAN": "BIBIAN", "DASD": "DAS", "DASS": "DAS",
 	"EBOD": "EBODY", "EBWH": "EBODY", "JUFE": "FITCH", "JUFD": "FITCH",
-	"HMN": "HONNAKA", "HND": "HONNAKA", "HNDS": "HONNAKA",
+	"HJMO": "HAJIME_KIKAKU", "HOKS": "HAJIME_KIKAKU", "HMN": "HONNAKA", "HND": "HONNAKA", "HNDS": "HONNAKA",
+	"HUNTA": "HUNTER", "HUNTB": "HUNTER", "HUNTC": "HUNTER",
 	"IPX": "IDEA_POCKET", "IPZZ": "IDEA_POCKET", "IPZ": "IDEA_POCKET",
 	"CAWD": "KAWAII", "KAVR": "KAWAII", "BLK": "KIRAKIRA",
 	"JUL": "MADONNA", "JUQ": "MADONNA", "JUX": "MADONNA", "JUR": "MADONNA",
@@ -691,6 +859,7 @@ var AmanePrefixToMaker = map[string]string{
 	"MIDV": "MOODYZ", "MIDE": "MOODYZ", "MIRD": "MOODYZ", "MIAB": "MOODYZ", "MIMK": "MOODYZ",
 	"MUDR": "MUKU", "MUKD": "MUKU", "MVSD": "MVG", "MVBD": "MVG",
 	"NHDTB": "NANPA_JAPAN", "MEYD": "OPPAI", "PPPD": "OPPAI", "PPPE": "OPPAI",
+	"OPUD": "OPERA", "OPBD": "OPERA",
 	"PRED": "PREMIUM_BEAUTY", "PRTD": "PREMIUM_BEAUTY",
 	"RKI": "ROOKIE", "SSIS": "S1", "SSNI": "S1", "SNIS": "S1", "SONE": "S1",
 	"MEYD2": "TAMEIKEGORO", "T28": "TOSATSU", "VEC": "V", "WAAA": "WANZ_FACTORY", "WANZ": "WANZ_FACTORY",
@@ -808,20 +977,126 @@ func (p *GfriendsProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	if err != nil {
 		return Candidate{}, err
 	}
+	avatars := map[string]string{}
+	var matched []string
+	var firstAvatar string
 	for _, perf := range q.Performers {
-		want := strings.ToLower(strings.TrimSpace(perf))
+		trimmed := strings.TrimSpace(perf)
+		want := strings.ToLower(trimmed)
 		if rel, ok := idx[want]; ok {
 			avatar := strings.TrimRight(p.BaseURL, "/") + rel
-			return Candidate{
-				ProviderID: "people",
-				ExternalID: perf,
-				Confidence: 0.90,
-				CoverURL:   avatar,
-				Performers: []string{perf},
-			}, nil
+			avatars[trimmed] = avatar
+			matched = append(matched, trimmed)
+			if firstAvatar == "" {
+				firstAvatar = avatar
+			}
 		}
 	}
-	return Candidate{}, ErrNotFound
+	if len(avatars) == 0 {
+		return Candidate{}, ErrNotFound
+	}
+	return Candidate{
+		ProviderID:       "people",
+		ExternalID:       matched[0],
+		Confidence:       0.90,
+		CoverURL:         firstAvatar,
+		Performers:       matched,
+		PerformerAvatars: avatars,
+	}, nil
+}
+
+// DownloadImageAsset downloads an http/https image (max 10 MiB, verified by
+// http.DetectContentType) into assetsDir under a deterministic SHA-256-based
+// filename (<prefix>-<hash16>.<ext>) without overwriting distinct existing files.
+// Returns the safe basename (no directory separators) or an error.
+func DownloadImageAsset(ctx context.Context, cli *http.Client, lim *HostRateLimiter, assetsDir, rawURL, prefix string) (string, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" || assetsDir == "" {
+		return "", errors.New("fetch: empty image URL or assets dir")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", errors.New("fetch: unsupported image URL scheme")
+	}
+	if cli == nil {
+		cli = NewSafeHTTPClient(10 * time.Second)
+	}
+	if lim != nil {
+		if err := lim.Wait(ctx, strings.ToLower(u.Host)); err != nil {
+			return "", err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "MomoMyGo/"+version.Version)
+	req.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8")
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("fetch: image http %d", resp.StatusCode)
+	}
+	const maxImageBytes = 10 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 || len(data) > maxImageBytes {
+		return "", errors.New("fetch: image empty or exceeds 10 MiB limit")
+	}
+	ct := http.DetectContentType(data)
+	var ext string
+	switch ct {
+	case "image/jpeg":
+		ext = ".jpg"
+	case "image/png":
+		ext = ".png"
+	case "image/webp":
+		ext = ".webp"
+	case "image/gif":
+		ext = ".gif"
+	default:
+		return "", fmt.Errorf("fetch: rejected non-image content type %s", ct)
+	}
+	sum := sha256.Sum256(data)
+	cleanPrefix := strings.TrimSpace(prefix)
+	if cleanPrefix == "" {
+		cleanPrefix = "cover"
+	}
+	name := cleanPrefix + "-" + hex.EncodeToString(sum[:8]) + ext
+	if err := os.MkdirAll(assetsDir, 0o700); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(assetsDir, name)
+	if st, err := os.Stat(dst); err == nil && !st.IsDir() {
+		return name, nil
+	}
+	tmp, err := os.CreateTemp(assetsDir, ".momo-img-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		if st, serr := os.Stat(dst); serr == nil && !st.IsDir() {
+			return name, nil
+		}
+		return "", err
+	}
+	return name, nil
 }
 
 // AmaneMakerDomains maps the 29 verified amane 0.30.0 official manufacturer

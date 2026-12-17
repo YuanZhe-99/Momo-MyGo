@@ -13,7 +13,8 @@ rollback.
   and enforces a 30-second cooldown after 5 consecutive failed attempts.
 - **Screen privacy**: `Ctrl+Shift+B` / `Cmd+Shift+B` (or the footer eye button) instantly blurs
   covers and hides titles; `HideHistoryHome` keeps Continue Watching hidden on Home.
-- **Redacted notifications & diagnostics**: `FormatRedactedNotification` and
+- **Redacted notifications & diagnostics**: `FormatRedactedNotification` (delivered via
+  `mygo.NewNotification` when enabled on desktop) and `Node.WriteDiagnosticsJSON` /
   `Node.ExportDiagnosticsBundle` (`GET /api/v1/diagnostics`) scrub tokens, user paths, titles, and
   covers.
 
@@ -32,11 +33,19 @@ rollback.
   `~/.config/autostart/momo-mygo.desktop` on Linux, and
   `~/Library/LaunchAgents/io.momomygo.momo.plist` on macOS (validated with `plutil -lint`) — zero
   admin privilege escalation. `internal/platform/secrets.go` wraps MyGo OS credential storage
-  (Keychain / Credential Manager / Secret Service) for opt-in secret storage.
-- **Signed updates & rollback** (`internal/updater`): verifies Ed25519 release manifests and
-  artifact SHA-256 checksums, creates a consistent `VACUUM INTO` pre-upgrade snapshot of
-  `catalog.db`, `media.db`, and `userdata.db` (`PrepareSafeUpgrade`), and restores all three
-  databases cleanly (`RollbackUpgrade`) if a migration or startup health check fails.
+  (Keychain / Credential Manager / Secret Service) and is injected by `cmd/momo` into `core.Node`
+  (profile-scoped when `--profile` is set) to persist optional Fetch API keys/cookies; Settings
+  honestly displays `Encrypted` only when an OS store is attached (`Memory only` otherwise).
+- **Single-instance lock & signed updates** (`cmd/momo`, `internal/gui/update.go`,
+  `internal/updater`): GUI launches call `mygo.App.RequestSingleInstanceLock()` **before**
+  `core.Open` so a second instance never touches live SQLite files or runs crash recovery. On
+  startup, `mygo.Updater.RolledBack()` automatically restores the matching
+  `upgrade-backup-<version>` snapshot before opening databases, and `WhenReady` calls
+  `mygo.Updater.ConfirmStart()`. `internal/updater` verifies Ed25519 release manifests and artifact
+  SHA-256 checksums, creates a consistent `VACUUM INTO` pre-upgrade snapshot of `catalog.db`,
+  `media.db`, and `userdata.db` (`PrepareSafeUpgrade`) before `mygo.Update.Install`, and restores
+  all three databases cleanly (`RollbackUpgrade` / `StageLocalDBRestore`) if a migration or startup
+  health check fails.
 
 ## Packaging and headless deployment
 

@@ -57,6 +57,7 @@ func RegisterPeerRoutes(srv *peer.Server, store *storage.Store, resolveFileFn fu
 	srv.HandleAuthenticated("POST /peer/v1/backup/metadata/{transferID}", r.handleMetadataCommit)
 	srv.HandleAuthenticated("GET /peer/v1/backup/verify/{fileID}", r.handleVerifyFile)
 	srv.HandleAuthenticated("GET /peer/v1/backup/download/{fileID}", r.handleDownloadFile)
+	srv.HandleAuthenticated("POST /peer/v1/backup/trash/{fileID}", r.handleTrashBackupFile)
 	srv.HandleAuthenticated("GET /peer/v1/userdata/ops", r.handleUserdataOps)
 	srv.HandleAuthenticated("POST /peer/v1/userdata/push", r.handleUserdataPush)
 }
@@ -621,6 +622,52 @@ func (r *receiver) handleDownloadFile(w http.ResponseWriter, req *http.Request) 
 	http.ServeContent(w, req, filepath.Base(absPath), st.ModTime(), f)
 }
 
+func (r *receiver) handleTrashBackupFile(w http.ResponseWriter, req *http.Request) {
+	caller, ok := peer.CallerFromContext(req.Context())
+	if !ok || r.resolveFile == nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	fid := identity.FileID(req.PathValue("fileID"))
+	if !identity.ValidID(string(fid)) {
+		http.Error(w, "invalid fileId", http.StatusBadRequest)
+		return
+	}
+	mf, err := r.store.GetMediaFile(req.Context(), fid)
+	if err != nil {
+		http.Error(w, "file not found", http.StatusNotFound)
+		return
+	}
+	// Strictly restrict trash moves to backup copies owned by the calling node.
+	if mf.FileRole != identity.FileRoleBackupCopy || (mf.OriginNodeID != "" && mf.OriginNodeID != caller.NodeID) {
+		http.Error(w, "only backup copies owned by caller may be moved to trash", http.StatusForbidden)
+		return
+	}
+	perm, err := r.store.GetPeerLibraryPermission(req.Context(), caller.NodeID, mf.LibraryID)
+	if err != nil || !perm.CanBackup {
+		http.Error(w, "backup permission denied", http.StatusForbidden)
+		return
+	}
+	absPath, _, err := r.resolveFile(req.Context(), fid)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	trashDir := filepath.Join(mf.RootPath, ".momo-trash", string(caller.NodeID))
+	if _, err := safefs.PathWithinRoot(mf.RootPath, trashDir); err != nil {
+		http.Error(w, "invalid trash dir", http.StatusBadRequest)
+		return
+	}
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	if _, err := safefs.MoveToUniqueNoOverwrite(req.Context(), absPath, trashDir, stamp+"_"+filepath.Base(absPath), string(fid)[:8]); err != nil {
+		http.Error(w, "move to trash failed", http.StatusInternalServerError)
+		return
+	}
+	_ = r.store.SetMediaFileAvailable(req.Context(), fid, false)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"trashed": true})
+}
+
 func opMediaID(op storage.UserdataOp) identity.MediaID {
 	switch op.EntityKind {
 	case "favorite":
@@ -1034,8 +1081,9 @@ func RunRule(ctx context.Context, store *storage.Store, localID peer.Identity, r
 		if strings.TrimSpace(rule.FilterStudio) == "" &&
 			strings.TrimSpace(rule.FilterTag) == "" &&
 			strings.TrimSpace(rule.FilterCategory) == "" &&
-			strings.TrimSpace(rule.FilterEdition) == "" {
-			return 0, errors.New("backup: rule mode requires at least one filter (studio, tag, category, or edition)")
+			strings.TrimSpace(rule.FilterEdition) == "" &&
+			len(rule.ManualMediaIDs) == 0 {
+			return 0, errors.New("backup: rule mode requires at least one filter (studio, tag, category, edition, or manual items)")
 		}
 	}
 
@@ -1194,6 +1242,18 @@ func fileMatchesRule(ctx context.Context, store *storage.Store, rule storage.Bac
 	}
 	if rule.Mode != storage.BackupRuleBased {
 		return true, edLabel, cutKind, nil
+	}
+	if len(rule.ManualMediaIDs) > 0 {
+		ok := false
+		for _, mid := range rule.ManualMediaIDs {
+			if mid == mf.MediaID {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false, edLabel, cutKind, nil
+		}
 	}
 	rel, err := store.GetWorkRelations(ctx, mf.MediaID)
 	if err != nil {

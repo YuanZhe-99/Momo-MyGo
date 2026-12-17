@@ -3,12 +3,14 @@ package gui
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -30,7 +32,14 @@ func (a *App) backupPage() {
 			).OnClick(func() { a.runRestoreDrill() })
 			ui.Button(L.BackupAddRule()).Key("bk-add").Style(
 				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-			).OnClick(a.act(func() { a.backupFormOpen = !a.backupFormOpen }))
+			).OnClick(a.act(func() {
+				if !a.backupFormOpen {
+					a.bkEditRuleID = ""
+					a.bkScheduleHours = 0
+					a.bkMirrorDelete = false
+				}
+				a.backupFormOpen = !a.backupFormOpen
+			}))
 		},
 	})
 
@@ -138,7 +147,10 @@ func (a *App) backupPage() {
 								ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 									ui.Text(libName+" → "+peerName).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
 									a.pill(backupModeLabel(r.Mode), p.accentText, p.tint)
-									a.pill(fmt.Sprintf("%d verified", r.VerifiedFiles), p.success, p.successBg)
+									a.pill(L.BackupVerifiedCount(strconv.Itoa(r.VerifiedFiles)), p.success, p.successBg)
+									if r.ScheduleHours > 0 {
+										a.pill(L.BackupScheduleHours(strconv.Itoa(r.ScheduleHours)), p.muted, p.pane)
+									}
 									if !targetOnline {
 										a.pill(L.BackupTargetOffline(), p.warn, p.warnBg)
 									}
@@ -156,7 +168,7 @@ func (a *App) backupPage() {
 									})
 								}
 								if !r.LastRunAt.IsZero() {
-									ui.Text("Last run: "+r.LastRunAt.Format("2006-01-02 15:04")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+									ui.Text(L.BackupLastRun(r.LastRunAt.Format("2006-01-02 15:04"))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 								}
 							})
 							a.privacyToggleBtn("bk-en-"+r.RuleID, r.Enabled, func() {
@@ -164,12 +176,101 @@ func (a *App) backupPage() {
 								next.Enabled = !r.Enabled
 								a.async(func() { _, _ = a.node.UpsertBackupRule(a.ctx, next) })
 							})
+							if r.MirrorDelete && targetOnline {
+								ui.Button(L.BackupMirrorPreview()).Key("bk-mp-"+r.RuleID).Style(
+									s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 9),
+									s.BorderWidth(1), s.BorderColor(p.border),
+								).OnClick(func() { a.previewMirrorDelete(r.RuleID) })
+							}
+							ui.Button(L.BackupEditRule()).Key("bk-edit-"+r.RuleID).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 9),
+								s.BorderWidth(1), s.BorderColor(p.border),
+							).OnClick(a.act(func() { a.editBackupRule(r) }))
+							ui.Button(L.BackupDeleteRule()).Key("bk-del-"+r.RuleID).Style(
+								s.Background(p.pane), s.TextColor(p.danger), s.Radius(radiusCtl), s.Padding(5, 9),
+								s.BorderWidth(1), s.BorderColor(p.border),
+							).OnClick(func() { a.deleteBackupRule(r.RuleID) })
 							if targetOnline && r.Enabled {
 								ui.Button(L.BackupRunNow()).Key("bk-run-"+r.RuleID).Style(
 									s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 									s.BorderWidth(1), s.BorderColor(p.border),
 								).OnClick(func() { a.runBackupRule(r.RuleID) })
 							}
+						})
+					}
+				})
+			}
+
+			// Mirror delete preview confirmation panel (never hard-deletes).
+			if a.bkMirrorPreviewID != "" {
+				rid := a.bkMirrorPreviewID
+				ui.Column().Key("bk-mirror-box").Style(
+					s.Width(s.Fill), s.Padding(14, 16), s.Gap(8),
+					s.Radius(radiusCard), s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warn),
+				).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Text(L.BackupMirrorPreview()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+						if len(a.bkMirrorCandidates) > 0 {
+							var ids []string
+							for _, c := range a.bkMirrorCandidates {
+								ids = append(ids, c.CopyID)
+							}
+							ui.Button(L.BackupMirrorApply(strconv.Itoa(len(ids)))).Key("bk-mirror-apply").Style(
+								s.Background(p.danger), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 10),
+							).OnClick(func() { a.applyMirrorDelete(rid, ids) })
+						}
+						ui.Button(L.ActionCancel()).Key("bk-mirror-close").Style(
+							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+						).OnClick(a.act(func() {
+							a.bkMirrorPreviewID = ""
+							a.bkMirrorCandidates = nil
+						}))
+					})
+					if len(a.bkMirrorCandidates) == 0 {
+						ui.Text(L.BackupMirrorEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					} else {
+						for i, c := range a.bkMirrorCandidates {
+							ui.Text(a.lookupTitle(c.MediaID)+" · "+fmtBytes(c.SizeBytes)).Key("bk-mc-"+strconv.Itoa(i)).Style(s.FontSize(fontSmall), s.TextColor(p.text))
+						}
+					}
+				})
+			}
+
+			// Local library database archive export / import (plain .tar.gz or MOMOENC1 encrypted).
+			ui.Column().Key("bk-local-archive").Style(
+				s.Width(s.Fill), s.Padding(14, 16), s.Gap(10),
+				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+			).Children(func() {
+				ui.Text(L.BackupLocalArchiveTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				ui.Text(L.BackupLocalArchiveDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					ui.TextInput(a.bkPassphrase).Placeholder(L.BackupPassphrasePlaceholder()).Password(true).Key("bk-passphrase").Style(s.Grow(1), s.MinWidth(220))
+					ui.Button(L.BackupExportDB()).Key("bk-export-db").Style(
+						s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 12),
+					).OnClick(func() { a.exportMetadataArchive() })
+					ui.Button(L.BackupImportDB()).Key("bk-import-db").Style(
+						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
+						s.BorderWidth(1), s.BorderColor(p.border),
+					).OnClick(func() { a.importMetadataArchive() })
+				})
+			})
+
+			// Received metadata_only snapshots with one-click Restore.
+			if len(a.metaSnapshots) > 0 {
+				ui.Text(L.BackupMetaSnapshotsTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				ui.Column().Key("bk-meta-snaps").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					for i, sn := range a.metaSnapshots {
+						snap := sn
+						ui.Row().Key("bk-ms-"+strconv.Itoa(i)).Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+							s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+							s.Align(s.Center), s.Gap(10),
+						).Children(func() {
+							ui.Text(snap.CreatedAt.Format("2006-01-02 15:04")+" · "+fmtBytes(snap.SizeBytes)).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
+							ui.Button(L.BackupRestoreMetaBundle()).Key("bk-ms-rst-"+strconv.Itoa(i)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+								s.BorderWidth(1), s.BorderColor(p.border),
+							).OnClick(func() { a.restoreMetadataSnapshot(snap) })
 						})
 					}
 				})
@@ -279,6 +380,20 @@ func (a *App) backupRuleForm() {
 			a.privacyToggleBtn("bk-inc-ud", a.bkIncUD, a.act(func() { a.bkIncUD = !a.bkIncUD }))
 			ui.Text(L.BackupIncludeUserdata()).Style(s.FontSize(12), s.TextColor(p.muted))
 		})
+		a.choiceRow(L.BackupScheduleLabel(), []choiceOpt{
+			{key: "bks-0", label: L.BackupScheduleManual(), active: a.bkScheduleHours == 0, onClick: a.act(func() { a.bkScheduleHours = 0 })},
+			{key: "bks-6", label: L.BackupScheduleHours("6"), active: a.bkScheduleHours == 6, onClick: a.act(func() { a.bkScheduleHours = 6 })},
+			{key: "bks-12", label: L.BackupScheduleHours("12"), active: a.bkScheduleHours == 12, onClick: a.act(func() { a.bkScheduleHours = 12 })},
+			{key: "bks-24", label: L.BackupScheduleHours("24"), active: a.bkScheduleHours == 24, onClick: a.act(func() { a.bkScheduleHours = 24 })},
+			{key: "bks-168", label: L.BackupScheduleHours("168"), active: a.bkScheduleHours == 168, onClick: a.act(func() { a.bkScheduleHours = 168 })},
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			a.privacyToggleBtn("bk-mirror-tog", a.bkMirrorDelete, a.act(func() { a.bkMirrorDelete = !a.bkMirrorDelete }))
+			ui.Text(L.BackupMirrorDelete()).Style(s.FontSize(12), s.TextColor(p.muted))
+		})
+		if len(a.bkManualIDs) > 0 {
+			a.pill(L.BackupManualCount(strconv.Itoa(len(a.bkManualIDs))), p.accentText, p.tint)
+		}
 
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.Button(L.BackupSaveRule()).Key("bk-save").Style(
@@ -317,6 +432,9 @@ func (a *App) saveBackupRule() {
 		RateLimitBps:    rateKB * 1024,
 		QuotaBytes:      quotaGB * 1024 * 1024 * 1024,
 		IncludeUserdata: a.bkIncUD,
+		ScheduleHours:   a.bkScheduleHours,
+		MirrorDelete:    a.bkMirrorDelete,
+		ManualMediaIDs:  append([]identity.MediaID(nil), a.bkManualIDs...),
 		Enabled:         true,
 	}
 	a.async(func() {
@@ -327,6 +445,179 @@ func (a *App) saveBackupRule() {
 			} else {
 				a.backupNotice = L.BackupSaveRule()
 				a.backupFormOpen = false
+				a.bkEditRuleID = ""
+				a.bkManualIDs = nil
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) editBackupRule(r storage.BackupRule) {
+	a.bkEditRuleID = r.RuleID
+	a.bkLibID = r.LibraryID
+	a.bkPeerID = r.TargetNodeID
+	a.bkMode = r.Mode
+	a.bkStudio.Set(r.FilterStudio)
+	a.bkTag.Set(r.FilterTag)
+	a.bkCategory.Set(r.FilterCategory)
+	a.bkEdition.Set(r.FilterEdition)
+	a.bkRateKB.Set(strconv.FormatInt(r.RateLimitBps/1024, 10))
+	a.bkQuotaGB.Set(strconv.FormatInt(r.QuotaBytes/(1024*1024*1024), 10))
+	a.bkIncUD = r.IncludeUserdata
+	a.bkScheduleHours = r.ScheduleHours
+	a.bkMirrorDelete = r.MirrorDelete
+	a.bkManualIDs = append([]identity.MediaID(nil), r.ManualMediaIDs...)
+	a.backupFormOpen = true
+}
+
+func (a *App) deleteBackupRule(ruleID string) {
+	if a.node == nil {
+		return
+	}
+	a.async(func() {
+		err := a.node.DeleteBackupRule(a.ctx, ruleID)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+			} else {
+				a.backupNotice = L.BackupRuleDeleted()
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) previewMirrorDelete(ruleID string) {
+	if a.node == nil {
+		return
+	}
+	a.async(func() {
+		cands, err := a.node.PreviewMirrorDelete(a.ctx, ruleID)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+				return
+			}
+			a.bkMirrorPreviewID = ruleID
+			a.bkMirrorCandidates = cands
+		})
+	})
+}
+
+func (a *App) applyMirrorDelete(ruleID string, copyIDs []string) {
+	if a.node == nil {
+		return
+	}
+	a.async(func() {
+		cnt, err := a.node.ApplyMirrorDelete(a.ctx, ruleID, copyIDs)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+			} else {
+				a.backupNotice = L.BackupMirrorTrashed(strconv.Itoa(cnt))
+				a.bkMirrorPreviewID = ""
+				a.bkMirrorCandidates = nil
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) exportMetadataArchive() {
+	if a.node == nil || len(a.libraries) == 0 || a.window == nil {
+		return
+	}
+	libID := a.bkLibID
+	if libID == "" {
+		libID = a.libraries[0].LibraryID
+	}
+	pass := strings.TrimSpace(a.bkPassphrase.Peek())
+	incUD := a.bkIncUD
+	defName := "momo-library-backup.tar.gz"
+	if pass != "" {
+		defName = "momo-library-backup.momo-enc"
+	}
+	win := a.window
+	a.async(func() {
+		dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent:      win,
+			Title:       L.BackupExportDB(),
+			DefaultPath: defName,
+		})
+		if err != nil || strings.TrimSpace(dest) == "" {
+			return
+		}
+		rep, err := a.node.ExportMetadataBundle(a.ctx, libID, dest, incUD, pass, false)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+			} else {
+				a.backupNotice = L.BackupExportedNotice(filepath.Base(rep.Path))
+			}
+		})
+	})
+}
+
+func (a *App) importMetadataArchive() {
+	if a.node == nil || a.window == nil {
+		return
+	}
+	pass := strings.TrimSpace(a.bkPassphrase.Peek())
+	incUD := a.bkIncUD
+	win := a.window
+	a.async(func() {
+		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent: win,
+			Title:  L.BackupImportDB(),
+		})
+		if err != nil || len(files) == 0 || strings.TrimSpace(files[0]) == "" {
+			return
+		}
+		roots, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            win,
+			Title:             L.ImportLocalRoot(),
+			Directory:         true,
+			CreateDirectories: true,
+		})
+		targetRoot := ""
+		if err == nil && len(roots) > 0 {
+			targetRoot = roots[0]
+		}
+		rep, err := a.node.ImportMetadataBundle(a.ctx, files[0], targetRoot, incUD, pass)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+			} else {
+				a.backupNotice = L.BackupImportedNotice(strconv.Itoa(rep.WorksRestored), strconv.Itoa(rep.AssetsRestored))
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) restoreMetadataSnapshot(snap storage.BackupMetadataSnapshot) {
+	if a.node == nil || a.window == nil {
+		return
+	}
+	win := a.window
+	incUD := a.bkIncUD
+	a.async(func() {
+		roots, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            win,
+			Title:             L.ImportLocalRoot(),
+			Directory:         true,
+			CreateDirectories: true,
+		})
+		if err != nil || len(roots) == 0 || strings.TrimSpace(roots[0]) == "" {
+			return
+		}
+		rep, err := a.node.RestoreBackupMetadataSnapshot(a.ctx, snap.SnapshotID, roots[0], incUD)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = err.Error()
+			} else {
+				a.backupNotice = L.BackupImportedNotice(strconv.Itoa(rep.WorksRestored), strconv.Itoa(rep.AssetsRestored))
 			}
 			a.Refresh()
 		})
@@ -411,7 +702,7 @@ func (a *App) runBackupRule(ruleID string) {
 			if err != nil {
 				a.backupNotice = err.Error()
 			} else {
-				a.backupNotice = fmt.Sprintf("Verified %d backup copies", n)
+				a.backupNotice = L.BackupRunVerified(strconv.Itoa(n))
 			}
 			a.Refresh()
 		})
@@ -445,7 +736,7 @@ func (a *App) runUserdataSync() {
 			if err != nil {
 				a.backupNotice = err.Error()
 			} else {
-				a.backupNotice = fmt.Sprintf("Applied %d synced user-data operations", n)
+				a.backupNotice = L.BackupUserdataSynced(strconv.Itoa(n))
 			}
 			a.Refresh()
 		})

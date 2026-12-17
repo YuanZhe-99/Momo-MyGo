@@ -21,17 +21,19 @@ const (
 
 // EntitySummary is a compact (ID, Name) pair attached to a Work.
 type EntitySummary struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	AvatarAsset string `json:"avatarAsset,omitempty"`
 }
 
 // EntityItem is one browsable entity row for the Explore page.
 type EntityItem struct {
-	Kind      string   `json:"kind"`
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Aliases   []string `json:"aliases"`
-	WorkCount int      `json:"workCount"`
+	Kind        string   `json:"kind"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	AvatarAsset string   `json:"avatarAsset,omitempty"`
+	Aliases     []string `json:"aliases"`
+	WorkCount   int      `json:"workCount"`
 }
 
 // WorkRelations holds resolved entity names and tags linked to a Work.
@@ -75,7 +77,7 @@ func (s *Store) GetWorkRelations(ctx context.Context, mediaID identity.MediaID) 
 		_ = s.mediaDB.QueryRowContext(ctx, `SELECT name FROM series WHERE series_id = ?`, seriesID).Scan(&rel.SeriesName)
 	}
 	prows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT p.performer_id, p.name
+		SELECT p.performer_id, p.name, COALESCE(p.avatar_asset, '')
 		FROM work_performers wp
 		JOIN performers p ON p.performer_id = wp.performer_id
 		WHERE wp.media_id = ?
@@ -85,7 +87,7 @@ func (s *Store) GetWorkRelations(ctx context.Context, mediaID identity.MediaID) 
 	}
 	for prows.Next() {
 		var es EntitySummary
-		if err := prows.Scan(&es.ID, &es.Name); err != nil {
+		if err := prows.Scan(&es.ID, &es.Name, &es.AvatarAsset); err != nil {
 			_ = prows.Close()
 			return rel, err
 		}
@@ -114,6 +116,30 @@ func (s *Store) GetWorkRelations(ctx context.Context, mediaID identity.MediaID) 
 	return rel, nil
 }
 
+// SetPerformerAvatarByName attaches a local asset filename (inside assets/) to
+// an existing performer matched case-insensitively by name or alias.
+// Inputs: ctx, performer display name, basename assetName (no separators), and overwrite flag.
+// Returns: true if a performer row was updated, or an error.
+func (s *Store) SetPerformerAvatarByName(ctx context.Context, name, assetName string, overwrite bool) (bool, error) {
+	name = strings.TrimSpace(name)
+	assetName = strings.TrimSpace(assetName)
+	if name == "" || assetName == "" || strings.ContainsAny(assetName, `/\`) || filepath.Base(assetName) != assetName {
+		return false, nil
+	}
+	res, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE performers
+		SET avatar_asset = ?
+		WHERE (avatar_asset = '' OR ? = 1)
+		  AND (LOWER(TRIM(name)) = LOWER(?)
+		       OR performer_id IN (SELECT entity_id FROM entity_aliases WHERE entity_kind = 'performer' AND LOWER(TRIM(alias)) = LOWER(?)))`,
+		assetName, boolInt(overwrite), name, name)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // ListEntities returns paginated entities of kind (performer, studio, series,
 // tag) with work counts and recorded aliases.
 func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, offset int) ([]EntityItem, int, error) {
@@ -127,17 +153,17 @@ func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, off
 	switch kind {
 	case EntityPerformer:
 		countSQL = `SELECT COUNT(DISTINCT p.performer_id) FROM performers p LEFT JOIN entity_aliases a ON a.entity_kind='performer' AND a.entity_id=p.performer_id WHERE (? = '' OR LOWER(p.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
-		listSQL = `SELECT p.performer_id, p.name, COUNT(DISTINCT wp.media_id) AS cnt
+		listSQL = `SELECT p.performer_id, p.name, COALESCE(p.avatar_asset, ''), COUNT(DISTINCT wp.media_id) AS cnt
 			FROM performers p
 			LEFT JOIN work_performers wp ON wp.performer_id = p.performer_id
 			LEFT JOIN entity_aliases a ON a.entity_kind='performer' AND a.entity_id=p.performer_id
 			WHERE (? = '' OR LOWER(p.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)
-			GROUP BY p.performer_id, p.name
+			GROUP BY p.performer_id, p.name, p.avatar_asset
 			ORDER BY cnt DESC, p.name ASC
 			LIMIT ? OFFSET ?`
 	case EntityStudio:
 		countSQL = `SELECT COUNT(DISTINCT st.studio_id) FROM studios st LEFT JOIN entity_aliases a ON a.entity_kind='studio' AND a.entity_id=st.studio_id WHERE (? = '' OR LOWER(st.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
-		listSQL = `SELECT st.studio_id, st.name, COUNT(DISTINCT w.media_id) AS cnt
+		listSQL = `SELECT st.studio_id, st.name, '', COUNT(DISTINCT w.media_id) AS cnt
 			FROM studios st
 			LEFT JOIN works w ON w.studio_id = st.studio_id
 			LEFT JOIN entity_aliases a ON a.entity_kind='studio' AND a.entity_id=st.studio_id
@@ -147,7 +173,7 @@ func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, off
 			LIMIT ? OFFSET ?`
 	case EntitySeries:
 		countSQL = `SELECT COUNT(DISTINCT se.series_id) FROM series se LEFT JOIN entity_aliases a ON a.entity_kind='series' AND a.entity_id=se.series_id WHERE (? = '' OR LOWER(se.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
-		listSQL = `SELECT se.series_id, se.name, COUNT(DISTINCT w.media_id) AS cnt
+		listSQL = `SELECT se.series_id, se.name, '', COUNT(DISTINCT w.media_id) AS cnt
 			FROM series se
 			LEFT JOIN works w ON w.series_id = se.series_id
 			LEFT JOIN entity_aliases a ON a.entity_kind='series' AND a.entity_id=se.series_id
@@ -157,7 +183,7 @@ func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, off
 			LIMIT ? OFFSET ?`
 	case EntityTag:
 		countSQL = `SELECT COUNT(DISTINCT t.tag_id) FROM tags t LEFT JOIN entity_aliases a ON a.entity_kind='tag' AND a.entity_id=t.tag_id WHERE (? = '' OR LOWER(t.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
-		listSQL = `SELECT t.tag_id, t.name, COUNT(DISTINCT wt.media_id) AS cnt
+		listSQL = `SELECT t.tag_id, t.name, '', COUNT(DISTINCT wt.media_id) AS cnt
 			FROM tags t
 			LEFT JOIN work_tags wt ON wt.tag_id = t.tag_id
 			LEFT JOIN entity_aliases a ON a.entity_kind='tag' AND a.entity_id=t.tag_id
@@ -185,7 +211,7 @@ func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, off
 	for rows.Next() {
 		var it EntityItem
 		it.Kind = kind
-		if err := rows.Scan(&it.ID, &it.Name, &it.WorkCount); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.AvatarAsset, &it.WorkCount); err != nil {
 			return nil, 0, err
 		}
 		items = append(items, it)

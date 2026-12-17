@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -666,7 +667,11 @@ func (a *App) settingsPrivacyBodyFor(isMobile bool) {
 			credDesc = L.SettingsCredDescWin()
 		}
 		a.settingsRow(icKey, "", L.SettingsCredTitle(), credDesc, func() {
-			a.pill(L.SettingsCredEncrypted(), p.success, p.successBg)
+			if a.node != nil && a.node.SecretsBackedByOS() {
+				a.pill(L.SettingsCredEncrypted(), p.success, p.successBg)
+			} else {
+				a.pill(L.SettingsCredMemoryOnly(), p.warn, p.warnBg)
+			}
 		})
 		a.settingsDivider()
 		a.settingsRow(icBell, "", L.SettingsNotifRedacted(), L.SettingsNotifRedactedDesc(), func() {
@@ -699,12 +704,15 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 					s.BorderWidth(1), s.BorderColor(p.border),
 				).OnClick(func() { a.createPreUpgradeSnapshot() })
 			}
+			if !isMobile && a.appUpdate != nil && !a.updateInstalling {
+				ui.Button(L.SettingsUpdateInstall()).Key("st-install-upd").Style(
+					s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 12),
+				).OnClick(func() { a.installAppUpdate() })
+			}
 			ui.Button(L.SettingsCheckUpdates()).Key("st-check-upd").Style(
 				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 10),
 				s.BorderWidth(1), s.BorderColor(p.border),
-			).OnClick(a.act(func() {
-				a.updateNotice = L.SettingsUpdateStatusLocal("v" + version.Version)
-			}))
+			).OnClick(func() { a.checkForUpdates(true) })
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 14, 10, 58), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			a.pill(L.SettingsSafeUpgrade(), p.success, p.successBg)
@@ -712,6 +720,44 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 				ui.Text(a.updateNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
 		})
+		if !isMobile {
+			a.settingsDivider()
+			ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.SettingsSnapListTitle()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+					ui.Button(L.SettingsSnapExport()).Key("st-snap-export").Style(
+						s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+						s.BorderWidth(1), s.BorderColor(p.border),
+					).OnClick(func() { a.exportLocalDBSnapshot() })
+					ui.Button(L.SettingsSnapImport()).Key("st-snap-import").Style(
+						s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+						s.BorderWidth(1), s.BorderColor(p.border),
+					).OnClick(func() { a.importLocalDBSnapshot() })
+				})
+				if len(a.localSnapshots) == 0 {
+					ui.Text(L.SettingsSnapEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				} else {
+					for i, sn := range a.localSnapshots {
+						snap := sn
+						ui.Row().Key("st-snap-row-"+strconv.Itoa(i)).Style(
+							s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+							s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+							s.Align(s.Center), s.Gap(10),
+						).Children(func() {
+							ui.Text(snap.Name).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+							ui.Text(fmtBytes(snap.TotalBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							if !snap.CreatedAt.IsZero() {
+								ui.Text(snap.CreatedAt.Format("2006-01-02 15:04")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							}
+							ui.Button(L.SettingsSnapRestore()).Key("st-snap-rst-"+strconv.Itoa(i)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+								s.BorderWidth(1), s.BorderColor(p.border),
+							).OnClick(func() { a.restoreLocalDBSnapshotDir(snap.Dir) })
+						})
+					}
+				}
+			})
+		}
 		a.settingsDivider()
 
 		// Technical Diagnostics disclosure (only place internal info is shown).
@@ -730,6 +776,9 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 			}
 			ui.Text(L.SettingsDiagAPI(addr)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			ui.Text(a.dbSizesLine()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			if a.dir != "" {
+				ui.Text(L.SettingsDBPath(filepath.Join(a.dir, "db"))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			}
 			if a.diagNotice != "" {
 				ui.Text(a.diagNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
@@ -803,8 +852,23 @@ func (a *App) exportDiagnostics() {
 	if a.node == nil {
 		return
 	}
+	win := a.window
+	defaultDest := filepath.Join(a.dir, "momo-diagnostics.json")
 	a.async(func() {
-		b, err := a.node.ExportDiagnosticsBundle(a.ctx)
+		dest := defaultDest
+		if win != nil {
+			chosen, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+				Parent:      win,
+				Title:       L.SettingsExportDiag(),
+				DefaultPath: "momo-diagnostics.json",
+				Filters:     []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
+			})
+			if err != nil || strings.TrimSpace(chosen) == "" {
+				return
+			}
+			dest = chosen
+		}
+		b, err := a.node.WriteDiagnosticsJSON(a.ctx, dest)
 		a.later(func() {
 			if err != nil {
 				a.diagNotice = err.Error()
@@ -812,7 +876,7 @@ func (a *App) exportDiagnostics() {
 			}
 			cp := b
 			a.diagBundle = &cp
-			a.diagNotice = fmt.Sprintf("Exported redacted diagnostics (%s · %s · %d works)", b.ProductVersion, b.Platform, b.GlobalWorks)
+			a.diagNotice = L.SettingsDiagSaved(filepath.Base(dest))
 		})
 	})
 }
@@ -828,8 +892,67 @@ func (a *App) createPreUpgradeSnapshot() {
 				a.updateNotice = err.Error()
 				return
 			}
-			a.updateNotice = "Saved pre-upgrade SQLite snapshot: " + filepath.Base(dir)
+			a.updateNotice = L.SettingsSnapSaved(filepath.Base(dir))
+			a.Refresh()
 		})
+	})
+}
+
+func (a *App) exportLocalDBSnapshot() {
+	if a.node == nil || a.window == nil {
+		return
+	}
+	win := a.window
+	a.async(func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            win,
+			Title:             L.SettingsSnapExport(),
+			Directory:         true,
+			CreateDirectories: true,
+		})
+		if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+			return
+		}
+		err = a.node.ExportLocalDBSnapshot(a.ctx, paths[0])
+		a.later(func() {
+			if err != nil {
+				a.updateNotice = err.Error()
+			} else {
+				a.updateNotice = L.SettingsSnapExported()
+			}
+		})
+	})
+}
+
+func (a *App) importLocalDBSnapshot() {
+	if a.node == nil || a.window == nil {
+		return
+	}
+	win := a.window
+	a.async(func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:    win,
+			Title:     L.SettingsSnapImport(),
+			Directory: true,
+		})
+		if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+			return
+		}
+		a.later(func() { a.restoreLocalDBSnapshotDir(paths[0]) })
+	})
+}
+
+func (a *App) restoreLocalDBSnapshotDir(snapDir string) {
+	if a.node == nil || strings.TrimSpace(snapDir) == "" {
+		return
+	}
+	a.async(func() {
+		if err := a.node.StageLocalDBRestore(a.ctx, snapDir); err != nil {
+			a.later(func() { a.updateNotice = err.Error() })
+			return
+		}
+		a.later(func() { a.updateNotice = L.SettingsSnapRestoring() })
+		a.relaunch()
 	})
 }
 

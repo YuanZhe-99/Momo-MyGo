@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-`0.0.14`（2026-12-17 macOS、Windows 与 Android 端复验工作区）已完成 [实现审查](doc/zh-cn/implementation-review.md) 与二次审查三项 P0 缺陷修复，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2` 与原生实时窗口）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 `0.0.14` APK/AAB）上完成复验与跨平台缺陷修复（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）；因双实体 PC 局域网、`x64` 真机、实体 Android 相机扫码与生物识别、独显硬编（`NVENC`/`QSV`/`AMF`）、Windows 高 DPI 与 `libvmaf`、正式公证/签名及外部线上 Fetch 上游尚待真实验证，**v0.1.0 仍未标记为最终通过验收**。下表保留各阶段历史核验，当前结论以工作流 01–16 表为准。
+`0.0.15`（2026-12-17；含 post-`0.0.15` 剩余能力补齐工作区，当前版本保持 `0.0.15`）已完成 [实现审查](doc/zh-cn/implementation-review.md) 与二次审查三项 P0 缺陷修复及审查清单中全部代码可解剩余事项，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2` 与原生实时窗口）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 APK/AAB；`0.0.14` 正式签名 APK/AAB 已通过 `zipalign` 与 `apksigner` 校验）上完成复验（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）；因双实体 PC 局域网、`x64` 真机、实体 Android 相机扫码与生物识别、独显硬编（`NVENC`/`QSV`/`AMF`）、Windows 高 DPI 与 `libvmaf`、macOS 正式公证、GitHub 远端 Actions 实跑及外部线上 Fetch 上游尚待真实验证，**v0.1.0 仍未标记为最终通过验收**。下表保留各阶段历史核验，当前结论以工作流 01–16 表为准。
 
 | 项目 | 开发阶段记录（复核前） |
 |---|---|
@@ -86,7 +86,7 @@ PC 节点提供 Android 客户端复用的协议与核心功能。
 | 13 移动全局媒体库 | 轻量索引缓存、按需元数据、查询、筛选及离线状态。 | 已修复并实测（3 部样片与远端封面同步、隐藏库零泄露、AV1 与节点筛选、>24 分页单测、切作品重置状态、多版本详情严格按当前版本过滤来源、本地/远端双状态点） |
 | 14 移动播放 | Media3/ExoPlayer 原生视图；AV1 检测、直播放、转码、最佳来源及进度。 | 已修复并经模拟器实测（`cleartextLocalhost` 仅放行回环、`CLEARTEXT=0`、`PlaybackException=0`、Media3 1.5.1 直连与 Windows FFmpeg 480p 实时转码实帧渲染、沉浸式 HUD 与进度条、音字幕轨与旋转接口、切后台自动落盘暂停） |
 | 15 远程管理 | 收藏、标签、评分、观看状态双向同步；授权调用 Fetch、整理、备份、优化任务。 | 已修复并实测（收藏/历史/列表三子页、节点级对称 P0-1「同步用户数据」开关与 PC↔Android 双向收藏/评分同步且隐藏库零泄露、目标 PC 选择、按库权限门控与灰态提示） |
-| 16 移动系统集成 | 可选离线媒体、缓存清理、连接恢复、应用锁、生物识别、隐私保护与真模拟器验收。 | 已修复并实测（`.mkv` 后缀保留与 `X-Momo-SHA256` 校验、撤销授权彻底清理全部缓存封面与离线文件、应用锁 PIN 显式设置表单、冷启动约 1.0–2.5 s）；真机生物识别、正式签名与长期后台恢复待测 |
+| 16 移动系统集成 | 可选离线媒体、缓存清理、连接恢复、应用锁、生物识别、隐私保护与真模拟器验收。 | 已修复并实测（`.mkv` 后缀保留与 `X-Momo-SHA256` 校验、撤销授权彻底清理全部缓存封面与离线文件、应用锁 PIN 显式设置表单、冷启动约 1.0–2.5 s、Android 正式签名 APK/AAB 校验通过）；真机生物识别与长期后台恢复待测 |
 
 ## 最终验收测试矩阵
 

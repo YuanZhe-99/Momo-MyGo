@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
@@ -68,6 +69,148 @@ func (s *Server) handleRunFetch(w http.ResponseWriter, r *http.Request) {
 	res, err := s.node.RunFetchMissing(r.Context(), body.LibraryID, body.Mode)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleExportLibraryNFOs(w http.ResponseWriter, r *http.Request) {
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	var body struct {
+		Overwrite bool `json:"overwrite"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
+	exported, skipped, failed, err := s.node.ExportLibraryNFOs(r.Context(), lid, body.Overwrite)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"exported": exported, "skipped": skipped, "failed": failed})
+}
+
+func (s *Server) handleSetSourceCredential(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("providerID")
+	var body struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid credential payload")
+		return
+	}
+	if err := s.node.SetFetchCredential(r.Context(), pid, body.Secret); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hasCredential": s.node.HasFetchCredential(pid)})
+}
+
+func (s *Server) handleDeleteSourceCredential(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("providerID")
+	if err := s.node.DeleteFetchCredential(r.Context(), pid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSetSourceEndpoint(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("providerID")
+	var body struct {
+		EndpointURL string `json:"endpointUrl"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid endpoint payload")
+		return
+	}
+	if err := s.node.SetFetchProviderEndpoint(r.Context(), pid, body.EndpointURL); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleUpsertCustomSource(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		EndpointURL string `json:"endpointUrl"`
+		APIKey      string `json:"apiKey"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid custom source payload")
+		return
+	}
+	rec, err := s.node.UpsertCustomFetchProvider(r.Context(), body.ID, body.Name, body.EndpointURL, body.APIKey)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleDeleteCustomSource(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("providerID")
+	if err := s.node.DeleteCustomFetchProvider(r.Context(), pid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
+func (s *Server) handleListFieldPriorities(w http.ResponseWriter, r *http.Request) {
+	prios, err := s.node.ListFetchFieldPriorities(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"priorities": prios})
+}
+
+func (s *Server) handleSetFieldPriority(w http.ResponseWriter, r *http.Request) {
+	field := r.PathValue("field")
+	var body struct {
+		Providers []string `json:"providers"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid field priority payload")
+		return
+	}
+	if err := s.node.SetFetchFieldPriority(r.Context(), field, body.Providers); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleRunFetchWork(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		LibraryID      identity.LibraryID `json:"libraryId"`
+		MediaID        identity.MediaID   `json:"mediaId"`
+		Mode           string             `json:"mode"`
+		Fields         []string           `json:"fields"`
+		OnlyProviderID string             `json:"onlyProviderId"`
+		DownloadMedia  *bool              `json:"downloadMedia,omitempty"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil || !identity.ValidID(string(body.MediaID)) {
+		writeJSONError(w, http.StatusBadRequest, "valid mediaId is required")
+		return
+	}
+	dl := true
+	if body.DownloadMedia != nil {
+		dl = *body.DownloadMedia
+	}
+	res, err := s.node.RunFetchWorkWithOptions(r.Context(), body.LibraryID, body.MediaID, fetch.FetchOptions{
+		Mode:           body.Mode,
+		Fields:         body.Fields,
+		OnlyProviderID: body.OnlyProviderID,
+		DownloadMedia:  dl,
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, storage.RedactLog(err.Error()))
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -177,6 +320,24 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+func (s *Server) handlePauseTask(w http.ResponseWriter, r *http.Request) {
+	tid := r.PathValue("taskID")
+	if err := s.node.PauseTask(r.Context(), tid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleResumeTask(w http.ResponseWriter, r *http.Request) {
+	tid := r.PathValue("taskID")
+	if err := s.node.ResumeTask(r.Context(), tid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {

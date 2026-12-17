@@ -690,13 +690,14 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 		t.Fatal("Settings Notifications tab missing redacted toggle")
 	}
 
-	// 4. Privacy & security tab.
+	// 4. Privacy & security tab: without an attached OS SecretStore, status must
+	// honestly report "Memory only" rather than "Encrypted".
 	a.settingsTab = settingsTabPrivacy
 	a.changed()
 	tt.Frame()
 	for _, want := range []string{
 		L.In("en").SettingsTelemetryOff(),
-		L.In("en").SettingsCredEncrypted(),
+		L.In("en").SettingsCredMemoryOnly(),
 		L.In("en").SettingsSafeUpgrade(),
 	} {
 		if !tt.HasText(want) {

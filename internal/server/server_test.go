@@ -354,8 +354,8 @@ func TestServerWorkflow03SourcesFetchReviewOrganizeUndoAndTasks(t *testing.T) {
 	}
 	_ = json.NewDecoder(res.Body).Decode(&srcResp)
 	res.Body.Close()
-	if res.StatusCode != http.StatusOK || len(srcResp.Sources) != 8 {
-		t.Fatalf("GET /sources = %d len=%d, want 8", res.StatusCode, len(srcResp.Sources))
+	if res.StatusCode != http.StatusOK || len(srcResp.Sources) != 9 {
+		t.Fatalf("GET /sources = %d len=%d, want 9", res.StatusCode, len(srcResp.Sources))
 	}
 	res = doReq(http.MethodPatch, "/api/v1/sources/amane_opt", map[string]any{"enabled": true, "priority": 50})
 	res.Body.Close()

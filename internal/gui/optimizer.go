@@ -50,15 +50,17 @@ func (a *App) optimizerPage() {
 					}
 				})
 				ui.Text(L.OptPipelineDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				stages := []string{"1. Analyze", "2. Trial", "3. VMAF / SSIM", "4. Full AV1", "5. Verify & Commit"}
+				stages := []string{L.OptStageAnalyze(), L.OptStageTrial(), L.OptStageQuality(), L.OptStageEncode(), L.OptStageVerify()}
 				activeStageIdx := -1
 				if len(a.optJobs) > 0 {
 					switch a.optJobs[0].Stage {
 					case "analyzing":
 						activeStageIdx = 0
-					case "trial":
+					case "trial", "trial_encode":
 						activeStageIdx = 1
-					case "encoding":
+					case "quality_eval":
+						activeStageIdx = 2
+					case "encoding", "full_encode":
 						activeStageIdx = 3
 					case "verifying", "committing":
 						activeStageIdx = 4
@@ -213,6 +215,72 @@ func (a *App) optimizerPage() {
 						a.saveOptimizerPolicy(next)
 					})
 				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.OptMaxThreads()).Style(s.FontSize(fontBody), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					for _, th := range []int{0, 2, 4, 8} {
+						v := th
+						lbl := strconv.Itoa(v)
+						if v == 0 {
+							lbl = L.OptThreadsAuto()
+						}
+						a.optSegBtn(fmt.Sprintf("thr-%d", v), lbl, pol.MaxThreads == v, func() {
+							next := pol
+							next.MaxThreads = v
+							a.saveOptimizerPolicy(next)
+						})
+					}
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.OptMinFreeGB()).Style(s.FontSize(fontBody), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					for _, gb := range []int{1, 2, 5, 10} {
+						v := gb
+						a.optSegBtn(fmt.Sprintf("free-%d", v), fmt.Sprintf("%d GB", v), pol.MinFreeGB == v, func() {
+							next := pol
+							next.MinFreeGB = v
+							a.saveOptimizerPolicy(next)
+						})
+					}
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.OptOnlyOnAC()).Style(s.FontSize(fontBody), s.TextColor(p.text), s.Grow(1))
+					a.privacyToggleBtn("opt-ac", pol.OnlyOnAC, func() {
+						next := pol
+						next.OnlyOnAC = !pol.OnlyOnAC
+						a.saveOptimizerPolicy(next)
+					})
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.OptOnlyWhenIdle()).Style(s.FontSize(fontBody), s.TextColor(p.text), s.Grow(1))
+					a.privacyToggleBtn("opt-idle", pol.OnlyWhenIdle, func() {
+						next := pol
+						next.OnlyWhenIdle = !pol.OnlyWhenIdle
+						a.saveOptimizerPolicy(next)
+					})
+				})
+				if pol.ReplaceMode == storage.OptModeArchive {
+					opts := []choiceOpt{{
+						key: "arc-local", label: L.OptArchiveLocal(), active: pol.ArchiveNodeID == "",
+						onClick: func() {
+							next := pol
+							next.ArchiveNodeID = ""
+							a.saveOptimizerPolicy(next)
+						},
+					}}
+					for _, pr := range a.peerOverview.Paired {
+						pp := pr
+						opts = append(opts, choiceOpt{
+							key: "arc-" + string(pp.NodeID), label: pp.DisplayName, active: pol.ArchiveNodeID == pp.NodeID,
+							onClick: func() {
+								next := pol
+								next.ArchiveNodeID = pp.NodeID
+								a.saveOptimizerPolicy(next)
+							},
+						})
+					}
+					a.choiceRow(L.OptArchiveNode(), opts)
+				}
 			})
 
 			// Detected encoders & honest Apple Silicon / hardware capability card.
@@ -267,6 +335,10 @@ func (a *App) optimizerPage() {
 					if totalRecBytes > 0 {
 						a.pill(fmtBytes(totalRecBytes), p.muted, p.pane)
 					}
+					ui.Button(L.OptPurgeExpired()).Key("opt-purge-exp").Style(
+						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
+						s.BorderWidth(1), s.BorderColor(p.border),
+					).OnClick(func() { a.purgeExpiredRecoveries() })
 				})
 				if len(a.optRecoveries) == 0 {
 					ui.Text(L.OptRecoveryEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -372,9 +444,9 @@ func (a *App) probeAV1Encoders() {
 		a.later(func() {
 			a.optProbe = &rep
 			if rep.Preferred != "" {
-				a.optNotice = "Preferred AV1 encoder: " + rep.Preferred
+				a.optNotice = L.OptPreferredEncoder(rep.Preferred)
 			} else {
-				a.optNotice = "No working AV1 encoder detected on this machine"
+				a.optNotice = L.OptNoEncoder()
 			}
 			a.changed()
 		})
@@ -407,12 +479,12 @@ func (a *App) runOptimizerEligible() {
 		libID = a.libraries[0].LibraryID
 	}
 	a.async(func() {
-		jobs, err := a.node.OptimizeLibraryEligible(a.ctx, libID, 5)
+		jobs, err := a.node.OptimizeLibraryEligible(a.ctx, libID, 0)
 		a.later(func() {
 			if err != nil {
 				a.optNotice = err.Error()
 			} else {
-				a.optNotice = fmt.Sprintf("Processed %d AV1 optimization job(s)", len(jobs))
+				a.optNotice = L.OptProcessedJobs(strconv.Itoa(len(jobs)))
 			}
 			a.Refresh()
 		})
@@ -429,7 +501,24 @@ func (a *App) restoreOptimized(recoveryID string) {
 			if err != nil {
 				a.optNotice = err.Error()
 			} else {
-				a.optNotice = "Original file restored and SHA-256 verified"
+				a.optNotice = L.OptRestoredNotice()
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) purgeExpiredRecoveries() {
+	if a.node == nil {
+		return
+	}
+	a.async(func() {
+		cnt, _, err := a.node.PurgeExpiredOptimizerRecoveries(a.ctx)
+		a.later(func() {
+			if err != nil {
+				a.optNotice = err.Error()
+			} else {
+				a.optNotice = L.OptPurgedNotice(strconv.Itoa(cnt))
 			}
 			a.Refresh()
 		})

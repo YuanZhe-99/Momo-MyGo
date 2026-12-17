@@ -12,18 +12,21 @@ Momo MyGo 在相互信任的 PC 节点之间提供跨节点选择性备份（`in
 | `metadata_only` | 严格按单库裁剪的一致性 SQLite 元数据快照（仅含该库作品、版本、实体、锁定、审核、引用封面及可选授权用户数据；不含视频、其他未选中库、主机绝对路径或对端凭据） |
 | `favorites` | 仅备份该媒体库中已收藏的作品 |
 | `full` | 备份该媒体库中全部可用媒体文件 |
-| `rule` | 按厂商/标签过滤条件、配额与限速执行选择性备份 |
+| `rule` | 按厂商/标签过滤条件、可选手动 `ManualMediaIDs` 列表、配额与限速执行选择性备份 |
 
 ## 非镜像安全与校验传输
 
 备份严格**不是镜像同步**：
 
-- 删除源端文件绝不会删除目标节点上的备份副本。
+- 删除源端文件绝不会删除目标节点上的备份副本；仅当用户在该规则显式开启 `mirror_delete`、先通过 `PreviewMirrorDelete` 预览（源库根目录离线/未挂载时绝不返回候选）并手动确认 `ApplyMirrorDelete` 后，才会通过 `POST /peer/v1/backup/trash/{fileID}` 将副本移入目标节点 `<targetRoot>/.momo-trash/`（绝不直接硬删除）。
+- 规则支持可选定时计划（`schedule_hours`，在 `SyncCycle` 中由 `RunScheduledBackups` 触发）、编辑、删除（保留远端备份文件）以及任务中心取消。
+- `ArchiveFileToPeer` 通过证书固定双向 TLS 1.3 上传原文件并在目标节点独立校验实时 SHA-256，供 AV1 `OptModeArchive` 在清理本地暂存副本前确认远端归档完整。
 - 文件传输通过受 `peer_library_permissions.can_backup = 1` 保护的双向 TLS 1.3 可断点续传暂存接口（`HEAD` / `PUT /peer/v1/backup/upload/{copyID}`）完成。
 - 只有当接收端通过 `POST /peer/v1/backup/commit/{copyID}` 完成整文件 SHA-256 校验并在 `backup_copies` 中写入 `verified = 1` 后，该副本才算备份完成。
 - 每个备份副本均记录 `origin_file_id`，防止节点间循环互备。
 
-- **校验恢复**：`RestoreBackupCopy` 在不覆盖既有文件的前提下恢复已校验媒体副本；`RestoreMetadataBundle` 执行 `integrity_check`、`foreign_key_check` 与 v2 单库清单校验后恢复元数据备份（兼容旧版 v1 归档），并将逻辑根槽位 `root://N` 重新绑定到目标库根目录。
+- **校验恢复**：`RestoreBackupCopy` 在不覆盖既有文件的前提下恢复已校验媒体副本；`RestoreMetadataBundle` 执行 `integrity_check`、`foreign_key_check` 与 v2 单库清单校验后恢复元数据备份（兼容旧版 v1 归档及不含 v9 列的旧版 v8 表结构），并将逻辑根槽位 `root://N` 重新绑定到目标库根目录。
+- **本地归档导入导出与 `MOMOENC1` 加密**：`ExportMetadataBundle` 与 `ImportMetadataBundle`（`/api/v1/backup/metadata/{export,import}`）可将单个媒体库的脱敏 SQLite 元数据及引用资源（含演员头像）导出或恢复为 `.tar.gz`，默认绝不覆盖已有文件。提供口令时使用分块流式 AES-256-GCM 封装（`MOMOENC1`、16 字节盐值、PBKDF2-HMAC-SHA256 210,000 次迭代、1 MiB 帧、AAD 序号与尾帧绑定并拒绝尾部多余字节）。
 
 ## 恢复演练
 

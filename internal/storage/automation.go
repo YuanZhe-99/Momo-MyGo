@@ -23,6 +23,7 @@ type FetchProviderRecord struct {
 	SourcesDesc   string    `json:"sourcesDesc"`
 	Capabilities  []string  `json:"capabilities"`
 	AccessMode    string    `json:"accessMode"`
+	EndpointURL   string    `json:"endpointUrl,omitempty"`
 	Enabled       bool      `json:"enabled"`
 	Priority      int       `json:"priority"`
 	HealthStatus  string    `json:"healthStatus"`
@@ -211,9 +212,9 @@ func (s *Store) SeedFetchProviders(ctx context.Context, defaults []FetchProvider
 		capsJSON, _ := json.Marshal(p.Capabilities)
 		_, err := s.mediaDB.ExecContext(ctx, `
 			INSERT OR IGNORE INTO fetch_providers
-				(provider_id, category, name, sources_desc, capabilities_json, access_mode, enabled, priority, health_status, last_latency_ms, last_error, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ProviderID, p.Category, p.Name, p.SourcesDesc, string(capsJSON), p.AccessMode,
+				(provider_id, category, name, sources_desc, capabilities_json, access_mode, endpoint_url, enabled, priority, health_status, last_latency_ms, last_error, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ProviderID, p.Category, p.Name, p.SourcesDesc, string(capsJSON), p.AccessMode, p.EndpointURL,
 			boolInt(p.Enabled), p.Priority, p.HealthStatus, p.LastLatencyMs, p.LastError, now,
 		)
 		if err != nil {
@@ -227,7 +228,7 @@ func (s *Store) SeedFetchProviders(ctx context.Context, defaults []FetchProvider
 // priority ascending.
 func (s *Store) ListFetchProviders(ctx context.Context) ([]FetchProviderRecord, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT provider_id, category, name, sources_desc, capabilities_json, access_mode, enabled, priority, health_status, last_latency_ms, last_error, updated_at
+		SELECT provider_id, category, name, sources_desc, capabilities_json, access_mode, COALESCE(endpoint_url, ''), enabled, priority, health_status, last_latency_ms, last_error, updated_at
 		FROM fetch_providers
 		ORDER BY priority ASC, provider_id ASC`)
 	if err != nil {
@@ -241,7 +242,7 @@ func (s *Store) ListFetchProviders(ctx context.Context) ([]FetchProviderRecord, 
 		var enabled int
 		var upd int64
 		if err := rows.Scan(&p.ProviderID, &p.Category, &p.Name, &p.SourcesDesc, &capsJSON,
-			&p.AccessMode, &enabled, &p.Priority, &p.HealthStatus, &p.LastLatencyMs, &p.LastError, &upd); err != nil {
+			&p.AccessMode, &p.EndpointURL, &enabled, &p.Priority, &p.HealthStatus, &p.LastLatencyMs, &p.LastError, &upd); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(capsJSON), &p.Capabilities)
@@ -262,6 +263,84 @@ func (s *Store) UpdateFetchProvider(ctx context.Context, providerID string, enab
 		WHERE provider_id = ?`,
 		boolInt(enabled), priority, healthStatus, latencyMs, RedactLog(lastErr), now, providerID,
 	)
+	return err
+}
+
+// UpsertFetchProvider inserts or updates a custom or built-in provider record.
+func (s *Store) UpsertFetchProvider(ctx context.Context, p FetchProviderRecord) error {
+	capsJSON, _ := json.Marshal(p.Capabilities)
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO fetch_providers
+			(provider_id, category, name, sources_desc, capabilities_json, access_mode, endpoint_url, enabled, priority, health_status, last_latency_ms, last_error, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (provider_id) DO UPDATE SET
+			category          = excluded.category,
+			name              = excluded.name,
+			sources_desc      = excluded.sources_desc,
+			capabilities_json = excluded.capabilities_json,
+			access_mode       = excluded.access_mode,
+			endpoint_url      = excluded.endpoint_url,
+			enabled           = excluded.enabled,
+			priority          = excluded.priority,
+			health_status     = excluded.health_status,
+			updated_at        = excluded.updated_at`,
+		p.ProviderID, p.Category, p.Name, p.SourcesDesc, string(capsJSON), p.AccessMode,
+		strings.TrimSpace(p.EndpointURL), boolInt(p.Enabled), p.Priority, p.HealthStatus,
+		p.LastLatencyMs, RedactLog(p.LastError), s.nowUnix(),
+	)
+	return err
+}
+
+// DeleteFetchProvider removes a user-added custom provider row by ID.
+func (s *Store) DeleteFetchProvider(ctx context.Context, providerID string) error {
+	_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM fetch_providers WHERE provider_id = ?`, providerID)
+	return err
+}
+
+// SetFetchProviderEndpoint updates the base URL for a provider (such as custom JSON APIs).
+func (s *Store) SetFetchProviderEndpoint(ctx context.Context, providerID, endpointURL string) error {
+	_, err := s.mediaDB.ExecContext(ctx, `UPDATE fetch_providers SET endpoint_url = ?, updated_at = ? WHERE provider_id = ?`,
+		strings.TrimSpace(endpointURL), s.nowUnix(), providerID)
+	return err
+}
+
+// ListFetchFieldPriorities returns configured per-field provider preference order.
+func (s *Store) ListFetchFieldPriorities(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT field_name, providers_json FROM fetch_field_priorities`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var field, raw string
+		if err := rows.Scan(&field, &raw); err != nil {
+			return nil, err
+		}
+		var list []string
+		if json.Unmarshal([]byte(raw), &list) == nil && len(list) > 0 {
+			out[field] = list
+		}
+	}
+	return out, rows.Err()
+}
+
+// SetFetchFieldPriority persists an ordered list of preferred provider IDs for fieldName.
+func (s *Store) SetFetchFieldPriority(ctx context.Context, fieldName string, providers []string) error {
+	fieldName = strings.TrimSpace(fieldName)
+	if fieldName == "" {
+		return errors.New("storage: empty field name")
+	}
+	if len(providers) == 0 {
+		_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM fetch_field_priorities WHERE field_name = ?`, fieldName)
+		return err
+	}
+	raw, _ := json.Marshal(providers)
+	_, err := s.mediaDB.ExecContext(ctx, `
+		INSERT INTO fetch_field_priorities (field_name, providers_json, updated_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT (field_name) DO UPDATE SET providers_json = excluded.providers_json, updated_at = excluded.updated_at`,
+		fieldName, string(raw), s.nowUnix())
 	return err
 }
 

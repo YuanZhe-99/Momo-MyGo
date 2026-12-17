@@ -12,6 +12,15 @@ func (s *Server) handleOptimizerEncoders(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, s.node.ProbeAV1Encoders(r.Context()))
 }
 
+func (s *Server) handleOptimizerWorkers(w http.ResponseWriter, r *http.Request) {
+	workers, err := s.node.ListRemoteAV1Workers(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workers": workers})
+}
+
 func (s *Server) handleOptimizerPolicy(w http.ResponseWriter, r *http.Request) {
 	libID := identity.LibraryID(r.PathValue("libraryID"))
 	if r.Method == http.MethodGet {
@@ -79,6 +88,15 @@ func (s *Server) handleOptimizerRestore(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"restored": true})
+}
+
+func (s *Server) handleOptimizerPurgeExpired(w http.ResponseWriter, r *http.Request) {
+	cnt, freed, err := s.node.PurgeExpiredOptimizerRecoveries(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"purged": cnt, "freedBytes": freed})
 }
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {

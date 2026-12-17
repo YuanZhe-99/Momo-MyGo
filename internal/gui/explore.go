@@ -89,6 +89,9 @@ func (a *App) exploreRow(key string, item storage.EntityItem) {
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
 		s.Align(s.Center), s.Gap(12),
 	).Children(func() {
+		if item.AvatarAsset != "" {
+			a.deskMiniThumb("", item.Name, item.AvatarAsset, 36, 36)
+		}
 		ui.ButtonBase().Key(key + "-open").Label(item.Name).Style(s.Grow(1)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Text(item.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))

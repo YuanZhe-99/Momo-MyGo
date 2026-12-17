@@ -28,6 +28,9 @@ func NewSecretStore(service string) SecretStore {
 	return SecretStore{service: service}
 }
 
+// Service returns the OS credential store service identifier used by s.
+func (s SecretStore) Service() string { return s.service }
+
 // Set saves value under key in the OS credential store.
 func (s SecretStore) Set(key string, value []byte) error {
 	if strings.TrimSpace(key) == "" {

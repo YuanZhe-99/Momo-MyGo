@@ -205,6 +205,147 @@ func (s *Server) handleRunBackupRule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"verifiedCopies": cnt})
 }
 
+func (s *Server) handleDeleteBackupRule(w http.ResponseWriter, r *http.Request) {
+	rid := r.PathValue("ruleID")
+	if err := s.node.DeleteBackupRule(r.Context(), rid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
+func (s *Server) handlePreviewMirrorDelete(w http.ResponseWriter, r *http.Request) {
+	rid := r.PathValue("ruleID")
+	items, err := s.node.PreviewMirrorDelete(r.Context(), rid)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"candidates": items})
+}
+
+func (s *Server) handleApplyMirrorDelete(w http.ResponseWriter, r *http.Request) {
+	rid := r.PathValue("ruleID")
+	var body struct {
+		CopyIDs []string `json:"copyIds"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid mirror delete payload")
+		return
+	}
+	cnt, err := s.node.ApplyMirrorDelete(r.Context(), rid, body.CopyIDs)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trashed": cnt})
+}
+
+func (s *Server) handleListMetadataSnapshots(w http.ResponseWriter, r *http.Request) {
+	items, err := s.node.ListBackupMetadataSnapshots(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
+}
+
+func (s *Server) handleRestoreMetadataSnapshot(w http.ResponseWriter, r *http.Request) {
+	sid := r.PathValue("snapshotID")
+	var body struct {
+		TargetRoot      string `json:"targetRoot"`
+		RestoreUserdata bool   `json:"restoreUserdata"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid restore payload")
+		return
+	}
+	rep, err := s.node.RestoreBackupMetadataSnapshot(r.Context(), sid, body.TargetRoot, body.RestoreUserdata)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleExportMetadataBundle(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		LibraryID       identity.LibraryID `json:"libraryId"`
+		DestPath        string             `json:"destPath"`
+		IncludeUserdata bool               `json:"includeUserdata"`
+		Passphrase      string             `json:"passphrase"`
+		Overwrite       bool               `json:"overwrite"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil || body.DestPath == "" {
+		writeJSONError(w, http.StatusBadRequest, "destPath is required")
+		return
+	}
+	rep, err := s.node.ExportMetadataBundle(r.Context(), body.LibraryID, body.DestPath, body.IncludeUserdata, body.Passphrase, body.Overwrite)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleImportMetadataBundle(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		BundlePath      string `json:"bundlePath"`
+		TargetRoot      string `json:"targetRoot"`
+		RestoreUserdata bool   `json:"restoreUserdata"`
+		Passphrase      string `json:"passphrase"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil || body.BundlePath == "" {
+		writeJSONError(w, http.StatusBadRequest, "bundlePath is required")
+		return
+	}
+	rep, err := s.node.ImportMetadataBundle(r.Context(), body.BundlePath, body.TargetRoot, body.RestoreUserdata, body.Passphrase)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleListLocalDBSnapshots(w http.ResponseWriter, _ *http.Request) {
+	items, err := s.node.ListLocalDBSnapshots()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
+}
+
+func (s *Server) handleExportLocalDBSnapshot(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		DestDir string `json:"destDir"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil || body.DestDir == "" {
+		writeJSONError(w, http.StatusBadRequest, "destDir is required")
+		return
+	}
+	if err := s.node.ExportLocalDBSnapshot(r.Context(), body.DestDir); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleStageLocalDBRestore(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		SnapshotDir string `json:"snapshotDir"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil || body.SnapshotDir == "" {
+		writeJSONError(w, http.StatusBadRequest, "snapshotDir is required")
+		return
+	}
+	if err := s.node.StageLocalDBRestore(r.Context(), body.SnapshotDir); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"staged": true, "restartRequired": true})
+}
+
 func (s *Server) handleRestoreDrill(w http.ResponseWriter, r *http.Request) {
 	rec, err := s.node.RunRestoreDrill(r.Context())
 	if err != nil {

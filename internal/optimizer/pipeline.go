@@ -69,6 +69,7 @@ type FFmpegRunner struct {
 	FFprobeBin string
 	HasLibVMAF bool
 	HasSSIM    bool
+	MaxThreads int
 }
 
 var (
@@ -174,6 +175,9 @@ func (r FFmpegRunner) TrialEncodeAndEvaluate(ctx context.Context, srcPath, encod
 			continue
 		}
 		args := []string{"-hide_banner", "-loglevel", "error", "-y", "-i", refClip, "-an", "-sn"}
+		if r.MaxThreads > 0 {
+			args = append(args, "-threads", strconv.Itoa(r.MaxThreads))
+		}
 		args = append(args, encoderQualityArgs(encoder, profile)...)
 		args = append(args, encClip)
 		if out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput(); err != nil {
@@ -273,6 +277,9 @@ func (r FFmpegRunner) FullEncode(ctx context.Context, srcPath, dstPath, encoder,
 		"-i", srcPath,
 		"-map", "0:v:0", "-map", "0:a?", "-map", "0:s?",
 		"-map_metadata", "0", "-map_chapters", "0",
+	}
+	if r.MaxThreads > 0 {
+		args = append(args, "-threads", strconv.Itoa(r.MaxThreads))
 	}
 	args = append(args, encoderQualityArgs(encoder, profile)...)
 	args = append(args, "-c:a", "copy", "-c:s", "copy", dstPath)
@@ -491,6 +498,10 @@ func qualityThreshold(profile, metric string) float64 {
 	}
 }
 
+// ArchiveFunc optionally archives and SHA-256-verifies an original file on a
+// remote peer before OptModeArchive commits a local AV1 replacement.
+type ArchiveFunc func(ctx context.Context, file identity.MediaFile, absPath string) error
+
 // OptimizeFile executes the complete 5-stage permanent AV1 pipeline for one
 // local media file. Originals are never overwritten directly, pre-existing
 // sibling targets (e.g. an unrelated .mkv next to .mp4) are never displaced,
@@ -504,6 +515,23 @@ func OptimizeFile(
 	file identity.MediaFile,
 	mediaID identity.MediaID,
 	encoder string,
+) (storage.OptimizerJob, error) {
+	return OptimizeFileWithOptions(ctx, store, runner, policy, file, mediaID, encoder, "", nil)
+}
+
+// OptimizeFileWithOptions runs the 5-stage AV1 pipeline with optional
+// distributed worker attribution (workerNodeID) and cross-node archive hook
+// (archiveFn, called and verified before local replacement in OptModeArchive).
+func OptimizeFileWithOptions(
+	ctx context.Context,
+	store *storage.Store,
+	runner Runner,
+	policy storage.OptimizerPolicy,
+	file identity.MediaFile,
+	mediaID identity.MediaID,
+	encoder string,
+	workerNodeID identity.NodeID,
+	archiveFn ArchiveFunc,
 ) (storage.OptimizerJob, error) {
 	if strings.EqualFold(file.VideoCodec, "av1") {
 		return storage.OptimizerJob{}, errors.New("optimizer: file is already AV1")
@@ -562,6 +590,7 @@ func OptimizeFile(
 		MediaID:      mediaID,
 		SrcEditionID: file.EditionID,
 		SrcFileID:    file.FileID,
+		WorkerNodeID: workerNodeID,
 		Encoder:      encoder,
 		Stage:        "analyzing",
 		OrigBytes:    origSize,
@@ -583,6 +612,11 @@ func OptimizeFile(
 		job.Detail = reason
 		_ = store.UpdateOptimizerJob(ctx, job)
 		return job, nil
+	}
+
+	// Ensure runners holding remote worker state release staged files on skip/error/cancel.
+	if closer, ok := runner.(interface{ Close() }); ok {
+		defer closer.Close()
 	}
 
 	// Stage 2 & 3: Trial encode and quality/savings gate.
@@ -727,6 +761,11 @@ func OptimizeFile(
 				return failJob(fmt.Errorf("optimizer: target %s already exists: %w", filepath.Base(finalPath), os.ErrExist))
 			}
 		}
+		if archiveFn != nil {
+			if err := archiveFn(ctx, file, srcPath); err != nil {
+				return failJob(fmt.Errorf("optimizer: remote archive verification failed (original untouched): %w", err))
+			}
+		}
 		archiveDir := filepath.Join(file.RootPath, ".momo-archive")
 		archivePath, err := safefs.MoveToUniqueNoOverwrite(ctx, srcPath, archiveDir, job.JobID[:8]+"_"+filepath.Base(srcPath), "orig")
 		if err != nil {
@@ -752,7 +791,15 @@ func OptimizeFile(
 		job.FinalPath = finalPath
 		job.TmpPath = ""
 		job.Stage = "completed"
-		job.Detail = fmt.Sprintf("Verified AV1 committed (saved %.1f%%); original archived", actualSavings)
+		if archiveFn != nil {
+			// Remote archive copy was independently SHA-256-verified before
+			// replacement; remove the temporary local archive staging copy now
+			// that media.db points to the verified AV1 output (PLAN.md §10.2).
+			_ = os.Remove(archivePath)
+			job.Detail = fmt.Sprintf("Verified AV1 committed (saved %.1f%%); original archived on remote node", actualSavings)
+		} else {
+			job.Detail = fmt.Sprintf("Verified AV1 committed (saved %.1f%%); original archived", actualSavings)
+		}
 		_ = store.UpdateOptimizerJob(ctx, job)
 		return job, nil
 
@@ -1261,4 +1308,68 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 		markNeedsAttention("Interrupted AV1 recovery conflict: original path occupied or recovery state unexpected; all files preserved for manual resolution")
 	}
 	return recovered
+}
+
+// PurgeExpiredRecoveries deletes recovery-area originals whose retention window
+// has elapsed (state == 'committed' only). Offline roots, needs_attention
+// conflicts, missing replacement files, and altered recovery copies are never
+// deleted.
+// Returns: purged record count, reclaimed bytes, and any query error.
+func PurgeExpiredRecoveries(ctx context.Context, store *storage.Store) (int, int64, error) {
+	expired, err := store.ListExpiredOptimizerRecoveries(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	purged := 0
+	var freed int64
+	for _, rec := range expired {
+		if ctx.Err() != nil {
+			return purged, freed, ctx.Err()
+		}
+		if rec.State != "committed" || !rec.RestoredAt.IsZero() {
+			continue
+		}
+		if rec.OrigRootPath == "" || rec.RecoveryPath == "" || rec.ReplacedRelPath == "" || rec.OrigSHA256 == "" {
+			continue
+		}
+		if _, err := os.Stat(rec.OrigRootPath); err != nil {
+			// Root is offline/unmounted; keep recovery record untouched.
+			continue
+		}
+		recoveryDir := filepath.Join(rec.OrigRootPath, ".momo-recovery")
+		if _, err := safefs.PathWithinRoot(recoveryDir, rec.RecoveryPath); err != nil {
+			continue
+		}
+		repFull := filepath.Join(rec.OrigRootPath, filepath.FromSlash(rec.ReplacedRelPath))
+		if _, err := safefs.PathWithinRoot(rec.OrigRootPath, repFull); err != nil {
+			continue
+		}
+		if st, err := os.Stat(repFull); err != nil || st.IsDir() || st.Size() == 0 {
+			// Do not delete the original if its AV1 replacement is absent.
+			continue
+		}
+		kind := classifyRecoveryPath(ctx, rec.RecoveryPath, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes)
+		switch kind {
+		case recoveryFileMissing:
+			if err := store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "expired"); err == nil {
+				purged++
+			}
+		case recoveryFileOrig:
+			var sz int64
+			if st, err := os.Stat(rec.RecoveryPath); err == nil {
+				sz = st.Size()
+			}
+			if err := os.Remove(rec.RecoveryPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err := store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "expired"); err == nil {
+				purged++
+				freed += sz
+			}
+		case recoveryFileUnknown, recoveryFileReplaced:
+			// Unexpected contents in recovery area; preserve file and flag for manual review.
+			_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+		}
+	}
+	return purged, freed, nil
 }

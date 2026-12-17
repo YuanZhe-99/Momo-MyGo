@@ -315,8 +315,8 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			nil,
 		},
 		{
-			`INSERT INTO main.performers (performer_id, name)
-			 SELECT p.performer_id, p.name FROM src.performers p
+			`INSERT INTO main.performers (performer_id, name, avatar_asset)
+			 SELECT p.performer_id, p.name, COALESCE(p.avatar_asset, '') FROM src.performers p
 			 WHERE p.performer_id IN (
 				SELECT DISTINCT wp.performer_id FROM src.work_performers wp
 				WHERE wp.media_id IN (SELECT media_id FROM main.works)
@@ -378,8 +378,8 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			nil,
 		},
 		{
-			`INSERT INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at)
-			 SELECT op.library_id, op.enabled, op.profile, op.replace_mode, op.min_savings_pct, op.retention_days, op.allow_remote_workers, op.updated_at
+			`INSERT INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at)
+			 SELECT op.library_id, op.enabled, op.profile, op.replace_mode, op.min_savings_pct, op.retention_days, op.allow_remote_workers, op.max_threads, op.only_on_ac, op.only_when_idle, op.min_free_gb, op.updated_at
 			 FROM src.optimizer_policies op
 			 WHERE op.library_id = ?`,
 			[]any{string(libraryID)},
@@ -419,7 +419,11 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 	_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.editions`).Scan(&sum.EditionCount)
 	_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM main.media_files`).Scan(&sum.FileCount)
 
-	assetRows, err := tx.QueryContext(ctx, `SELECT DISTINCT cover_asset FROM main.works WHERE cover_asset != '' ORDER BY cover_asset ASC`)
+	assetRows, err := tx.QueryContext(ctx, `
+		SELECT DISTINCT cover_asset AS asset FROM main.works WHERE cover_asset != ''
+		UNION
+		SELECT DISTINCT avatar_asset AS asset FROM main.performers WHERE avatar_asset != ''
+		ORDER BY asset ASC`)
 	if err != nil {
 		return LibraryMetadataExportSummary{}, err
 	}
@@ -653,6 +657,20 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 		rootArgs = []any{targetRoot}
 	}
 
+	perfSQL := `INSERT OR IGNORE INTO main.performers (performer_id, name) SELECT performer_id, name FROM src.performers`
+	if tableHasColumnTx(ctx, tx, "src", "performers", "avatar_asset") {
+		perfSQL = `INSERT INTO main.performers (performer_id, name, avatar_asset)
+			 SELECT performer_id, name, COALESCE(avatar_asset, '') FROM src.performers WHERE 1=1
+			 ON CONFLICT (performer_id) DO UPDATE SET
+				avatar_asset = CASE WHEN main.performers.avatar_asset = '' AND excluded.avatar_asset != '' THEN excluded.avatar_asset ELSE main.performers.avatar_asset END`
+	}
+	optPolSQL := `INSERT OR IGNORE INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at)
+			 SELECT library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at FROM src.optimizer_policies`
+	if tableHasColumnTx(ctx, tx, "src", "optimizer_policies", "max_threads") {
+		optPolSQL = `INSERT OR IGNORE INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at)
+			 SELECT library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at FROM src.optimizer_policies`
+	}
+
 	restoreStmts := []struct {
 		sql  string
 		args []any
@@ -676,7 +694,7 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			nil,
 		},
 		{
-			`INSERT OR IGNORE INTO main.performers (performer_id, name) SELECT performer_id, name FROM src.performers`,
+			perfSQL,
 			nil,
 		},
 		{
@@ -744,8 +762,7 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			nil,
 		},
 		{
-			`INSERT OR IGNORE INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at)
-			 SELECT library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at FROM src.optimizer_policies`,
+			optPolSQL,
 			nil,
 		},
 		{
@@ -924,4 +941,22 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 		}
 	}
 	return rep, nil
+}
+
+func tableHasColumnTx(ctx context.Context, tx *sql.Tx, schema, table, col string) bool {
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf("PRAGMA %s.table_info(%s);", schema, table))
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk) == nil && strings.EqualFold(name, col) {
+			return true
+		}
+	}
+	return false
 }

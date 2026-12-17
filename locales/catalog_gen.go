@@ -6672,3 +6672,939 @@ func LockBackgroundSafe() string {
 func (msgs Messages) LockBackgroundSafe() string {
 	return Catalog.Format(msgs.locale, "LockBackgroundSafe", nil)
 }
+
+// SettingsCredMemoryOnly says "Memory only"
+// in the language the app shows.
+func SettingsCredMemoryOnly() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCredMemoryOnly() })
+}
+
+// SettingsCredMemoryOnly says "Memory only"
+// in the language of msgs.
+func (msgs Messages) SettingsCredMemoryOnly() string {
+	return Catalog.Format(msgs.locale, "SettingsCredMemoryOnly", nil)
+}
+
+// SettingsDiagSaved says "Saved diagnostics to {file}"
+// in the language the app shows.
+func SettingsDiagSaved(file string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDiagSaved(file) })
+}
+
+// SettingsDiagSaved says "Saved diagnostics to {file}"
+// in the language of msgs.
+func (msgs Messages) SettingsDiagSaved(file string) string {
+	return Catalog.Format(msgs.locale, "SettingsDiagSaved", map[string]any{"file": file})
+}
+
+// SettingsSnapSaved says "Saved database snapshot: {name}"
+// in the language the app shows.
+func SettingsSnapSaved(name string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapSaved(name) })
+}
+
+// SettingsSnapSaved says "Saved database snapshot: {name}"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapSaved(name string) string {
+	return Catalog.Format(msgs.locale, "SettingsSnapSaved", map[string]any{"name": name})
+}
+
+// SettingsSnapExport says "Export 3-DB snapshot…"
+// in the language the app shows.
+func SettingsSnapExport() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapExport() })
+}
+
+// SettingsSnapExport says "Export 3-DB snapshot…"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapExport() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapExport", nil)
+}
+
+// SettingsSnapExported says "Exported 3-DB snapshot"
+// in the language the app shows.
+func SettingsSnapExported() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapExported() })
+}
+
+// SettingsSnapExported says "Exported 3-DB snapshot"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapExported() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapExported", nil)
+}
+
+// SettingsSnapRestore says "Restore…"
+// in the language the app shows.
+func SettingsSnapRestore() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapRestore() })
+}
+
+// SettingsSnapRestore says "Restore…"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapRestore() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapRestore", nil)
+}
+
+// SettingsSnapImport says "Import / Restore snapshot…"
+// in the language the app shows.
+func SettingsSnapImport() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapImport() })
+}
+
+// SettingsSnapImport says "Import / Restore snapshot…"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapImport() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapImport", nil)
+}
+
+// SettingsSnapRestoring says "Snapshot staged. Restarting to apply safely…"
+// in the language the app shows.
+func SettingsSnapRestoring() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapRestoring() })
+}
+
+// SettingsSnapRestoring says "Snapshot staged. Restarting to apply safely…"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapRestoring() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapRestoring", nil)
+}
+
+// SettingsSnapListTitle says "Local database snapshots"
+// in the language the app shows.
+func SettingsSnapListTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapListTitle() })
+}
+
+// SettingsSnapListTitle says "Local database snapshots"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapListTitle() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapListTitle", nil)
+}
+
+// SettingsSnapEmpty says "No local snapshots yet."
+// in the language the app shows.
+func SettingsSnapEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSnapEmpty() })
+}
+
+// SettingsSnapEmpty says "No local snapshots yet."
+// in the language of msgs.
+func (msgs Messages) SettingsSnapEmpty() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapEmpty", nil)
+}
+
+// SettingsDBPath says "Database folder: {path}"
+// in the language the app shows.
+func SettingsDBPath(path string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDBPath(path) })
+}
+
+// SettingsDBPath says "Database folder: {path}"
+// in the language of msgs.
+func (msgs Messages) SettingsDBPath(path string) string {
+	return Catalog.Format(msgs.locale, "SettingsDBPath", map[string]any{"path": path})
+}
+
+// SettingsUpdateChecking says "Checking for updates…"
+// in the language the app shows.
+func SettingsUpdateChecking() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChecking() })
+}
+
+// SettingsUpdateChecking says "Checking for updates…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChecking() string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateChecking", nil)
+}
+
+// SettingsUpdateUpToDate says "You are up to date ({version})."
+// in the language the app shows.
+func SettingsUpdateUpToDate(version string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateUpToDate(version) })
+}
+
+// SettingsUpdateUpToDate says "You are up to date ({version})."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateUpToDate(version string) string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateUpToDate", map[string]any{"version": version})
+}
+
+// SettingsUpdateAvailable says "Update available: {version}"
+// in the language the app shows.
+func SettingsUpdateAvailable(version string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateAvailable(version) })
+}
+
+// SettingsUpdateAvailable says "Update available: {version}"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateAvailable", map[string]any{"version": version})
+}
+
+// SettingsUpdateInstall says "Install & restart"
+// in the language the app shows.
+func SettingsUpdateInstall() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateInstall() })
+}
+
+// SettingsUpdateInstall says "Install & restart"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateInstall() string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateInstall", nil)
+}
+
+// SettingsUpdateInstalling says "Installing update… {pct}%"
+// in the language the app shows.
+func SettingsUpdateInstalling(pct string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateInstalling(pct) })
+}
+
+// SettingsUpdateInstalling says "Installing update… {pct}%"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateInstalling(pct string) string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateInstalling", map[string]any{"pct": pct})
+}
+
+// SettingsUpdateFailed says "Update check failed: {err}"
+// in the language the app shows.
+func SettingsUpdateFailed(err string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateFailed(err) })
+}
+
+// SettingsUpdateFailed says "Update check failed: {err}"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateFailed(err string) string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateFailed", map[string]any{"err": err})
+}
+
+// BackupLocalArchiveTitle says "Local library database archive"
+// in the language the app shows.
+func BackupLocalArchiveTitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupLocalArchiveTitle() })
+}
+
+// BackupLocalArchiveTitle says "Local library database archive"
+// in the language of msgs.
+func (msgs Messages) BackupLocalArchiveTitle() string {
+	return Catalog.Format(msgs.locale, "BackupLocalArchiveTitle", nil)
+}
+
+// BackupLocalArchiveDesc says "Export a single library's metadata and assets as .tar.gz (optional AES-256-GCM passphrase encryption), or restore it …"
+// in the language the app shows.
+func BackupLocalArchiveDesc() string {
+	return i18n.Say(func(l string) string { return In(l).BackupLocalArchiveDesc() })
+}
+
+// BackupLocalArchiveDesc says "Export a single library's metadata and assets as .tar.gz (optional AES-256-GCM passphrase encryption), or restore it …"
+// in the language of msgs.
+func (msgs Messages) BackupLocalArchiveDesc() string {
+	return Catalog.Format(msgs.locale, "BackupLocalArchiveDesc", nil)
+}
+
+// BackupExportDB says "Export archive…"
+// in the language the app shows.
+func BackupExportDB() string {
+	return i18n.Say(func(l string) string { return In(l).BackupExportDB() })
+}
+
+// BackupExportDB says "Export archive…"
+// in the language of msgs.
+func (msgs Messages) BackupExportDB() string {
+	return Catalog.Format(msgs.locale, "BackupExportDB", nil)
+}
+
+// BackupImportDB says "Import archive…"
+// in the language the app shows.
+func BackupImportDB() string {
+	return i18n.Say(func(l string) string { return In(l).BackupImportDB() })
+}
+
+// BackupImportDB says "Import archive…"
+// in the language of msgs.
+func (msgs Messages) BackupImportDB() string {
+	return Catalog.Format(msgs.locale, "BackupImportDB", nil)
+}
+
+// BackupPassphrasePlaceholder says "Optional passphrase (AES-256-GCM)…"
+// in the language the app shows.
+func BackupPassphrasePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).BackupPassphrasePlaceholder() })
+}
+
+// BackupPassphrasePlaceholder says "Optional passphrase (AES-256-GCM)…"
+// in the language of msgs.
+func (msgs Messages) BackupPassphrasePlaceholder() string {
+	return Catalog.Format(msgs.locale, "BackupPassphrasePlaceholder", nil)
+}
+
+// BackupExportedNotice says "Exported archive: {file}"
+// in the language the app shows.
+func BackupExportedNotice(file string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupExportedNotice(file) })
+}
+
+// BackupExportedNotice says "Exported archive: {file}"
+// in the language of msgs.
+func (msgs Messages) BackupExportedNotice(file string) string {
+	return Catalog.Format(msgs.locale, "BackupExportedNotice", map[string]any{"file": file})
+}
+
+// BackupImportedNotice says "Imported {works} works and {assets} assets"
+// in the language the app shows.
+func BackupImportedNotice(works string, assets string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupImportedNotice(works, assets) })
+}
+
+// BackupImportedNotice says "Imported {works} works and {assets} assets"
+// in the language of msgs.
+func (msgs Messages) BackupImportedNotice(works string, assets string) string {
+	return Catalog.Format(msgs.locale, "BackupImportedNotice", map[string]any{"works": works, "assets": assets})
+}
+
+// BackupEditRule says "Edit"
+// in the language the app shows.
+func BackupEditRule() string {
+	return i18n.Say(func(l string) string { return In(l).BackupEditRule() })
+}
+
+// BackupEditRule says "Edit"
+// in the language of msgs.
+func (msgs Messages) BackupEditRule() string {
+	return Catalog.Format(msgs.locale, "BackupEditRule", nil)
+}
+
+// BackupDeleteRule says "Delete"
+// in the language the app shows.
+func BackupDeleteRule() string {
+	return i18n.Say(func(l string) string { return In(l).BackupDeleteRule() })
+}
+
+// BackupDeleteRule says "Delete"
+// in the language of msgs.
+func (msgs Messages) BackupDeleteRule() string {
+	return Catalog.Format(msgs.locale, "BackupDeleteRule", nil)
+}
+
+// BackupScheduleLabel says "Schedule"
+// in the language the app shows.
+func BackupScheduleLabel() string {
+	return i18n.Say(func(l string) string { return In(l).BackupScheduleLabel() })
+}
+
+// BackupScheduleLabel says "Schedule"
+// in the language of msgs.
+func (msgs Messages) BackupScheduleLabel() string {
+	return Catalog.Format(msgs.locale, "BackupScheduleLabel", nil)
+}
+
+// BackupScheduleManual says "Manual"
+// in the language the app shows.
+func BackupScheduleManual() string {
+	return i18n.Say(func(l string) string { return In(l).BackupScheduleManual() })
+}
+
+// BackupScheduleManual says "Manual"
+// in the language of msgs.
+func (msgs Messages) BackupScheduleManual() string {
+	return Catalog.Format(msgs.locale, "BackupScheduleManual", nil)
+}
+
+// BackupScheduleHours says "Every {hours}h"
+// in the language the app shows.
+func BackupScheduleHours(hours string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupScheduleHours(hours) })
+}
+
+// BackupScheduleHours says "Every {hours}h"
+// in the language of msgs.
+func (msgs Messages) BackupScheduleHours(hours string) string {
+	return Catalog.Format(msgs.locale, "BackupScheduleHours", map[string]any{"hours": hours})
+}
+
+// BackupMirrorDelete says "Allow mirror delete (preview + trash only)"
+// in the language the app shows.
+func BackupMirrorDelete() string {
+	return i18n.Say(func(l string) string { return In(l).BackupMirrorDelete() })
+}
+
+// BackupMirrorDelete says "Allow mirror delete (preview + trash only)"
+// in the language of msgs.
+func (msgs Messages) BackupMirrorDelete() string {
+	return Catalog.Format(msgs.locale, "BackupMirrorDelete", nil)
+}
+
+// BackupMirrorPreview says "Preview deletions"
+// in the language the app shows.
+func BackupMirrorPreview() string {
+	return i18n.Say(func(l string) string { return In(l).BackupMirrorPreview() })
+}
+
+// BackupMirrorPreview says "Preview deletions"
+// in the language of msgs.
+func (msgs Messages) BackupMirrorPreview() string {
+	return Catalog.Format(msgs.locale, "BackupMirrorPreview", nil)
+}
+
+// BackupMirrorApply says "Move {count} to trash"
+// in the language the app shows.
+func BackupMirrorApply(count string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupMirrorApply(count) })
+}
+
+// BackupMirrorApply says "Move {count} to trash"
+// in the language of msgs.
+func (msgs Messages) BackupMirrorApply(count string) string {
+	return Catalog.Format(msgs.locale, "BackupMirrorApply", map[string]any{"count": count})
+}
+
+// BackupMirrorEmpty says "No deleted source copies to clean up."
+// in the language the app shows.
+func BackupMirrorEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).BackupMirrorEmpty() })
+}
+
+// BackupMirrorEmpty says "No deleted source copies to clean up."
+// in the language of msgs.
+func (msgs Messages) BackupMirrorEmpty() string {
+	return Catalog.Format(msgs.locale, "BackupMirrorEmpty", nil)
+}
+
+// BackupMirrorTrashed says "Moved {count} copy(ies) to remote trash"
+// in the language the app shows.
+func BackupMirrorTrashed(count string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupMirrorTrashed(count) })
+}
+
+// BackupMirrorTrashed says "Moved {count} copy(ies) to remote trash"
+// in the language of msgs.
+func (msgs Messages) BackupMirrorTrashed(count string) string {
+	return Catalog.Format(msgs.locale, "BackupMirrorTrashed", map[string]any{"count": count})
+}
+
+// BackupMetaSnapshotsTitle says "Received metadata snapshots"
+// in the language the app shows.
+func BackupMetaSnapshotsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupMetaSnapshotsTitle() })
+}
+
+// BackupMetaSnapshotsTitle says "Received metadata snapshots"
+// in the language of msgs.
+func (msgs Messages) BackupMetaSnapshotsTitle() string {
+	return Catalog.Format(msgs.locale, "BackupMetaSnapshotsTitle", nil)
+}
+
+// BackupVerifiedCount says "{count} verified"
+// in the language the app shows.
+func BackupVerifiedCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupVerifiedCount(count) })
+}
+
+// BackupVerifiedCount says "{count} verified"
+// in the language of msgs.
+func (msgs Messages) BackupVerifiedCount(count string) string {
+	return Catalog.Format(msgs.locale, "BackupVerifiedCount", map[string]any{"count": count})
+}
+
+// BackupLastRun says "Last run: {when}"
+// in the language the app shows.
+func BackupLastRun(when string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupLastRun(when) })
+}
+
+// BackupLastRun says "Last run: {when}"
+// in the language of msgs.
+func (msgs Messages) BackupLastRun(when string) string {
+	return Catalog.Format(msgs.locale, "BackupLastRun", map[string]any{"when": when})
+}
+
+// BackupRunVerified says "Verified {count} backup copies"
+// in the language the app shows.
+func BackupRunVerified(count string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupRunVerified(count) })
+}
+
+// BackupRunVerified says "Verified {count} backup copies"
+// in the language of msgs.
+func (msgs Messages) BackupRunVerified(count string) string {
+	return Catalog.Format(msgs.locale, "BackupRunVerified", map[string]any{"count": count})
+}
+
+// BackupUserdataSynced says "Applied {count} synced user-data operations"
+// in the language the app shows.
+func BackupUserdataSynced(count string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupUserdataSynced(count) })
+}
+
+// BackupUserdataSynced says "Applied {count} synced user-data operations"
+// in the language of msgs.
+func (msgs Messages) BackupUserdataSynced(count string) string {
+	return Catalog.Format(msgs.locale, "BackupUserdataSynced", map[string]any{"count": count})
+}
+
+// BackupRuleDeleted says "Backup rule deleted (remote files kept)"
+// in the language the app shows.
+func BackupRuleDeleted() string {
+	return i18n.Say(func(l string) string { return In(l).BackupRuleDeleted() })
+}
+
+// BackupRuleDeleted says "Backup rule deleted (remote files kept)"
+// in the language of msgs.
+func (msgs Messages) BackupRuleDeleted() string {
+	return Catalog.Format(msgs.locale, "BackupRuleDeleted", nil)
+}
+
+// BackupManualCount says "{count} selected works pinned to this rule"
+// in the language the app shows.
+func BackupManualCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).BackupManualCount(count) })
+}
+
+// BackupManualCount says "{count} selected works pinned to this rule"
+// in the language of msgs.
+func (msgs Messages) BackupManualCount(count string) string {
+	return Catalog.Format(msgs.locale, "BackupManualCount", map[string]any{"count": count})
+}
+
+// OptStageAnalyze says "1. Analyze"
+// in the language the app shows.
+func OptStageAnalyze() string {
+	return i18n.Say(func(l string) string { return In(l).OptStageAnalyze() })
+}
+
+// OptStageAnalyze says "1. Analyze"
+// in the language of msgs.
+func (msgs Messages) OptStageAnalyze() string {
+	return Catalog.Format(msgs.locale, "OptStageAnalyze", nil)
+}
+
+// OptStageTrial says "2. Trial"
+// in the language the app shows.
+func OptStageTrial() string {
+	return i18n.Say(func(l string) string { return In(l).OptStageTrial() })
+}
+
+// OptStageTrial says "2. Trial"
+// in the language of msgs.
+func (msgs Messages) OptStageTrial() string {
+	return Catalog.Format(msgs.locale, "OptStageTrial", nil)
+}
+
+// OptStageQuality says "3. VMAF / SSIM"
+// in the language the app shows.
+func OptStageQuality() string {
+	return i18n.Say(func(l string) string { return In(l).OptStageQuality() })
+}
+
+// OptStageQuality says "3. VMAF / SSIM"
+// in the language of msgs.
+func (msgs Messages) OptStageQuality() string {
+	return Catalog.Format(msgs.locale, "OptStageQuality", nil)
+}
+
+// OptStageEncode says "4. Full AV1"
+// in the language the app shows.
+func OptStageEncode() string {
+	return i18n.Say(func(l string) string { return In(l).OptStageEncode() })
+}
+
+// OptStageEncode says "4. Full AV1"
+// in the language of msgs.
+func (msgs Messages) OptStageEncode() string {
+	return Catalog.Format(msgs.locale, "OptStageEncode", nil)
+}
+
+// OptStageVerify says "5. Verify & Commit"
+// in the language the app shows.
+func OptStageVerify() string {
+	return i18n.Say(func(l string) string { return In(l).OptStageVerify() })
+}
+
+// OptStageVerify says "5. Verify & Commit"
+// in the language of msgs.
+func (msgs Messages) OptStageVerify() string {
+	return Catalog.Format(msgs.locale, "OptStageVerify", nil)
+}
+
+// OptPreferredEncoder says "Preferred AV1 encoder: {name}"
+// in the language the app shows.
+func OptPreferredEncoder(name string) string {
+	return i18n.Say(func(l string) string { return In(l).OptPreferredEncoder(name) })
+}
+
+// OptPreferredEncoder says "Preferred AV1 encoder: {name}"
+// in the language of msgs.
+func (msgs Messages) OptPreferredEncoder(name string) string {
+	return Catalog.Format(msgs.locale, "OptPreferredEncoder", map[string]any{"name": name})
+}
+
+// OptNoEncoder says "No working AV1 encoder detected on this machine"
+// in the language the app shows.
+func OptNoEncoder() string {
+	return i18n.Say(func(l string) string { return In(l).OptNoEncoder() })
+}
+
+// OptNoEncoder says "No working AV1 encoder detected on this machine"
+// in the language of msgs.
+func (msgs Messages) OptNoEncoder() string {
+	return Catalog.Format(msgs.locale, "OptNoEncoder", nil)
+}
+
+// OptProcessedJobs says "Processed {count} AV1 optimization job(s)"
+// in the language the app shows.
+func OptProcessedJobs(count string) string {
+	return i18n.Say(func(l string) string { return In(l).OptProcessedJobs(count) })
+}
+
+// OptProcessedJobs says "Processed {count} AV1 optimization job(s)"
+// in the language of msgs.
+func (msgs Messages) OptProcessedJobs(count string) string {
+	return Catalog.Format(msgs.locale, "OptProcessedJobs", map[string]any{"count": count})
+}
+
+// OptRestoredNotice says "Original file restored and SHA-256 verified"
+// in the language the app shows.
+func OptRestoredNotice() string {
+	return i18n.Say(func(l string) string { return In(l).OptRestoredNotice() })
+}
+
+// OptRestoredNotice says "Original file restored and SHA-256 verified"
+// in the language of msgs.
+func (msgs Messages) OptRestoredNotice() string {
+	return Catalog.Format(msgs.locale, "OptRestoredNotice", nil)
+}
+
+// OptPurgeExpired says "Purge expired"
+// in the language the app shows.
+func OptPurgeExpired() string {
+	return i18n.Say(func(l string) string { return In(l).OptPurgeExpired() })
+}
+
+// OptPurgeExpired says "Purge expired"
+// in the language of msgs.
+func (msgs Messages) OptPurgeExpired() string {
+	return Catalog.Format(msgs.locale, "OptPurgeExpired", nil)
+}
+
+// OptPurgedNotice says "Purged {count} expired recovery file(s)"
+// in the language the app shows.
+func OptPurgedNotice(count string) string {
+	return i18n.Say(func(l string) string { return In(l).OptPurgedNotice(count) })
+}
+
+// OptPurgedNotice says "Purged {count} expired recovery file(s)"
+// in the language of msgs.
+func (msgs Messages) OptPurgedNotice(count string) string {
+	return Catalog.Format(msgs.locale, "OptPurgedNotice", map[string]any{"count": count})
+}
+
+// OptMaxThreads says "Max encoder threads"
+// in the language the app shows.
+func OptMaxThreads() string {
+	return i18n.Say(func(l string) string { return In(l).OptMaxThreads() })
+}
+
+// OptMaxThreads says "Max encoder threads"
+// in the language of msgs.
+func (msgs Messages) OptMaxThreads() string {
+	return Catalog.Format(msgs.locale, "OptMaxThreads", nil)
+}
+
+// OptThreadsAuto says "Auto"
+// in the language the app shows.
+func OptThreadsAuto() string {
+	return i18n.Say(func(l string) string { return In(l).OptThreadsAuto() })
+}
+
+// OptThreadsAuto says "Auto"
+// in the language of msgs.
+func (msgs Messages) OptThreadsAuto() string {
+	return Catalog.Format(msgs.locale, "OptThreadsAuto", nil)
+}
+
+// OptOnlyOnAC says "Run automatically only on AC power"
+// in the language the app shows.
+func OptOnlyOnAC() string {
+	return i18n.Say(func(l string) string { return In(l).OptOnlyOnAC() })
+}
+
+// OptOnlyOnAC says "Run automatically only on AC power"
+// in the language of msgs.
+func (msgs Messages) OptOnlyOnAC() string {
+	return Catalog.Format(msgs.locale, "OptOnlyOnAC", nil)
+}
+
+// OptOnlyWhenIdle says "Run automatically only when idle"
+// in the language the app shows.
+func OptOnlyWhenIdle() string {
+	return i18n.Say(func(l string) string { return In(l).OptOnlyWhenIdle() })
+}
+
+// OptOnlyWhenIdle says "Run automatically only when idle"
+// in the language of msgs.
+func (msgs Messages) OptOnlyWhenIdle() string {
+	return Catalog.Format(msgs.locale, "OptOnlyWhenIdle", nil)
+}
+
+// OptMinFreeGB says "Min free disk space"
+// in the language the app shows.
+func OptMinFreeGB() string {
+	return i18n.Say(func(l string) string { return In(l).OptMinFreeGB() })
+}
+
+// OptMinFreeGB says "Min free disk space"
+// in the language of msgs.
+func (msgs Messages) OptMinFreeGB() string {
+	return Catalog.Format(msgs.locale, "OptMinFreeGB", nil)
+}
+
+// OptArchiveNode says "Archive original destination"
+// in the language the app shows.
+func OptArchiveNode() string {
+	return i18n.Say(func(l string) string { return In(l).OptArchiveNode() })
+}
+
+// OptArchiveNode says "Archive original destination"
+// in the language of msgs.
+func (msgs Messages) OptArchiveNode() string {
+	return Catalog.Format(msgs.locale, "OptArchiveNode", nil)
+}
+
+// OptArchiveLocal says "Local folder (.momo-archive)"
+// in the language the app shows.
+func OptArchiveLocal() string {
+	return i18n.Say(func(l string) string { return In(l).OptArchiveLocal() })
+}
+
+// OptArchiveLocal says "Local folder (.momo-archive)"
+// in the language of msgs.
+func (msgs Messages) OptArchiveLocal() string {
+	return Catalog.Format(msgs.locale, "OptArchiveLocal", nil)
+}
+
+// FetchCredPlaceholder says "API key, token, or cookie…"
+// in the language the app shows.
+func FetchCredPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FetchCredPlaceholder() })
+}
+
+// FetchCredPlaceholder says "API key, token, or cookie…"
+// in the language of msgs.
+func (msgs Messages) FetchCredPlaceholder() string {
+	return Catalog.Format(msgs.locale, "FetchCredPlaceholder", nil)
+}
+
+// FetchKeySavedOS says "Saved in OS credential storage"
+// in the language the app shows.
+func FetchKeySavedOS() string {
+	return i18n.Say(func(l string) string { return In(l).FetchKeySavedOS() })
+}
+
+// FetchKeySavedOS says "Saved in OS credential storage"
+// in the language of msgs.
+func (msgs Messages) FetchKeySavedOS() string {
+	return Catalog.Format(msgs.locale, "FetchKeySavedOS", nil)
+}
+
+// FetchClearKey says "Clear"
+// in the language the app shows.
+func FetchClearKey() string {
+	return i18n.Say(func(l string) string { return In(l).FetchClearKey() })
+}
+
+// FetchClearKey says "Clear"
+// in the language of msgs.
+func (msgs Messages) FetchClearKey() string {
+	return Catalog.Format(msgs.locale, "FetchClearKey", nil)
+}
+
+// FetchCustomEndpoint says "Endpoint"
+// in the language the app shows.
+func FetchCustomEndpoint() string {
+	return i18n.Say(func(l string) string { return In(l).FetchCustomEndpoint() })
+}
+
+// FetchCustomEndpoint says "Endpoint"
+// in the language of msgs.
+func (msgs Messages) FetchCustomEndpoint() string {
+	return Catalog.Format(msgs.locale, "FetchCustomEndpoint", nil)
+}
+
+// FetchCustomEndpointPlaceholder says "https://example.com/api/works"
+// in the language the app shows.
+func FetchCustomEndpointPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FetchCustomEndpointPlaceholder() })
+}
+
+// FetchCustomEndpointPlaceholder says "https://example.com/api/works"
+// in the language of msgs.
+func (msgs Messages) FetchCustomEndpointPlaceholder() string {
+	return Catalog.Format(msgs.locale, "FetchCustomEndpointPlaceholder", nil)
+}
+
+// FetchCustomAddTitle says "Add custom JSON catalog API"
+// in the language the app shows.
+func FetchCustomAddTitle() string {
+	return i18n.Say(func(l string) string { return In(l).FetchCustomAddTitle() })
+}
+
+// FetchCustomAddTitle says "Add custom JSON catalog API"
+// in the language of msgs.
+func (msgs Messages) FetchCustomAddTitle() string {
+	return Catalog.Format(msgs.locale, "FetchCustomAddTitle", nil)
+}
+
+// FetchCustomNamePlaceholder says "Provider name…"
+// in the language the app shows.
+func FetchCustomNamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FetchCustomNamePlaceholder() })
+}
+
+// FetchCustomNamePlaceholder says "Provider name…"
+// in the language of msgs.
+func (msgs Messages) FetchCustomNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "FetchCustomNamePlaceholder", nil)
+}
+
+// FetchCustomAdd says "Add source"
+// in the language the app shows.
+func FetchCustomAdd() string {
+	return i18n.Say(func(l string) string { return In(l).FetchCustomAdd() })
+}
+
+// FetchCustomAdd says "Add source"
+// in the language of msgs.
+func (msgs Messages) FetchCustomAdd() string {
+	return Catalog.Format(msgs.locale, "FetchCustomAdd", nil)
+}
+
+// FetchFieldPriority says "Per-field source priority"
+// in the language the app shows.
+func FetchFieldPriority() string {
+	return i18n.Say(func(l string) string { return In(l).FetchFieldPriority() })
+}
+
+// FetchFieldPriority says "Per-field source priority"
+// in the language of msgs.
+func (msgs Messages) FetchFieldPriority() string {
+	return Catalog.Format(msgs.locale, "FetchFieldPriority", nil)
+}
+
+// FetchFieldPriorityHint says "Comma-separated provider IDs (empty = default order)"
+// in the language the app shows.
+func FetchFieldPriorityHint() string {
+	return i18n.Say(func(l string) string { return In(l).FetchFieldPriorityHint() })
+}
+
+// FetchFieldPriorityHint says "Comma-separated provider IDs (empty = default order)"
+// in the language of msgs.
+func (msgs Messages) FetchFieldPriorityHint() string {
+	return Catalog.Format(msgs.locale, "FetchFieldPriorityHint", nil)
+}
+
+// OrgBatchSummary says "{library} · {moved} moved · {skipped} skipped"
+// in the language the app shows.
+func OrgBatchSummary(library string, moved string, skipped string) string {
+	return i18n.Say(func(l string) string { return In(l).OrgBatchSummary(library, moved, skipped) })
+}
+
+// OrgBatchSummary says "{library} · {moved} moved · {skipped} skipped"
+// in the language of msgs.
+func (msgs Messages) OrgBatchSummary(library string, moved string, skipped string) string {
+	return Catalog.Format(msgs.locale, "OrgBatchSummary", map[string]any{"library": library, "moved": moved, "skipped": skipped})
+}
+
+// OrgExportNFOAll says "Export all NFOs"
+// in the language the app shows.
+func OrgExportNFOAll() string {
+	return i18n.Say(func(l string) string { return In(l).OrgExportNFOAll() })
+}
+
+// OrgExportNFOAll says "Export all NFOs"
+// in the language of msgs.
+func (msgs Messages) OrgExportNFOAll() string {
+	return Catalog.Format(msgs.locale, "OrgExportNFOAll", nil)
+}
+
+// OrgExportNFONotice says "Exported {exported} NFOs · skipped {skipped}"
+// in the language the app shows.
+func OrgExportNFONotice(exported string, skipped string) string {
+	return i18n.Say(func(l string) string { return In(l).OrgExportNFONotice(exported, skipped) })
+}
+
+// OrgExportNFONotice says "Exported {exported} NFOs · skipped {skipped}"
+// in the language of msgs.
+func (msgs Messages) OrgExportNFONotice(exported string, skipped string) string {
+	return Catalog.Format(msgs.locale, "OrgExportNFONotice", map[string]any{"exported": exported, "skipped": skipped})
+}
+
+// ImpInferredPrefix says "Inferred: "
+// in the language the app shows.
+func ImpInferredPrefix() string {
+	return i18n.Say(func(l string) string { return In(l).ImpInferredPrefix() })
+}
+
+// ImpInferredPrefix says "Inferred: "
+// in the language of msgs.
+func (msgs Messages) ImpInferredPrefix() string {
+	return Catalog.Format(msgs.locale, "ImpInferredPrefix", nil)
+}
+
+// ImpBatchSummary says "{matched} matched · {conflicts} conflicts · {unmatched} unmatched"
+// in the language the app shows.
+func ImpBatchSummary(matched string, conflicts string, unmatched string) string {
+	return i18n.Say(func(l string) string { return In(l).ImpBatchSummary(matched, conflicts, unmatched) })
+}
+
+// ImpBatchSummary says "{matched} matched · {conflicts} conflicts · {unmatched} unmatched"
+// in the language of msgs.
+func (msgs Messages) ImpBatchSummary(matched string, conflicts string, unmatched string) string {
+	return Catalog.Format(msgs.locale, "ImpBatchSummary", map[string]any{"matched": matched, "conflicts": conflicts, "unmatched": unmatched})
+}
+
+// LibFetchingCount says "Fetching metadata for {count} works…"
+// in the language the app shows.
+func LibFetchingCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).LibFetchingCount(count) })
+}
+
+// LibFetchingCount says "Fetching metadata for {count} works…"
+// in the language of msgs.
+func (msgs Messages) LibFetchingCount(count string) string {
+	return Catalog.Format(msgs.locale, "LibFetchingCount", map[string]any{"count": count})
+}
+
+// LibFetchedCount says "Fetched {count} works ({updated} updated)"
+// in the language the app shows.
+func LibFetchedCount(count string, updated string) string {
+	return i18n.Say(func(l string) string { return In(l).LibFetchedCount(count, updated) })
+}
+
+// LibFetchedCount says "Fetched {count} works ({updated} updated)"
+// in the language of msgs.
+func (msgs Messages) LibFetchedCount(count string, updated string) string {
+	return Catalog.Format(msgs.locale, "LibFetchedCount", map[string]any{"count": count, "updated": updated})
+}
+
+// LibBulkBackup says "Add to backup"
+// in the language the app shows.
+func LibBulkBackup() string {
+	return i18n.Say(func(l string) string { return In(l).LibBulkBackup() })
+}
+
+// LibBulkBackup says "Add to backup"
+// in the language of msgs.
+func (msgs Messages) LibBulkBackup() string {
+	return Catalog.Format(msgs.locale, "LibBulkBackup", nil)
+}
+
+// PlayerShortcutsHint says "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed"
+// in the language the app shows.
+func PlayerShortcutsHint() string {
+	return i18n.Say(func(l string) string { return In(l).PlayerShortcutsHint() })
+}
+
+// PlayerShortcutsHint says "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed"
+// in the language of msgs.
+func (msgs Messages) PlayerShortcutsHint() string {
+	return Catalog.Format(msgs.locale, "PlayerShortcutsHint", nil)
+}

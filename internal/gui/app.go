@@ -28,6 +28,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/updater"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
@@ -109,19 +110,20 @@ func (p Prefs) effectiveSourcePolicy() string {
 
 // App owns the desktop GUI state and connects views to core.Node.
 type App struct {
-	node     *core.Node
-	apiAddr  string
-	dir      string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	unsub    func()
-	later    func(func())
-	async    func(func())
-	window   *mygo.Window
-	playerW  *mygo.Window
-	tray     *Tray
-	quitting bool
-	keepRun  func()
+	node         *core.Node
+	apiAddr      string
+	dir          string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	unsub        func()
+	later        func(func())
+	async        func(func())
+	window       *mygo.Window
+	playerW      *mygo.Window
+	tray         *Tray
+	quitting     bool
+	keepRun      func()
+	shutdownHook func()
 
 	rev   *ui.Signal[uint64]
 	prefs Prefs
@@ -171,20 +173,27 @@ type App struct {
 	coverBitmaps map[string]*ui.Bitmap
 	coverLoading map[string]bool
 
-	fetchProviders  []storage.FetchProviderRecord
-	fetchCatFilter  string
-	fetchCredProv   string
-	fetchCredKey    *ui.Signal[string]
-	fetchCredNotice string
-	reviewItems     []storage.ReviewItem
-	reviewFilter    string // "", "conflict", "edition"
-	reviewPicks     map[string]string
-	selectedReview  string
-	organizeTpl     *ui.Signal[string]
-	organizePlan    *organize.Plan
-	organizeBatches []storage.OrganizeBatch
-	tasks           []storage.TaskRecord
-	taskFilter      string // "", "running", "needs_attention", "completed"
+	fetchProviders   []storage.FetchProviderRecord
+	fetchCatFilter   string
+	fetchCredProv    string
+	fetchCredKey     *ui.Signal[string]
+	fetchCredNotice  string
+	fetchEndpointIn  *ui.Signal[string]
+	fetchEndpointPrv string
+	fetchCustomName  *ui.Signal[string]
+	fetchCustomURL   *ui.Signal[string]
+	fetchFieldPrios  map[string][]string
+	fetchPrioInputs  map[string]*ui.Signal[string]
+	reviewItems      []storage.ReviewItem
+	reviewFilter     string // "", "conflict", "edition"
+	reviewPicks      map[string]string
+	selectedReview   string
+	organizeTpl      *ui.Signal[string]
+	organizePlan     *organize.Plan
+	organizeBatches  []storage.OrganizeBatch
+	organizeNotice   string
+	tasks            []storage.TaskRecord
+	taskFilter       string // "", "running", "needs_attention", "completed"
 
 	importPeachPath *ui.Signal[string]
 	importJFURL     *ui.Signal[string]
@@ -212,22 +221,29 @@ type App struct {
 	pairJoinCode *ui.Signal[string]
 	pairErr      string
 
-	backupRules    []storage.BackupRule
-	backupCopies   []storage.BackupCopy
-	backupFormOpen bool
-	bkEditRuleID   string
-	bkLibID        identity.LibraryID
-	bkPeerID       identity.NodeID
-	bkMode         string
-	bkStudio       *ui.Signal[string]
-	bkTag          *ui.Signal[string]
-	bkCategory     *ui.Signal[string]
-	bkEdition      *ui.Signal[string]
-	bkRateKB       *ui.Signal[string]
-	bkQuotaGB      *ui.Signal[string]
-	bkIncUD        bool
-	latestDrill    *storage.RestoreDrillRecord
-	backupNotice   string
+	backupRules        []storage.BackupRule
+	backupCopies       []storage.BackupCopy
+	backupFormOpen     bool
+	bkEditRuleID       string
+	bkLibID            identity.LibraryID
+	bkPeerID           identity.NodeID
+	bkMode             string
+	bkStudio           *ui.Signal[string]
+	bkTag              *ui.Signal[string]
+	bkCategory         *ui.Signal[string]
+	bkEdition          *ui.Signal[string]
+	bkRateKB           *ui.Signal[string]
+	bkQuotaGB          *ui.Signal[string]
+	bkIncUD            bool
+	bkScheduleHours    int
+	bkMirrorDelete     bool
+	bkManualIDs        []identity.MediaID
+	bkPassphrase       *ui.Signal[string]
+	bkMirrorPreviewID  string
+	bkMirrorCandidates []storage.BackupCopy
+	metaSnapshots      []storage.BackupMetadataSnapshot
+	latestDrill        *storage.RestoreDrillRecord
+	backupNotice       string
 
 	selectedOrgLib   identity.LibraryID
 	selectedFetchLib identity.LibraryID
@@ -289,11 +305,16 @@ type App struct {
 	playerRateIdx          int
 	playerPopped           bool
 
-	settingsOpen   bool
-	settingsTab    int // 0: General, 1: Privacy & Security, 2: Libraries & Scan, 3: Playback, 4: Notifications, 5: Updates & Diagnostics
-	settingsSearch *ui.Signal[string]
-	diagBundle     *core.DiagnosticsBundle
-	updateNotice   string
+	settingsOpen     bool
+	settingsTab      int // 0: General, 1: Privacy & Security, 2: Libraries & Scan, 3: Playback, 4: Notifications, 5: Updates & Diagnostics
+	settingsSearch   *ui.Signal[string]
+	diagBundle       *core.DiagnosticsBundle
+	localSnapshots   []updater.BackupInfo
+	appUpdate        *mygo.Update
+	updateBusy       bool
+	updateInstalling bool
+	updateProgress   float64
+	updateNotice     string
 
 	setupName     *ui.Signal[string]
 	setupRoot     *ui.Signal[string]
@@ -350,6 +371,11 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		coverBitmaps:          map[string]*ui.Bitmap{},
 		coverLoading:          map[string]bool{},
 		fetchCredKey:          ui.NewSignal(""),
+		fetchEndpointIn:       ui.NewSignal(""),
+		fetchCustomName:       ui.NewSignal(""),
+		fetchCustomURL:        ui.NewSignal(""),
+		fetchFieldPrios:       map[string][]string{},
+		fetchPrioInputs:       map[string]*ui.Signal[string]{},
 		reviewPicks:           map[string]string{},
 		organizeTpl:           ui.NewSignal(organize.DefaultTemplate),
 		importPeachPath:       ui.NewSignal(""),
@@ -370,6 +396,7 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		bkEdition:             ui.NewSignal(""),
 		bkRateKB:              ui.NewSignal("0"),
 		bkQuotaGB:             ui.NewSignal("0"),
+		bkPassphrase:          ui.NewSignal(""),
 		newListName:           ui.NewSignal(""),
 		favListMembers:        map[string][]identity.MediaID{},
 		workDetailCustomLists: map[string]bool{},
@@ -388,6 +415,30 @@ func New(node *core.Node, apiAddr, dir string) *App {
 
 // Prefs returns the current UI preferences.
 func (a *App) Prefs() Prefs { return a.prefs }
+
+// SetShutdownHook registers a callback invoked before relaunching (for signed
+// updates or staged 3-DB restores) so the HTTP API and SQLite handles close cleanly.
+func (a *App) SetShutdownHook(fn func()) { a.shutdownHook = fn }
+
+func (a *App) sendTaskNotification(kind, title, status string, count int) {
+	if a.prefs.NotificationsDisabled || runtime.GOOS == "android" || a.window == nil || !mygo.NotificationsSupported() {
+		return
+	}
+	body := title
+	if a.prefs.notificationsRedacted() {
+		k := kind
+		if k == "av1" {
+			k = "optimizer"
+		}
+		body = privacy.FormatRedactedNotification(k, count)
+	}
+	_ = mygo.NewNotification(mygo.NotificationOptions{
+		ID:    "momo-task-" + kind,
+		Title: L.AppTitle(),
+		Body:  body,
+		Group: kind,
+	}).Show()
+}
 
 // ApplyTheme configures MyGo's global window appearance from theme ("system", "light", "dark").
 func ApplyTheme(theme string) {
@@ -483,8 +534,14 @@ func (a *App) Start() {
 		}
 		a.Refresh()
 	})
+	a.node.SetTaskNotifier(func(kind, title, status string, count int) {
+		a.sendTaskNotification(kind, title, status, count)
+	})
 	a.syncKeepRunning()
 	go a.runIdleLockLoop()
+	if runtime.GOOS != "android" && a.window != nil {
+		go a.appUpdateLoop()
+	}
 	a.Refresh()
 }
 
@@ -737,6 +794,9 @@ func (a *App) Refresh() {
 		bRules, _ := a.node.ListBackupRules(ctx)
 		bCopies, _ := a.node.ListVerifiedBackupCopies(ctx, "")
 		bDrill, _ := a.node.LatestRestoreDrill(ctx)
+		mSnaps, _ := a.node.ListBackupMetadataSnapshots(ctx)
+		lSnaps, _ := a.node.ListLocalDBSnapshots()
+		fPrios, _ := a.node.ListFetchFieldPriorities(ctx)
 		var oPol storage.OptimizerPolicy
 		if optLib == "" && len(libs) > 0 {
 			optLib = libs[0].LibraryID
@@ -838,6 +898,11 @@ func (a *App) Refresh() {
 			a.backupRules = bRules
 			a.backupCopies = bCopies
 			a.latestDrill = bDrill
+			a.metaSnapshots = mSnaps
+			a.localSnapshots = lSnaps
+			if fPrios != nil {
+				a.fetchFieldPrios = fPrios
+			}
 			a.optJobs = oJobs
 			a.optRecoveries = oRecs
 			if a.selectedOrgLib == "" && len(libs) > 0 {
@@ -1030,7 +1095,12 @@ func (a *App) Focus() {
 				mygo.App.Quit()
 				return
 			}
-			a.window = nil
+			if e != nil {
+				e.PreventDefault()
+			}
+			if a.window != nil {
+				a.window.Hide()
+			}
 			if runtime.GOOS == "darwin" && a.prefs.HideDockWhenClosed {
 				mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 			}

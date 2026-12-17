@@ -3,10 +3,12 @@ package gui
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
@@ -1735,13 +1737,20 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 								if a.node == nil {
 									return
 								}
+								win := a.window
 								a.async(func() {
-									b, err := a.node.ExportDiagnosticsBundle(a.ctx)
+									dest := filepath.Join(a.dir, "diagnostics-latest.json")
+									_, err := a.node.WriteDiagnosticsJSON(a.ctx, dest)
+									if err == nil && win != nil {
+										if saved, serr := mygo.Dialog.SaveCopy(dest, "momo-diagnostics.json"); serr == nil && saved != "" {
+											dest = saved
+										}
+									}
 									a.later(func() {
 										if err != nil {
 											a.diagNotice = err.Error()
 										} else {
-											a.diagNotice = b.ProductVersion + " · " + b.Platform
+											a.diagNotice = L.SettingsDiagSaved(filepath.Base(dest))
 										}
 									})
 								})

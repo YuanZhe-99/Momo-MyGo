@@ -17,9 +17,9 @@ import (
 
 // TestPhase5FullMigrationChainAllThreeDBs seeds catalog.db, media.db, and
 // userdata.db at schema v1 with legacy data, upgrades all three through the
-// full migration chain (catalog v1->v2, media v1->v8, userdata v1->v4),
-// verifies integrity_check + foreign_key_check, preserves all legacy rows, and
-// confirms idempotent reopening.
+// full migration chain (catalog v1->v2, media v1->v9, userdata v1->v4),
+// verifies integrity_check + foreign_key_check, pre-migrate snapshot backup,
+// preserves all legacy rows, and confirms idempotent reopening.
 func TestPhase5FullMigrationChainAllThreeDBs(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

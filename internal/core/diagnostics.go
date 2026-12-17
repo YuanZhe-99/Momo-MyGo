@@ -2,11 +2,15 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/updater"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
@@ -70,4 +74,100 @@ func (n *Node) PrepareSafeUpgrade(ctx context.Context, targetVersion string) (st
 // Notes: close active Node handles before invoking RollbackUpgrade on disk.
 func (n *Node) RollbackUpgrade(snapshotDir string) error {
 	return updater.RollbackUpgrade(snapshotDir, n.dir)
+}
+
+// WriteDiagnosticsJSON writes a redacted DiagnosticsBundle as indented JSON to
+// destPath atomically (0600 permissions) without exposing tokens or private paths.
+func (n *Node) WriteDiagnosticsJSON(ctx context.Context, destPath string) (DiagnosticsBundle, error) {
+	b, err := n.ExportDiagnosticsBundle(ctx)
+	if err != nil {
+		return DiagnosticsBundle{}, err
+	}
+	raw, err := json.MarshalIndent(b, "", "  ")
+	if err != nil {
+		return DiagnosticsBundle{}, err
+	}
+	raw = append(raw, '\n')
+	clean := filepath.Clean(destPath)
+	if err := os.MkdirAll(filepath.Dir(clean), 0o700); err != nil {
+		return DiagnosticsBundle{}, err
+	}
+	tmp := clean + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return DiagnosticsBundle{}, err
+	}
+	if err := os.Rename(tmp, clean); err != nil {
+		_ = os.Remove(tmp)
+		return DiagnosticsBundle{}, err
+	}
+	return b, nil
+}
+
+// ListLocalDBSnapshots returns all valid local upgrade-backup-* 3-database
+// snapshot directories under the node's data directory, newest first.
+func (n *Node) ListLocalDBSnapshots() ([]updater.BackupInfo, error) {
+	return updater.ListBackups(n.dir)
+}
+
+// ExportLocalDBSnapshot creates a consistent VACUUM INTO copy of catalog.db,
+// media.db, and userdata.db inside destDir after verifying PRAGMA integrity_check.
+func (n *Node) ExportLocalDBSnapshot(ctx context.Context, destDir string) error {
+	return updater.ExportSnapshotToDir(ctx, n.store, destDir)
+}
+
+const pendingRestoreDirName = ".pending-db-restore"
+
+// StageLocalDBRestore verifies every SQLite file in snapshotDir, takes a safety
+// backup of the live databases into <dataDir>/upgrade-backup-pre-restore/, and
+// stages the verified snapshot into <dataDir>/.pending-db-restore/ to be applied
+// automatically by ApplyPendingDBRestore on the next Node open (avoiding OS file
+// lock races on active WAL databases).
+func (n *Node) StageLocalDBRestore(ctx context.Context, snapshotDir string) error {
+	clean := filepath.Clean(snapshotDir)
+	if err := storage.ValidateSnapshotDir(ctx, clean); err != nil {
+		return fmt.Errorf("core: invalid snapshot directory: %w", err)
+	}
+	if _, err := updater.PrepareSafeUpgrade(ctx, n.store, n.dir, "pre-restore"); err != nil {
+		return fmt.Errorf("core: safety snapshot before restore failed: %w", err)
+	}
+	pending := filepath.Join(n.dir, pendingRestoreDirName)
+	tmp := pending + ".tmp"
+	_ = os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return err
+	}
+	for _, name := range []string{"catalog.db", "media.db", "userdata.db"} {
+		if _, err := safefs.StageCopyNoOverwrite(ctx, filepath.Join(clean, name), filepath.Join(tmp, name), ""); err != nil {
+			_ = os.RemoveAll(tmp)
+			return fmt.Errorf("core: stage %s for restore: %w", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".ready"), []byte("ok\n"), 0o600); err != nil {
+		_ = os.RemoveAll(tmp)
+		return err
+	}
+	_ = os.RemoveAll(pending)
+	if err := os.Rename(tmp, pending); err != nil {
+		_ = os.RemoveAll(tmp)
+		return err
+	}
+	return nil
+}
+
+// ApplyPendingDBRestore applies a previously staged snapshot in
+// <dataDir>/.pending-db-restore/ before opening SQLite handles, then removes
+// the staging directory on success.
+func ApplyPendingDBRestore(dataDir string) (bool, error) {
+	pending := filepath.Join(dataDir, pendingRestoreDirName)
+	if _, err := os.Stat(filepath.Join(pending, ".ready")); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := updater.RollbackUpgrade(pending, dataDir); err != nil {
+		return false, err
+	}
+	_ = os.RemoveAll(pending)
+	return true, nil
 }

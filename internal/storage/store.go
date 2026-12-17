@@ -68,6 +68,10 @@ func Open(ctx context.Context, dir string, localNode identity.NodeID, clock func
 		return nil, fmt.Errorf("storage: create assets dir: %w", err)
 	}
 
+	// Snapshot existing non-empty databases before applying any pending schema
+	// migration so an interrupted upgrade never leaves the three DBs half-migrated.
+	backupExistingBeforeMigrate(ctx, dir, dbDir)
+
 	s := &Store{
 		dir:       dir,
 		assetsDir: assetsDir,
@@ -272,6 +276,105 @@ func runSingleMigration(ctx context.Context, db *sql.DB, m migration, nowUnix fu
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration %d: %w", m.version, err)
+	}
+	return nil
+}
+
+// backupExistingBeforeMigrate snapshots all three existing SQLite databases
+// into <dir>/upgrade-backup-pre-migrate/ via VACUUM INTO whenever at least one
+// existing database is behind the binary's latest schema migration.
+func backupExistingBeforeMigrate(ctx context.Context, dir, dbDir string) {
+	specs := []struct {
+		name string
+		migs []migration
+	}{
+		{"catalog.db", catalogMigrations},
+		{"media.db", mediaMigrations},
+		{"userdata.db", userdataMigrations},
+	}
+	needsBackup := false
+	allExist := true
+	for _, sp := range specs {
+		p := filepath.Join(dbDir, sp.name)
+		st, err := os.Stat(p)
+		if err != nil || st.IsDir() || st.Size() == 0 {
+			allExist = false
+			continue
+		}
+		if len(sp.migs) == 0 {
+			continue
+		}
+		want := sp.migs[len(sp.migs)-1].version
+		dsn, err := sqliteDSN(p, true)
+		if err != nil {
+			continue
+		}
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			continue
+		}
+		var cur int
+		_ = db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&cur)
+		_ = db.Close()
+		if cur > 0 && cur < want {
+			needsBackup = true
+		}
+	}
+	if !needsBackup || !allExist {
+		return
+	}
+	dstDir := filepath.Join(dir, "upgrade-backup-pre-migrate")
+	tmpDir := dstDir + ".tmp"
+	_ = os.RemoveAll(tmpDir)
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return
+	}
+	for _, sp := range specs {
+		p := filepath.Join(dbDir, sp.name)
+		dsn, err := sqliteDSN(p, true)
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return
+		}
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return
+		}
+		err = vacuumSnapshot(ctx, db, filepath.Join(tmpDir, sp.name))
+		_ = db.Close()
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return
+		}
+	}
+	_ = os.RemoveAll(dstDir)
+	_ = os.Rename(tmpDir, dstDir)
+}
+
+// ValidateSnapshotDir checks that dir contains non-empty catalog.db, media.db,
+// and userdata.db files that each pass PRAGMA integrity_check.
+func ValidateSnapshotDir(ctx context.Context, dir string) error {
+	for _, name := range []string{"catalog.db", "media.db", "userdata.db"} {
+		p := filepath.Join(dir, name)
+		st, err := os.Stat(p)
+		if err != nil || st.IsDir() || st.Size() == 0 {
+			return fmt.Errorf("storage: snapshot missing or empty %s", name)
+		}
+		dsn, err := sqliteDSN(p, true)
+		if err != nil {
+			return err
+		}
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			return err
+		}
+		var res string
+		err = db.QueryRowContext(ctx, "PRAGMA integrity_check;").Scan(&res)
+		_ = db.Close()
+		if err != nil || res != "ok" {
+			return fmt.Errorf("storage: snapshot %s failed integrity_check (%s)", name, res)
+		}
 	}
 	return nil
 }

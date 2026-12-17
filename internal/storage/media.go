@@ -631,6 +631,27 @@ CREATE TABLE IF NOT EXISTS backup_metadata_snapshots (
 );
 `,
 	},
+	{
+		version: 9,
+		sql: `
+ALTER TABLE performers ADD COLUMN avatar_asset TEXT NOT NULL DEFAULT '';
+ALTER TABLE fetch_providers ADD COLUMN endpoint_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE backup_rules ADD COLUMN schedule_hours INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE backup_rules ADD COLUMN mirror_delete INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE backup_rules ADD COLUMN manual_media_ids_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE optimizer_policies ADD COLUMN archive_node_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE optimizer_policies ADD COLUMN max_threads INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_policies ADD COLUMN only_on_ac INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_policies ADD COLUMN only_when_idle INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_policies ADD COLUMN min_free_gb INTEGER NOT NULL DEFAULT 2;
+
+CREATE TABLE IF NOT EXISTS fetch_field_priorities (
+	field_name     TEXT PRIMARY KEY,
+	providers_json TEXT NOT NULL DEFAULT '[]',
+	updated_at     INTEGER NOT NULL DEFAULT 0
+);
+`,
+	},
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.

@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
@@ -19,7 +20,9 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/gui"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/server"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/updater"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	_ "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -37,6 +40,29 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Acquire the desktop single-instance lock BEFORE opening SQLite or running
+	// crash recovery so a second launch (e.g. clicking a momo://pair deep link)
+	// never touches live databases or steals the peer listener port.
+	if !*headless {
+		name := "Momo MyGo"
+		if *profile != "" {
+			name += " (" + *profile + ")"
+		}
+		mygo.App.SetName(name)
+		mygo.App.SetVersion(version.Version)
+		if runtime.GOOS != "android" && !mygo.App.RequestSingleInstanceLock() {
+			return
+		}
+		// If the updater rolled back to this binary after a failed upgrade,
+		// restore the matching pre-upgrade SQLite snapshot before opening DBs.
+		if mygo.Updater.RolledBack() != "" {
+			snapDir := filepath.Join(dir, "upgrade-backup-"+version.Version)
+			if st, serr := os.Stat(snapDir); serr == nil && st.IsDir() {
+				_ = updater.RollbackUpgrade(snapDir, dir)
+			}
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -45,6 +71,17 @@ func main() {
 		log.Fatal(err)
 	}
 	defer node.Close()
+
+	// Wire OS credential storage (scoped by profile when isolated) and power
+	// status hooks only for real app launches so unit tests never touch host
+	// keychains.
+	svc := platform.SecretServiceName
+	if *profile != "" {
+		svc += "." + filepath.Base(dir)
+	}
+	ss := platform.NewSecretStore(svc)
+	node.SetSecretStore(&ss)
+	node.LoadSavedFetchCredentials(ctx)
 
 	addr := node.Config().ListenAddr
 	if *listen != "" {
@@ -69,17 +106,19 @@ func main() {
 		return
 	}
 
-	name := "Momo MyGo"
-	if *profile != "" {
-		name += " (" + *profile + ")"
-	}
-	mygo.App.SetName(name)
-	mygo.App.SetVersion(version.Version)
-	if runtime.GOOS != "android" && !mygo.App.RequestSingleInstanceLock() {
-		return
-	}
-
 	app := gui.New(node, srv.Addr(), dir)
+	app.SetShutdownHook(func() {
+		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutCancel()
+		_ = srv.Shutdown(shutCtx)
+		_ = node.Close()
+	})
+	node.SetResourceProbe(func() core.ResourceSnapshot {
+		return core.ResourceSnapshot{
+			OnBattery: mygo.Power.IsOnBattery(),
+			IdleTime:  mygo.Power.IdleTime(),
+		}
+	})
 	gui.ApplyTheme(app.Prefs().Theme)
 	if lang := app.Prefs().Language; lang != "" {
 		mygo.App.SetLocale(lang)
@@ -99,6 +138,7 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		if runtime.GOOS != "android" {
+			mygo.Updater.ConfirmStart()
 			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 				{Role: mygo.RoleAppMenu},
 				{Role: mygo.RoleEditMenu},

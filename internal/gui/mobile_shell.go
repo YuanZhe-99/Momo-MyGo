@@ -201,8 +201,10 @@ func (a *App) mobileRefreshPeerPerms() {
 		if err != nil {
 			return
 		}
+		pairedSet := make(map[identity.NodeID]bool, len(ov.Paired))
 		fetched := map[identity.NodeID]peer.PeerSelfPermissions{}
 		for _, p := range ov.Paired {
+			pairedSet[p.NodeID] = true
 			if p.Address == "" {
 				continue
 			}
@@ -212,6 +214,11 @@ func (a *App) mobileRefreshPeerPerms() {
 		}
 		a.later(func() {
 			if a.mobile != nil {
+				for pid := range a.mobile.peerPerms {
+					if !pairedSet[pid] {
+						delete(a.mobile.peerPerms, pid)
+					}
+				}
 				for k, v := range fetched {
 					a.mobile.peerPerms[k] = v
 				}
@@ -370,7 +377,7 @@ func (a *App) mobileStartQRScan() {
 				return
 			}
 			a.pairJoinAddr.Set(qr)
-			if strings.HasPrefix(qr, "momo://") {
+			if strings.HasPrefix(strings.ToLower(qr), "momo://") {
 				a.mobileSubmitPair()
 			}
 		})
@@ -697,6 +704,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 					blur        bool
 					covers      int
 					favs        int
+					cols        int
 				}
 				show(a, func() libKey {
 					var f, l identity.MediaID
@@ -705,6 +713,15 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						f = a.catalogPage.Items[0].MediaID
 						ft = a.catalogPage.Items[0].Title
 						l = a.catalogPage.Items[n-1].MediaID
+					}
+					cols := 2
+					if !split {
+						w := c.Size().Get().Width
+						if w >= 700 {
+							cols = 4
+						} else if w >= 560 {
+							cols = 3
+						}
 					}
 					return libKey{
 						nodeFilter:  ms.nodeFilter,
@@ -719,8 +736,9 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						blur:        a.prefs.PrivacyBlur,
 						covers:      len(a.coverBitmaps),
 						favs:        len(a.favorites),
+						cols:        cols,
 					}
-				}, func(_ libKey) {
+				}, func(lk libKey) {
 					// Wrapping/horizontal filter chips.
 					ui.ScrollView().Key("mob-chips").Style(
 						s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Gap(8),
@@ -764,18 +782,23 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						return
 					}
 
+					cols := max(2, lk.cols)
 					posterH := float32(216)
 					if split {
 						posterH = 186
+					} else if cols >= 3 {
+						posterH = 172
 					}
-					for i := 0; i < len(items); i += 2 {
-						it0 := items[i]
-						ui.Row().Key(fmt.Sprintf("mob-r-%d", i)).Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
-							a.mobPosterCard(it0, posterH, split, mc)
-							if i+1 < len(items) {
-								a.mobPosterCard(items[i+1], posterH, split, mc)
-							} else {
-								ui.Box().Style(s.Grow(1), s.Basis(0))
+					for i := 0; i < len(items); i += cols {
+						rowStart := i
+						ui.Row().Key(fmt.Sprintf("mob-r-%d-%d", cols, rowStart)).Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+							for j := 0; j < cols; j++ {
+								idx := rowStart + j
+								if idx < len(items) {
+									a.mobPosterCard(items[idx], posterH, split, mc)
+								} else {
+									ui.Box().Style(s.Grow(1), s.Basis(0))
+								}
 							}
 						})
 					}
@@ -1208,9 +1231,11 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					works  int
 					disc   int
 					perm   uint64
+					udMask uint64
 				}
 				show(a, func() peerListKey {
 					on, works := 0, 0
+					var udMask uint64
 					first := ""
 					for i, p := range a.peerOverview.Paired {
 						if i == 0 {
@@ -1219,11 +1244,15 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 						if p.Online {
 							on++
 						}
+						if p.CanSyncUserdata && i < 64 {
+							udMask |= 1 << uint(i)
+						}
 						works += p.SyncedWorks
 					}
 					return peerListKey{
 						paired: len(a.peerOverview.Paired), online: on, first: first,
 						works: works, disc: len(a.peerOverview.Discovered), perm: ms.permRev,
+						udMask: udMask,
 					}
 				}, func(pk peerListKey) {
 					m3Card(mc, "mob-nodes-card").Children(func() {
@@ -1248,6 +1277,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									if a.node != nil {
 										_, _ = a.node.SyncAllPeers(a.ctx)
 										_, _ = a.node.SyncUserdataAllPeers(a.ctx)
+										_, _ = a.node.PushUserdataAllPeers(a.ctx)
 									}
 									a.later(func() {
 										a.clearMissingCovers()
@@ -1280,7 +1310,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									tileBg, tileFg = mc.Success.Alpha(0.16), mc.Success
 									rowOpacity = 1
 								}
-								meta := fmt.Sprintf("%s · %d", peerNode.Platform, peerNode.SyncedWorks)
+								meta := peerNode.Platform + " · " + L.ExploreWorksCount(peerNode.SyncedWorks)
 								if peerNode.LastRTTMs > 0 {
 									meta += fmt.Sprintf(" · %d ms", peerNode.LastRTTMs)
 								}
@@ -1346,6 +1376,31 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											})
 										}
 									}
+									// Explicit local opt-in for symmetric P0-1 user-data sync with this PC.
+									ui.Row().Style(
+										s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4),
+									).Children(func() {
+										ui.Text(L.NodesPermUserdata()).Style(
+											s.FontSize(12.5), s.FontWeight(500), s.TextColor(mc.OnSurface),
+											s.Grow(1), s.MinWidth(0),
+										)
+										m3Switch("mp-ud-"+string(peerNode.NodeID), peerNode.CanSyncUserdata, L.NodesPermUserdata(), func(next bool) {
+											if a.node == nil {
+												return
+											}
+											pid := peerNode.NodeID
+											a.async(func() {
+												if err := a.node.SetPeerUserdataPermission(a.ctx, pid, next); err == nil && next {
+													_, _ = a.node.SyncUserdataAllPeers(a.ctx)
+													_, _ = a.node.PushUserdataAllPeers(a.ctx)
+												}
+												a.later(func() {
+													ms.permRev++
+													a.Refresh()
+												})
+											})
+										})
+									})
 								})
 							}
 						}
@@ -1446,7 +1501,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 							})
 						})
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
-						cacheStr := fmt.Sprintf("%.1f MB · %d", float64(ms.cacheBytes)/(1024*1024), ms.cacheFiles)
+						cacheStr := fmt.Sprintf("%s · %d", fmtBytes(ms.cacheBytes), ms.cacheFiles)
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(4, 0)).Children(func() {
 							ui.Box().Style(
 								s.Width(36), s.Height(36), s.Radius(10), s.NoShrink(true),
@@ -1657,7 +1712,7 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 				m3SectionLabel(mc, L.MobCacheTitle())
 				a.region(func() any { return [2]any{ms.cacheBytes, ms.cacheFiles} }, func() {
 					m3Card(mc, "mob-cache-card").Children(func() {
-						cacheStr := fmt.Sprintf("%.1f MB (%d)", float64(ms.cacheBytes)/(1024*1024), ms.cacheFiles)
+						cacheStr := fmt.Sprintf("%s · %d", fmtBytes(ms.cacheBytes), ms.cacheFiles)
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 							ui.Icon(icHardDrive).Style(s.Width(20), s.Height(20), s.TextColor(mc.OnSurfaceVariant))
 							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
@@ -1724,6 +1779,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 		eds        int
 		srcCount   int
 		firstMode  string
+		firstFile  identity.FileID
 		targetPeer identity.NodeID
 		permRev    uint64
 		listRev    int
@@ -1743,13 +1799,15 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 			rating = a.workDetail.Favorite.Rating
 			eds = len(a.workDetail.Editions)
 		}
+		var firstFile identity.FileID
 		if len(ms.sources) > 0 {
 			firstMode = ms.sources[0].Mode
+			firstFile = ms.sources[0].FileID
 		}
 		return detKey{
 			workID: a.selectedWork, edID: a.selectedEd, hasDetail: a.workDetail != nil,
 			title: title, fav: fav, rating: rating, eds: eds,
-			srcCount: len(ms.sources), firstMode: firstMode,
+			srcCount: len(ms.sources), firstMode: firstMode, firstFile: firstFile,
 			targetPeer: ms.targetPeer, permRev: ms.permRev,
 			listRev: len(ms.workLists), customLen: len(a.customLists),
 			decCount: len(ms.decoders), covers: len(a.coverBitmaps),
@@ -1904,19 +1962,31 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 						})
 					})
 
+					// Scope displayed sources strictly to the active edition so distinct cuts never mix.
+					edSources := ms.sources
+					if activeEdID != "" {
+						var filtered []resolver.Candidate
+						for _, cand := range ms.sources {
+							if cand.EditionID == activeEdID {
+								filtered = append(filtered, cand)
+							}
+						}
+						edSources = filtered
+					}
+
 					// Full-width primary Play / Resume CTA.
 					playLbl := L.ActionPlay()
 					if activeResumeMs > 0 {
 						playLbl = L.MobResumeAt(fmtDurationMs(activeResumeMs))
 					}
-					if len(ms.sources) > 0 {
-						best := ms.sources[0]
+					if len(edSources) > 0 {
+						best := edSources[0]
 						playLbl += " · " + best.NodeName
 					}
-					playEnabled := len(ms.sources) > 0
+					playEnabled := len(edSources) > 0
 					m3FilledBtn(mc, "mob-play-btn", icPlayFilled, playLbl, !playEnabled).Style(s.Width(s.Fill), s.Height(52)).OnClick(func() {
-						if len(ms.sources) > 0 {
-							a.startMobilePlayback(ms.sources[0])
+						if len(edSources) > 0 {
+							a.startMobilePlayback(edSources[0])
 						} else {
 							ms.notice = L.PlayerNoMedia()
 							a.changed()
@@ -1948,10 +2018,10 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 								s.Background(av1Bg), s.Padding(3, 9), s.Radius(mobilePillRadius), s.NoWrap(true),
 							)
 						})
-						if len(ms.sources) == 0 {
+						if len(edSources) == 0 {
 							ui.Text(L.PlayerNoMedia()).Style(s.FontSize(12.5), s.TextColor(mc.OnSurfaceVariant))
 						}
-						for i, cand := range ms.sources {
+						for i, cand := range edSources {
 							c := cand
 							codecLbl := m3CodecLabel(c.VideoCodec)
 							sub := fmt.Sprintf("%d ms", c.RTTMs)

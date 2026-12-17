@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -126,17 +127,17 @@ func (a *App) commandPaletteOverlay() {
 								a.pairOpen = true
 								a.navigateTo(pageNodes)
 							})
-							a.paletteActionRow("pal-act-blur", icEyeOff, L.NavPrivacyBlur(), "⌘⇧B", func() {
+							a.paletteActionRow("pal-act-blur", icEyeOff, L.NavPrivacyBlur(), cmdShortcutForOS(runtime.GOOS, true, "B"), func() {
 								a.paletteOpen = false
 								a.togglePrivacy()
 							})
 							if a.prefs.Lock.Enabled {
-								a.paletteActionRow("pal-act-lock", icLock, L.SettingsLockNow(), "⌘⇧L", func() {
+								a.paletteActionRow("pal-act-lock", icLock, L.SettingsLockNow(), cmdShortcutForOS(runtime.GOOS, true, "L"), func() {
 									a.paletteOpen = false
 									a.LockNow()
 								})
 							}
-							a.paletteActionRow("pal-act-set", icGear, L.NavSettings(), "⌘,", a.act(func() {
+							a.paletteActionRow("pal-act-set", icGear, L.NavSettings(), cmdShortcutForOS(runtime.GOOS, false, ","), a.act(func() {
 								a.paletteOpen = false
 								a.settingsOpen = true
 							}))
@@ -155,6 +156,21 @@ func (a *App) commandPaletteOverlay() {
 			})
 		})
 	})
+}
+
+// cmdShortcutForOS formats a primary-modifier shortcut label using macOS glyph
+// notation on darwin and Ctrl+ notation on Windows and Linux.
+func cmdShortcutForOS(goos string, shift bool, key string) string {
+	if goos == "darwin" {
+		if shift {
+			return "⌘⇧" + key
+		}
+		return "⌘" + key
+	}
+	if shift {
+		return "Ctrl+Shift+" + key
+	}
+	return "Ctrl+" + key
 }
 
 func (a *App) paletteActionRow(key string, ic *ui.SVG, label, shortcut string, onClick func()) {

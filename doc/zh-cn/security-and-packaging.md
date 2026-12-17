@@ -22,3 +22,13 @@ Momo MyGo 默认坚持零遥测、本地应用锁、脱敏通知与诊断、纯�
 ## 跨平台打包与无窗口部署
 
 单一 PC 二进制（`cmd/momo`）支持全 6 桌面目标构建（`windows/{arm64,amd64}` 与 `linux/{arm64,amd64}` 均支持 `CGO_ENABLED=0`，`darwin/{arm64,amd64}` 支持原生构建且全部核心包通过 `CGO_ENABLED=0` 验证），并以完全相同的核心运行在桌面 GUI 模式或 `--headless` 无窗口模式（适用于 Linux 服务器与 Docker 容器）。在 macOS 上可通过 `go tool mygo build -platform darwin/arm64` 打包 `Momo MyGo.app`，包含 `packaging/icon.png`（`AppIcon.icns`）、`Info.plist`、四种 `.lproj` 语言包并通过 `codesign -vv --deep --strict` 校验。
+
+## 签名与发布
+
+`.github/workflows/release.yml` 参照 Kyokai 的发布签名约定，且无需额外的提权辅助程序签名密钥（Momo MyGo 为单一用户态二进制）：
+
+- **应用更新（Ed25519）：** `mygo.json` 仅保存 MyGo 更新器公钥（`updates.publicKey`）。配置 GitHub 密钥 `MYGO_UPDATER_PRIVATE_KEY` 后，发布构建会为更新归档、增量包与 `update-<target>.json` 签名。
+- **macOS 代码签名：** 发布构建通过 `MOMO_MYGO_MACOS_CERT_P12` 与 `MOMO_MYGO_MACOS_CERT_PASSWORD` 将维护者共享的 Apple Development 证书导入临时钥匙串，使隐私与钥匙串授权在更新后保持有效（未经过 Apple 公证；未配置密钥时回退为 ad hoc 签名）。
+- **Android 正式签名：** 发布构建使用独立的 PKCS12 RSA-4096 密钥库对 `momo-mygo-<version>.apk` 与 `.aab`（`arm64-v8a`，经 `zipalign -c -P 16 4` 校验 16 KB 页对齐）签名，由 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS`（`momomygo`）与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 提供（未配置时回退为调试签名）。
+- **Windows：** 安装包未进行 Authenticode 代码签名，首次运行可能触发 SmartScreen 提示。
+- **密钥保管：** 私钥、证书与密码绝不提交至本仓库，仅保存在 GitHub 密钥与维护者的离线副本中。

@@ -1,6 +1,28 @@
 # Version history
 
-## 0.0.14 · 2026-12-16 (macOS verification & second-review P0 updates · 2026-12-17)
+## 0.0.14 · 2026-12-16 (macOS, Windows & Android verification updates · 2026-12-17)
+
+2026-12-17 Windows 11 ARM64, WSL2 Linux ARM64 `-race`, and Android 16 ARM64 emulator
+re-verification and cross-platform fixes on top of `e9e7d7b`: fixed a `peer.Server` Start/Stop
+data race on `s.srv` (`internal/peer/transport.go`, plus local capture in `internal/server/server.go`
+and `TestServerImmediateStartStopNoRace`), added the Android per-peer `Sync user data` opt-in
+switch required for symmetric P0-1 bidirectional sync, scoped mobile Work Detail playback sources
+strictly to the active edition, added `momo://pair` deep-link routing on both Android and desktop
+Manual/URI tab, responsive 3–4 column phone landscape grid, `fmtBytes` cache labels, stale
+`peerPerms` pruning, Android `OnHide` progress flush/pause, platform-aware `Ctrl+` shortcut hints
+in Command Palette, Windows/Linux frameless caption controls on Settings scrim (without shifting
+underlying buttons) and App Lock, and docked-player progress flush/release on tray/Settings
+navigation and window close. Verified across all 23 test-bearing packages on Windows 11 ARM64
+(including new NTFS `MoveFileExW` and isolated registry tests), all 5 real FFmpeg / dual-OS-process
+mTLS 1.3 tests with temporary portable `jellyfin-ffmpeg 8.1.3-2`, live native Windows `momo.exe`
+window (`1240×800`, 96 DPI), 10 core/backend packages with `-race` on WSL2 Debian ARM64, and live
+`Pixel_9a_API_36` Android 16 emulator E2E using 16 KB page-aligned `momo-mygo-0.0.14.apk` / `.aab`
+(including bidirectional P0-1 sync with zero hidden-library leak, Media3 Direct Play and live 480p
+FFmpeg transcode, `.mkv` offline save, foldable split, landscape grid, and revoke purge). Also added
+Kyokai-aligned release signing configuration (`updates.publicKey` in `mygo.json`,
+`.github/workflows/release.yml`, and mirrored signing docs in `security-and-packaging.md`; private
+keys live strictly outside this repository). Version stays at `0.0.14` pending final `v0.1.0`
+confirmation. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 2026-12-17 Second-review P0 fixes (P0-1 symmetric userdata sync auth + `userdata.db` v4 cursors,
 P0-2 allow-listed single-library `metadata_only` export/restore, P0-3 hash-verified AV1 crash

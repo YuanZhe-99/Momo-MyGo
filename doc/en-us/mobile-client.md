@@ -7,7 +7,8 @@ protocol without a separate server product.
 
 - **Phone layout**: edge-to-edge safe-area layout with a floating Material 3 Expressive bottom dock
   (`Library`, `Favorites`, `Nodes`, `Settings`), predictive system back (`KeyBack` / `KeyEscape`),
-  and one-tap Privacy Blur / App Lock controls in the top bar.
+  a responsive 3–4 column poster grid in phone landscape, and one-tap Privacy Blur / App Lock
+  controls in the top bar.
 - **Foldable & tablet layout**: automatically switches to a left Navigation Rail and 2-pane
   master-detail split when `width >= 600 dp`, `height >= 480 dp`, and `width / height >= 0.82`
   (or when Jetpack Window reports a vertical half-opened `FoldingFeature`).
@@ -34,9 +35,11 @@ protocol without a separate server product.
 
 - Connects to multiple PC nodes via `momo://pair` QR URI, manual `host:port` + 6-digit code
   (LAN, EasyTier, Tailscale), or LAN UDP discovery.
-- Fetches remote covers on demand (`Node.CoverOrRemoteCachePath`), pushes local favorites/ratings
-  and per-edition watch progress immediately (`POST /peer/v1/userdata/push`), and triggers
-  authorized remote PC tasks (`POST /peer/v1/manage/trigger`, strictly gated by `can_edit`,
-  `can_backup`, and `can_av1`).
+- Fetches remote covers on demand (`Node.CoverOrRemoteCachePath`), requires an explicit per-peer
+  `Sync user data` opt-in switch on both the PC and Android Nodes screens before pulling or pushing
+  favorites/ratings and per-edition watch progress (`POST /peer/v1/userdata/push`), scopes Work
+  Detail playback sources strictly to the active edition, flushes and pauses playback on Android
+  background (`OnHide`), and triggers authorized remote PC tasks (`POST /peer/v1/manage/trigger`,
+  strictly gated by `can_edit`, `can_backup`, and `can_av1`).
 - Supports optional SHA-256 verified offline downloads (`Node.SaveWorkOffline`) and one-tap cover
   and offline media cache cleanup (`Node.ClearMobileCache`).

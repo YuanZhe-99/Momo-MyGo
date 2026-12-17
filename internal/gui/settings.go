@@ -96,72 +96,93 @@ func (a *App) settingsSheet() {
 
 		ui.Box().Key("settings-scrim").Style(
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Padding(sheetTop, sheetX, sheetBottom, sheetX),
+			s.Background(p.scrim),
 		).Children(func() {
-			ui.Row().Key("settings-sheet").Style(
-				s.Width(s.Fill), s.Height(s.Fill), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
-			).Children(func() {
-				// Left Settings navigation rail matching design/Settings.html.
-				ui.Column().Style(
-					s.Width(232), s.NoShrink(true), s.Height(s.Fill),
-					s.Background(p.subtle), s.Padding(14, 12), s.Gap(4),
+			if ownWindowButtons {
+				topOff := paneMargin + 1
+				rightOff := paneMargin + 1 + 12
+				barH := paneHeaderH
+				if a.prefs.NavLayout == navTabs {
+					topOff = 0
+					rightOff = 12
+					barH = topBarH
+				}
+				ui.Row().Key("set-win-bar").Style(
+					s.Position(s.Absolute), s.Top(topOff), s.Left(0), s.Right(0),
+					s.Height(barH), s.Padding(0, rightOff, 0, 0), s.Align(s.Center),
 				).Children(func() {
-					ui.Text(L.NavSettings()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Padding(2, 8, 6, 8))
-					ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true)).Children(func() {
-						a.deskSearchBar("st-search", a.settingsSearch, L.SettingsSearchPlaceholder(), nil)
-					})
+					ui.Box().Style(s.Grow(1), s.Height(barH)).DragWindow()
+					a.windowButtons("set-win", true)
+				})
+			}
+			ui.Box().Key("settings-frame").Style(
+				s.Width(s.Fill), s.Height(s.Fill), s.Padding(sheetTop, sheetX, sheetBottom, sheetX),
+			).Children(func() {
+				ui.Row().Key("settings-sheet").Style(
+					s.Width(s.Fill), s.Height(s.Fill), s.Radius(radiusDlg), s.Overflow(s.Clip),
+					s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+				).Children(func() {
+					// Left Settings navigation rail matching design/Settings.html.
+					ui.Column().Style(
+						s.Width(232), s.NoShrink(true), s.Height(s.Fill),
+						s.Background(p.subtle), s.Padding(14, 12), s.Gap(4),
+					).Children(func() {
+						ui.Text(L.NavSettings()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Padding(2, 8, 6, 8))
+						ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true)).Children(func() {
+							a.deskSearchBar("st-search", a.settingsSearch, L.SettingsSearchPlaceholder(), nil)
+						})
 
-					ui.ScrollView().Key("st-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.PaddingTop(6)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-							a.settingsNavGroup(L.SettingsGroupPrefs())
-							a.settingsTabBtn("st-gen", settingsTabGeneral, icGear, L.SettingsGeneral())
-							a.settingsTabBtn("st-libs", settingsTabLibraries, icFolder, L.SettingsNavLibraries())
-							a.settingsTabBtn("st-play", settingsTabPlayback, icPlay, L.SettingsNavPlayback())
-							a.settingsTabBtn("st-notif", settingsTabNotifications, icBell, L.SettingsNavNotifications())
+						ui.ScrollView().Key("st-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.PaddingTop(6)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+								a.settingsNavGroup(L.SettingsGroupPrefs())
+								a.settingsTabBtn("st-gen", settingsTabGeneral, icGear, L.SettingsGeneral())
+								a.settingsTabBtn("st-libs", settingsTabLibraries, icFolder, L.SettingsNavLibraries())
+								a.settingsTabBtn("st-play", settingsTabPlayback, icPlay, L.SettingsNavPlayback())
+								a.settingsTabBtn("st-notif", settingsTabNotifications, icBell, L.SettingsNavNotifications())
 
-							a.settingsNavGroup(a.machineName())
-							a.settingsTabBtn("st-priv", settingsTabPrivacy, icShield, L.SettingsPrivacy())
-							a.settingsPageLink("st-node", icServer, L.SettingsNavNodeNetwork(), pageNodes)
-							a.settingsPageLink("st-av1", icZap, L.SettingsNavAV1Hardware(), pageOptimizer)
+								a.settingsNavGroup(a.machineName())
+								a.settingsTabBtn("st-priv", settingsTabPrivacy, icShield, L.SettingsPrivacy())
+								a.settingsPageLink("st-node", icServer, L.SettingsNavNodeNetwork(), pageNodes)
+								a.settingsPageLink("st-av1", icZap, L.SettingsNavAV1Hardware(), pageOptimizer)
 
-							a.settingsNavGroup(L.AppTitle())
-							a.settingsTabBtn("st-upd", settingsTabUpdates, icInfo, L.SettingsNavUpdatesDiag())
+								a.settingsNavGroup(L.AppTitle())
+								a.settingsTabBtn("st-upd", settingsTabUpdates, icInfo, L.SettingsNavUpdatesDiag())
+							})
 						})
 					})
-				})
-				ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.border))
+					ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.border))
 
-				// Right single-column content area.
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
-					ui.Row().Style(
-						s.Width(s.Fill), s.Height(48), s.Padding(0, 18), s.Align(s.Center),
-					).Children(func() {
-						ui.Text(a.settingsTabTitle(query)).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						a.iconBtn("st-close", icClose, L.WindowClose(), false, a.act(func() { a.settingsOpen = false }))
-					})
-					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					// Right single-column content area.
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+						ui.Row().Style(
+							s.Width(s.Fill), s.Height(48), s.Padding(0, 18), s.Align(s.Center),
+						).Children(func() {
+							ui.Text(a.settingsTabTitle(query)).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+							a.iconBtn("st-close", icClose, L.WindowClose(), false, a.act(func() { a.settingsOpen = false }))
+						})
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
-					ui.ScrollView().Key("set-scroll").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(20, 24), s.Gap(18)).Children(func() {
-							if query != "" {
-								a.settingsSearchResults(query)
-								return
-							}
-							switch a.settingsTab {
-							case settingsTabLibraries:
-								a.settingsLibrariesBody()
-							case settingsTabPlayback:
-								a.settingsPlaybackBody()
-							case settingsTabNotifications:
-								a.settingsNotificationsBody()
-							case settingsTabPrivacy:
-								a.settingsPrivacyBody()
-							case settingsTabUpdates:
-								a.settingsUpdatesBody()
-							default:
-								a.settingsGeneralBody()
-							}
+						ui.ScrollView().Key("set-scroll").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(20, 24), s.Gap(18)).Children(func() {
+								if query != "" {
+									a.settingsSearchResults(query)
+									return
+								}
+								switch a.settingsTab {
+								case settingsTabLibraries:
+									a.settingsLibrariesBody()
+								case settingsTabPlayback:
+									a.settingsPlaybackBody()
+								case settingsTabNotifications:
+									a.settingsNotificationsBody()
+								case settingsTabPrivacy:
+									a.settingsPrivacyBody()
+								case settingsTabUpdates:
+									a.settingsUpdatesBody()
+								default:
+									a.settingsGeneralBody()
+								}
+							})
 						})
 					})
 				})
@@ -230,7 +251,7 @@ func (a *App) settingsPageLink(key string, ic *ui.SVG, label string, target page
 		ui.Icon(icChevronR).Style(s.Width(13), s.Height(13), s.TextColor(p.muted), s.NoShrink(true))
 	}).OnClick(a.act(func() {
 		a.settingsOpen = false
-		a.page = target
+		a.navigateTo(target)
 	}))
 }
 

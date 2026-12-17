@@ -580,7 +580,7 @@ func (a *App) mobileLoadSources(mid identity.MediaID) {
 	a.async(func() {
 		cands, err := a.node.ResolvePlaybackSourcesWithCaps(a.ctx, mid, edID, "best", caps)
 		a.later(func() {
-			if err == nil && a.selectedWork == mid {
+			if err == nil && a.selectedWork == mid && (edID == "" || edID == a.selectedEd) {
 				ms.sources = cands
 			}
 		})

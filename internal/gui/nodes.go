@@ -124,7 +124,7 @@ func (a *App) nodesPage() {
 							})
 						}).OnClick(a.act(func() { a.selectedPeer = pr.NodeID }))
 
-						meta := fmt.Sprintf("%s · %d works", pr.Platform, pr.SyncedWorks)
+						meta := pr.Platform + " · " + L.ExploreWorksCount(pr.SyncedWorks)
 						if pr.Online && pr.LastRTTMs > 0 {
 							meta += fmt.Sprintf(" · %d ms", pr.LastRTTMs)
 						} else if !pr.Online && !pr.LastSeenAt.IsZero() {
@@ -139,8 +139,7 @@ func (a *App) nodesPage() {
 								a.libraryScope = "all"
 								a.libraryNodeID = pr.NodeID
 								a.libraryPageNum = 1
-								a.page = pageLibrary
-								a.changed()
+								a.navigateTo(pageLibrary)
 								a.Refresh()
 							})
 							ui.Button(L.NodesTestConn()).Key("peer-probe-"+strconv.Itoa(i)).Style(

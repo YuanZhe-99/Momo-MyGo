@@ -574,20 +574,45 @@ func (a *App) RefreshTray() {
 }
 
 // OpenDeepLink handles incoming momo:// deep links (such as momo://pair?...)
-// by bringing the window forward and pre-filling the Pair Device dialog.
+// by bringing the window forward and pre-filling the Pair Device flow on both
+// desktop and Android.
 func (a *App) OpenDeepLink(uri string) {
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
 		return
 	}
 	a.Focus()
-	if strings.HasPrefix(strings.ToLower(uri), "momo://pair") {
-		a.navigateTo(pageNodes)
-		a.pairOpen = true
+	a.routeDeepLink(uri)
+}
+
+func (a *App) routeDeepLink(uri string) {
+	uri = strings.TrimSpace(uri)
+	if !strings.HasPrefix(strings.ToLower(uri), "momo://pair") {
+		return
+	}
+	if runtime.GOOS == "android" || a.mobile != nil {
+		ms := a.ensureMobile()
+		if ms.playing {
+			a.mobileSaveProgressNow()
+			if ms.exo != nil {
+				ms.exo.Pause()
+			}
+			ms.playing = false
+		}
+		ms.detailOpen = false
+		ms.tab = mobTabNodes
+		ms.pairOpen = true
 		a.pairErr = ""
 		a.pairJoinAddr.Set(uri)
 		a.changed()
+		return
 	}
+	a.navigateTo(pageNodes)
+	a.pairOpen = true
+	a.pairTab = 2
+	a.pairErr = ""
+	a.pairJoinAddr.Set(uri)
+	a.changed()
 }
 
 // Refresh reloads status, libraries, current catalog page, entities,
@@ -785,6 +810,27 @@ func (a *App) Refresh() {
 			a.importBatches = impBatches
 			if len(peerOv.Paired) < len(a.peerOverview.Paired) {
 				a.coverBitmaps = map[string]*ui.Bitmap{}
+				pairedSet := make(map[identity.NodeID]bool, len(peerOv.Paired))
+				for _, pr := range peerOv.Paired {
+					pairedSet[pr.NodeID] = true
+				}
+				if a.mobile != nil {
+					for pid := range a.mobile.peerPerms {
+						if !pairedSet[pid] {
+							delete(a.mobile.peerPerms, pid)
+						}
+					}
+					if a.mobile.targetPeer != "" && !pairedSet[a.mobile.targetPeer] {
+						a.mobile.targetPeer = ""
+					}
+					a.mobile.permRev++
+				}
+				if a.selectedPeer != "" && !pairedSet[a.selectedPeer] {
+					a.selectedPeer = ""
+				}
+				if a.bkPeerID != "" && !pairedSet[a.bkPeerID] {
+					a.bkPeerID = ""
+				}
 			}
 			a.peerOverview = peerOv
 			a.syncKeepRunning()
@@ -830,6 +876,9 @@ func (a *App) Refresh() {
 					}
 					if !valid {
 						a.selectedEd = detail.Editions[0].Edition.EditionID
+						if a.mobile != nil {
+							a.mobileLoadSources(detail.Work.MediaID)
+						}
 					}
 				}
 			}
@@ -957,10 +1006,7 @@ func (a *App) Focus() {
 				Content: ui.View(a.MobileView),
 			})
 			a.window.OnHide(func() {
-				if a.prefs.Lock.Enabled {
-					a.locked = true
-					a.changed()
-				}
+				a.onMobileBackground()
 			})
 		} else {
 			a.window = mygo.NewWindow(titleBarOptions(mygo.WindowOptions{
@@ -973,6 +1019,7 @@ func (a *App) Focus() {
 			}))
 		}
 		a.window.OnClose(func(e *mygo.CloseEvent) {
+			a.flushDockedPlayer()
 			if a.quitting {
 				a.window = nil
 				return
@@ -997,6 +1044,7 @@ func (a *App) handleClose() {
 	if a.window == nil {
 		return
 	}
+	a.flushDockedPlayer()
 	if a.quitting || a.tray == nil || a.prefs.CloseQuits {
 		a.window.Close()
 		mygo.App.Quit()
@@ -1008,9 +1056,32 @@ func (a *App) handleClose() {
 	}
 }
 
+func (a *App) flushDockedPlayer() {
+	if a.page == pagePlayer && !a.playerPopped {
+		a.savePlayerProgress()
+		a.closeVideoPlayer()
+	}
+}
+
+func (a *App) onMobileBackground() {
+	if a.mobile != nil && a.mobile.playing {
+		a.mobileSaveProgressNow()
+		if a.mobile.exo != nil {
+			a.mobile.exo.Pause()
+		}
+	}
+	if a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" {
+		a.locked = true
+		a.lockPINBuf = ""
+		a.lockErr = ""
+		a.changed()
+	}
+}
+
 // Quit closes all windows, releases the video player, and exits the application.
 func (a *App) Quit() {
 	a.quitting = true
+	a.savePlayerProgress()
 	a.closeVideoPlayer()
 	if a.playerW != nil {
 		a.playerW.Close()

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"runtime"
 
 	"github.com/egoist/mygo"
 
@@ -25,7 +26,7 @@ type Tray struct {
 func (a *App) NewTray() *Tray {
 	t, err := mygo.NewTray(mygo.TrayOptions{
 		Icon:           trayIconPNG(),
-		IconIsTemplate: true,
+		IconIsTemplate: runtime.GOOS == "darwin",
 		ToolTip:        L.AppTitle(),
 	})
 	if err != nil {
@@ -71,9 +72,8 @@ func (t *Tray) refresh() {
 		items = append(items, &mygo.MenuItem{
 			Label: L.TrayReviewPending(fmt.Sprintf("%d", a.status.ReviewPending)),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.page = pageReview
+				a.navigateTo(pageReview)
 				a.Focus()
-				a.changed()
 			},
 		})
 	}
@@ -81,9 +81,8 @@ func (t *Tray) refresh() {
 		items = append(items, &mygo.MenuItem{
 			Label: fmt.Sprintf("%s (%d)", L.NavTasks(), runningTasks),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.page = pageTasks
+				a.navigateTo(pageTasks)
 				a.Focus()
-				a.changed()
 			},
 		})
 	}

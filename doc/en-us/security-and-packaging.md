@@ -46,3 +46,24 @@ Every PC binary (`cmd/momo`) builds across all six desktop targets (`windows/{ar
 (including Linux servers and Docker containers). On macOS, `go tool mygo build -platform
 darwin/arm64` packages `Momo MyGo.app` with `packaging/icon.png` (`AppIcon.icns`), `Info.plist`,
 all four `.lproj` localizations, and valid `codesign -vv --deep --strict` signatures.
+
+## Release signing
+
+`.github/workflows/release.yml` mirrors Kyokai's release signing conventions without requiring a
+privileged helper-bundle key (Momo MyGo ships a single user-space binary):
+
+- **Updates (Ed25519):** `mygo.json` carries the public key (`updates.publicKey`) for the MyGo
+  updater. Release builds sign update archives, deltas, and `update-<target>.json` when the
+  `MYGO_UPDATER_PRIVATE_KEY` GitHub secret is configured.
+- **macOS code signing:** release builds import the maintainer's shared Apple Development
+  certificate via `MOMO_MYGO_MACOS_CERT_P12` and `MOMO_MYGO_MACOS_CERT_PASSWORD` into an ephemeral
+  keychain so privacy and Keychain grants persist across updates (not notarized; falls back to ad
+  hoc signing when unset).
+- **Android release signing:** release builds sign `momo-mygo-<version>.apk` and `.aab` (`arm64-v8a`,
+  verified 16 KB page-aligned via `zipalign -c -P 16 4`) using a dedicated PKCS12 RSA-4096 keystore
+  supplied via `MOMO_MYGO_ANDROID_KEYSTORE`, `MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`,
+  `MOMO_MYGO_ANDROID_KEY_ALIAS` (`momomygo`), and `MOMO_MYGO_ANDROID_KEY_PASSWORD` (falls back to
+  debug signing when unset).
+- **Windows:** installers are not Authenticode-signed; SmartScreen warns on first launch.
+- **Key custody:** private keys, certificates, and passwords are never committed to this repository;
+  they live only in GitHub secrets and the maintainer's offline copy.

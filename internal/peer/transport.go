@@ -91,13 +91,14 @@ func (s *Server) Start(addr string) error {
 		ClientAuth:   tls.RequestClientCert,
 	}
 	tlsLn := tls.NewListener(rawLn, tlsCfg)
-	s.ln = tlsLn
-	s.srv = &http.Server{
+	srv := &http.Server{
 		Handler:           s.mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	s.ln = tlsLn
+	s.srv = srv
 	go func() {
-		_ = s.srv.Serve(tlsLn)
+		_ = srv.Serve(tlsLn)
 	}()
 	return nil
 }

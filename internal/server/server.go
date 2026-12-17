@@ -146,8 +146,9 @@ func (s *Server) Start(addr string) error {
 		return err
 	}
 	s.ln = ln
+	srv := s.srv
 	go func() {
-		_ = s.srv.Serve(ln)
+		_ = srv.Serve(ln)
 	}()
 	return nil
 }

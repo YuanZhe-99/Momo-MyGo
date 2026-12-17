@@ -1,4 +1,5 @@
 /build/
+/dist/
 /.mygo/
 mygo_windows_*.syso
 /.dev/
@@ -12,6 +13,8 @@ mygo_windows_*.syso
 # Signing material never lives in the repository
 *.p12
 *.pfx
+*.jks
+*.keystore
 *.key
 *.pem
 

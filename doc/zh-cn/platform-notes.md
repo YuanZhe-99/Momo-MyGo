@@ -5,14 +5,65 @@
 | 平台 | 架构 | 工作流范围 | 验证证据 |
 |---|---|---|---|
 | Windows 11 | x64 | 01–10 | 此前已验证 `CGO_ENABLED=0` 交叉编译，x64 真机待测 |
-| Windows 11 | ARM64 | 01–10 | 原生 Go 和 MyGo 检查、截图、与 WSL2 ARM64 双节点双向 TLS 实测及 Peach/Jellyfin/FFmpeg 探针 |
+| Windows 11 | ARM64 | 01–10 | 原生 Go 与 MyGo 检查（`gofmt`、`go vet`、`mygo vet`、`i18n check` 553 条、`checkdocs`）、23/23 含测试包（默认与 `CGO_ENABLED=0`）、真实 NTFS `MoveFileExW` 与隔离注册表/凭据边界测试、原生 `momo.exe` 实时窗口（Mica、系统强调色、`Ctrl+K`、`Ctrl+,`、`Ctrl+Shift+B`、`1240×800` 96 DPI）、临时便携 `jellyfin-ffmpeg 8.1.3-2`（`libsvtav1` 4.3.0、SSIM 0.9935 / -82.8% 与多点 SSIM 0.99 / -78.4%、Direct Play/Stream/480p/720p 实时转码）、双独立 OS 进程双向 TLS 1.3 全量联测及 5 万条规模基准（`load=5.487s`、`reconcile50k=1.48s`、`heapAlloc=24MiB`、`delta=+0` goroutines） |
 | macOS | x64 | 01–10 | 已在 Apple Silicon macOS 上验证 `darwin/amd64` 交叉编译；Intel x64 真机待测 |
 | macOS | ARM64 | 01–10 | 已在真实 Apple M1（`macOS 27.2.1` `arm64`、Metal 4、Retina）实测通过：全量 `-race` 与 `CGO_ENABLED=0` 测试（23 个测试包）、原生 GUI 与 AVPlayer 实播并逐屏核对全部 26 份设计稿、`Momo MyGo.app` 打包与 `codesign --strict`、APFS/NFC-NFD/离线卷测试、LaunchAgent `plutil -lint`、真实 FFmpeg 9.1（VideoToolbox H.264/HEVC、`libsvtav1`、`libvmaf` 99.09 / -78.5%、480p/720p 实时转码）、双独立 OS 进程双向 TLS 1.3 联测与 5 万条稳定性验证（`delta=+0` goroutines） |
 | Linux | x64 | 01–10 | 此前已验证 `CGO_ENABLED=0` 交叉编译，x64 真机待测 |
-| Linux | ARM64 | 01–10 | Debian WSL2 与 Windows 11 ARM64 双向 TLS 1.3 真实双进程联测通过：跨 500 条未共享条目同步、HTTP 206 Range 与真实 RTT（148–175 ms）、改名刷新、新增库回填、仅浏览禁止播放、撤权清理及 501 条用户操作推送；实体局域网待测 |
-| Android | ARM64 | 11–16 | Android 16 ARM64 模拟器（`Pixel_9a_API_36`）通过 ADB 反向端口转发与 Windows 联测：冷启动约 1.1 s、Material 3 Expressive 界面与软键盘 Dock 隐藏、回车配对、3 部样片与封面同步、AV1 筛选、Media3 1.5.1 远程 H.264 直播放（`CLEARTEXT_HITS=0`、`PlaybackException=0`、实帧渲染）、`.mkv` 离线保存与 SHA-256 校验、收藏、移动端专属设置及 `2208x1840` 折叠屏双栏；实体手机/折叠屏/平板与真机扫码待测 |
+| Linux | ARM64 | 01–10 | Debian WSL2（`go 1.27.5 linux/arm64`、`gcc`）：10/10 核心/后端包通过 `-race` 检测（`safefs`、`backup`、`optimizer`、`storage`、`peer`、`server`、`watcher`、`fetch`、`scanner`、`core`），覆盖 Linux `RENAME_NOREPLACE`；此前与 Windows 11 ARM64 跨内核双向 TLS 1.3 联测通过跨 500 条未共享条目同步、HTTP 206 Range 与 RTT（148–175 ms）、改名刷新、新增库回填、仅浏览禁止播放、撤权清理及 501 条用户操作推送；实体局域网待测 |
+| Android | ARM64 | 11–16 | Android 16 ARM64 模拟器（`Pixel_9a_API_36`、`arm64-v8a`、`1080×2424`）安装 16 KB 页对齐 `momo-mygo-0.0.14.apk`（`zipalign -c -P 16 -v 4` 通过、仅放行回环的 `mygo_network_security.xml`、553 条 ARB、`QrScanActivity` `exported=false`）并通过 ADB reverse 与 Windows 11 ARM64 实机联测：冷启动 1047–2494 ms、Gboard 软键盘 Dock 隐藏与恢复、`momo://pair` 深链接直达配对表单、授权前 0 条、授权后 3 部样片与远端封面（`LEAK_IN_LIBRARY=0`）、AV1 筛选、对称 P0-1 节点级「同步用户数据」开关与 PC↔Android 双向收藏/评分同步（`LEAK_IN_FAVORITES=0`）、单版本来源严格隔离、Media3 1.5.1 直连与 Windows FFmpeg 480p 实时转码（`CLEARTEXT=0`、`PlaybackException=0`、实帧渲染）、保留后缀的 `.mkv` 离线保存、应用锁 PIN 设置表单、`2208×1840` 折叠屏双栏、`2424×1080` 横屏 4 列网格，以及撤销授权彻底清理全部缓存封面与离线文件（`REMAINING_CACHE_FILES=0`）；实体手机/折叠屏/平板、真机扫码、生物识别与正式签名待测 |
 
 ## 记录
+
+2026-12-17 Windows 11 ARM64、WSL2 Linux ARM64 与 Android 16 模拟器复验及跨平台缺陷修复（`0.0.14`
+工作区，基于 `e9e7d7b`，Go `1.27.5`、MyGo `v1.0.0-beta.13`，临时使用便携 `jellyfin-ffmpeg 8.1.3-2`
+`winarm64-clang-gpl`，含 `SVT-AV1 4.3.0`，测后已清理）：
+- **Windows 11 ARM64 原生检查与 FFmpeg/mTLS 套件：** 通过 `gofmt`、`git diff --check`、
+  `go vet ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`（`en`、`ja`、
+  `zh-Hans`、`zh-Hant` 共 553 条消息）、`go run ./tools/checkdocs`，以及默认与 `CGO_ENABLED=0`
+  下全部 23 个含测试包的 `go test -count=1 ./...`（4 个无测试文件包：`cmd/momo`、`internal/androidhost`、
+  `locales`、`tools/checkdocs`）。将临时便携 `jellyfin-ffmpeg 8.1.3-2` 置于 `PATH` 后（Windows ARM64
+  探测结果 `vmaf=false`、`ssim=true`、`av1HwDec=false`、`h264HwEnc=false`、`hevcHwEnc=false`，
+  诚实优选 `libsvtav1`），全部 5 项真实 FFmpeg 与双节点端到端测试零跳过通过：
+  `TestRealFFmpegMediaMatrixDirectPlayStreamAndLiveTranscode`、`TestRealFFmpegAV1Pipeline`
+  （SSIM `0.9935`、节省 `82.8%`）、`TestRealFFmpegMultiPointAV1AndStreamPreservation`（SSIM `0.99`、
+  节省 `78.4%`）、`TestTwoNodeMTLSFullMatrix` 与 `TestTwoNodeRealHeadlessOSProcessesMTLS`
+  （双独立无头 `momo.exe` 进程）。5 万条业务基准：`load=5.487s`、`page1+500=593ms`、`fts=86ms`、
+  `delta500=5ms`、`reconcile50k=1.48s`、`heapAlloc=24MiB`；goroutine 泄漏检查 `delta=+0`。
+- **Windows 专属 NTFS、注册表与原生桌面实时窗口：** 新增并通过
+  `TestWindowsRenameNoReplaceAndPathSemantics`（真实 NTFS `MoveFileExW` 原子移动、大小写冲突返回
+  `os.ErrExist`、混合大小写盘符与斜杠的 `SamePath`/`PathWithinRoot` 及 SHA-256 校验
+  `StageCopyNoOverwrite`）与 `TestWindowsAutostartRegistryRoundTripIsolatedAndSecretBounds`
+  （仅在一次性测试键 `HKCU\Software\MomoMyGoTest-*` 往返验证，不触碰 `CurrentVersion\Run`，
+  并校验 `SecretStore` 空键拒绝）。启动隔离配置 `momo.exe --profile dev-win-gui`（`1240×800`、
+  96 DPI）并实拍确认 Mica 侧栏、Windows 系统强调色、无边框 4 pt 圆角主窗格、合成封面解码、
+  `Ctrl+K` 命令面板、`Ctrl+,` 设置弹窗与 `Ctrl+Shift+B` 隐私模糊，同时完成 `ui.NewTester` 桌面截图核验。
+- **WSL2 Debian ARM64 `-race` 检测与数据竞争修复：** 在 `go 1.27.5 linux/arm64`（`gcc`）下对 10 个
+  核心/后端包（`safefs`、`backup`、`optimizer`、`storage`、`peer`、`server`、`watcher`、`fetch`、
+  `scanner`、`core`）运行 `go test -race`。捕获并修复了 `internal/peer/transport.go` 中一处真实数据竞争：
+  `go func() { _ = s.srv.Serve(tlsLn) }()` 在未持有 `s.mu` 时读取 `s.srv`，与 `Stop()` 将 `s.srv` 置空
+  并发冲突（同时在 `internal/server/server.go` 中改为局部捕获 `srv`）。补充回归测试
+  `TestServerImmediateStartStopNoRace`，复跑 `-race` 后 `internal/peer`、`internal/backup` 与
+  `internal/server` 全部通过。
+- **Android 16 ARM64 构建、模拟器实机联测与跨平台界面/P0-1 修复：** 构建出 16 KB 页对齐的
+  `momo-mygo-0.0.14.apk` 与 `momo-mygo-0.0.14.aab`（`zipalign -c -P 16 -v 4` 通过，
+  `res/xml/mygo_network_security.xml` 仅对 `localhost`/`127.0.0.1`/`::1` 放行明文，`QrScanActivity`
+  为 `exported=false`）。在 `Pixel_9a_API_36`（`1080×2424`）通过 ADB reverse 连接隔离 Windows 节点时，
+  捕获并修复了两项关键缺陷：P0-1 对称用户数据同步在 Android 端缺少本机 `CanSyncUserdata` 显式开关
+  （已在移动端节点卡片补充按节点「同步用户数据」开关），以及多版本作品详情首次加载混合展示多个剪辑来源
+  （已按当前选中版本严格过滤并在默认选中版本时重拉来源）；同步新增手机横屏 3–4 列网格、`fmtBytes`
+  缓存体积展示、失效 `peerPerms` 清理、Android/桌面端 `momo://pair` 深链接路由（`routeDeepLink`）、
+  Android `OnHide` 切后台自动落盘并暂停播放、命令面板 Windows/Linux `Ctrl+` 快捷键提示、设置遮罩
+  （隐藏底层按钮避免重影与位移）及应用锁界面的 Windows 窗口控制按钮，以及托盘/设置跳转与关窗时的内嵌
+  播放器进度落盘释放。重编并实机复验通过：`momo://pair` 深链接、Gboard 软键盘 Dock 隐藏/恢复、
+  PC↔Android 双向收藏/评分同步且未共享库 `Hidden-Vault` 零泄露（`LEAK_IN_LIBRARY=0`、
+  `LEAK_IN_FAVORITES=0`）、单版本来源隔离（`DEMO101_SOURCE_ROW_COUNT=1`）、Media3 1.5.1 直连与
+  Windows FFmpeg 480p 实时转码（`CLEARTEXT=0`、`PlaybackException=0`、实帧渲染）、`.mkv` 离线保存、
+  `2208×1840` 折叠屏双栏、`2424×1080` 横屏 4 列网格、应用锁 PIN 设置表单与撤销授权后缓存全清
+  （`REMAINING_CACHE_FILES=0`）。
+- **仍待验证 / 受硬件环境限制：** 原生 `x64` Windows/macOS/Linux 真机、物理双 PC 局域网、Windows 下
+  `CGO_ENABLED=1` `-race`（当前 Windows 宿主未装 `gcc`）、Windows 高 DPI（>100%）与中文输入法交互实测、
+  独显 AV1 硬编（`NVENC`/`QSV`/`AMF`）与 Windows `libvmaf`、实体 Android 手机/折叠屏/平板（相机扫码、
+  生物识别弹窗、正式 keystore 签名）、macOS 正式公证，以及外部线上 Fetch 上游实网测试。
 
 2026-12-17 macOS 原生迁移、0.0.14 二次审查 P0 修复与第一至七阶段验证（`0.0.14` 工作区，Go `1.27.5`、MyGo
 `v1.0.0-beta.13`）在真实 Apple M1（`macOS 27.2.1` `arm64`、Metal 4、2560×1600 Retina、Homebrew

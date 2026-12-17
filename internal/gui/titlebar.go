@@ -100,7 +100,7 @@ func (a *App) windowButtons(key string, onScrim bool) {
 				ui.Icon(glyph).Style(s.Width(winGlyph), s.Height(winGlyph), s.TextColor(fg), s.GroupHover(s.TextColor(hoverFg)))
 			}).OnClick(onClick)
 	}
-	if !onScrim {
+	if !onScrim && key != "lock-win" {
 		ui.Box().Style(s.Width(1), s.Height(18), s.NoShrink(true), s.Margin(0, 6), s.Background(p.border))
 	}
 	ui.Row().Key(key+"-buttons").Style(s.Gap(winButtonGap), s.Align(s.Center), s.NoShrink(true)).Children(func() {

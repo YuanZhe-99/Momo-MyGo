@@ -16,6 +16,11 @@
     "source": "en"
   },
   "description": "Local-first private media manager with peer-to-peer libraries",
+  "updates": {
+    "publicKey": "aW0JSNB8WSZ9XrNBB9pdyxKsfX62sPGOVQpGt+a53zQ=",
+    "github": "YuanZhe-99/Momo-MyGo",
+    "changelog": "doc/en-us/version-history.md"
+  },
   "macos": {
     "minimumSystemVersion": "14.0",
     "infoPlist": {
@@ -23,6 +28,7 @@
     }
   },
   "linux": {
+    "maintainer": "YuanZhe <yuanzhe1999@outlook.com>",
     "comment": "Local-first private media manager with peer-to-peer libraries",
     "categories": [
       "AudioVideo",

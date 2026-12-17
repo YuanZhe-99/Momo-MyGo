@@ -235,7 +235,15 @@ func (a *App) paneHeader(h paneHead) {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(h.actions)
 		}
 		if isTB {
-			a.windowButtons("ph", false)
+			ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
+				a.rev.Get()
+				if a.settingsOpen {
+					return 0
+				}
+				return 1
+			})).Children(func() {
+				a.windowButtons("ph", false)
+			})
 		}
 	})
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(p.border))
@@ -484,7 +492,15 @@ func (a *App) topBar() {
 		}
 		a.iconBtn("tb-priv", privIcon, L.NavPrivacyBlur(), a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
 		a.iconBtn("tb-set", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
-		a.windowButtons("tb", false)
+		ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
+			a.rev.Get()
+			if a.settingsOpen {
+				return 0
+			}
+			return 1
+		})).Children(func() {
+			a.windowButtons("tb", false)
+		})
 	})
 }
 

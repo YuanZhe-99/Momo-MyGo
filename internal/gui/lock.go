@@ -44,87 +44,101 @@ func (a *App) lockWallBody() {
 	ui.Shortcut(0, ui.KeyBackspace, func() { a.pressLockKey("⌫") })
 	ui.Shortcut(0, ui.KeyEnter, func() { a.attemptUnlock() })
 
-	ui.Column().Key("lock-wall").Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center),
-		s.Padding(20), s.Background(p.base),
+	ui.Box().Key("lock-root").Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Background(p.base),
 	).Children(func() {
-		ui.Column().Key("lock-card").Style(
-			s.Width(s.Fill), s.MaxWidth(360), s.Padding(28, 26), s.Gap(14), s.Align(s.Center),
-			s.Radius(radiusCard), s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
-			s.Shadow(paneShadow),
+		ui.Column().Key("lock-wall").Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center),
+			s.Padding(20),
 		).Children(func() {
-			brandMark(44)
-			ui.Text(L.LockTitle()).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text), s.TextAlign(s.Center))
-			ui.Text(L.LockSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.TextAlign(s.Center))
+			ui.Column().Key("lock-card").Style(
+				s.Width(s.Fill), s.MaxWidth(360), s.Padding(28, 26), s.Gap(14), s.Align(s.Center),
+				s.Radius(radiusCard), s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
+				s.Shadow(paneShadow),
+			).Children(func() {
+				brandMark(44)
+				ui.Text(L.LockTitle()).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text), s.TextAlign(s.Center))
+				ui.Text(L.LockSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.TextAlign(s.Center))
 
-			// Dynamic PIN indicator dots (minimum 6, expands up to 12 when longer PIN typed).
-			dotCount := 6
-			if len(a.lockPINBuf) > dotCount {
-				dotCount = len(a.lockPINBuf)
-			}
-			ui.Row().Key("lock-dots").Style(s.Gap(10), s.Padding(6, 0)).Children(func() {
-				for i := 0; i < dotCount; i++ {
-					col := p.border
-					if i < len(a.lockPINBuf) {
-						col = p.accent
-					}
-					ui.Box().Style(s.Width(12), s.Height(12), s.Radius(6), s.Background(col))
+				// Dynamic PIN indicator dots (minimum 6, expands up to 12 when longer PIN typed).
+				dotCount := 6
+				if len(a.lockPINBuf) > dotCount {
+					dotCount = len(a.lockPINBuf)
 				}
-			})
-
-			if a.lockErr != "" {
-				ui.Text(a.lockErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.TextAlign(s.Center))
-			}
-
-			// 3x4 keypad matching design/AppLock.html.
-			rows := [][]string{
-				{"1", "2", "3"},
-				{"4", "5", "6"},
-				{"7", "8", "9"},
-				{"C", "0", "⌫"},
-			}
-			ui.Column().Key("lock-pad").Style(s.Gap(8)).Children(func() {
-				for ri, r := range rows {
-					ui.Row().Key("pad-r-" + string(rune('0'+ri))).Style(s.Gap(10)).Children(func() {
-						for _, d := range r {
-							digit := d
-							ui.Button(digit).Key("pad-"+digit).Style(
-								s.Width(72), s.Height(44), s.Radius(10),
-								s.Background(p.subtle), s.TextColor(p.text),
-								s.BorderWidth(1), s.BorderColor(p.border),
-							).OnClick(func() { a.pressLockKey(digit) })
+				ui.Row().Key("lock-dots").Style(s.Gap(10), s.Padding(6, 0)).Children(func() {
+					for i := 0; i < dotCount; i++ {
+						col := p.border
+						if i < len(a.lockPINBuf) {
+							col = p.accent
 						}
-					})
+						ui.Box().Style(s.Width(12), s.Height(12), s.Radius(6), s.Background(col))
+					}
+				})
+
+				if a.lockErr != "" {
+					ui.Text(a.lockErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.TextAlign(s.Center))
 				}
-			})
 
-			ui.Button(L.LockUnlock()).Key("lock-unlock-btn").Style(
-				s.Width(s.Fill), s.Padding(8, 14), s.Radius(radiusCtl),
-				s.Background(p.accent), s.TextColor(p.onAccent),
-			).OnClick(func() { a.attemptUnlock() })
-
-			if a.mobile != nil && a.mobile.host != nil {
-				ui.Button(L.MobBiometricUnlock()).Key("lock-bio-btn").Style(
-					s.Width(s.Fill), s.Padding(8, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.TextColor(p.text),
-					s.BorderWidth(1), s.BorderColor(p.border),
-				).OnClick(func() {
-					host := a.mobile.host
-					a.async(func() {
-						ok, _ := host.AuthenticateDevice(a.ctx, L.LockTitle(), L.LockSubtitle())
-						a.later(func() {
-							if ok {
-								a.locked = false
-								a.lockPINBuf = ""
-								a.lockErr = ""
-								a.touchActivity()
+				// 3x4 keypad matching design/AppLock.html.
+				rows := [][]string{
+					{"1", "2", "3"},
+					{"4", "5", "6"},
+					{"7", "8", "9"},
+					{"C", "0", "⌫"},
+				}
+				ui.Column().Key("lock-pad").Style(s.Gap(8)).Children(func() {
+					for ri, r := range rows {
+						ui.Row().Key("pad-r-" + string(rune('0'+ri))).Style(s.Gap(10)).Children(func() {
+							for _, d := range r {
+								digit := d
+								ui.Button(digit).Key("pad-"+digit).Style(
+									s.Width(72), s.Height(44), s.Radius(10),
+									s.Background(p.subtle), s.TextColor(p.text),
+									s.BorderWidth(1), s.BorderColor(p.border),
+								).OnClick(func() { a.pressLockKey(digit) })
 							}
 						})
-					})
+					}
 				})
-			}
-			ui.Text(L.LockBackgroundSafe()).Style(s.FontSize(11), s.TextColor(p.muted), s.TextAlign(s.Center), s.PaddingTop(4))
+
+				ui.Button(L.LockUnlock()).Key("lock-unlock-btn").Style(
+					s.Width(s.Fill), s.Padding(8, 14), s.Radius(radiusCtl),
+					s.Background(p.accent), s.TextColor(p.onAccent),
+				).OnClick(func() { a.attemptUnlock() })
+
+				if a.mobile != nil && a.mobile.host != nil {
+					ui.Button(L.MobBiometricUnlock()).Key("lock-bio-btn").Style(
+						s.Width(s.Fill), s.Padding(8, 14), s.Radius(radiusCtl),
+						s.Background(p.subtle), s.TextColor(p.text),
+						s.BorderWidth(1), s.BorderColor(p.border),
+					).OnClick(func() {
+						host := a.mobile.host
+						a.async(func() {
+							ok, _ := host.AuthenticateDevice(a.ctx, L.LockTitle(), L.LockSubtitle())
+							a.later(func() {
+								if ok {
+									a.locked = false
+									a.lockPINBuf = ""
+									a.lockErr = ""
+									a.touchActivity()
+								}
+							})
+						})
+					})
+				}
+				ui.Text(L.LockBackgroundSafe()).Style(s.FontSize(11), s.TextColor(p.muted), s.TextAlign(s.Center), s.PaddingTop(4))
+			})
 		})
+		if ownWindowButtons && a.mobile == nil {
+			ui.Row().Key("lock-win-bar").Style(
+				s.Position(s.Absolute), s.Top(paneMargin+1), s.Left(0), s.Right(0),
+				s.Height(paneHeaderH), s.Padding(0, paneMargin+1+12, 0, 0),
+				s.Align(s.Center),
+			).Children(func() {
+				ui.Box().Style(s.Grow(1), s.Height(paneHeaderH)).DragWindow()
+				a.windowButtons("lock-win", false)
+			})
+		}
 	})
 }
 

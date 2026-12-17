@@ -61,3 +61,14 @@ Windows 11 ARM64 上普通与关闭 CGO 的测试、Go vet、MyGo vet、格式�
 通过 ADB 反向端口转发连接 Windows 节点，同步了两条合成样片并回传一次收藏操作。第一次冷启动发生输入焦点响应超时，
 重试后显示界面。模拟器桌面进程也报告过超时，原因尚未归定。测试尺寸为 1080×2400 与 2208×1840。
 本轮未验证手机真机、实体铰链、硬件 AV1、实体局域网和 macOS。
+
+## 二次审查 · 0.0.14
+
+2026-12-17 对 `6964f1b`（`v0.0.14`）的二次审查与首次 macOS ARM64 原生实测复现了三项 P0 缺陷及一项 macOS 路径边界校验缺陷。四项问题均已通过永久回归测试复现并在 `0.0.14` 工作区完成修复：
+
+| 编号 | 问题与复现现象 | 修复方案与回归覆盖 |
+|---|---|---|
+| P0-1 | `PushUserdataToPeer` 直接发送 `UserdataOpsSince` 原页数据而未在发送端按媒体库/目录授权过滤，且 `opAuthorizedForPeer` 在 `MediaLibraryIDs` 为空时默认放行未知作品，导致隐藏媒体库的收藏与备注（`"Secret"`）通过主动推送及 `SyncCycle` 泄露到对端。 | 在发送端（`PushUserdataToPeer`、`handleUserdataOps`）与接收端（`handleUserdataPush`、`SyncUserdataFromPeer`）对称实施 `opAuthorizedForPeer`，依据非离线缓存本地授权库与对端活动目录记录联合鉴权（绝不默认放行未知作品）；补齐观看历史与自定义片单安全同步；新增 `userdata.db` v4 作用域/权限版本游标以支持跨 500 条全过滤分页及增权/撤权/重授权自动补发；并在 `RevokePeer` 清理离线缓存与孤立对端用户数据。回归测试：`TestUserdataPushNeverLeaksUnsharedLibraryAndReceiverRejectsUnknown`、`TestUserdataSyncMobileBidirectionalAndMultiPCIsolation`、`TestUserdataSyncOver500FilteredOpsAndPermissionExpansionReauth`、`TestSyncCycleNoHiddenUserdataLeakAndRevokePurgesOfflineCache`。 |
+| P0-2 | `BackupMetadataOnly` 调用 `buildMetadataBundle` -> `store.SnapshotAll` 未传入 `LibraryID`，导致单库元数据备份包 `.momo-metadata-backups` 泄露未选中的隐藏媒体库（`A-Hidden`）、隐藏作品（`HID-001`）、本机绝对路径、配对节点表、隐藏用户数据及无关 `assets/` 资源。 | 新增白名单式 `Store.ExportLibraryMetadataSnapshot`（先通过一致性 `VACUUM INTO` 快照隔离并发写入，再经 SQLite `ATTACH` 集合查询导出单库作品/版本/文件/实体/锁定/审核/引用封面/授权用户数据，将主机根路径脱敏为逻辑槽位 `root://N`，排除所有对端/凭据/本机状态表并执行 `foreign_key_check` + `integrity_check` + `VACUUM`）；接收端新增 v2 清单作用域校验；实现真实 `RestoreMetadataBundle` / `Store.ImportLibraryMetadataSnapshot` 且保持 `SnapshotAll` 本地完整快照不变。回归测试：`TestMetadataOnlyBackupStrictLibraryScopeAssetsAndRestore`。 |
+| P0-3 | 原文件移入 `.momo-recovery/` 后、恢复日志尚未推进为 `orig_moved` 前崩溃时，记录仍停留在 `staging`：`RecoverInterrupted` 在原路径为空时未还原原件，在原路径出现无关文件时反而删除了恢复区中唯一的已校验原件；同时 `safefs.LinkOrMoveNoOverwrite` 回退到带竞争窗口的 `Lstat`+`os.Rename`。 | 重写 `RecoverInterrupted` 为基于体积与 SHA-256 校验的完备状态机，统一处理 `staging`/`orig_moved`：已提交数据库记录自动前向完成、未提交 AV1 输出安全回滚、路径冲突保留双方文件并转入 `needs_attention`（支持人工清除冲突后通过 `RestoreOriginal` 恢复）、离线卷与只读权限错误自动保留待重试，并补齐 `OptimizeFile` 关键状态更新错误处理。升级 `safefs.LinkOrMoveNoOverwrite` 为平台原子不覆盖重命名（macOS `renameatx_np RENAME_EXCL`、Linux `renameat2 RENAME_NOREPLACE`、Windows `MoveFileExW` 无覆盖标志）-> `os.Link` -> `O_CREATE\|O_EXCL` 校验复制后删源（绝不回退到普通 `os.Rename`）。回归测试：`TestRecoverInterruptedStagingVacantAndOccupiedNeverDeletesUniqueOriginal`、`TestRecoverInterruptedCompleteStateMachineMatrix`、`TestLinkOrMoveNoOverwriteConcurrentRace`。 |
+| macOS `safefs` | 在 macOS（`/var` -> `/private/var`）上，`safefs.PathWithinRoot` 仅对 `candidate` 使用 `resolveExistingPrefix` 解析符号链接而对 `root` 仅调用 `filepath.EvalSymlinks`，导致尚不存在的子根目录（如 `Backups/`）下的合法路径被误判为 `ErrPathEscape`（`HTTP 400`）。 | 修改 `PathWithinRoot` 同样通过 `resolveExistingPrefix` 解析 `root`，保留符号链接逃逸防护。回归测试：`TestPathWithinRootNonExistentRootUnderSymlinkedParent` 及 macOS ARM64 全量 `internal/backup` 测试。 |

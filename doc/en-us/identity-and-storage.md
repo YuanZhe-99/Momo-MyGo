@@ -25,9 +25,13 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
 | `media.db` | `libraries`, `library_roots`, `works`, `field_locks`, `editions`, `media_files`, entities, `external_identities`, `peer_metadata_cache`, `works_fts` | Full local metadata; user-locked fields win over automated Fetch/Import updates |
 | `userdata.db` | `favorites`, `edition_progress`, `watch_history`, `custom_lists`, `userdata_oplog` | Private user state; progress keyed strictly by `EditionID`; explicit unfavorite tombstones |
 
-## Snapshots and revocation
+## Snapshots, reconciliation, and revocation
 
 - `Store.SnapshotAll` creates consistent backups of all three databases with `VACUUM INTO` and
   checks `PRAGMA integrity_check` on each output file; live `.db` files are never copied directly.
-- `Store.RevokePeer` purges a revoked node's entries and cursor from `catalog.db` and its cached
-  summaries from `media.db`.
+- On startup (`core.Open`), `Store.ReconcileCatalog` repairs any `media.db` <-> `catalog.db` drift
+  via a single bulk scan and O(N) in-memory diff (50,000-row reconcile in ~416 ms), while
+  `Store.PurgeExpiredCaches` reclaims expired `peer_metadata_cache` and `fetch_cache` rows on
+  startup and during periodic `SyncCycle`.
+- `Store.RevokePeer` purges a revoked node's entries and cursor from `catalog.db`, its cached
+  summaries from `media.db`, and its offline cache records cleanly.

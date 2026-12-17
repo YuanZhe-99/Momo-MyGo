@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -149,6 +150,14 @@ ALTER TABLE custom_lists ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE custom_list_items ADD COLUMN logical_rev INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE custom_list_items ADD COLUMN device_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE custom_list_items ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+`,
+	},
+	{
+		version: 4,
+		sql: `
+ALTER TABLE userdata_peer_cursors ADD COLUMN pull_perm_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE userdata_peer_cursors ADD COLUMN pull_scope_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE userdata_peer_cursors ADD COLUMN push_scope_hash TEXT NOT NULL DEFAULT '';
 `,
 	},
 }
@@ -341,6 +350,7 @@ func (s *Store) RecordEditionProgress(ctx context.Context, mediaID identity.Medi
 		"completed":    completed,
 		"playCount":    playCount,
 		"rewatchEpoch": rewatchEpoch,
+		"eventId":      evID,
 	})
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
@@ -649,7 +659,9 @@ func (s *Store) SetCustomListItem(ctx context.Context, listID string, mediaID id
 		listID, string(mediaID), now, rev, string(s.localNode), boolInt(!member)); err != nil {
 		return err
 	}
-	op, _ := json.Marshal(map[string]any{"listId": listID, "mediaId": string(mediaID), "deleted": !member})
+	var listName string
+	_ = tx.QueryRowContext(ctx, `SELECT name FROM custom_lists WHERE list_id = ?`, listID).Scan(&listName)
+	op, _ := json.Marshal(map[string]any{"listId": listID, "listName": listName, "mediaId": string(mediaID), "deleted": !member})
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
 		VALUES ('custom_list_item', ?, ?, ?, ?, ?)`,
@@ -662,6 +674,26 @@ func (s *Store) SetCustomListItem(ctx context.Context, listID string, mediaID id
 // ListCustomListMediaIDs returns all active MediaIDs inside listID.
 func (s *Store) ListCustomListMediaIDs(ctx context.Context, listID string) ([]identity.MediaID, error) {
 	rows, err := s.userdataDB.QueryContext(ctx, `SELECT media_id FROM custom_list_items WHERE list_id = ? AND deleted = 0 ORDER BY added_at DESC`, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, identity.MediaID(id))
+	}
+	return out, rows.Err()
+}
+
+// ListCustomListAllMediaIDs returns all MediaIDs (active or tombstoned) ever
+// referenced by listID so peer authorization can decide whether a custom_list
+// header is within scope for a peer.
+func (s *Store) ListCustomListAllMediaIDs(ctx context.Context, listID string) ([]identity.MediaID, error) {
+	rows, err := s.userdataDB.QueryContext(ctx, `SELECT media_id FROM custom_list_items WHERE list_id = ?`, listID)
 	if err != nil {
 		return nil, err
 	}
@@ -705,4 +737,22 @@ func (s *Store) ListWatchHistory(ctx context.Context, limit, offset int) ([]Watc
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// DeleteWatchHistoryEntry removes one watch history event by eventID.
+// Inputs: eventID of the watch_history row to remove.
+// Side effects: deletes the matching local watch_history row in userdata.db.
+func (s *Store) DeleteWatchHistoryEntry(ctx context.Context, eventID string) error {
+	if strings.TrimSpace(eventID) == "" {
+		return nil
+	}
+	_, err := s.userdataDB.ExecContext(ctx, `DELETE FROM watch_history WHERE event_id = ?`, eventID)
+	return err
+}
+
+// ClearWatchHistory deletes all local watch history rows in userdata.db while
+// preserving favorites, custom lists, and edition playback bookmarks.
+func (s *Store) ClearWatchHistory(ctx context.Context) error {
+	_, err := s.userdataDB.ExecContext(ctx, `DELETE FROM watch_history`)
+	return err
 }

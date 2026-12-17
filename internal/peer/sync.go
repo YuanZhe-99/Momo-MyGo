@@ -517,6 +517,7 @@ func summarizeAllowedCodecs(files []identity.MediaFile, allowed map[identity.Lib
 // peerRec over pinned mTLS 1.3.
 func FetchCatalogManifest(ctx context.Context, localID Identity, peerRec storage.PairedPeer) (CatalogManifestResponse, error) {
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 10*time.Second)
+	defer cli.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+peerRec.Address+"/peer/v1/catalog/manifest", nil)
 	if err != nil {
 		return CatalogManifestResponse{}, err
@@ -546,6 +547,7 @@ func FetchCatalogSnapshot(ctx context.Context, localID Identity, peerRec storage
 		limit = 1000
 	}
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 20*time.Second)
+	defer cli.CloseIdleConnections()
 	u := fmt.Sprintf("https://%s/peer/v1/catalog/snapshot?offset=%d&limit=%d", peerRec.Address, offset, limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -576,6 +578,7 @@ func FetchCatalogChanges(ctx context.Context, localID Identity, peerRec storage.
 		limit = 500
 	}
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 10*time.Second)
+	defer cli.CloseIdleConnections()
 	u := fmt.Sprintf("https://%s/peer/v1/catalog/changes?afterSeq=%d&limit=%d", peerRec.Address, afterSeq, limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -606,6 +609,7 @@ func FetchMetadataSummaries(ctx context.Context, localID Identity, peerRec stora
 		return nil, nil
 	}
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 6*time.Second)
+	defer cli.CloseIdleConnections()
 	payload, _ := json.Marshal(map[string]any{"mediaIds": mediaIDs})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+peerRec.Address+"/peer/v1/metadata/summaries", bytes.NewReader(payload))
 	if err != nil {
@@ -633,6 +637,7 @@ func FetchMetadataSummaries(ctx context.Context, localID Identity, peerRec stora
 // disk paths) for mediaID from peerRec.
 func FetchRemoteWorkDetail(ctx context.Context, localID Identity, peerRec storage.PairedPeer, mediaID identity.MediaID) (RemoteWorkDetail, error) {
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 8*time.Second)
+	defer cli.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+peerRec.Address+"/peer/v1/works/"+string(mediaID), nil)
 	if err != nil {
 		return RemoteWorkDetail{}, err
@@ -661,6 +666,7 @@ func SearchRemotePeer(ctx context.Context, localID Identity, peerRec storage.Pai
 		limit = 24
 	}
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 3*time.Second)
+	defer cli.CloseIdleConnections()
 	u := fmt.Sprintf("https://%s/peer/v1/search?q=%s&page=%d&limit=%d", peerRec.Address, url.QueryEscape(query), page, limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {

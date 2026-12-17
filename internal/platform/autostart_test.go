@@ -2,6 +2,8 @@ package platform
 
 import (
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -29,12 +31,23 @@ func TestBuildAndApplyAutostartSpecs(t *testing.T) {
 		t.Fatal("expected linux desktop file to be removed")
 	}
 
-	mac := BuildAutostartSpec("darwin", home, "/Applications/Momo MyGo.app/Contents/MacOS/momo")
+	mac := BuildAutostartSpec("darwin", home, "/Applications/Momo MyGo.app/Contents/MacOS/Momo MyGo")
 	if err := ApplyFileAutostart(mac, true); err != nil {
 		t.Fatalf("ApplyFileAutostart darwin enable: %v", err)
 	}
 	plist, err := os.ReadFile(mac.FilePath)
 	if err != nil || !strings.Contains(string(plist), "io.momomygo.momo") {
 		t.Fatalf("darwin plist missing label: %v", err)
+	}
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("plutil", "-lint", mac.FilePath).CombinedOutput(); err != nil {
+			t.Fatalf("plutil -lint failed on generated LaunchAgent plist: %v (%s)", err, string(out))
+		}
+	}
+	if err := ApplyFileAutostart(mac, false); err != nil {
+		t.Fatalf("ApplyFileAutostart darwin disable: %v", err)
+	}
+	if _, err := os.Stat(mac.FilePath); !os.IsNotExist(err) {
+		t.Fatal("expected darwin LaunchAgent plist to be removed")
 	}
 }

@@ -6,13 +6,46 @@
 |---|---|---|---|
 | Windows 11 | x64 | 01–10 | 此前已验证 `CGO_ENABLED=0` 交叉编译，x64 真机待测 |
 | Windows 11 | ARM64 | 01–10 | 原生 Go 和 MyGo 检查、截图、与 WSL2 ARM64 双节点双向 TLS 实测及 Peach/Jellyfin/FFmpeg 探针 |
-| macOS | x64 | 01–10 | 此前已验证 `CGO_ENABLED=0` 交叉编译，Mac 真机待测 |
-| macOS | ARM64 | 01–10 | 此前已验证 `CGO_ENABLED=0` 交叉编译，Mac 真机待测 |
+| macOS | x64 | 01–10 | 已在 Apple Silicon macOS 上验证 `darwin/amd64` 交叉编译；Intel x64 真机待测 |
+| macOS | ARM64 | 01–10 | 已在真实 Apple M1（`macOS 27.2.1` `arm64`、Metal 4、Retina）实测通过：全量 `-race` 与 `CGO_ENABLED=0` 测试（23 个测试包）、原生 GUI 与 AVPlayer 实播并逐屏核对全部 26 份设计稿、`Momo MyGo.app` 打包与 `codesign --strict`、APFS/NFC-NFD/离线卷测试、LaunchAgent `plutil -lint`、真实 FFmpeg 9.1（VideoToolbox H.264/HEVC、`libsvtav1`、`libvmaf` 99.09 / -78.5%、480p/720p 实时转码）、双独立 OS 进程双向 TLS 1.3 联测与 5 万条稳定性验证（`delta=+0` goroutines） |
 | Linux | x64 | 01–10 | 此前已验证 `CGO_ENABLED=0` 交叉编译，x64 真机待测 |
 | Linux | ARM64 | 01–10 | Debian WSL2 与 Windows 11 ARM64 双向 TLS 1.3 真实双进程联测通过：跨 500 条未共享条目同步、HTTP 206 Range 与真实 RTT（148–175 ms）、改名刷新、新增库回填、仅浏览禁止播放、撤权清理及 501 条用户操作推送；实体局域网待测 |
 | Android | ARM64 | 11–16 | Android 16 ARM64 模拟器（`Pixel_9a_API_36`）通过 ADB 反向端口转发与 Windows 联测：冷启动约 1.1 s、Material 3 Expressive 界面与软键盘 Dock 隐藏、回车配对、3 部样片与封面同步、AV1 筛选、Media3 1.5.1 远程 H.264 直播放（`CLEARTEXT_HITS=0`、`PlaybackException=0`、实帧渲染）、`.mkv` 离线保存与 SHA-256 校验、收藏、移动端专属设置及 `2208x1840` 折叠屏双栏；实体手机/折叠屏/平板与真机扫码待测 |
 
 ## 记录
+
+2026-12-17 macOS 原生迁移、0.0.14 二次审查 P0 修复与第一至七阶段验证（`0.0.14` 工作区，Go `1.27.5`、MyGo
+`v1.0.0-beta.13`）在真实 Apple M1（`macOS 27.2.1` `arm64`、Metal 4、2560×1600 Retina、Homebrew
+`ffmpeg 9.1_1`，含 `libsvtav1 4.3.0`、`libdav1d 1.5.5`、`libvmaf 3.2.1` 与 VideoToolbox）上完成：
+- **0.0.14 二次审查三项 P0 修复（先复现后通过 `-race` 永久回归保护）：**
+  - P0-1（`userdata_p0_test.go`）：4 条用户数据同步路径对称执行按库授权过滤，`userdata.db` 升级至 v4
+    保存作用域与权限版本游标，`OwnedMediaLibraryIDs` 排除 `offline_cache`。
+  - P0-2（`metadata_backup_p0_test.go`）：基于白名单实现单库 `metadata_only` 导出/导入
+    （`ExportLibraryMetadataSnapshot` / `ImportLibraryMetadataSnapshot`），使用 `VACUUM INTO`、
+    可移植 `root://N` 路径、精确关联资源、FTS5 重建与 `RestoreMetadataBundle`。
+  - P0-3（`recovery_p0_test.go`、`safefs_p0_test.go`）：基于 SHA-256/文件大小/数据库校验的 AV1 崩溃恢复
+    （冲突保留双方并标记 `needs_attention`）与跨平台原子防覆盖重命名（macOS `RENAME_EXCL`、Linux
+    `RENAME_NOREPLACE`、Windows `MoveFileExW` 及 `O_CREATE|O_EXCL` 回退）。
+- **macOS 原生运行、桌面界面与打包：** 实机运行 Retina 窗口逐屏核对全部 26 份 `design/*.html`（首次引导、
+  首页、媒体库网格/列表/批量操作、作品详情、AVPlayer 实时解码及切页自动落盘并释放解码器、`⌘K` 命令面板、
+  节点与经 Apple CoreImage 校验可扫的 ISO/IEC 18004 二维码配对弹窗、探索、收藏、历史、审核、整理 Dry Run、
+  来源、带 RootMappings 的导入、备份、AV1 真实探针、任务中心、带实时搜索的设置页、深浅色与隐私模糊）；
+  四语言 ARB 共 553 条消息（`mygo i18n check -generated`）；基于 `packaging/icon.png` 构建 `Momo MyGo.app`
+  （20.6 MB arm64）并通过 `codesign -vv --deep --strict`；LaunchAgent `.plist` 通过 `plutil -lint`；
+  验证 APFS 大小写不敏感、NFC/NFD、CJK/空格、符号链接越界阻断与离线卷保留（`internal/scanner/macos_fs_test.go`）。
+- **真实 FFmpeg 9.1、播放与永久 AV1（`real_av1_matrix_test.go`、`media_matrix_test.go`）：** Apple M1 诚实探测
+  严格区分 VideoToolbox H.264/HEVC（`HasH264HWEncode=true`、`HasHEVCHWEncode=true`）与不支持的 AV1 硬解/硬编
+  （`HasAV1HWDecode=false`），优选 `libsvtav1` 10-bit；3 时间点 VMAF 99.09 / -78.5% 体积节省，完整保留
+  视频+双音轨+SRT 字幕且按字节验证 `RestoreOriginal`；实测 Direct Play Range、Direct Stream 与 480p/720p
+  实时转码并确认原文件 SHA-256 零改动。
+- **双节点双向 TLS 1.3 与第五阶段稳定性（`two_node_e2e_test.go`、`phase5_db_scale_test.go`、
+  `phase5_stability_test.go`）：** 完整双节点及双独立 OS 进程（`momo --headless`）双向 TLS 1.3 矩阵；
+  三库 v1→最新完整升级链；5 万条业务基准（`load=2.305s`、`reconcile50k=416ms`、`heapAlloc=20MiB`）；
+  `streaming.Manager` 按对端复用固定证书连接池与 `Node.Close()` 取消运行中任务后实测 `delta=+0` goroutines；
+  参考 Peach 补全并契约单测 Fetch 适配器（amane 29 厂商域路由、FC2 纯数字 ID、AVBase `__NEXT_DATA__`、
+  StashDB/ThePornDB 凭据回退、Gfriends `Filetree.json` TTL 缓存、演员向 `people` 传播）；完成全部 6 目标桌面交叉编译。
+- **留待 Windows/Android 端或受硬件限制项：** Windows 与 Android 端复验（当前 Mac 未安装 Android SDK）、
+  物理双 PC 局域网、Intel `x64` 原生 macOS/Windows/Linux、独显硬件 AV1 编码器（`NVENC`/`QSV`/`AMF`）以及外部线上 Fetch 上游实网测试。
 
 2026-12-17 实现审查后全面修复（第一至七阶段，`0.0.13` 工作区，Go `1.27.5`、MyGo
 `v1.0.0-beta.13`）在 Windows 11 ARM64、WSL2 Debian ARM64 与 Android 16 ARM64 模拟器

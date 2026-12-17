@@ -17,7 +17,8 @@ Momo MyGo 将**作品**（`MediaID`）、**版本**（`EditionID`）与**媒体�
 | `media.db` | `libraries`、`library_roots`、`works`、`field_locks`、`editions`、`media_files`、实体、`external_identities`、`peer_metadata_cache`、`works_fts` | 完整本地元数据；用户锁定字段优先于自动 Fetch/导入更新 |
 | `userdata.db` | `favorites`、`edition_progress`、`watch_history`、`custom_lists`、`userdata_oplog` | 私有用户状态；进度严格按 `EditionID` 存储；取消收藏保留显式标记 |
 
-## 快照与撤销授权
+## 快照、目录重协调与撤销授权
 
 - `Store.SnapshotAll` 使用 `VACUUM INTO` 生成三库一致性快照并对每个输出文件执行 `PRAGMA integrity_check`，绝不直接复制运行中的 `.db` 文件。
-- `Store.RevokePeer` 同时清理被撤销节点在 `catalog.db` 中的索引与游标以及 `media.db` 中的远程元数据缓存。
+- 节点启动时（`core.Open`）调用 `Store.ReconcileCatalog`，通过一次批量扫描与 O(N) 内存比对自动修复 `media.db` 与 `catalog.db` 之间的漂移（5 万条记录耗时约 416 ms），并通过 `Store.PurgeExpiredCaches` 在启动与周期 `SyncCycle` 中回收过期的 `peer_metadata_cache` 与 `fetch_cache`。
+- `Store.RevokePeer` 同时清理被撤销节点在 `catalog.db` 中的索引与游标、`media.db` 中的远程元数据缓存及离线缓存记录。

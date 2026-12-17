@@ -49,14 +49,34 @@ func (a *App) view() {
 		s.FontSize(fontBody),
 	)
 
-	// Global Ctrl+K / Cmd+K shortcut jumps directly to Library search.
+	// Global Ctrl+K / Cmd+K opens the Command Palette overlay (design/Search.html).
 	ui.Shortcut(ui.Cmd, ui.KeyK, a.act(func() {
-		a.page = pageLibrary
+		a.paletteOpen = !a.paletteOpen
+		if a.paletteOpen {
+			a.runPaletteSearch()
+		}
 	}))
 	// Global Ctrl+Shift+B / Cmd+Shift+B toggles privacy blur instantly.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyB, func() {
 		a.togglePrivacy()
 	})
+	// Global Ctrl+Shift+L / Cmd+Shift+L locks the app immediately when enabled.
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyL, func() {
+		a.LockNow()
+	})
+	// Standard Cmd+, / Ctrl+, opens Settings; Escape closes active overlay.
+	ui.Shortcut(ui.Cmd, ui.KeyComma, a.act(func() {
+		a.settingsOpen = !a.settingsOpen
+	}))
+	ui.Shortcut(0, ui.KeyEscape, a.act(func() {
+		if a.paletteOpen {
+			a.paletteOpen = false
+		} else if a.pairOpen {
+			a.pairOpen = false
+		} else if a.settingsOpen {
+			a.settingsOpen = false
+		}
+	}))
 
 	a.region(func() any { return a.locked }, func() {
 		if a.locked {
@@ -109,11 +129,13 @@ func (a *App) view() {
 		})
 
 		a.settingsSheet()
+		a.pairModalOverlay()
+		a.commandPaletteOverlay()
 	})
 }
 
 func (a *App) showSetup() bool {
-	return len(a.libraries) == 0 && !a.prefs.SkippedSetup
+	return a.addingLibrary || (len(a.libraries) == 0 && !a.prefs.SkippedSetup)
 }
 
 func (a *App) paneIsTitleBar() bool { return a.prefs.NavLayout != navTabs }
@@ -187,7 +209,15 @@ func (a *App) paneHeader(h paneHead) {
 	p := a.pal()
 	isTB := a.paneIsTitleBar()
 	ui.Row().Key("pane-head").Style(
-		s.Width(s.Fill), s.Height(paneHeaderH), s.NoShrink(true),
+		s.Width(s.Fill),
+		s.Height(func() float32 {
+			if !isTB {
+				return paneHeaderH
+			}
+			h, _, _ := paneHeadMetrics(titleRoom())
+			return h
+		}),
+		s.NoShrink(true),
 		s.Padding(0, 12, 0, 14), s.Gap(8), s.Align(s.Center),
 	).Children(func() {
 		if h.lead != nil {
@@ -217,23 +247,34 @@ func (a *App) sidebar() {
 		s.Width(sidebarW), s.NoShrink(true), s.Height(s.Fill),
 		s.Padding(8, 10, 10, 10), s.Gap(4),
 	).Children(func() {
-		// Top row: collapse to rail, add library, search.
-		ui.Row().Key("sb-top").Style(s.Width(s.Fill), s.Height(sbTopH), s.Align(s.Center), s.Gap(4)).Children(func() {
+		// Top row: collapse to rail, add library, search (clears macOS traffic lights).
+		ui.Row().Key("sb-top").Style(
+			s.Width(s.Fill),
+			s.Height(func() float32 {
+				h, _, _ := titleBarMetrics(titleRoom(), sbTopH, paneButton)
+				return h
+			}),
+			s.PaddingLeft(func() float32 {
+				if left := titleRoom().Left; left > 10 {
+					return left - 10
+				}
+				return 0
+			}),
+			s.Align(s.Center), s.Gap(4),
+		).Children(func() {
 			a.iconBtn("sb-collapse", icSidebar, L.NavCollapseSidebar(), false, a.act(func() {
 				pr := a.prefs
 				pr.SidebarRail = true
 				a.savePrefs(pr)
 			}))
 			a.iconBtn("sb-add", icPlus, L.NavAddLibrary(), false, a.act(func() {
-				pr := a.prefs
-				pr.SkippedSetup = false
-				a.prefs = pr
-				a.libraries = nil
+				a.addingLibrary = true
+				a.setupErr = ""
 			}))
 			ui.Box().Style(s.Grow(1), s.Height(sbTopH)).DragWindow()
-			a.iconBtn("sb-search", icSearch, L.NavLibrary(), a.page == pageLibrary, a.act(func() {
-				a.page = pageLibrary
-			}))
+			a.iconBtn("sb-search", icSearch, L.NavLibrary(), a.page == pageLibrary, func() {
+				a.navigateTo(pageLibrary)
+			})
 		})
 
 		ui.ScrollView().Key("sb-list").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
@@ -255,7 +296,36 @@ func (a *App) sidebar() {
 
 				netLabel, _ := a.networkStatusSummary(p)
 				a.sbSection(L.NavSectionNodes(), netLabel)
-				a.sbItem("nav-nodes", pageNodes, icMonitor, false, a.machineName(), "")
+				a.sbItem("nav-nodes", pageNodes, icMonitor, false, a.machineName(), countBadge(a.status.LocalWorks))
+				for i, pr := range a.peerOverview.Paired {
+					peerRec := pr
+					dotCol := p.muted
+					if peerRec.Online {
+						dotCol = p.success
+					}
+					activePeer := a.page == pageLibrary && a.libraryNodeID == peerRec.NodeID
+					bg, fg := s.Transparent, p.text
+					if activePeer {
+						bg, fg = p.tint, p.accentText
+					}
+					ui.ButtonBase().Key("nav-peer-"+strconv.Itoa(i)).Label(peerRec.DisplayName).Style(
+						s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusCtl),
+						s.Background(bg), s.Hover(s.Background(p.hover)),
+						s.Align(s.Center), s.Gap(8),
+					).Children(func() {
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(dotCol), s.NoShrink(true))
+						ui.Text(peerRec.DisplayName).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(fg), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
+						if peerRec.SyncedWorks > 0 {
+							ui.Text(strconv.Itoa(peerRec.SyncedWorks)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoShrink(true))
+						}
+					}).OnClick(func() {
+						a.libraryScope = "all"
+						a.libraryNodeID = peerRec.NodeID
+						a.libraryPageNum = 1
+						a.navigateTo(pageLibrary)
+						a.Refresh()
+					})
+				}
 			})
 		})
 
@@ -264,7 +334,7 @@ func (a *App) sidebar() {
 		ui.Row().Key("sb-foot").Style(
 			s.Width(s.Fill), s.PaddingTop(8), s.Gap(4), s.Align(s.Center),
 		).Children(func() {
-			a.iconBtn("ft-tasks", icActivity, L.NavTasks(), a.page == pageTasks, a.act(func() { a.page = pageTasks }))
+			a.iconBtn("ft-tasks", icActivity, L.NavTasks(), a.page == pageTasks, func() { a.navigateTo(pageTasks) })
 			privIcon, privTip := icEye, L.NavPrivacyBlur()
 			if a.prefs.PrivacyBlur {
 				privIcon, privTip = icEyeOff, L.NavPrivacyShow()
@@ -278,9 +348,9 @@ func (a *App) sidebar() {
 			a.iconBtn("ft-settings", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
 			ui.Box().Style(s.Grow(1))
 			netLabel, netCol := a.networkStatusSummary(p)
-			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(netCol))
-				ui.Text(netLabel).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(netCol), s.NoShrink(true))
+				ui.Text(netLabel).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			})
 		})
 	})
@@ -320,7 +390,7 @@ func (a *App) sbItem(key string, target page, ic *ui.SVG, isMark bool, label, ba
 		if badge != "" {
 			ui.Text(badge).Style(s.FontSize(11), s.TextColor(p.muted))
 		}
-	}).OnClick(a.act(func() { a.page = target }))
+	}).OnClick(func() { a.navigateTo(target) })
 }
 
 func (a *App) rail() {
@@ -329,24 +399,35 @@ func (a *App) rail() {
 		s.Width(func() float32 { return railWidth(titleRoom()) }), s.NoShrink(true),
 		s.Height(s.Fill), s.Padding(8, 6, 10, 6), s.Align(s.Center), s.Gap(4),
 	).Children(func() {
+		ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(func() float32 {
+				tb := titleRoom()
+				if tb.Left > 0 {
+					return max(sbTopH, tb.Bottom)
+				}
+				return 0
+			}),
+			s.NoShrink(true),
+		).DragWindow()
 		a.iconBtn("rl-expand", icSidebar, L.NavExpandSidebar(), false, a.act(func() {
 			pr := a.prefs
 			pr.SidebarRail = false
 			a.savePrefs(pr)
 		}))
-		a.iconBtn("rl-home", icHome, L.NavHome(), a.page == pageHome, a.act(func() { a.page = pageHome }))
-		a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.page == pageLibrary, a.act(func() { a.page = pageLibrary }))
-		a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.page == pageExplore, a.act(func() { a.page = pageExplore }))
-		a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.page == pageFavorites, a.act(func() { a.page = pageFavorites }))
-		a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.page == pageHistory, a.act(func() { a.page = pageHistory }))
+		a.iconBtn("rl-home", icHome, L.NavHome(), a.page == pageHome, func() { a.navigateTo(pageHome) })
+		a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.page == pageLibrary, func() { a.navigateTo(pageLibrary) })
+		a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.page == pageExplore, func() { a.navigateTo(pageExplore) })
+		a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.page == pageFavorites, func() { a.navigateTo(pageFavorites) })
+		a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.page == pageHistory, func() { a.navigateTo(pageHistory) })
 		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.border))
-		a.iconBtn("rl-rev", icInbox, L.NavReview(), a.page == pageReview, a.act(func() { a.page = pageReview }))
-		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, a.act(func() { a.page = pageOrganize }))
-		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, a.act(func() { a.page = pageSources }))
-		a.iconBtn("rl-imp", icDownload, L.NavImport(), a.page == pageImport, a.act(func() { a.page = pageImport }))
-		a.iconBtn("rl-bak", icArchive, L.NavBackup(), a.page == pageBackup, a.act(func() { a.page = pageBackup }))
-		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, a.act(func() { a.page = pageOptimizer }))
-		a.iconBtn("rl-nodes", icServer, L.NavNodes(), a.page == pageNodes, a.act(func() { a.page = pageNodes }))
+		a.iconBtn("rl-rev", icInbox, L.NavReview(), a.page == pageReview, func() { a.navigateTo(pageReview) })
+		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, func() { a.navigateTo(pageOrganize) })
+		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
+		a.iconBtn("rl-imp", icDownload, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
+		a.iconBtn("rl-bak", icArchive, L.NavBackup(), a.page == pageBackup, func() { a.navigateTo(pageBackup) })
+		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, func() { a.navigateTo(pageOptimizer) })
+		a.iconBtn("rl-nodes", icServer, L.NavNodes(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
 		ui.Box().Style(s.Grow(1))
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
@@ -360,8 +441,20 @@ func (a *App) rail() {
 func (a *App) topBar() {
 	p := a.pal()
 	ui.Row().Key("topbar").Style(
-		s.Width(s.Fill), s.Height(topBarH), s.NoShrink(true),
-		s.Padding(0, 10), s.Gap(4), s.Align(s.Center),
+		s.Width(s.Fill),
+		s.Height(func() float32 {
+			h, _, _ := titleBarMetrics(titleRoom(), topBarH, paneButton)
+			return h
+		}),
+		s.NoShrink(true),
+		s.Padding(0, 10),
+		s.PaddingLeft(func() float32 {
+			if left := titleRoom().Left; left > 0 {
+				return left + 4
+			}
+			return 10
+		}),
+		s.Gap(4), s.Align(s.Center),
 	).Children(func() {
 		tab := func(key string, target page, label string) {
 			active := a.page == target
@@ -374,7 +467,7 @@ func (a *App) topBar() {
 				s.Background(bg), s.Hover(s.Background(p.hover)), s.Align(s.Center),
 			).Children(func() {
 				ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg))
-			}).OnClick(a.act(func() { a.page = target }))
+			}).OnClick(func() { a.navigateTo(target) })
 		}
 		brandMark(18)
 		tab("tb-home", pageHome, L.NavHome())

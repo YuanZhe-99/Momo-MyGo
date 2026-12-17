@@ -30,9 +30,19 @@ savings, and decode integrity are verified.
    - `keep_both`: registers the verified AV1 output alongside the untouched original.
    - `archive`: moves the original into `<libraryRoot>/.momo-archive/` before committing AV1.
 
-## One-click restore and distributed workers
+## One-click restore, crash recovery, and distributed workers
 
-- `RestoreOriginal` verifies the recovery file's SHA-256 against `orig_sha256` before atomically
-  restoring the original file and database codec metadata.
+- `RestoreOriginal` verifies the recovery file's size and SHA-256 against `orig_sha256`, verifies
+  the replacement file (when present) against `replaced_sha256`, and refuses to overwrite any
+  unrelated file before atomically restoring the original file and database metadata (supporting
+  both `committed` entries and resolved `needs_attention` conflict entries).
+- `RecoverInterrupted` reconciles interrupted `staging` and `orig_moved` journals strictly by
+  content SHA-256 and database state (never by path existence): it forward-completes already
+  committed database updates, safely rolls back uncommitted AV1 outputs, preserves every file under
+  `needs_attention` when an unrelated or modified file conflicts, skips offline volumes and
+  read-only permission errors for automatic retry, and never deletes the sole verified original.
+- All file commits use `internal/safefs` atomic no-overwrite primitives (`renameatx_np RENAME_EXCL`
+  on macOS, `renameat2 RENAME_NOREPLACE` on Linux, `MoveFileExW` without replace on Windows,
+  `os.Link`, or `O_CREATE|O_EXCL` verified copy-and-remove on exFAT/SMB).
 - Optional distributed AV1 capability queries (`GET /peer/v1/av1/capabilities`) run over pinned
   mutual TLS 1.3 and are strictly gated by `can_av1 = 1` on `peer_library_permissions`.

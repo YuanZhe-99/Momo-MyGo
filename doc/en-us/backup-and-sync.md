@@ -11,7 +11,7 @@ Each `backup_rules` row binds one local library (`library_id`) to one paired tar
 | Mode | Scope |
 |---|---|
 | `index_only` | Lightweight catalog index only (no media files transferred) |
-| `metadata_only` | Consistent SQLite snapshot and metadata only (no video transfer) |
+| `metadata_only` | Scoped single-library SQLite snapshot (works, editions, entities, locks, reviews, referenced assets, and optional scoped user data; no video files, unselected libraries, host paths, or peer credentials) |
 | `favorites` | Favorited works in the library |
 | `full` | All available media files in the library |
 | `rule` | Works matching studio/tag filters, quota, and rate limits |
@@ -27,6 +27,11 @@ Backup is strictly **not mirroring**:
   SHA-256 digest on the receiving node and records `verified = 1` in `backup_copies`.
 - Each backup copy records `origin_file_id` to prevent ping-pong backup loops.
 
+- **Restore**: `RestoreBackupCopy` restores verified media copies without overwriting existing
+  files; `RestoreMetadataBundle` verifies (`integrity_check`, `foreign_key_check`, and single-library
+  v2 manifest scope) and restores scoped `metadata_only` archives (remaining compatible with legacy
+  v1 bundles) while rebinding portable `root://N` slots to the target library root.
+
 ## Restore drill
 
 `POST /api/v1/backup/drill` (`Node.RunRestoreDrill`) runs a non-destructive verification:
@@ -40,10 +45,25 @@ Backup is strictly **not mirroring**:
 ## User data op-log sync
 
 User state (`userdata.db`) syncs via incremental logical operations (`userdata_oplog`) tracked per
-peer in `userdata_peer_cursors`:
+peer in `userdata_peer_cursors` (`userdata.db` v4 also records `pull_perm_version`,
+`pull_scope_hash`, and `push_scope_hash`):
 
+- **Symmetric authorization scope**: both sender (`PushUserdataToPeer`, `GET /peer/v1/userdata/ops`)
+  and receiver (`POST /peer/v1/userdata/push`, `SyncUserdataFromPeer`) filter every operation before
+  serialization and before applying. An operation is authorized only when the work belongs to a
+  local non-cache library granted `CanBrowse` to the peer or is actively advertised by that peer in
+  `catalog_entries` — unknown works are never default-allowed, and mobile `offline_cache` copies
+  never mask remote works as unshared local libraries.
+- **Pagination & permission expansion**: push and pull both advance cleanly across `>500`
+  filtered-out operations without stalling; expanding or re-granting library access changes the
+  scope fingerprint / `permVersion` and triggers an idempotent backfill pass so previously filtered
+  records are never permanently missed. Revoking a peer purges its cursors, offline cache files,
+  covers, metadata cache, and orphaned peer-originated user data.
 - **Favorites**: explicit removals record a tombstone (`value = "0"`) so an unfavorited work is not
   silently resurrected by a stale peer.
-- **Playback progress**: keyed per `EditionID` and `rewatch_epoch`, avoiding blind `max(position)`
-  overwrites during rewatches and never assuming device clocks agree.
-- **Ratings & lists**: merged deterministically by logical sequence and node tie-breaker.
+- **Playback progress & watch history**: keyed per `EditionID` and `rewatch_epoch`, avoiding blind
+  `max(position)` overwrites during rewatches, never assuming device clocks agree, and syncing
+  deduplicated `watch_history` events alongside progress.
+- **Ratings & custom lists**: merged deterministically by logical sequence and node tie-breaker;
+  custom lists whose items reside exclusively in unshared libraries are withheld until an authorized
+  item is added.

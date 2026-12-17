@@ -61,21 +61,50 @@ const (
 
 // Prefs stores UI-only preferences in gui.json inside the node data dir.
 type Prefs struct {
-	Theme          string            `json:"theme"`    // "system", "light", "dark"
-	Language       string            `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
-	Accent         string            `json:"accent"`   // "" (system) or "peach"
-	NavLayout      string            `json:"navLayout"`
-	SidebarRail    bool              `json:"sidebarRail"`
-	PlayerDetached bool              `json:"playerDetached"`
-	CloseQuits     bool              `json:"closeQuits"`
-	PrivacyBlur    bool              `json:"privacyBlur"`
-	SkippedSetup   bool              `json:"skippedSetup"`
-	Autostart      bool              `json:"autostart"`
-	Lock           privacy.LockState `json:"lock"`
+	Theme                 string            `json:"theme"`    // "system", "light", "dark"
+	Language              string            `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
+	Accent                string            `json:"accent"`   // "" (system) or "peach"
+	NavLayout             string            `json:"navLayout"`
+	SidebarRail           bool              `json:"sidebarRail"`
+	PlayerDetached        bool              `json:"playerDetached"`
+	ExternalPlayerDefault bool              `json:"externalPlayerDefault"`
+	SourcePolicy          string            `json:"sourcePolicy"` // "", "best", "quality", "fastest"
+	StartMinimized        bool              `json:"startMinimized"`
+	CloseQuits            bool              `json:"closeQuits"`
+	HideDockWhenClosed    bool              `json:"hideDockWhenClosed"`
+	NotificationsDisabled bool              `json:"notificationsDisabled"`
+	RedactedNotifications *bool             `json:"redactedNotifications,omitempty"`
+	PrivacyBlur           bool              `json:"privacyBlur"`
+	SkippedSetup          bool              `json:"skippedSetup"`
+	Autostart             bool              `json:"autostart"`
+	Lock                  privacy.LockState `json:"lock"`
 }
 
 func defaultPrefs() Prefs {
-	return Prefs{Theme: "system"}
+	redacted := true
+	return Prefs{
+		Theme:                 "system",
+		SourcePolicy:          resolver.PolicyBestOverall,
+		RedactedNotifications: &redacted,
+	}
+}
+
+// notificationsRedacted reports whether redacted notifications/logs are enabled (default true).
+func (p Prefs) notificationsRedacted() bool {
+	if p.RedactedNotifications == nil {
+		return true
+	}
+	return *p.RedactedNotifications
+}
+
+// effectiveSourcePolicy returns a valid resolver source selection policy.
+func (p Prefs) effectiveSourcePolicy() string {
+	switch p.SourcePolicy {
+	case resolver.PolicyHighestQuality, resolver.PolicyFastestStart, resolver.PolicyBestOverall:
+		return p.SourcePolicy
+	default:
+		return resolver.PolicyBestOverall
+	}
 }
 
 // App owns the desktop GUI state and connects views to core.Node.
@@ -92,17 +121,26 @@ type App struct {
 	playerW  *mygo.Window
 	tray     *Tray
 	quitting bool
+	keepRun  func()
 
 	rev   *ui.Signal[uint64]
 	prefs Prefs
 
-	page           page
-	libraryScope   string // "all", "local", "remote"
-	libraryNodeID  identity.NodeID
-	libraryAV1Only bool
-	libraryGrid    bool
-	libraryPageNum int
-	searchInput    *ui.Signal[string]
+	page                page
+	libraryScope        string // "all", "local", "remote"
+	libraryNodeID       identity.NodeID
+	libraryAV1Only      bool
+	libraryPlayableOnly bool
+	libraryGrid         bool
+	libraryPageNum      int
+	librarySelected     map[identity.MediaID]bool
+	libraryBulkNotice   string
+	searchInput         *ui.Signal[string]
+
+	paletteOpen     bool
+	paletteQuery    *ui.Signal[string]
+	paletteWorks    []core.CatalogSummary
+	paletteEntities []storage.EntityItem
 
 	activeFilter      storage.WorkFilter
 	activeFilterLabel string
@@ -117,23 +155,30 @@ type App struct {
 	mergeSourceID   string
 	mergeSourceName string
 
-	editingWork    bool
-	editTitle      *ui.Signal[string]
-	editStudio     *ui.Signal[string]
-	editSeries     *ui.Signal[string]
-	editDate       *ui.Signal[string]
-	editPerformers *ui.Signal[string]
-	editTags       *ui.Signal[string]
-	editSynopsis   *ui.Signal[string]
-	editLockFields *ui.Signal[bool]
-	nfoNotice      string
-	nfoConflict    bool
+	editingWork         bool
+	editTitle           *ui.Signal[string]
+	editTranslatedTitle *ui.Signal[string]
+	editStudio          *ui.Signal[string]
+	editSeries          *ui.Signal[string]
+	editDate            *ui.Signal[string]
+	editPerformers      *ui.Signal[string]
+	editTags            *ui.Signal[string]
+	editSynopsis        *ui.Signal[string]
+	editLockFields      *ui.Signal[bool]
+	nfoNotice           string
+	nfoConflict         bool
 
 	coverBitmaps map[string]*ui.Bitmap
 	coverLoading map[string]bool
 
 	fetchProviders  []storage.FetchProviderRecord
+	fetchCatFilter  string
+	fetchCredProv   string
+	fetchCredKey    *ui.Signal[string]
+	fetchCredNotice string
 	reviewItems     []storage.ReviewItem
+	reviewFilter    string // "", "conflict", "edition"
+	reviewPicks     map[string]string
 	selectedReview  string
 	organizeTpl     *ui.Signal[string]
 	organizePlan    *organize.Plan
@@ -148,6 +193,9 @@ type App struct {
 	importMeta      *ui.Signal[bool]
 	importFavs      *ui.Signal[bool]
 	importProg      *ui.Signal[bool]
+	importMappings  [][2]string
+	importMapSrc    *ui.Signal[string]
+	importMapDst    *ui.Signal[string]
 	importPreview   *migrate.PreviewReport
 	importErr       string
 	importBatches   []storage.ImportBatch
@@ -155,7 +203,11 @@ type App struct {
 	peerOverview core.PeerOverview
 	selectedPeer identity.NodeID
 	pairOpen     bool
+	pairTab      int // 0: Show QR & code, 1: Join LAN, 2: Manual URI
 	pairInvite   *peer.PairingInvite
+	pairQRURI    string
+	pairQRBmp    *ui.Bitmap
+	pairCopied   bool
 	pairJoinAddr *ui.Signal[string]
 	pairJoinCode *ui.Signal[string]
 	pairErr      string
@@ -163,6 +215,7 @@ type App struct {
 	backupRules    []storage.BackupRule
 	backupCopies   []storage.BackupCopy
 	backupFormOpen bool
+	bkEditRuleID   string
 	bkLibID        identity.LibraryID
 	bkPeerID       identity.NodeID
 	bkMode         string
@@ -171,6 +224,8 @@ type App struct {
 	bkCategory     *ui.Signal[string]
 	bkEdition      *ui.Signal[string]
 	bkRateKB       *ui.Signal[string]
+	bkQuotaGB      *ui.Signal[string]
+	bkIncUD        bool
 	latestDrill    *storage.RestoreDrillRecord
 	backupNotice   string
 
@@ -196,40 +251,56 @@ type App struct {
 
 	mobile *mobileState
 
-	refreshSeq  uint64
-	status      core.NodeStatus
-	libraries   []storage.Library
-	catalogPage core.CatalogSummaryPage
-	continueW   []storage.EditionProgress
-	favorites   []storage.FavoriteRecord
-	history     []storage.WatchHistoryEntry
-	customLists []storage.CustomList
-	newListName *ui.Signal[string]
-	workLabels  map[identity.MediaID]core.WorkLabel
+	refreshSeq     uint64
+	status         core.NodeStatus
+	libraries      []storage.Library
+	catalogPage    core.CatalogSummaryPage
+	continueW      []storage.EditionProgress
+	favorites      []storage.FavoriteRecord
+	favTab         int // 0: Favorites, 1: Rated 5★, 2: Custom lists
+	favSelectedID  string
+	favListMembers map[string][]identity.MediaID
+	history        []storage.WatchHistoryEntry
+	histFilter     string // "", "in_progress", "completed"
+	customLists    []storage.CustomList
+	newListName    *ui.Signal[string]
+	workLabels     map[identity.MediaID]core.WorkLabel
 
-	selectedWork      identity.MediaID
-	workDetail        *core.WorkDetail
-	selectedEd        identity.EditionID
-	playerMediaID     identity.MediaID
-	playerEdID        identity.EditionID
-	playerFilePath    string
-	playerStream      string
-	playerSources     []resolver.Candidate
-	playerActive      *resolver.Candidate
-	playerFailedNodes map[identity.NodeID]bool
-	playerErr         string
-	videoPlayer       *ui.VideoPlayer
-	playerRates       []float64
-	playerRateIdx     int
-	playerPopped      bool
+	selectedWork           identity.MediaID
+	workDetail             *core.WorkDetail
+	workDetailSources      []resolver.Candidate
+	workDetailOfflinePeers []storage.PairedPeer
+	workDetailCustomLists  map[string]bool
+	workDetailListPicker   bool
+	workDetailNotice       string
+	selectedEd             identity.EditionID
+	playerMediaID          identity.MediaID
+	playerEdID             identity.EditionID
+	playerFilePath         string
+	playerStream           string
+	playerSources          []resolver.Candidate
+	playerActive           *resolver.Candidate
+	playerFailedNodes      map[identity.NodeID]bool
+	playerErr              string
+	videoPlayer            *ui.VideoPlayer
+	playerSeekSig          *ui.Signal[float64]
+	playerVolSig           *ui.Signal[float64]
+	playerRates            []float64
+	playerRateIdx          int
+	playerPopped           bool
 
-	settingsOpen bool
-	settingsTab  int // 0: General, 1: Privacy & Diagnostics
+	settingsOpen   bool
+	settingsTab    int // 0: General, 1: Privacy & Security, 2: Libraries & Scan, 3: Playback, 4: Notifications, 5: Updates & Diagnostics
+	settingsSearch *ui.Signal[string]
+	diagBundle     *core.DiagnosticsBundle
+	updateNotice   string
 
 	setupName     *ui.Signal[string]
 	setupRoot     *ui.Signal[string]
 	setupOrganize bool
 	setupErr      string
+	setupStep     int // 0: Step 1 (Welcome / Add library), 1: Step 2 (SetupMore)
+	addingLibrary bool
 }
 
 // New creates a Momo MyGo desktop App backed by node and local API address apiAddr.
@@ -246,56 +317,69 @@ func New(node *core.Node, apiAddr, dir string) *App {
 	}
 	startLocked := p.Lock.Enabled && p.Lock.PINHashHex != ""
 	a := &App{
-		node:             node,
-		apiAddr:          apiAddr,
-		dir:              dir,
-		ctx:              ctx,
-		cancel:           cancel,
-		rev:              ui.NewSignal(uint64(0)),
-		prefs:            p,
-		locked:           startLocked,
-		lastActivity:     time.Now().UTC(),
-		lockSetupFirst:   ui.NewSignal(""),
-		lockSetupConfirm: ui.NewSignal(""),
-		page:             pageHome,
-		libraryScope:     "all",
-		libraryGrid:      true,
-		libraryPageNum:   1,
-		searchInput:      ui.NewSignal(""),
-		exploreKind:      storage.EntityPerformer,
-		exploreSearch:    ui.NewSignal(""),
-		editTitle:        ui.NewSignal(""),
-		editStudio:       ui.NewSignal(""),
-		editSeries:       ui.NewSignal(""),
-		editDate:         ui.NewSignal(""),
-		editPerformers:   ui.NewSignal(""),
-		editTags:         ui.NewSignal(""),
-		editSynopsis:     ui.NewSignal(""),
-		editLockFields:   ui.NewSignal(true),
-		coverBitmaps:     map[string]*ui.Bitmap{},
-		coverLoading:     map[string]bool{},
-		organizeTpl:      ui.NewSignal(organize.DefaultTemplate),
-		importPeachPath:  ui.NewSignal(""),
-		importJFURL:      ui.NewSignal(""),
-		importJFUser:     ui.NewSignal(""),
-		importJFToken:    ui.NewSignal(""),
-		importMeta:       ui.NewSignal(true),
-		importFavs:       ui.NewSignal(true),
-		importProg:       ui.NewSignal(true),
-		pairJoinAddr:     ui.NewSignal(""),
-		pairJoinCode:     ui.NewSignal(""),
-		bkMode:           storage.BackupFavorites,
-		bkStudio:         ui.NewSignal(""),
-		bkTag:            ui.NewSignal(""),
-		bkCategory:       ui.NewSignal(""),
-		bkEdition:        ui.NewSignal(""),
-		bkRateKB:         ui.NewSignal("0"),
-		newListName:      ui.NewSignal(""),
-		workLabels:       map[identity.MediaID]core.WorkLabel{},
-		playerRates:      []float64{0.75, 1.0, 1.25, 1.5, 2.0},
-		playerRateIdx:    1,
-		setupName:        ui.NewSignal(L.SetupLibNameDefault()),
-		setupRoot:        ui.NewSignal(""),
+		node:                  node,
+		apiAddr:               apiAddr,
+		dir:                   dir,
+		ctx:                   ctx,
+		cancel:                cancel,
+		rev:                   ui.NewSignal(uint64(0)),
+		prefs:                 p,
+		locked:                startLocked,
+		lastActivity:          time.Now().UTC(),
+		lockSetupFirst:        ui.NewSignal(""),
+		lockSetupConfirm:      ui.NewSignal(""),
+		settingsSearch:        ui.NewSignal(""),
+		page:                  pageHome,
+		libraryScope:          "all",
+		libraryGrid:           true,
+		libraryPageNum:        1,
+		librarySelected:       map[identity.MediaID]bool{},
+		searchInput:           ui.NewSignal(""),
+		paletteQuery:          ui.NewSignal(""),
+		exploreKind:           storage.EntityPerformer,
+		exploreSearch:         ui.NewSignal(""),
+		editTitle:             ui.NewSignal(""),
+		editTranslatedTitle:   ui.NewSignal(""),
+		editStudio:            ui.NewSignal(""),
+		editSeries:            ui.NewSignal(""),
+		editDate:              ui.NewSignal(""),
+		editPerformers:        ui.NewSignal(""),
+		editTags:              ui.NewSignal(""),
+		editSynopsis:          ui.NewSignal(""),
+		editLockFields:        ui.NewSignal(true),
+		coverBitmaps:          map[string]*ui.Bitmap{},
+		coverLoading:          map[string]bool{},
+		fetchCredKey:          ui.NewSignal(""),
+		reviewPicks:           map[string]string{},
+		organizeTpl:           ui.NewSignal(organize.DefaultTemplate),
+		importPeachPath:       ui.NewSignal(""),
+		importJFURL:           ui.NewSignal(""),
+		importJFUser:          ui.NewSignal(""),
+		importJFToken:         ui.NewSignal(""),
+		importMeta:            ui.NewSignal(true),
+		importFavs:            ui.NewSignal(true),
+		importProg:            ui.NewSignal(true),
+		importMapSrc:          ui.NewSignal(""),
+		importMapDst:          ui.NewSignal(""),
+		pairJoinAddr:          ui.NewSignal(""),
+		pairJoinCode:          ui.NewSignal(""),
+		bkMode:                storage.BackupFavorites,
+		bkStudio:              ui.NewSignal(""),
+		bkTag:                 ui.NewSignal(""),
+		bkCategory:            ui.NewSignal(""),
+		bkEdition:             ui.NewSignal(""),
+		bkRateKB:              ui.NewSignal("0"),
+		bkQuotaGB:             ui.NewSignal("0"),
+		newListName:           ui.NewSignal(""),
+		favListMembers:        map[string][]identity.MediaID{},
+		workDetailCustomLists: map[string]bool{},
+		workLabels:            map[identity.MediaID]core.WorkLabel{},
+		playerSeekSig:         ui.NewSignal(0.0),
+		playerVolSig:          ui.NewSignal(1.0),
+		playerRates:           []float64{0.75, 1.0, 1.25, 1.5, 2.0},
+		playerRateIdx:         1,
+		setupName:             ui.NewSignal(L.SetupLibNameDefault()),
+		setupRoot:             ui.NewSignal(""),
 	}
 	a.later = a.onMain
 	a.async = func(fn func()) { go fn() }
@@ -393,10 +477,28 @@ func (a *App) Start() {
 		return
 	}
 	a.unsub = a.node.Subscribe(func() {
+		if a.later != nil {
+			a.later(func() { a.Refresh() })
+			return
+		}
 		a.Refresh()
 	})
+	a.syncKeepRunning()
 	go a.runIdleLockLoop()
 	a.Refresh()
+}
+
+func (a *App) syncKeepRunning() {
+	if a.node == nil || runtime.GOOS == "android" || a.window == nil {
+		return
+	}
+	want := a.node.Config().RemoteAccessEnabled
+	if want && a.keepRun == nil {
+		a.keepRun = mygo.Power.KeepRunning("Serving paired Momo MyGo nodes")
+	} else if !want && a.keepRun != nil {
+		a.keepRun()
+		a.keepRun = nil
+	}
 }
 
 func (a *App) runIdleLockLoop() {
@@ -433,9 +535,59 @@ func (a *App) Stop() {
 		a.unsub()
 		a.unsub = nil
 	}
+	if a.keepRun != nil {
+		a.keepRun()
+		a.keepRun = nil
+	}
 	a.closeVideoPlayer()
 	a.closeMobileExo()
 	a.cancel()
+}
+
+// BeforeQuit prepares the desktop app for an OS-initiated quit (Cmd+Q, Dock
+// Quit, menu bar Quit, logout) by persisting playback progress and closing
+// active players and auxiliary windows cleanly.
+func (a *App) BeforeQuit() {
+	a.quitting = true
+	a.savePlayerProgress()
+	a.closeVideoPlayer()
+	if a.playerW != nil {
+		a.playerW.Close()
+		a.playerW = nil
+	}
+}
+
+// LockNow activates the App Lock overlay immediately if App Lock is configured.
+func (a *App) LockNow() {
+	if a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" {
+		a.locked = true
+		a.lockPINBuf = ""
+		a.lockErr = ""
+		a.changed()
+	}
+}
+
+// RefreshTray rebuilds the system tray / macOS menu bar status menu after a
+// locale or preference change.
+func (a *App) RefreshTray() {
+	a.tray.refresh()
+}
+
+// OpenDeepLink handles incoming momo:// deep links (such as momo://pair?...)
+// by bringing the window forward and pre-filling the Pair Device dialog.
+func (a *App) OpenDeepLink(uri string) {
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return
+	}
+	a.Focus()
+	if strings.HasPrefix(strings.ToLower(uri), "momo://pair") {
+		a.navigateTo(pageNodes)
+		a.pairOpen = true
+		a.pairErr = ""
+		a.pairJoinAddr.Set(uri)
+		a.changed()
+	}
 }
 
 // Refresh reloads status, libraries, current catalog page, entities,
@@ -449,6 +601,8 @@ func (a *App) Refresh() {
 	scope := a.libraryScope
 	nodeFilterID := a.libraryNodeID
 	av1Only := a.libraryAV1Only
+	playableOnly := a.libraryPlayableOnly
+	srcPolicy := a.prefs.effectiveSourcePolicy()
 	query := strings.TrimSpace(a.searchInput.Peek())
 	pageNum := a.libraryPageNum
 	if pageNum < 1 {
@@ -476,6 +630,12 @@ func (a *App) Refresh() {
 			f.Query = query
 			f.Page = pageNum
 			f.PageSize = 24
+			if av1Only {
+				f.VideoCodec = "av1"
+			}
+			if playableOnly {
+				f.AvailableOnly = true
+			}
 			if hasFacet || scope == "local" {
 				cat, _ = a.node.SearchWorks(ctx, f)
 			} else {
@@ -490,12 +650,16 @@ func (a *App) Refresh() {
 				PageSize: 24,
 			})
 		}
-		if av1Only && len(cat.Items) > 0 {
+		if (av1Only || playableOnly) && len(cat.Items) > 0 {
 			filtered := make([]core.CatalogSummary, 0, len(cat.Items))
 			for _, it := range cat.Items {
-				if it.HasAV1 {
-					filtered = append(filtered, it)
+				if av1Only && !it.HasAV1 {
+					continue
 				}
+				if playableOnly && !it.LocalAvailable && it.OnlinePeerCount == 0 {
+					continue
+				}
+				filtered = append(filtered, it)
 			}
 			cat.Items = filtered
 			cat.Total = len(filtered)
@@ -505,6 +669,14 @@ func (a *App) Refresh() {
 		favs, _, _ := a.node.Store().ListFavorites(ctx, 48, 0)
 		hist, _ := a.node.Store().ListWatchHistory(ctx, 50, 0)
 		cLists, _ := a.node.Store().ListCustomLists(ctx)
+		listMembers := make(map[string][]identity.MediaID, len(cLists))
+		for _, cl := range cLists {
+			if mids, err := a.node.Store().ListCustomListMediaIDs(ctx, cl.ListID); err == nil {
+				listMembers[cl.ListID] = mids
+			}
+		}
+		oJobs, _ := a.node.ListOptimizerJobs(ctx, 20)
+		oRecs, _ := a.node.ListOptimizerRecoveries(ctx)
 		labelIDSet := map[identity.MediaID]bool{}
 		for _, f := range favs {
 			labelIDSet[f.MediaID] = true
@@ -514,6 +686,17 @@ func (a *App) Refresh() {
 		}
 		for _, c := range cw {
 			labelIDSet[c.MediaID] = true
+		}
+		for _, mids := range listMembers {
+			for _, mid := range mids {
+				labelIDSet[mid] = true
+			}
+		}
+		for _, r := range oRecs {
+			labelIDSet[r.MediaID] = true
+		}
+		for _, j := range oJobs {
+			labelIDSet[j.MediaID] = true
 		}
 		labelIDs := make([]identity.MediaID, 0, len(labelIDSet))
 		for id := range labelIDSet {
@@ -529,8 +712,6 @@ func (a *App) Refresh() {
 		bRules, _ := a.node.ListBackupRules(ctx)
 		bCopies, _ := a.node.ListVerifiedBackupCopies(ctx, "")
 		bDrill, _ := a.node.LatestRestoreDrill(ctx)
-		oJobs, _ := a.node.ListOptimizerJobs(ctx, 20)
-		oRecs, _ := a.node.ListOptimizerRecoveries(ctx)
 		var oPol storage.OptimizerPolicy
 		if optLib == "" && len(libs) > 0 {
 			optLib = libs[0].LibraryID
@@ -540,9 +721,38 @@ func (a *App) Refresh() {
 		}
 
 		var detail *core.WorkDetail
+		var detailSources []resolver.Candidate
+		var detailOffline []storage.PairedPeer
+		detailLists := map[string]bool{}
 		if selWork != "" {
 			if d, err := a.node.GetWorkDetail(ctx, selWork); err == nil {
 				detail = &d
+				detailSources, _ = a.node.ResolvePlaybackSources(ctx, selWork, "", srcPolicy)
+				onlineNodeSet := map[identity.NodeID]bool{}
+				for _, sc := range detailSources {
+					onlineNodeSet[sc.NodeID] = true
+				}
+				if peerIDs, err := a.node.Store().ListPeerNodesForMedia(ctx, selWork); err == nil {
+					for _, pid := range peerIDs {
+						if onlineNodeSet[pid] {
+							continue
+						}
+						for _, pr := range peerOv.Paired {
+							if pr.NodeID == pid && !pr.Online {
+								detailOffline = append(detailOffline, pr)
+								break
+							}
+						}
+					}
+				}
+				for lid, mids := range listMembers {
+					for _, m := range mids {
+						if m == selWork {
+							detailLists[lid] = true
+							break
+						}
+					}
+				}
 			}
 		}
 		a.later(func() {
@@ -559,6 +769,7 @@ func (a *App) Refresh() {
 			a.favorites = favs
 			a.history = hist
 			a.customLists = cLists
+			a.favListMembers = listMembers
 			if len(labels) > 0 {
 				if a.workLabels == nil {
 					a.workLabels = map[identity.MediaID]core.WorkLabel{}
@@ -576,6 +787,8 @@ func (a *App) Refresh() {
 				a.coverBitmaps = map[string]*ui.Bitmap{}
 			}
 			a.peerOverview = peerOv
+			a.syncKeepRunning()
+			a.tray.refresh()
 			a.backupRules = bRules
 			a.backupCopies = bCopies
 			a.latestDrill = bDrill
@@ -604,6 +817,9 @@ func (a *App) Refresh() {
 			}
 			if selWork == a.selectedWork {
 				a.workDetail = detail
+				a.workDetailSources = detailSources
+				a.workDetailOfflinePeers = detailOffline
+				a.workDetailCustomLists = detailLists
 				if detail != nil && len(detail.Editions) > 0 {
 					valid := false
 					for _, ed := range detail.Editions {
@@ -637,8 +853,8 @@ func (a *App) triggerScanAll() {
 				r := rep
 				a.lastScan = &r
 			}
+			a.Refresh()
 		})
-		a.Refresh()
 	})
 }
 
@@ -717,8 +933,7 @@ func (a *App) filterLibraryByEntity(kind, id, label string) {
 	}
 	a.activeFilterLabel = label
 	a.libraryPageNum = 1
-	a.page = pageLibrary
-	a.changed()
+	a.navigateTo(pageLibrary)
 	a.Refresh()
 }
 
@@ -732,6 +947,9 @@ func (a *App) clearLibraryFilter() {
 
 // Focus opens or brings the main window to the foreground (main thread).
 func (a *App) Focus() {
+	if runtime.GOOS == "darwin" {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+	}
 	if a.window == nil {
 		if runtime.GOOS == "android" {
 			a.window = mygo.NewWindow(mygo.WindowOptions{
@@ -766,6 +984,9 @@ func (a *App) Focus() {
 				return
 			}
 			a.window = nil
+			if runtime.GOOS == "darwin" && a.prefs.HideDockWhenClosed {
+				mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+			}
 		})
 	}
 	a.window.Show()
@@ -782,6 +1003,9 @@ func (a *App) handleClose() {
 		return
 	}
 	a.window.Hide()
+	if runtime.GOOS == "darwin" && a.prefs.HideDockWhenClosed {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
 }
 
 // Quit closes all windows, releases the video player, and exits the application.
@@ -820,14 +1044,27 @@ func (a *App) toggleTheme() {
 	a.savePrefs(p)
 }
 
+// navigateTo switches the active desktop page, flushing playback progress and
+// releasing the inline native video player when leaving the player screen.
+// Inputs: target, the destination page.
+// Side effects: updates a.page, saves edition progress and closes the inline
+// video player if leaving pagePlayer while docked, and triggers a view update.
+func (a *App) navigateTo(target page) {
+	if a.page == pagePlayer && target != pagePlayer && !a.playerPopped {
+		a.savePlayerProgress()
+		a.closeVideoPlayer()
+	}
+	a.page = target
+	a.changed()
+}
+
 func (a *App) openWork(mid identity.MediaID) {
 	a.selectedWork = mid
 	a.selectedEd = ""
 	a.editingWork = false
 	a.nfoNotice = ""
 	a.nfoConflict = false
-	a.page = pageWorkDetail
-	a.changed()
+	a.navigateTo(pageWorkDetail)
 	a.Refresh()
 }
 
@@ -837,7 +1074,6 @@ func (a *App) openWorkEdition(mid identity.MediaID, edID identity.EditionID) {
 	a.editingWork = false
 	a.nfoNotice = ""
 	a.nfoConflict = false
-	a.page = pageWorkDetail
-	a.changed()
+	a.navigateTo(pageWorkDetail)
 	a.Refresh()
 }

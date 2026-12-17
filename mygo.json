@@ -1,15 +1,37 @@
 {
   "name": "Momo MyGo",
+  "slug": "momo-mygo",
   "identifier": "com.yuanzhe.momomygo",
   "version": "0.0.14",
+  "license": "AGPL-3.0-only",
   "copyright": "Copyright (C) 2026 YuanZhe",
+  "icon": "packaging/icon.png",
   "main": "./cmd/momo",
   "out": "build",
+  "urlSchemes": [
+    "momo"
+  ],
   "i18n": {
     "dir": "locales",
     "source": "en"
   },
   "description": "Local-first private media manager with peer-to-peer libraries",
+  "macos": {
+    "minimumSystemVersion": "14.0",
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "Momo MyGo discovers and connects to your paired devices on the local network."
+    }
+  },
+  "linux": {
+    "comment": "Local-first private media manager with peer-to-peer libraries",
+    "categories": [
+      "AudioVideo",
+      "Video",
+      "Player"
+    ],
+    "webview": false,
+    "command": "momo"
+  },
   "android": {
     "minSdk": 26,
     "abis": [

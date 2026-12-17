@@ -1,0 +1,204 @@
+package gui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+)
+
+// commandPaletteOverlay renders the Ctrl+K / Cmd+K global search & quick-action
+// palette matching design/Search.html.
+func (a *App) commandPaletteOverlay() {
+	a.region(func() any {
+		type key struct {
+			open   bool
+			q      string
+			worksN int
+			entsN  int
+			accent string
+			rev    uint64
+		}
+		return key{
+			open: a.paletteOpen, q: strings.TrimSpace(a.paletteQuery.Get()),
+			worksN: len(a.paletteWorks), entsN: len(a.paletteEntities),
+			accent: a.prefs.Accent, rev: a.rev.Get(),
+		}
+	}, func() {
+		if !a.paletteOpen {
+			return
+		}
+		p := a.pal()
+		q := strings.TrimSpace(a.paletteQuery.Peek())
+		ui.Box().Key("pal-scrim").Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+			s.Background(p.scrim), s.Padding(72, 24, 32, 24),
+			s.Align(s.Center), s.Justify(s.Start),
+		).Children(func() {
+			ui.Column().Key("pal-card").Style(
+				s.Width(640), s.MaxWidth(680), s.MaxHeight(540), s.Radius(radiusDlg), s.Overflow(s.Clip),
+				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+			).Children(func() {
+				// Search header bar.
+				ui.Row().Style(
+					s.Width(s.Fill), s.Padding(12, 14), s.Align(s.Center), s.Gap(8),
+				).Children(func() {
+					ui.Row().Style(s.Grow(1), s.Height(36)).Children(func() {
+						a.deskSearchBar("pal-input", a.paletteQuery, L.PalettePlaceholder(), func() {
+							a.runPaletteSearch()
+						})
+					})
+					scopeBadge := L.ScopeLocal()
+					if a.status.OnlinePeers > 0 {
+						scopeBadge = fmt.Sprintf("%s + %d", L.ScopeLocal(), a.status.OnlinePeers)
+					}
+					a.pill(scopeBadge, p.accentText, p.tint)
+					a.iconBtn("pal-close", icClose, L.WindowClose(), false, a.act(func() { a.paletteOpen = false }))
+				})
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+
+				// Scrollable results & quick actions.
+				ui.ScrollView().Key("pal-scroll").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(12)).Children(func() {
+						// Works results.
+						if len(a.paletteWorks) > 0 {
+							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+								ui.Text(L.PaletteWorks()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
+								for i, w := range a.paletteWorks {
+									item := w
+									ui.ButtonBase().Key("pal-w-"+strconv.Itoa(i)).Label(item.Code).Style(
+										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+										s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
+									).Children(func() {
+										ui.Icon(icFilm).Style(s.Width(15), s.Height(15), s.TextColor(p.accentText), s.NoShrink(true))
+										ui.Text(item.Code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.accentText), s.NoShrink(true))
+										ui.Text(a.displayTitle(item.Title)).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
+										if item.StudioName != "" && !a.prefs.PrivacyBlur {
+											ui.Text(item.StudioName).Style(s.FontSize(11.5), s.TextColor(p.muted), s.NoShrink(true))
+										}
+									}).OnClick(func() {
+										a.paletteOpen = false
+										a.openWork(item.MediaID)
+									})
+								}
+							})
+						}
+
+						// Entity results.
+						if len(a.paletteEntities) > 0 {
+							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+								ui.Text(L.PaletteEntities()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
+								for i, ent := range a.paletteEntities {
+									e := ent
+									ui.ButtonBase().Key("pal-e-"+strconv.Itoa(i)).Label(e.Name).Style(
+										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+										s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
+									).Children(func() {
+										ui.Icon(icCompass).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
+										ui.Text(e.Name).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.Grow(1))
+										ui.Text(L.ExploreWorksCount(e.WorkCount)).Style(s.FontSize(11.5), s.TextColor(p.muted))
+									}).OnClick(func() {
+										a.paletteOpen = false
+										a.filterLibraryByEntity(e.Kind, e.ID, e.Name)
+									})
+								}
+							})
+						}
+
+						// Quick actions matching design/Search.html.
+						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+							ui.Text(L.PaletteQuickActions()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
+							a.paletteActionRow("pal-act-scan", icRefresh, L.ActionScanNow(), "", func() {
+								a.paletteOpen = false
+								a.triggerScanAll()
+							})
+							a.paletteActionRow("pal-act-org", icFolderTree, L.NavOrganize(), "", func() {
+								a.paletteOpen = false
+								a.navigateTo(pageOrganize)
+							})
+							a.paletteActionRow("pal-act-pair", icQrCode, L.NodesPairDevice(), "", func() {
+								a.paletteOpen = false
+								a.pairOpen = true
+								a.navigateTo(pageNodes)
+							})
+							a.paletteActionRow("pal-act-blur", icEyeOff, L.NavPrivacyBlur(), "⌘⇧B", func() {
+								a.paletteOpen = false
+								a.togglePrivacy()
+							})
+							if a.prefs.Lock.Enabled {
+								a.paletteActionRow("pal-act-lock", icLock, L.SettingsLockNow(), "⌘⇧L", func() {
+									a.paletteOpen = false
+									a.LockNow()
+								})
+							}
+							a.paletteActionRow("pal-act-set", icGear, L.NavSettings(), "⌘,", a.act(func() {
+								a.paletteOpen = false
+								a.settingsOpen = true
+							}))
+							if q != "" {
+								a.paletteActionRow("pal-act-lib", icSearch, L.NavLibrary()+": "+q, "↵", func() {
+									a.paletteOpen = false
+									a.searchInput.Set(q)
+									a.libraryPageNum = 1
+									a.navigateTo(pageLibrary)
+									a.Refresh()
+								})
+							}
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) paletteActionRow(key string, ic *ui.SVG, label, shortcut string, onClick func()) {
+	p := a.pal()
+	ui.ButtonBase().Key(key).Label(label).Style(
+		s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+		s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
+	).Children(func() {
+		ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.Grow(1))
+		if shortcut != "" {
+			ui.Text(shortcut).Style(s.FontSize(11), s.TextColor(p.muted))
+		}
+	}).OnClick(onClick)
+}
+
+func (a *App) runPaletteSearch() {
+	if a.node == nil {
+		return
+	}
+	q := strings.TrimSpace(a.paletteQuery.Peek())
+	if q == "" {
+		a.paletteWorks = nil
+		a.paletteEntities = nil
+		a.changed()
+		return
+	}
+	a.async(func() {
+		page, _ := a.node.SearchGlobalWorks(a.ctx, storage.WorkFilter{
+			Query:    q,
+			Page:     1,
+			PageSize: 6,
+		})
+		var ents []storage.EntityItem
+		for _, kind := range []string{storage.EntityPerformer, storage.EntityStudio, storage.EntityTag} {
+			list, _, _ := a.node.ListEntities(a.ctx, kind, q, 3, 0)
+			ents = append(ents, list...)
+		}
+		a.later(func() {
+			if strings.TrimSpace(a.paletteQuery.Peek()) != q {
+				return
+			}
+			a.paletteWorks = page.Items
+			a.paletteEntities = ents
+		})
+	})
+}

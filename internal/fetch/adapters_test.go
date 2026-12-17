@@ -173,3 +173,151 @@ func TestFetchAdaptersContractsHonestStatusAndChallengeRefusal(t *testing.T) {
 		t.Fatalf("canonical studio lock was overwritten: %q", rel.StudioName)
 	}
 }
+
+func TestPhase7PeachFetchContractsCredentialsFC2GfriendsCacheAndNextData(t *testing.T) {
+	ctx := context.Background()
+	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), func() time.Time { return time.Unix(1700000000, 0).UTC() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	eng, err := NewEngine(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. FC2NumericID strips canonical prefixes and rejects invalid codes.
+	for _, tc := range []struct{ in, want string }{
+		{"FC2-PPV-1234567", "1234567"},
+		{"fc2ppv-987654", "987654"},
+		{"123456", "123456"},
+		{"MOMO-101", ""},
+		{"12", ""},
+	} {
+		if got := FC2NumericID(tc.in); got != tc.want {
+			t.Fatalf("FC2NumericID(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	var fc2GotPath string
+	fc2Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fc2GotPath = r.URL.Path
+		_, _ = w.Write([]byte(`<html><head><meta property="og:title" content="FC2 Sample"></head></html>`))
+	}))
+	defer fc2Srv.Close()
+	fc2Prov := &StructuredHTMLProvider{
+		ProviderID: "fc2_product", Ver: "1", URLTemplate: fc2Srv.URL + "/article/%s/",
+		CodeTransform: FC2NumericID, StudioHint: "FC2", Client: NewSafeHTTPClient(5 * time.Second),
+	}
+	if cand, err := fc2Prov.Lookup(ctx, LookupQuery{Namespace: identity.NamespaceFC2, Code: "FC2-PPV-7654321"}); err != nil || fc2GotPath != "/article/7654321/" || cand.Title != "FC2 Sample" {
+		t.Fatalf("FC2 lookup path=%q cand=%+v err=%v", fc2GotPath, cand, err)
+	}
+
+	// 2. Next.js __NEXT_DATA__ (AVBase-style) + JSON-LD actors/keywords parsing.
+	nextHTML := `<html><head><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"work":{"title":"AVBase Title","min_date":"2025-05-01","note":"AVBase note","maker":{"name":"Studio A"},"series":{"name":"Series B"},"products":[{"image_url":"https://example.invalid/p.jpg"}],"casts":[{"actor":{"name":"Hana Sato"}}],"genres":[{"name":"Drama"}]}}}}</script></head></html>`
+	nc := parseStructuredHTML(nextHTML)
+	if nc.Title != "AVBase Title" || nc.Studio != "Studio A" || nc.Series != "Series B" || len(nc.Performers) != 1 || nc.Performers[0] != "Hana Sato" || len(nc.Tags) != 1 || nc.Tags[0] != "Drama" {
+		t.Fatalf("parseStructuredHTML __NEXT_DATA__ = %+v", nc)
+	}
+
+	// 3. AmaneOfficialProvider prefix-to-domain routing across verified 29 amane makers.
+	amaneSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><head><script type="application/ld+json">{"name":"S1 Sample","actor":[{"name":"Aoi Mori"}],"keywords":"4K,Studio"}</script></head></html>`))
+	}))
+	defer amaneSrv.Close()
+	amane := &AmaneOfficialProvider{BaseURLOverride: amaneSrv.URL, Client: NewSafeHTTPClient(5 * time.Second)}
+	if key, dom := amane.ResolveMaker("SSIS-001"); key != "S1" || dom != "s1s1s1.com" {
+		t.Fatalf("ResolveMaker(SSIS-001) = (%q, %q)", key, dom)
+	}
+	if ac, err := amane.Lookup(ctx, LookupQuery{Namespace: identity.NamespaceStandard, Code: "SSIS-001"}); err != nil || ac.Studio != "S1" || len(ac.Performers) != 1 || len(ac.Tags) != 2 {
+		t.Fatalf("AmaneOfficialProvider = %+v err=%v", ac, err)
+	}
+
+	// 4. StashDB GraphQLProvider reads dynamic "western" fallback credential and nested performers/images.
+	stashSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("ApiKey") != "west-secret-token" {
+			http.Error(w, "unauth", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]any{
+				"findScene": map[string]any{
+					"id":           "st-1",
+					"title":        "Stash Scene",
+					"details":      "Scene synopsis",
+					"release_date": "2025-03-10",
+					"images":       []map[string]string{{"url": "https://example.invalid/stash.jpg"}},
+					"studio":       map[string]string{"name": "West Studio"},
+					"performers":   []map[string]any{{"performer": map[string]string{"name": "Alex Doe"}}},
+					"tags":         []map[string]string{{"name": "HDR"}},
+				},
+			},
+		})
+	}))
+	defer stashSrv.Close()
+	stash := &GraphQLProvider{
+		ProviderID: "stashdb",
+		Endpoint:   stashSrv.URL,
+		APIKeyFn:   func() string { return firstNonEmpty(eng.Credential("stashdb"), eng.Credential("western")) },
+		Client:     NewSafeHTTPClient(5 * time.Second),
+	}
+	if _, err := stash.Lookup(ctx, LookupQuery{Namespace: "western", Code: "WEST-10"}); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized without western credential, got %v", err)
+	}
+	eng.SetCredential("western", "west-secret-token")
+	sc, err := stash.Lookup(ctx, LookupQuery{Namespace: "western", Code: "WEST-10"})
+	if err != nil || sc.Title != "Stash Scene" || sc.Synopsis != "Scene synopsis" || sc.CoverURL == "" || len(sc.Performers) != 1 || sc.Performers[0] != "Alex Doe" {
+		t.Fatalf("StashDB lookup = %+v err=%v", sc, err)
+	}
+
+	// 5. GfriendsProvider caches Filetree.json across lookups & FetchWork propagates rel.Performers to people provider.
+	gfHits := 0
+	gfSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gfHits++
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Content": map[string]map[string]string{
+				"1-Folder": {"Hana Sato.jpg": "Hana%20Sato.jpg?t=1", "Yuki Mori.jpg": "Yuki%20Mori.jpg?t=1"},
+			},
+		})
+	}))
+	defer gfSrv.Close()
+	gf := &GfriendsProvider{IndexURL: gfSrv.URL + "/Filetree.json", BaseURL: gfSrv.URL, Client: NewSafeHTTPClient(5 * time.Second)}
+	if _, err := gf.Lookup(ctx, LookupQuery{Performers: []string{"Hana Sato"}}); err != nil {
+		t.Fatalf("Gfriends first lookup: %v", err)
+	}
+	if _, err := gf.Lookup(ctx, LookupQuery{Performers: []string{"Yuki Mori"}}); err != nil {
+		t.Fatalf("Gfriends second lookup: %v", err)
+	}
+	if gfHits != 1 {
+		t.Fatalf("expected Gfriends Filetree.json cached (1 HTTP hit), got %d hits", gfHits)
+	}
+
+	// Verify FetchWork populates q.Performers from existing DB relations when calling "people".
+	mid, _ := identity.MediaIDForCode(identity.NamespaceStandard, "PERF-777")
+	_, _ = st.UpsertWork(ctx, storage.WorkMetadataUpdate{
+		MediaID: mid, Namespace: identity.NamespaceStandard, Code: "PERF-777",
+		Title: "Performer Propagation", Performers: []string{"Hana Sato"}, Source: storage.SourceUser,
+	})
+	var receivedPerfs []string
+	eng.Register(&capturePerfsProvider{id: "people", onLookup: func(perfs []string) { receivedPerfs = append([]string(nil), perfs...) }})
+	_ = st.UpdateFetchProvider(ctx, "people", true, 70, "unverified", 0, "")
+	_, _, _, _ = eng.FetchWork(ctx, mid, ModeFillMissing, "")
+	if len(receivedPerfs) != 1 || receivedPerfs[0] != "Hana Sato" {
+		t.Fatalf("FetchWork did not pass existing Performers to people provider: got %v", receivedPerfs)
+	}
+}
+
+type capturePerfsProvider struct {
+	id       string
+	onLookup func([]string)
+}
+
+func (c *capturePerfsProvider) ID() string                    { return c.id }
+func (c *capturePerfsProvider) Version() string               { return "1" }
+func (c *capturePerfsProvider) SupportsNamespace(string) bool { return true }
+func (c *capturePerfsProvider) Lookup(_ context.Context, q LookupQuery) (Candidate, error) {
+	if c.onLookup != nil {
+		c.onLookup(q.Performers)
+	}
+	return Candidate{}, ErrNotFound
+}

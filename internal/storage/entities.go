@@ -357,8 +357,8 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + strings.ToLower(q) + "%"
-		where = append(where, `(LOWER(w.code) LIKE ? OR LOWER(w.title) LIKE ? OR w.media_id IN (SELECT media_id FROM works_fts WHERE works_fts MATCH ?))`)
-		args = append(args, like, like, ftsQuote(q))
+		where = append(where, `(LOWER(w.code) LIKE ? OR LOWER(w.title) LIKE ? OR LOWER(w.translated_title) LIKE ? OR w.media_id IN (SELECT media_id FROM works_fts WHERE works_fts MATCH ?))`)
+		args = append(args, like, like, like, ftsQuote(q))
 	}
 
 	whereClause := strings.Join(where, " AND ")

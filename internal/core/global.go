@@ -407,17 +407,51 @@ func (n *Node) SearchGlobalWorks(ctx context.Context, f storage.WorkFilter) (Cat
 		return n.SearchWorks(ctx, f)
 	}
 
-	// Fetch the requested page from local and every online peer, deduplicating
-	// deterministically and tracking combined total without dropping page > 1.
-	page, err := n.SearchWorks(ctx, f)
+	// Fetch enough deterministic prefix items (window = pageNum * pageSize) from
+	// local and every online peer so cross-node pagination never overflows pageSize,
+	// drops boundary items, or duplicates items across pages.
+	window := pageNum * pageSize
+	const maxChunk = 48
+	fetchLocalWindow := func() ([]CatalogSummary, int, error) {
+		var collected []CatalogSummary
+		total := 0
+		chunk := pageSize
+		if window > chunk {
+			chunk = window
+		}
+		if chunk > maxChunk {
+			chunk = maxChunk
+		}
+		for p := 1; len(collected) < window; p++ {
+			lf := f
+			lf.Page = p
+			lf.PageSize = chunk
+			lp, err := n.SearchWorks(ctx, lf)
+			if err != nil {
+				return nil, 0, err
+			}
+			total = lp.Total
+			collected = append(collected, lp.Items...)
+			if len(lp.Items) < chunk || len(collected) >= total {
+				break
+			}
+		}
+		return collected, total, nil
+	}
+
+	localItems, localTotal, err := fetchLocalWindow()
 	if err != nil {
-		return page, err
+		return CatalogSummaryPage{}, err
 	}
-	seen := make(map[identity.MediaID]int, len(page.Items))
-	for i, it := range page.Items {
-		seen[it.MediaID] = i
+	merged := make([]CatalogSummary, 0, len(localItems)+pageSize)
+	seen := make(map[identity.MediaID]int, len(localItems)+pageSize)
+	for _, it := range localItems {
+		if _, exists := seen[it.MediaID]; exists {
+			continue
+		}
+		seen[it.MediaID] = len(merged)
+		merged = append(merged, it)
 	}
-	remotePage := pageNum
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -426,26 +460,42 @@ func (n *Node) SearchGlobalWorks(ctx context.Context, f storage.WorkFilter) (Cat
 		wg.Add(1)
 		go func(p storage.PairedPeer) {
 			defer wg.Done()
-			sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-			defer cancel()
-			resp, err := peer.SearchRemotePeer(sctx, n.peerID, p, q, remotePage, pageSize)
-			if err != nil {
+			chunk := window
+			if chunk > maxChunk {
+				chunk = maxChunk
+			}
+			var peerItems []peer.RemoteSummary
+			peerTotal := 0
+			for rp := 1; len(peerItems) < window; rp++ {
+				sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				resp, err := peer.SearchRemotePeer(sctx, n.peerID, p, q, rp, chunk)
+				cancel()
+				if err != nil {
+					break
+				}
+				peerTotal = resp.Total
+				peerItems = append(peerItems, resp.Summaries...)
+				if len(resp.Summaries) < chunk || len(peerItems) >= peerTotal {
+					break
+				}
+			}
+			if len(peerItems) == 0 && peerTotal == 0 {
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			dupsOnPage := 0
-			for _, rs := range resp.Summaries {
+			dups := 0
+			for _, rs := range peerItems {
 				if idx, exists := seen[rs.MediaID]; exists {
-					page.Items[idx].OnlinePeerCount++
+					merged[idx].OnlinePeerCount++
 					if rs.HasAV1 {
-						page.Items[idx].HasAV1 = true
+						merged[idx].HasAV1 = true
 					}
-					dupsOnPage++
+					dups++
 					continue
 				}
-				seen[rs.MediaID] = len(page.Items)
-				page.Items = append(page.Items, CatalogSummary{
+				seen[rs.MediaID] = len(merged)
+				merged = append(merged, CatalogSummary{
 					MediaID:          rs.MediaID,
 					Namespace:        rs.Namespace,
 					Code:             rs.Code,
@@ -459,7 +509,7 @@ func (n *Node) SearchGlobalWorks(ctx context.Context, f storage.WorkFilter) (Cat
 					HasAV1:           rs.HasAV1,
 				})
 			}
-			addedTotal := resp.Total - dupsOnPage
+			addedTotal := peerTotal - dups
 			if addedTotal < 0 {
 				addedTotal = 0
 			}
@@ -467,18 +517,32 @@ func (n *Node) SearchGlobalWorks(ctx context.Context, f storage.WorkFilter) (Cat
 		}(pr)
 	}
 	wg.Wait()
-	sort.SliceStable(page.Items, func(i, j int) bool {
-		if page.Items[i].LocalAvailable != page.Items[j].LocalAvailable {
-			return page.Items[i].LocalAvailable
+	sort.SliceStable(merged, func(i, j int) bool {
+		if merged[i].LocalAvailable != merged[j].LocalAvailable {
+			return merged[i].LocalAvailable
 		}
-		if page.Items[i].Code != page.Items[j].Code {
-			return page.Items[i].Code < page.Items[j].Code
+		if merged[i].Code != merged[j].Code {
+			return merged[i].Code < merged[j].Code
 		}
-		return page.Items[i].MediaID < page.Items[j].MediaID
+		return merged[i].MediaID < merged[j].MediaID
 	})
-	page.Total += remoteTotalExtra
-	if len(page.Items) > page.Total {
-		page.Total = len(page.Items)
+	total := localTotal + remoteTotalExtra
+	if len(merged) > total {
+		total = len(merged)
 	}
-	return page, nil
+	start := (pageNum - 1) * pageSize
+	var pageItems []CatalogSummary
+	if start < len(merged) {
+		end := start + pageSize
+		if end > len(merged) {
+			end = len(merged)
+		}
+		pageItems = merged[start:end]
+	}
+	return CatalogSummaryPage{
+		Items: pageItems,
+		Total: total,
+		Page:  pageNum,
+		Size:  pageSize,
+	}, nil
 }

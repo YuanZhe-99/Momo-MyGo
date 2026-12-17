@@ -14,14 +14,21 @@ shared by Kyokai and Nextcloud MyGo.
 - **Navigation layouts:** full Sidebar (showing Primary destinations, all 6 `Manage` entries
   directly: `Review`, `Organize`, `Sources`, `Import`, `Backup`, `AV1 Optimize`, plus `Nodes` and
   the footer), collapsed Rail, and Top tabs.
-- **Player placement:** opens inside the main pane by default, with a button to pop out into a
-  separate window and a default setting in Settings › General.
+- **Player placement & lifecycle:** opens inside the main pane by default, with a button to pop out
+  into a separate window and a default setting in Settings › General. Navigating away from the
+  docked player via sidebar, rail, top tabs, or Command Palette (`navigateTo`) automatically
+  flushes edition playback progress and releases the native `VideoPlayer`.
+- **Command Palette, QR Pairing & Settings:** `⌘K`/`Ctrl+K` opens the global search & quick-action
+  Command Palette (`internal/gui/palette.go`); the Nodes pairing modal renders a pure-Go ISO/IEC
+  18004 QR code (`internal/gui/qr.go`) alongside the single-use 6-digit code; Settings offers live
+  search across grouped tabs matching `design/Settings.html`.
 - **Privacy and copy:** one-click Privacy blur immediately masks titles and posters; main views
-  never display raw `MediaID`, `FileID`, `NodeID`, hashes, or internal database paths (technical
-  inspection lives under Settings › Privacy and Diagnostics).
+  never display raw `MediaID`, `FileID`, `NodeID`, hashes, raw FFmpeg stderr, internal namespaces
+  (`std`), raw video filenames as code aliases, or internal database paths (technical inspection
+  lives under Settings › Privacy and Diagnostics).
 
 ## Localization
 
 All user-facing copy lives in ARB-formatted catalogs under `locales/` (`en`, `zh-Hans`, `zh-Hant`,
-`ja`). `go tool mygo generate` writes `locales/catalog_gen.go` and
+`ja`; currently 553 messages). `go tool mygo generate` writes `locales/catalog_gen.go` and
 `go tool mygo i18n check -generated` enforces complete parity across all four languages.

@@ -218,10 +218,13 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 			_ = n.discovery.Start(ctx)
 		}
 	}
-	// Reconcile any interrupted file-safety journals or deleted offline files from a prior crash.
+	// Reconcile any interrupted file-safety journals, deleted offline files,
+	// media.db <-> catalog.db drift from a prior crash, and expired caches.
 	optimizer.RecoverInterrupted(ctx, st)
 	organize.RecoverInterrupted(ctx, st)
 	n.ReconcileOfflineCache(ctx)
+	_, _ = st.ReconcileCatalog(ctx)
+	_, _ = st.PurgeExpiredCaches(ctx)
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	n.bgCancel = bgCancel
 	n.watcher = watcher.New(st, 15*time.Second, 2, func(wctx context.Context, libID identity.LibraryID) {
@@ -237,10 +240,27 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	return n, nil
 }
 
-// Close stops background tasks, peer networking, and closes the node's databases.
+// Close stops background tasks, cancels in-flight task contexts, closes stream
+// transports and peer networking, and closes the node's databases.
 func (n *Node) Close() error {
 	if n.bgCancel != nil {
 		n.bgCancel()
+	}
+	n.taskMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(n.taskCancels))
+	for _, fn := range n.taskCancels {
+		if fn != nil {
+			cancels = append(cancels, fn)
+		}
+	}
+	n.taskCancels = map[string]context.CancelFunc{}
+	n.taskPaused = map[string]bool{}
+	n.taskMu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+	if n.streams != nil {
+		n.streams.Close()
 	}
 	if n.discovery != nil {
 		n.discovery.Stop()

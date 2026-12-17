@@ -802,6 +802,7 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 			changed = true
 		}
 	}
+	reviewedProtected := found && existing.ReviewState == "reviewed" && u.Source != SourceUser
 	applyField := func(name, incoming string, dst *string) {
 		if incoming == "" {
 			return
@@ -809,12 +810,17 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 		if locks[name] {
 			return
 		}
+		// Manual review wins over Fetch, imports, and sync: automated sources
+		// may fill empty fields on a reviewed work, never overwrite populated ones.
+		if reviewedProtected && strings.TrimSpace(*dst) != "" {
+			return
+		}
 		if *dst != incoming {
 			*dst = incoming
 			changed = true
 		}
 	}
-	if u.StudioName != "" && !locks["studio"] {
+	if u.StudioName != "" && !locks["studio"] && !(reviewedProtected && next.StudioID != "") {
 		if sid, err := resolveEntityTx(ctx, tx, EntityStudio, u.StudioName); err != nil {
 			return identity.Work{}, err
 		} else if sid != "" && sid != next.StudioID {
@@ -822,7 +828,7 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 			changed = true
 		}
 	}
-	if u.SeriesName != "" && !locks["series"] {
+	if u.SeriesName != "" && !locks["series"] && !(reviewedProtected && next.SeriesID != "") {
 		if sid, err := resolveEntityTx(ctx, tx, EntitySeries, u.SeriesName); err != nil {
 			return identity.Work{}, err
 		} else if sid != "" && sid != next.SeriesID {
@@ -876,54 +882,66 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 	}
 
 	if !locks["performers"] && (u.ReplacePerfs || len(u.Performers) > 0) {
-		if u.ReplacePerfs {
-			res, err := tx.ExecContext(ctx, `DELETE FROM work_performers WHERE media_id = ?`, string(next.MediaID))
-			if err != nil {
-				return identity.Work{}, err
-			}
-			if n, _ := res.RowsAffected(); n > 0 {
-				changed = true
-			}
+		var curPerfCount int
+		if reviewedProtected {
+			_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_performers WHERE media_id = ?`, string(next.MediaID)).Scan(&curPerfCount)
 		}
-		for _, pname := range u.Performers {
-			pid, err := resolveEntityTx(ctx, tx, EntityPerformer, pname)
-			if err != nil {
-				return identity.Work{}, err
-			}
-			if pid != "" {
-				res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) VALUES (?, ?)`, string(next.MediaID), pid)
+		if !(reviewedProtected && curPerfCount > 0) {
+			if u.ReplacePerfs {
+				res, err := tx.ExecContext(ctx, `DELETE FROM work_performers WHERE media_id = ?`, string(next.MediaID))
 				if err != nil {
 					return identity.Work{}, err
 				}
 				if n, _ := res.RowsAffected(); n > 0 {
 					changed = true
+				}
+			}
+			for _, pname := range u.Performers {
+				pid, err := resolveEntityTx(ctx, tx, EntityPerformer, pname)
+				if err != nil {
+					return identity.Work{}, err
+				}
+				if pid != "" {
+					res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) VALUES (?, ?)`, string(next.MediaID), pid)
+					if err != nil {
+						return identity.Work{}, err
+					}
+					if n, _ := res.RowsAffected(); n > 0 {
+						changed = true
+					}
 				}
 			}
 		}
 	}
 
 	if !locks["tags"] && (u.ReplaceTags || len(u.Tags) > 0) {
-		if u.ReplaceTags {
-			res, err := tx.ExecContext(ctx, `DELETE FROM work_tags WHERE media_id = ?`, string(next.MediaID))
-			if err != nil {
-				return identity.Work{}, err
-			}
-			if n, _ := res.RowsAffected(); n > 0 {
-				changed = true
-			}
+		var curTagCount int
+		if reviewedProtected {
+			_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_tags WHERE media_id = ?`, string(next.MediaID)).Scan(&curTagCount)
 		}
-		for _, tname := range u.Tags {
-			tid, err := resolveEntityTx(ctx, tx, EntityTag, tname)
-			if err != nil {
-				return identity.Work{}, err
-			}
-			if tid != "" {
-				res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) VALUES (?, ?)`, string(next.MediaID), tid)
+		if !(reviewedProtected && curTagCount > 0) {
+			if u.ReplaceTags {
+				res, err := tx.ExecContext(ctx, `DELETE FROM work_tags WHERE media_id = ?`, string(next.MediaID))
 				if err != nil {
 					return identity.Work{}, err
 				}
 				if n, _ := res.RowsAffected(); n > 0 {
 					changed = true
+				}
+			}
+			for _, tname := range u.Tags {
+				tid, err := resolveEntityTx(ctx, tx, EntityTag, tname)
+				if err != nil {
+					return identity.Work{}, err
+				}
+				if tid != "" {
+					res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) VALUES (?, ?)`, string(next.MediaID), tid)
+					if err != nil {
+						return identity.Work{}, err
+					}
+					if n, _ := res.RowsAffected(); n > 0 {
+						changed = true
+					}
 				}
 			}
 		}
@@ -1343,6 +1361,28 @@ func (s *Store) PurgePeerMetadataCacheForMedia(ctx context.Context, peerNode ide
 	return nil
 }
 
+// PurgeExpiredCaches deletes expired peer_metadata_cache and fetch_cache rows
+// from media.db so long-running nodes reclaim cache space deterministically.
+func (s *Store) PurgeExpiredCaches(ctx context.Context) (int64, error) {
+	now := s.nowUnix()
+	var total int64
+	res1, err := s.mediaDB.ExecContext(ctx, `DELETE FROM peer_metadata_cache WHERE expires_at <= ?`, now)
+	if err != nil {
+		return 0, err
+	}
+	if n, _ := res1.RowsAffected(); n > 0 {
+		total += n
+	}
+	res2, err := s.mediaDB.ExecContext(ctx, `DELETE FROM fetch_cache WHERE expires_at <= ?`, now)
+	if err != nil {
+		return total, err
+	}
+	if n, _ := res2.RowsAffected(); n > 0 {
+		total += n
+	}
+	return total, nil
+}
+
 // PublishWorkCatalogRevision bumps catalog.db entries for every local library
 // holding mediaID (or existing active local catalog rows) so peers observe the
 // updated MetadataRevision, namespace, and code on their next incremental sync.
@@ -1390,18 +1430,22 @@ func (s *Store) PublishWorkCatalogRevision(ctx context.Context, mediaID identity
 
 // ReconcileCatalog repairs drift between media.db and local entries in
 // catalog.db (e.g. after a crash between committing media.db and catalog.db).
+// Uses single bulk reads from each DB and diffs in memory so startup
+// reconciliation stays O(N) with zero N+1 SQLite queries at 50k+ scale.
 // Returns the number of local catalog rows created, updated, or marked deleted.
 func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
 	type key struct {
 		mid identity.MediaID
 		lid identity.LibraryID
 	}
-	expected := map[key]struct {
+	type entryState struct {
 		ns    string
 		code  string
 		avail int
 		rev   int64
-	}{}
+		del   int
+	}
+	expected := map[key]entryState{}
 	rows, err := s.mediaDB.QueryContext(ctx, `
 		SELECT mf.media_id, mf.library_id, w.namespace, w.code, MAX(mf.available), w.metadata_revision
 		FROM media_files mf
@@ -1418,62 +1462,67 @@ func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
 			_ = rows.Close()
 			return 0, err
 		}
-		expected[key{identity.MediaID(mid), identity.LibraryID(lid)}] = struct {
-			ns    string
-			code  string
-			avail int
-			rev   int64
-		}{ns, code, av, rev}
+		expected[key{identity.MediaID(mid), identity.LibraryID(lid)}] = entryState{ns: ns, code: code, avail: av, rev: rev}
 	}
 	if err := rows.Close(); err != nil {
 		return 0, err
 	}
 
+	// Load all local catalog_entries in ONE bulk scan instead of N+1 queries.
+	existing := make(map[key]entryState, len(expected))
+	crows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT media_id, library_id, namespace, code, availability, metadata_revision, deleted
+		FROM catalog_entries WHERE node_id = ?`, string(s.localNode))
+	if err != nil {
+		return 0, err
+	}
+	for crows.Next() {
+		var mid, lid, ns, code string
+		var av, del int
+		var rev int64
+		if err := crows.Scan(&mid, &lid, &ns, &code, &av, &rev, &del); err != nil {
+			_ = crows.Close()
+			return 0, err
+		}
+		existing[key{identity.MediaID(mid), identity.LibraryID(lid)}] = entryState{ns: ns, code: code, avail: av, rev: rev, del: del}
+	}
+	if err := crows.Close(); err != nil {
+		return 0, err
+	}
+
 	repaired := 0
 	for k, want := range expected {
-		var ns, code string
-		var av int
-		var rev int64
-		var del int
-		err := s.catalogDB.QueryRowContext(ctx, `
-			SELECT namespace, code, availability, metadata_revision, deleted
-			FROM catalog_entries WHERE media_id = ? AND node_id = ? AND library_id = ?`,
-			string(k.mid), string(s.localNode), string(k.lid)).Scan(&ns, &code, &av, &rev, &del)
-		if errors.Is(err, sql.ErrNoRows) || del != 0 || ns != want.ns || code != want.code || av != want.avail || rev != want.rev {
+		cur, ok := existing[k]
+		if !ok || cur.del != 0 || cur.ns != want.ns || cur.code != want.code || cur.avail != want.avail || cur.rev != want.rev {
 			if _, err := s.UpsertLocalCatalogEntry(ctx, k.mid, k.lid, want.ns, want.code, want.avail, want.rev); err != nil {
 				return repaired, err
 			}
 			repaired++
 		}
 	}
-	// Mark stale local catalog entries whose media_files no longer exist in media.db
-	// deleted ONLY when the work itself also has no row in works (so fileless works stay intact)
-	// OR its library_id is non-empty and the library exists without files for that work.
-	crows, err := s.catalogDB.QueryContext(ctx, `
-		SELECT media_id, library_id FROM catalog_entries
-		WHERE node_id = ? AND deleted = 0`, string(s.localNode))
-	if err != nil {
-		return repaired, err
-	}
-	var orphans []key
-	for crows.Next() {
-		var mid, lid string
-		if crows.Scan(&mid, &lid) == nil {
-			k := key{identity.MediaID(mid), identity.LibraryID(lid)}
-			if _, ok := expected[k]; !ok {
-				var exists int
-				if s.mediaDB.QueryRowContext(ctx, `SELECT 1 FROM works WHERE media_id = ?`, mid).Scan(&exists) != nil {
-					orphans = append(orphans, k)
-				}
+
+	// Reconcile active catalog rows that have no media_files row: mark deleted
+	// if their work no longer exists in media.db, or sync drifted work revision.
+	for k, cur := range existing {
+		if cur.del != 0 {
+			continue
+		}
+		if _, ok := expected[k]; ok {
+			continue
+		}
+		var wNS, wCode string
+		var wRev int64
+		if s.mediaDB.QueryRowContext(ctx, `SELECT namespace, code, metadata_revision FROM works WHERE media_id = ?`, string(k.mid)).Scan(&wNS, &wCode, &wRev) != nil {
+			if _, err := s.MarkLocalCatalogDeleted(ctx, k.mid, k.lid); err != nil {
+				return repaired, err
 			}
+			repaired++
+		} else if wNS != cur.ns || wCode != cur.code || wRev != cur.rev {
+			if _, err := s.UpsertLocalCatalogEntry(ctx, k.mid, k.lid, wNS, wCode, cur.avail, wRev); err != nil {
+				return repaired, err
+			}
+			repaired++
 		}
-	}
-	_ = crows.Close()
-	for _, k := range orphans {
-		if _, err := s.MarkLocalCatalogDeleted(ctx, k.mid, k.lid); err != nil {
-			return repaired, err
-		}
-		repaired++
 	}
 	return repaired, nil
 }

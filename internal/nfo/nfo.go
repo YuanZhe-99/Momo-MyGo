@@ -296,12 +296,20 @@ func WriteFileAtomic(path string, m Metadata, overwrite bool) error {
 	return nil
 }
 
-// FindCompanionNFO returns the path to <stem>.nfo or movie.nfo beside videoPath
-// if present and inside libraryRoot, or "" otherwise.
+// FindCompanionNFO returns the path to <stem>.nfo, <folder>.nfo (when videoPath
+// is inside a dedicated subfolder below libraryRoot), or movie.nfo beside
+// videoPath if present and inside libraryRoot, or "" otherwise.
 func FindCompanionNFO(videoPath, libraryRoot string) string {
 	dir := filepath.Dir(videoPath)
 	stem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
-	for _, name := range []string{stem + ".nfo", "movie.nfo"} {
+	candidates := []string{stem + ".nfo"}
+	if libraryRoot != "" && filepath.Clean(dir) != filepath.Clean(libraryRoot) {
+		if folder := filepath.Base(dir); folder != "" && folder != "." && folder != stem {
+			candidates = append(candidates, folder+".nfo")
+		}
+	}
+	candidates = append(candidates, "movie.nfo")
+	for _, name := range candidates {
 		cand := filepath.Join(dir, name)
 		if safeInsideRoot(cand, libraryRoot) {
 			return cand

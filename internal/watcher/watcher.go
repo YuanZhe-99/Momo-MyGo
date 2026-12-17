@@ -104,7 +104,20 @@ func (w *Watcher) Poll(ctx context.Context) ([]identity.LibraryID, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
+			st, statErr := os.Stat(root)
+			if statErr != nil || !st.IsDir() {
+				// Root offline (e.g. unmounted external drive or NAS): retain known/pending safely.
+				continue
+			}
 			cur := snapshotRoot(ctx, root)
+			rootPrefix := filepath.Clean(root) + string(filepath.Separator)
+			for p := range w.pending {
+				if strings.HasPrefix(p, rootPrefix) {
+					if _, stillThere := cur[p]; !stillThere {
+						delete(w.pending, p)
+					}
+				}
+			}
 			for p, sig := range cur {
 				if prev, ok := w.known[p]; ok && prev == sig {
 					continue

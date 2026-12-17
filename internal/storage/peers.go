@@ -2,8 +2,11 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -178,13 +181,129 @@ func (s *Store) TouchPeerSeen(ctx context.Context, nodeID identity.NodeID, addr 
 }
 
 // RemovePairedPeer deletes a peer's trust record, its per-library permissions,
-// and purges all its cached catalog entries, cursors, and metadata cache.
+// and purges all its cached catalog entries, cursors, metadata cache, and
+// orphaned peer-originated user data for works no longer held locally or by
+// another remaining peer.
 func (s *Store) RemovePairedPeer(ctx context.Context, peerNode identity.NodeID) error {
 	if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM paired_peers WHERE node_id = ?`, string(peerNode)); err != nil {
 		return err
 	}
-	_, _ = s.userdataDB.ExecContext(ctx, `DELETE FROM userdata_peer_cursors WHERE node_id = ?`, string(peerNode))
-	return s.RevokePeer(ctx, peerNode)
+	if err := s.RevokePeer(ctx, peerNode); err != nil {
+		return err
+	}
+	return s.PurgeRevokedPeerUserdata(ctx, peerNode)
+}
+
+// PurgeRevokedPeerUserdata removes userdata_peer_cursors for peerNode and
+// deletes favorites, edition_progress, watch_history, and custom_list_items
+// written by device_id = peerNode whose media_id is neither owned in any local
+// non-cache library nor present in any remaining paired peer's active catalog.
+func (s *Store) PurgeRevokedPeerUserdata(ctx context.Context, peerNode identity.NodeID) error {
+	if _, err := s.userdataDB.ExecContext(ctx, `DELETE FROM userdata_peer_cursors WHERE node_id = ?`, string(peerNode)); err != nil {
+		return err
+	}
+	candMids := map[identity.MediaID]bool{}
+	for _, q := range []string{
+		`SELECT DISTINCT media_id FROM favorites WHERE device_id = ?`,
+		`SELECT DISTINCT media_id FROM edition_progress WHERE device_id = ?`,
+		`SELECT DISTINCT media_id FROM watch_history WHERE device_id = ?`,
+		`SELECT DISTINCT media_id FROM custom_list_items WHERE device_id = ?`,
+	} {
+		rows, err := s.userdataDB.QueryContext(ctx, q, string(peerNode))
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var mid string
+			if rows.Scan(&mid) == nil && mid != "" {
+				candMids[identity.MediaID(mid)] = true
+			}
+		}
+		_ = rows.Close()
+	}
+	if len(candMids) == 0 {
+		return nil
+	}
+	var purge []identity.MediaID
+	for mid := range candMids {
+		owned, err := s.OwnedMediaLibraryIDs(ctx, mid)
+		if err != nil || len(owned) > 0 {
+			continue
+		}
+		var otherPeerCnt int
+		_ = s.catalogDB.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM catalog_entries
+			WHERE media_id = ? AND node_id != ? AND deleted = 0`,
+			string(mid), string(s.localNode)).Scan(&otherPeerCnt)
+		if otherPeerCnt > 0 {
+			continue
+		}
+		purge = append(purge, mid)
+	}
+	if len(purge) == 0 {
+		return nil
+	}
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, mid := range purge {
+		_, _ = tx.ExecContext(ctx, `DELETE FROM favorites WHERE media_id = ? AND device_id = ?`, string(mid), string(peerNode))
+		_, _ = tx.ExecContext(ctx, `DELETE FROM edition_progress WHERE media_id = ? AND device_id = ?`, string(mid), string(peerNode))
+		_, _ = tx.ExecContext(ctx, `DELETE FROM watch_history WHERE media_id = ? AND device_id = ?`, string(mid), string(peerNode))
+		_, _ = tx.ExecContext(ctx, `DELETE FROM custom_list_items WHERE media_id = ? AND device_id = ?`, string(mid), string(peerNode))
+	}
+	return tx.Commit()
+}
+
+// DeleteOfflineCacheFilesForOrigin deletes offline_cache media_files rows
+// originating from peerNode, marks their Offline Cache catalog entries deleted
+// when no cached files remain for that (media_id, library_id), and returns
+// their on-disk paths so callers can unlink the cached files during peer revocation.
+func (s *Store) DeleteOfflineCacheFilesForOrigin(ctx context.Context, peerNode identity.NodeID) ([]string, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT file_id, media_id, library_id, root_path, rel_path
+		FROM media_files
+		WHERE file_role = ? AND origin_node_id = ?`,
+		identity.FileRoleOfflineCache, string(peerNode))
+	if err != nil {
+		return nil, err
+	}
+	type item struct {
+		fid  identity.FileID
+		mid  identity.MediaID
+		lid  identity.LibraryID
+		root string
+		rel  string
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		var fid, mid, lid string
+		if rows.Scan(&fid, &mid, &lid, &it.root, &it.rel) == nil {
+			it.fid = identity.FileID(fid)
+			it.mid = identity.MediaID(mid)
+			it.lid = identity.LibraryID(lid)
+			items = append(items, it)
+		}
+	}
+	_ = rows.Close()
+	var paths []string
+	for _, it := range items {
+		if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM media_files WHERE file_id = ?`, string(it.fid)); err != nil {
+			continue
+		}
+		var remain int
+		_ = s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE media_id = ? AND library_id = ?`, string(it.mid), string(it.lid)).Scan(&remain)
+		if remain == 0 {
+			_, _ = s.MarkLocalCatalogDeleted(ctx, it.mid, it.lid)
+		} else {
+			_ = s.SyncLocalCatalogAvailability(ctx, it.mid, it.lid)
+		}
+		paths = append(paths, it.root+"\x00"+it.rel)
+	}
+	return paths, nil
 }
 
 // SetPeerLibraryPermission upserts per-library, per-operation permissions for a
@@ -321,6 +440,102 @@ func (s *Store) AllowedPlayLibraryIDs(ctx context.Context, peerNode identity.Nod
 		allowed[identity.LibraryID(lid)] = true
 	}
 	return allowed, rows.Err()
+}
+
+// OwnedMediaLibraryIDs returns the distinct local non-cache library IDs that
+// own mediaID (excluding offline_cache copies downloaded from remote peers so
+// mobile offline caches are not misclassified as unshared local libraries).
+func (s *Store) OwnedMediaLibraryIDs(ctx context.Context, mediaID identity.MediaID) ([]identity.LibraryID, error) {
+	seen := map[identity.LibraryID]bool{}
+	offlineOnlyLibs := map[identity.LibraryID]bool{}
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT DISTINCT library_id, file_role FROM media_files WHERE media_id = ?`, string(mediaID))
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var lid, role string
+		if rows.Scan(&lid, &role) == nil && lid != "" {
+			if role == identity.FileRoleOfflineCache {
+				offlineOnlyLibs[identity.LibraryID(lid)] = true
+			} else {
+				seen[identity.LibraryID(lid)] = true
+			}
+		}
+	}
+	_ = rows.Close()
+	crows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT DISTINCT library_id FROM catalog_entries
+		WHERE node_id = ? AND media_id = ? AND deleted = 0 AND library_id != ''`,
+		string(s.localNode), string(mediaID))
+	if err == nil {
+		for crows.Next() {
+			var lid string
+			if crows.Scan(&lid) == nil && lid != "" {
+				id := identity.LibraryID(lid)
+				if !offlineOnlyLibs[id] {
+					seen[id] = true
+				}
+			}
+		}
+		_ = crows.Close()
+	}
+	return AllowedLibraryIDSlice(seen), nil
+}
+
+// HasActivePeerCatalogEntry reports whether peerNode currently advertises
+// mediaID in this store's catalog_entries (deleted = 0).
+func (s *Store) HasActivePeerCatalogEntry(ctx context.Context, peerNode identity.NodeID, mediaID identity.MediaID) (bool, error) {
+	var exists int
+	err := s.catalogDB.QueryRowContext(ctx, `
+		SELECT 1 FROM catalog_entries
+		WHERE node_id = ? AND media_id = ? AND deleted = 0
+		LIMIT 1`, string(peerNode), string(mediaID)).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// HasAnyActivePeerCatalogEntry reports whether peerNode currently advertises at
+// least one active work in this store's catalog_entries.
+func (s *Store) HasAnyActivePeerCatalogEntry(ctx context.Context, peerNode identity.NodeID) (bool, error) {
+	var exists int
+	err := s.catalogDB.QueryRowContext(ctx, `
+		SELECT 1 FROM catalog_entries
+		WHERE node_id = ? AND deleted = 0
+		LIMIT 1`, string(peerNode)).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// PeerCatalogScopeDigest returns a deterministic SHA-256 fingerprint of the
+// active MediaIDs currently advertised by peerNode in catalog_entries so
+// userdata sync detects catalog scope changes cleanly.
+func (s *Store) PeerCatalogScopeDigest(ctx context.Context, peerNode identity.NodeID) (string, error) {
+	rows, err := s.catalogDB.QueryContext(ctx, `
+		SELECT DISTINCT media_id FROM catalog_entries
+		WHERE node_id = ? AND deleted = 0
+		ORDER BY media_id ASC`, string(peerNode))
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	h := sha256.New()
+	cnt := 0
+	for rows.Next() {
+		var mid string
+		if err := rows.Scan(&mid); err != nil {
+			return "", err
+		}
+		_, _ = fmt.Fprintf(h, "%s\n", mid)
+		cnt++
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%s", cnt, hex.EncodeToString(h.Sum(nil))[:16]), nil
 }
 
 // MediaLibraryIDs returns the distinct local library IDs containing mediaID

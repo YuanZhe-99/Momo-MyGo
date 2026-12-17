@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -158,9 +160,18 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 }
 
 // RevokePeer removes trust for peerNodeID, purges all of its catalog entries,
-// cursors, cached remote metadata, active stream tickets, and cached peer cover
-// assets (both in assets/ and cache/covers/).
+// cursors, cached remote metadata, active stream tickets, cached peer cover
+// assets (both in assets/ and cache/covers/), offline cache files originating
+// from peerNodeID, and orphaned peer-originated user data.
 func (n *Node) RevokePeer(ctx context.Context, peerNodeID identity.NodeID) error {
+	if cachedFiles, err := n.store.DeleteOfflineCacheFilesForOrigin(ctx, peerNodeID); err == nil {
+		for _, pair := range cachedFiles {
+			parts := strings.SplitN(pair, "\x00", 2)
+			if len(parts) == 2 && parts[0] != "" && parts[1] != "" {
+				_ = os.Remove(filepath.Join(parts[0], filepath.FromSlash(parts[1])))
+			}
+		}
+	}
 	if err := n.store.RemovePairedPeer(ctx, peerNodeID); err != nil {
 		return err
 	}
@@ -211,6 +222,7 @@ func (n *Node) RefreshPeerAddresses(ctx context.Context) int {
 // reconciles paired peer catalogs, and runs bidirectional user-data sync for
 // online peers with CanSyncUserdata enabled.
 func (n *Node) SyncCycle(ctx context.Context) {
+	_, _ = n.store.PurgeExpiredCaches(ctx)
 	n.RefreshPeerAddresses(ctx)
 	peers, err := n.store.ListPairedPeers(ctx)
 	if err != nil || len(peers) == 0 {

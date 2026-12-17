@@ -16,6 +16,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -550,9 +551,17 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	if _, err := nodeA.UpsertOptimizerPolicy(ctx, pol); err != nil {
 		t.Fatal(err)
 	}
+	cat, _ := nodeA.ListCatalogPage(ctx, storage.CatalogQuery{Scope: "all", Page: 1, PageSize: 10})
+	momoID := identity.MediaID("0123456789abcdef0123456789abcdef")
+	for _, it := range cat.Items {
+		if it.Code == "MOMO-104" {
+			momoID = it.MediaID
+			break
+		}
+	}
 	_, _ = nodeA.Store().CreateOptimizerJob(ctx, storage.OptimizerJob{
 		LibraryID:     libs[0].LibraryID,
-		MediaID:       identity.MediaID("0123456789abcdef0123456789abcdef"),
+		MediaID:       momoID,
 		SrcEditionID:  identity.NewEditionID(),
 		SrcFileID:     identity.NewFileID(),
 		Encoder:       "libsvtav1",
@@ -565,7 +574,7 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	_, _ = nodeA.Store().RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
 		JobID:        "job1",
 		LibraryID:    libs[0].LibraryID,
-		MediaID:      identity.MediaID("0123456789abcdef0123456789abcdef"),
+		MediaID:      momoID,
 		OrigFileID:   identity.NewFileID(),
 		OrigRootPath: libs[0].Roots[0],
 		OrigRelPath:  "MOMO-104.mkv",
@@ -585,8 +594,11 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	a.changed()
 	tt.Frame()
 
-	if !tt.HasText(L.In("en").OptPipelineTitle()) || !tt.HasText("MOMO-104.mkv (HEVC)") {
+	if !tt.HasText(L.In("en").OptPipelineTitle()) || !tt.HasText("MOMO-104 · Summer Harbor Walk") || !tt.HasText(L.In("en").OptRestore()) {
 		t.Fatal("Optimizer page missing pipeline card or recovery-area original entry")
+	}
+	if tt.HasText(".momo-recovery") {
+		t.Fatal("Optimizer page leaked internal recovery path")
 	}
 	shoot(t, tt, "w09-optimizer-en-light")
 }
@@ -631,5 +643,135 @@ func TestWorkflow10AppLockAndPrivacySettings(t *testing.T) {
 	a.attemptUnlock()
 	if a.locked {
 		t.Fatal("expected correct PIN to unlock app")
+	}
+}
+
+func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
+	a, _ := newTestApp(t, true)
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+	a.settingsOpen = true
+
+	// 1. General tab: appearance, background/tray, playback defaults.
+	a.settingsTab = settingsTabGeneral
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{
+		L.In("en").SettingsSecAppearance(),
+		L.In("en").SettingsSecBackground(),
+		L.In("en").SettingsSecPlayback(),
+		L.In("en").SettingsCloseWindow(),
+		L.In("en").SettingsDefaultPlayer(),
+		L.In("en").SettingsSourcePolicy(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Settings General missing %q", want)
+		}
+	}
+	shoot(t, tt, "settings-general-en")
+
+	// 2. Libraries & scan tab.
+	a.settingsTab = settingsTabLibraries
+	a.changed()
+	tt.Frame()
+	if !tt.HasText("Synthetic Local") {
+		t.Fatal("Settings Libraries tab did not list configured library")
+	}
+	shoot(t, tt, "settings-libraries-en")
+
+	// 3. Notifications tab.
+	a.settingsTab = settingsTabNotifications
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SettingsNotifRedacted()) {
+		t.Fatal("Settings Notifications tab missing redacted toggle")
+	}
+
+	// 4. Privacy & security tab.
+	a.settingsTab = settingsTabPrivacy
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{
+		L.In("en").SettingsTelemetryOff(),
+		L.In("en").SettingsCredEncrypted(),
+		L.In("en").SettingsSafeUpgrade(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Settings Privacy missing %q", want)
+		}
+	}
+	shoot(t, tt, "settings-privacy-en")
+
+	// 5. Updates & diagnostics tab (live DB sizes + snapshot button).
+	a.settingsTab = settingsTabUpdates
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SettingsCheckUpdates()) || !tt.HasText(L.In("en").SettingsExportDiag()) {
+		t.Fatal("Settings Updates tab missing update or diagnostics controls")
+	}
+	shoot(t, tt, "settings-updates-en")
+
+	// 6. Live search inside Settings filters across sections.
+	a.settingsSearch.Set("redacted")
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SettingsNotifRedacted()) {
+		t.Fatal("Settings search for 'redacted' did not surface Notifications section")
+	}
+	a.settingsSearch.Set("")
+}
+
+func TestPhase6MacOSDesktopPolishRegressions(t *testing.T) {
+	// 1. displayCodeAliases filters canonical code and raw filenames.
+	got := displayCodeAliases("MOMO-101", []string{"MOMO-101.mp4", "momo-101", "MOMO00101", "MOMO-101-4K.mkv", "MOMO00101"})
+	if len(got) != 1 || got[0] != "MOMO00101" {
+		t.Fatalf("displayCodeAliases got %v, want [MOMO00101]", got)
+	}
+
+	// 2. Optimizer probe display must never leak raw FFmpeg stderr pointer addresses.
+	a, _ := newTestApp(t, true)
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	a.optProbe = &optimizer.ProbeReport{
+		Preferred: "libsvtav1",
+		Encoders: []optimizer.EncoderCapability{
+			{Name: "av1_qsv", DisplayName: "Intel QSV AV1", Available: false, Reason: "[vost#0:0 @ 0x7c92c34000] Unknown encoder 'av1_qsv'"},
+			{Name: "libsvtav1", DisplayName: "SVT-AV1 (CPU)", Available: true},
+		},
+	}
+	a.page = pageOptimizer
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.SetLocale("en")
+	tt.Frame()
+	if tt.HasText("0x7c92c34000") || tt.HasText("Unknown encoder") {
+		t.Fatal("Optimizer main UI leaked raw FFmpeg stderr into Detected AV1 encoders")
+	}
+	if !tt.HasText(L.In("en").OptEncoderUnavailable()) || !tt.HasText("libsvtav1") {
+		t.Fatal("Optimizer probe card missing clean Available/Unavailable status")
+	}
+
+	// 3. Work Detail hides raw "std" namespace and ".mp4" aliases, and labels title lock as "Title".
+	if len(a.catalogPage.Items) == 0 {
+		t.Fatal("expected populated catalog item")
+	}
+	a.openWork(a.catalogPage.Items[0].MediaID)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if a.workDetail != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt.Frame()
+	if tt.HasText("MOMO-104.mp4") {
+		t.Fatal("Work Detail surfaced raw video filename in Also known as")
+	}
+	if !tt.HasText(L.In("en").WorkTitle()) {
+		t.Fatal("Work Detail missing Title field lock label")
 	}
 }

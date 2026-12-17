@@ -1,6 +1,22 @@
 # Version history
 
-## 0.0.14 · 2026-12-16
+## 0.0.14 · 2026-12-16 (macOS verification & second-review P0 updates · 2026-12-17)
+
+2026-12-17 Second-review P0 fixes (P0-1 symmetric userdata sync auth + `userdata.db` v4 cursors,
+P0-2 allow-listed single-library `metadata_only` export/restore, P0-3 hash-verified AV1 crash
+recovery + atomic `RENAME_EXCL`/`RENAME_NOREPLACE`/`MoveFileExW` no-overwrite moves), full
+26-screen macOS desktop UI parity (`⌘K` Command Palette, pure-Go ISO/IEC 18004 QR modal, live
+Settings search, player lifecycle progress flush & decoder release, clean human-readable badges,
+553 four-locale ARB messages), real Apple M1 (`macOS 27.2.1` `arm64`) verification across native
+GUI + AVPlayer, `Momo MyGo.app` packaging + `codesign --strict`, APFS/NFC-NFD/offline mounts,
+LaunchAgent `plutil -lint`, real FFmpeg 9.1 (VideoToolbox H.264/HEVC, `libsvtav1`, `libvmaf` 99.09,
+480p/720p live transcode), dual-OS-process mTLS 1.3 E2E, Phase 5 stability fixes (bulk O(N)
+`ReconcileCatalog`, `PurgeExpiredCaches`, pooled mTLS `streaming.Manager` with `delta=+0`
+goroutines, `ReviewState == "reviewed"` protection, deterministic cross-node search pagination),
+Peach-referenced Fetch hardening (29 amane studios, FC2 numeric IDs, AVBase `__NEXT_DATA__`,
+StashDB/ThePornDB credential fallback, cached Gfriends index, performer propagation), and 6-target
+desktop cross-builds. Version stays at `0.0.14` pending Windows/Android re-verification and final
+`v0.1.0` acceptance. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 2026-12-16 Comprehensive remediation of the [0.0.13 review](implementation-review.md) plus full
 Android and desktop visual/UX polish (aligned plan, interface drafts and platform matrix with the

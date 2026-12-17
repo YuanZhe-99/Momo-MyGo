@@ -56,6 +56,7 @@ func BuildFFmpegLiveArgs(inputPath, mode string, maxHeight, maxBitrateKbps int) 
 		return []string{
 			"-hide_banner", "-loglevel", "error",
 			"-i", inputPath,
+			"-map", "0:v:0", "-map", "0:a?", "-sn",
 			"-c", "copy",
 			"-f", "mp4", "-movflags", "frag_keyframe+empty_moov",
 			"pipe:1",
@@ -65,6 +66,7 @@ func BuildFFmpegLiveArgs(inputPath, mode string, maxHeight, maxBitrateKbps int) 
 	return []string{
 		"-hide_banner", "-loglevel", "error",
 		"-i", inputPath,
+		"-map", "0:v:0", "-map", "0:a:0?", "-sn",
 		"-vf", fmt.Sprintf("scale=-2:min(ih\\,%d)", h),
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
 		"-maxrate", fmt.Sprintf("%dk", vbps),

@@ -56,4 +56,23 @@ func TestWatcherWaitsForFileStabilityBeforeTriggering(t *testing.T) {
 	if err != nil || len(ready) != 1 || ready[0] != lib.LibraryID || len(calls) != 1 {
 		t.Fatalf("expected stabilized trigger for %s, got ready=%v calls=%v err=%v", lib.LibraryID, ready, calls, err)
 	}
+
+	// Aborted/deleted file during pending phase must be pruned without triggering or leaking memory.
+	tempDrop := filepath.Join(root, "MOMO-999.mp4")
+	if err := os.WriteFile(tempDrop, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := w.pending[tempDrop]; !ok {
+		t.Fatal("expected tempDrop in pending after first observation")
+	}
+	_ = os.Remove(tempDrop)
+	if ready, err := w.Poll(ctx); err != nil || len(ready) != 0 {
+		t.Fatalf("removed pending file should not trigger ready=%v err=%v", ready, err)
+	}
+	if _, ok := w.pending[tempDrop]; ok {
+		t.Fatal("expected vanished pending entry to be pruned")
+	}
 }

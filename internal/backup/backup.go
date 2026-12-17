@@ -514,7 +514,7 @@ func (r *receiver) handleMetadataCommit(w http.ResponseWriter, req *http.Request
 		http.Error(w, "metadata bundle hash or size mismatch", http.StatusUnprocessableEntity)
 		return
 	}
-	if err := verifyMetadataBundleArchive(req.Context(), partPath); err != nil {
+	if err := verifyMetadataBundleArchive(req.Context(), partPath, body.SourceLibraryID); err != nil {
 		_ = os.Remove(partPath)
 		http.Error(w, "metadata bundle integrity check failed: "+err.Error(), http.StatusUnprocessableEntity)
 		return
@@ -643,35 +643,91 @@ func opMediaID(op storage.UserdataOp) identity.MediaID {
 	return ""
 }
 
-func (r *receiver) opAuthorizedForPeer(ctx context.Context, op storage.UserdataOp, allowedLibs map[identity.LibraryID]bool) bool {
-	mid := opMediaID(op)
-	if mid == "" {
-		return len(allowedLibs) > 0
-	}
-	if !identity.ValidID(string(mid)) {
+// mediaAuthorizedForPeer reports whether user data for mediaID is within the
+// mutually authorized catalog scope between this store and peerNode.
+// Rules:
+//   - If this node owns mediaID in a local (non-offline-cache) library granted
+//     CanBrowse to peerNode -> authorized.
+//   - If peerNode actively advertises mediaID to this node in catalog_entries
+//     (e.g. mobile/remote client or cross-node shared work) -> authorized.
+//   - Otherwise (unshared local-only work, unknown work, or work belonging to a
+//     different peer) -> denied (never default-allowed).
+func mediaAuthorizedForPeer(ctx context.Context, store *storage.Store, peerNode identity.NodeID, allowedLibs map[identity.LibraryID]bool, mediaID identity.MediaID) bool {
+	if !identity.ValidID(string(mediaID)) {
 		return false
 	}
-	libs, err := r.store.MediaLibraryIDs(ctx, mid)
+	ownedLibs, err := store.OwnedMediaLibraryIDs(ctx, mediaID)
 	if err != nil {
 		return false
 	}
-	if len(libs) == 0 {
-		// Work is not stored locally in any library (e.g. mobile client or
-		// metadata-only peer): require at least one authorized library on this node
-		// if the node actually has libraries; otherwise allow for mobile/client nodes.
-		allLibs, _ := r.store.ListLibraries(ctx)
-		if len(allLibs) > 0 && len(allowedLibs) == 0 {
-			return false
-		}
-		return true
-	}
-	for _, lid := range libs {
+	for _, lid := range ownedLibs {
 		if allowedLibs[lid] {
 			return true
 		}
 	}
-	return false
+	knownFromPeer, err := store.HasActivePeerCatalogEntry(ctx, peerNode, mediaID)
+	return err == nil && knownFromPeer
 }
+
+// opAuthorizedForPeer reports whether a single userdata_oplog operation is
+// authorized to be sent to or received from peerNode.
+// Inputs: ctx, store, peerNode, allowedLibs (local CanBrowse grants for
+// peerNode), op, and isSender (true on outbound pull/push filtering).
+func opAuthorizedForPeer(ctx context.Context, store *storage.Store, peerNode identity.NodeID, allowedLibs map[identity.LibraryID]bool, op storage.UserdataOp, isSender bool) bool {
+	switch op.EntityKind {
+	case "favorite", "edition_progress", "custom_list_item":
+		mid := opMediaID(op)
+		return mediaAuthorizedForPeer(ctx, store, peerNode, allowedLibs, mid)
+	case "custom_list":
+		if op.EntityID == "" {
+			return false
+		}
+		hasScope := len(allowedLibs) > 0
+		if !hasScope {
+			ok, err := store.HasAnyActivePeerCatalogEntry(ctx, peerNode)
+			hasScope = err == nil && ok
+		}
+		if !hasScope {
+			return false
+		}
+		if !isSender {
+			return true
+		}
+		// Never leak a custom list whose items belong exclusively to unshared works.
+		mids, err := store.ListCustomListAllMediaIDs(ctx, op.EntityID)
+		if err != nil {
+			return false
+		}
+		if len(mids) == 0 {
+			return true
+		}
+		for _, mid := range mids {
+			if mediaAuthorizedForPeer(ctx, store, peerNode, allowedLibs, mid) {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+// userdataScopeHash computes a deterministic fingerprint of the current
+// library grants and peer catalog scope for peerNode so permission expansions
+// or newly synced shared works trigger safe idempotent backfill replay.
+func userdataScopeHash(ctx context.Context, store *storage.Store, peerNode identity.NodeID, permVersion int64, allowedLibs map[identity.LibraryID]bool) string {
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "pv=%d;", permVersion)
+	for _, lid := range storage.AllowedLibraryIDSlice(allowedLibs) {
+		_, _ = fmt.Fprintf(h, "lib=%s;", lid)
+	}
+	if digest, err := store.PeerCatalogScopeDigest(ctx, peerNode); err == nil {
+		_, _ = fmt.Fprintf(h, "cat=%s;", digest)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+const maxUserdataScanPerPage = 5000
 
 func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 	caller, ok := peer.CallerFromContext(req.Context())
@@ -680,6 +736,7 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	afterSeq, _ := strconv.ParseInt(req.URL.Query().Get("afterSeq"), 10, 64)
+	clientPermVer, _ := strconv.ParseInt(req.URL.Query().Get("permVersion"), 10, 64)
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 1000 {
 		limit = 500
@@ -690,9 +747,16 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	var filtered []storage.UserdataOp
+	reset := false
 	cursor := afterSeq
+	if clientPermVer > 0 && clientPermVer != caller.GrantedPermVersion && afterSeq > 0 {
+		cursor = 0
+		reset = true
+	}
+
+	var filtered []storage.UserdataOp
 	hasMore := false
+	scanned := 0
 	for len(filtered) < limit {
 		batch, err := r.store.UserdataOpsSince(req.Context(), cursor, 500)
 		if err != nil {
@@ -704,10 +768,11 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 			break
 		}
 		for i, op := range batch {
+			scanned++
 			if op.Seq > cursor {
 				cursor = op.Seq
 			}
-			if r.opAuthorizedForPeer(req.Context(), op, allowedLibs) {
+			if opAuthorizedForPeer(req.Context(), r.store, caller.NodeID, allowedLibs, op, true) {
 				filtered = append(filtered, op)
 				if len(filtered) >= limit {
 					if i+1 < len(batch) || len(batch) == 500 {
@@ -723,15 +788,21 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 		if len(filtered) >= limit {
 			break
 		}
+		if scanned >= maxUserdataScanPerPage {
+			hasMore = true
+			break
+		}
 	}
 	if filtered == nil {
 		filtered = []storage.UserdataOp{}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"ops":     filtered,
-		"maxSeq":  cursor,
-		"hasMore": hasMore,
+		"ops":         filtered,
+		"maxSeq":      cursor,
+		"hasMore":     hasMore,
+		"permVersion": caller.GrantedPermVersion,
+		"reset":       reset,
 	})
 }
 
@@ -756,7 +827,7 @@ func (r *receiver) handleUserdataPush(w http.ResponseWriter, req *http.Request) 
 	var permitted []storage.UserdataOp
 	rejected := 0
 	for _, op := range body.Ops {
-		if r.opAuthorizedForPeer(req.Context(), op, allowedLibs) {
+		if opAuthorizedForPeer(req.Context(), r.store, caller.NodeID, allowedLibs, op, false) {
 			permitted = append(permitted, op)
 		} else {
 			rejected++
@@ -771,57 +842,98 @@ func (r *receiver) handleUserdataPush(w http.ResponseWriter, req *http.Request) 
 	_ = json.NewEncoder(w).Encode(map[string]any{"applied": applied, "rejected": rejected})
 }
 
-// PushUserdataToPeer pushes all pending local userdata_oplog operations to a
-// paired peer in paginated batches of 500 over pinned mutual TLS 1.3, tracking
-// per-peer push cursors so batches beyond 500 ops are delivered reliably.
+// PushUserdataToPeer pushes all pending authorized local userdata_oplog
+// operations to a paired peer in paginated batches of 500 over pinned mutual
+// TLS 1.3. Every operation is strictly filtered against the peer's authorized
+// library and catalog scope BEFORE serialization or network transmission, and
+// scope/permission changes trigger an automatic idempotent backfill pass so
+// previously filtered operations are never permanently missed.
 func PushUserdataToPeer(ctx context.Context, store *storage.Store, localID peer.Identity, remote storage.PairedPeer) (int, error) {
 	if !remote.CanSyncUserdata {
 		return 0, ErrUserdataForbidden
 	}
-	cursor, err := store.UserdataPushCursor(ctx, remote.NodeID)
+	allowedLibs, err := store.AllowedBrowseLibraryIDs(ctx, remote.NodeID)
 	if err != nil {
 		return 0, err
 	}
+	scopeHash := userdataScopeHash(ctx, store, remote.NodeID, remote.GrantedPermVersion, allowedLibs)
+	curState, err := store.UserdataPeerCursorState(ctx, remote.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	cursor := curState.LastPushSeq
+	if curState.PushScopeHash != "" && curState.PushScopeHash != scopeHash {
+		cursor = 0
+	}
+
 	cli := peer.NewPinnedHTTPClient(localID, remote.CertSHA256, 15*time.Second)
 	totalApplied := 0
+	var pending []storage.UserdataOp
+	flush := func(advanceSeq int64, final bool) error {
+		if len(pending) > 0 {
+			raw, err := json.Marshal(map[string]any{"ops": pending})
+			if err != nil {
+				return err
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+remote.Address+"/peer/v1/userdata/push", bytes.NewReader(raw))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := cli.Do(req)
+			if err != nil {
+				return err
+			}
+			if resp.StatusCode == http.StatusForbidden {
+				resp.Body.Close()
+				return ErrUserdataForbidden
+			}
+			if resp.StatusCode != http.StatusOK {
+				resp.Body.Close()
+				return fmt.Errorf("backup: userdata push status %d", resp.StatusCode)
+			}
+			var out struct {
+				Applied int `json:"applied"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&out)
+			resp.Body.Close()
+			totalApplied += out.Applied
+			pending = pending[:0]
+		}
+		if final {
+			return store.SetUserdataPushCursorState(ctx, remote.NodeID, advanceSeq, scopeHash)
+		}
+		return store.SetUserdataPushCursor(ctx, remote.NodeID, advanceSeq)
+	}
+
 	for {
 		ops, err := store.UserdataOpsSince(ctx, cursor, 500)
 		if err != nil {
 			return totalApplied, err
 		}
 		if len(ops) == 0 {
+			if err := flush(cursor, true); err != nil {
+				return totalApplied, err
+			}
 			break
 		}
-		raw, _ := json.Marshal(map[string]any{"ops": ops})
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+remote.Address+"/peer/v1/userdata/push", bytes.NewReader(raw))
-		if err != nil {
-			return totalApplied, err
+		for _, op := range ops {
+			if op.Seq > cursor {
+				cursor = op.Seq
+			}
+			if opAuthorizedForPeer(ctx, store, remote.NodeID, allowedLibs, op, true) {
+				pending = append(pending, op)
+				if len(pending) >= 500 {
+					if err := flush(cursor, false); err != nil {
+						return totalApplied, err
+					}
+				}
+			}
 		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := cli.Do(req)
-		if err != nil {
-			return totalApplied, err
-		}
-		if resp.StatusCode == http.StatusForbidden {
-			resp.Body.Close()
-			return totalApplied, ErrUserdataForbidden
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			return totalApplied, fmt.Errorf("backup: userdata push status %d", resp.StatusCode)
-		}
-		var out struct {
-			Applied int `json:"applied"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		resp.Body.Close()
-		totalApplied += out.Applied
-		lastSeq := ops[len(ops)-1].Seq
-		if err := store.SetUserdataPushCursor(ctx, remote.NodeID, lastSeq); err != nil {
-			return totalApplied, err
-		}
-		cursor = lastSeq
 		if len(ops) < 500 {
+			if err := flush(cursor, true); err != nil {
+				return totalApplied, err
+			}
 			break
 		}
 	}
@@ -884,7 +996,7 @@ func RunRule(ctx context.Context, store *storage.Store, localID peer.Identity, r
 		return len(entries), nil
 
 	case storage.BackupMetadataOnly:
-		bundlePath, bundleHash, bundleSize, cleanup, err := buildMetadataBundle(ctx, store, rule.IncludeUserdata)
+		bundlePath, bundleHash, bundleSize, cleanup, err := buildMetadataBundle(ctx, store, rule.LibraryID, rule.IncludeUserdata)
 		if err != nil {
 			return 0, err
 		}
@@ -1270,14 +1382,42 @@ func uploadAndCommit(ctx context.Context, cli *http.Client, addr string, targetL
 	return out.RemoteFileID, out.TargetLibraryID, nil
 }
 
-func buildMetadataBundle(ctx context.Context, store *storage.Store, includeUserdata bool) (string, string, int64, func(), error) {
+// MetadataRestoreReport summarizes entities restored from a scoped metadata_only bundle.
+type MetadataRestoreReport struct {
+	LibraryID        identity.LibraryID
+	WorksRestored    int
+	EditionsRestored int
+	FilesRestored    int
+	AssetsRestored   int
+	UserdataRestored bool
+}
+
+type metadataBundleManifest struct {
+	FormatVersion     int                `json:"formatVersion"`
+	SourceNodeID      identity.NodeID    `json:"sourceNodeId"`
+	SourceLibraryID   identity.LibraryID `json:"sourceLibraryId"`
+	SourceLibraryName string             `json:"sourceLibraryName"`
+	IncludeUserdata   bool               `json:"includeUserdata"`
+	WorkCount         int                `json:"workCount"`
+	EditionCount      int                `json:"editionCount"`
+	FileCount         int                `json:"fileCount"`
+	AssetCount        int                `json:"assetCount"`
+	CreatedAt         string             `json:"createdAt"`
+}
+
+// buildMetadataBundle builds a strictly single-library, host-path-sanitized
+// metadata_only backup archive containing scoped catalog.db, media.db, optional
+// userdata.db, manifest.json, and ONLY cover/asset files referenced by works in
+// libraryID.
+func buildMetadataBundle(ctx context.Context, store *storage.Store, libraryID identity.LibraryID, includeUserdata bool) (string, string, int64, func(), error) {
 	tmpDir, err := os.MkdirTemp("", "momo-meta-backup-*")
 	if err != nil {
 		return "", "", 0, func() {}, err
 	}
 	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 	snapDir := filepath.Join(tmpDir, "snap")
-	if err := store.SnapshotAll(ctx, snapDir); err != nil {
+	exportSum, err := store.ExportLibraryMetadataSnapshot(ctx, snapDir, libraryID, includeUserdata)
+	if err != nil {
 		cleanup()
 		return "", "", 0, func() {}, err
 	}
@@ -1289,6 +1429,41 @@ func buildMetadataBundle(ctx context.Context, store *storage.Store, includeUserd
 	}
 	gw := gzip.NewWriter(out)
 	tw := tar.NewWriter(gw)
+	closeFail := func(e error) (string, string, int64, func(), error) {
+		_ = tw.Close()
+		_ = gw.Close()
+		_ = out.Close()
+		cleanup()
+		return "", "", 0, func() {}, e
+	}
+
+	manifestBytes, err := json.MarshalIndent(metadataBundleManifest{
+		FormatVersion:     2,
+		SourceNodeID:      store.LocalNode(),
+		SourceLibraryID:   exportSum.LibraryID,
+		SourceLibraryName: exportSum.LibraryName,
+		IncludeUserdata:   includeUserdata,
+		WorkCount:         exportSum.WorkCount,
+		EditionCount:      exportSum.EditionCount,
+		FileCount:         exportSum.FileCount,
+		AssetCount:        len(exportSum.AssetFiles),
+		CreatedAt:         time.Now().UTC().Format(time.RFC3339),
+	}, "", "  ")
+	if err != nil {
+		return closeFail(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{
+		Name:    "manifest.json",
+		Mode:    0o600,
+		Size:    int64(len(manifestBytes)),
+		ModTime: time.Now().UTC(),
+	}); err != nil {
+		return closeFail(err)
+	}
+	if _, err := tw.Write(manifestBytes); err != nil {
+		return closeFail(err)
+	}
+
 	dbFiles := []string{"catalog.db", "media.db"}
 	if includeUserdata {
 		dbFiles = append(dbFiles, "userdata.db")
@@ -1316,19 +1491,16 @@ func buildMetadataBundle(ctx context.Context, store *storage.Store, includeUserd
 	}
 	for _, name := range dbFiles {
 		if err := addFile(filepath.Join(snapDir, name), "db/"+name); err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
-			_ = out.Close()
-			cleanup()
-			return "", "", 0, func() {}, err
+			return closeFail(err)
 		}
 	}
-	if entries, err := os.ReadDir(store.AssetsDir()); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || strings.HasPrefix(e.Name(), "peer-") {
-				continue
-			}
-			_ = addFile(filepath.Join(store.AssetsDir(), e.Name()), "assets/"+e.Name())
+	for _, relAsset := range exportSum.AssetFiles {
+		srcAsset := filepath.Join(store.AssetsDir(), filepath.FromSlash(relAsset))
+		if _, perr := safefs.PathWithinRoot(store.AssetsDir(), srcAsset); perr != nil {
+			continue
+		}
+		if err := addFile(srcAsset, "assets/"+filepath.ToSlash(relAsset)); err != nil {
+			return closeFail(err)
 		}
 	}
 	if err := errors.Join(tw.Close(), gw.Close(), out.Sync(), out.Close()); err != nil {
@@ -1348,7 +1520,31 @@ func buildMetadataBundle(ctx context.Context, store *storage.Store, includeUserd
 	return bundlePath, h, st.Size(), cleanup, nil
 }
 
-func verifyMetadataBundleArchive(ctx context.Context, bundlePath string) error {
+func checkExtractedSQLite(ctx context.Context, dbPath, label string) error {
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var res string
+	if err := db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&res); err != nil || res != "ok" {
+		return fmt.Errorf("%s failed integrity_check: %v (%s)", label, err, res)
+	}
+	rows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return fmt.Errorf("%s foreign_key_check error: %w", label, err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		var tbl, parent string
+		var rowid, fkid sql.NullInt64
+		_ = rows.Scan(&tbl, &rowid, &parent, &fkid)
+		return fmt.Errorf("%s failed foreign_key_check: table=%s rowid=%d parent=%s", label, tbl, rowid.Int64, parent)
+	}
+	return nil
+}
+
+func verifyMetadataBundleArchive(ctx context.Context, bundlePath string, expectedSourceLib identity.LibraryID) error {
 	f, err := os.Open(bundlePath)
 	if err != nil {
 		return err
@@ -1366,6 +1562,7 @@ func verifyMetadataBundleArchive(ctx context.Context, bundlePath string) error {
 	}
 	defer os.RemoveAll(tmpDir)
 	hasMedia, hasCatalog := false, false
+	var manifest *metadataBundleManifest
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -1374,9 +1571,27 @@ func verifyMetadataBundleArchive(ctx context.Context, bundlePath string) error {
 		if err != nil {
 			return err
 		}
+		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
+			return errors.New("archive contains disallowed link entry")
+		}
 		clean := filepath.ToSlash(filepath.Clean(hdr.Name))
 		if strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || clean == ".." {
 			return errors.New("archive entry path traversal")
+		}
+		if clean == "manifest.json" {
+			raw, rerr := io.ReadAll(io.LimitReader(tr, 64<<10))
+			if rerr != nil {
+				return rerr
+			}
+			var m metadataBundleManifest
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return fmt.Errorf("invalid manifest.json: %w", err)
+			}
+			manifest = &m
+			if expectedSourceLib != "" && m.SourceLibraryID != "" && m.SourceLibraryID != expectedSourceLib {
+				return fmt.Errorf("manifest library mismatch: got %s, want %s", m.SourceLibraryID, expectedSourceLib)
+			}
+			continue
 		}
 		if clean == "db/media.db" || clean == "db/catalog.db" || clean == "db/userdata.db" {
 			dst := filepath.Join(tmpDir, filepath.Base(clean))
@@ -1389,15 +1604,8 @@ func verifyMetadataBundleArchive(ctx context.Context, bundlePath string) error {
 				return err
 			}
 			_ = out.Close()
-			db, err := sql.Open("sqlite", dst)
-			if err != nil {
+			if err := checkExtractedSQLite(ctx, dst, clean); err != nil {
 				return err
-			}
-			var res string
-			err = db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&res)
-			_ = db.Close()
-			if err != nil || res != "ok" {
-				return fmt.Errorf("%s failed integrity_check: %v (%s)", clean, err, res)
 			}
 			if clean == "db/media.db" {
 				hasMedia = true
@@ -1410,7 +1618,126 @@ func verifyMetadataBundleArchive(ctx context.Context, bundlePath string) error {
 	if !hasMedia || !hasCatalog {
 		return errors.New("bundle missing required catalog.db or media.db")
 	}
+	// For v2 scoped bundles, independently enforce that media.db and catalog.db
+	// contain ONLY expectedSourceLib (never unselected libraries).
+	if manifest != nil && manifest.FormatVersion >= 2 && expectedSourceLib != "" {
+		medDB, err := sql.Open("sqlite", filepath.Join(tmpDir, "media.db"))
+		if err != nil {
+			return err
+		}
+		var extraLibs, extraFiles int
+		_ = medDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM libraries WHERE library_id != ?`, string(expectedSourceLib)).Scan(&extraLibs)
+		_ = medDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE library_id != ?`, string(expectedSourceLib)).Scan(&extraFiles)
+		_ = medDB.Close()
+		if extraLibs > 0 || extraFiles > 0 {
+			return fmt.Errorf("scoped bundle contains unselected library data (extraLibs=%d extraFiles=%d)", extraLibs, extraFiles)
+		}
+		catDB, err := sql.Open("sqlite", filepath.Join(tmpDir, "catalog.db"))
+		if err != nil {
+			return err
+		}
+		var extraCat int
+		_ = catDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_entries WHERE library_id != ?`, string(expectedSourceLib)).Scan(&extraCat)
+		_ = catDB.Close()
+		if extraCat > 0 {
+			return fmt.Errorf("scoped catalog.db contains unselected library entries (%d)", extraCat)
+		}
+	}
 	return nil
+}
+
+// RestoreMetadataBundle extracts, verifies (integrity_check + foreign_key_check
+// + path traversal rejection), and restores a metadata_only .tar.gz archive
+// into targetStore, rebinding logical root slots to targetRoot.
+func RestoreMetadataBundle(ctx context.Context, bundlePath string, targetStore *storage.Store, targetRoot string, restoreUserdata bool) (MetadataRestoreReport, error) {
+	if err := verifyMetadataBundleArchive(ctx, bundlePath, ""); err != nil {
+		return MetadataRestoreReport{}, fmt.Errorf("backup: verify metadata bundle: %w", err)
+	}
+	f, err := os.Open(bundlePath)
+	if err != nil {
+		return MetadataRestoreReport{}, err
+	}
+	defer f.Close()
+	gr, err := gzip.NewReader(f)
+	if err != nil {
+		return MetadataRestoreReport{}, err
+	}
+	defer gr.Close()
+	tr := tar.NewReader(gr)
+
+	tmpDir, err := os.MkdirTemp("", "momo-meta-restore-*")
+	if err != nil {
+		return MetadataRestoreReport{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+	dbDir := filepath.Join(tmpDir, "db")
+	assetsDir := filepath.Join(tmpDir, "assets")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		return MetadataRestoreReport{}, err
+	}
+	if err := os.MkdirAll(assetsDir, 0o700); err != nil {
+		return MetadataRestoreReport{}, err
+	}
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return MetadataRestoreReport{}, err
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			continue
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			return MetadataRestoreReport{}, errors.New("backup: unsupported archive entry type")
+		}
+		clean := filepath.ToSlash(filepath.Clean(hdr.Name))
+		if strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || clean == ".." {
+			return MetadataRestoreReport{}, errors.New("backup: archive entry path traversal")
+		}
+		var dst string
+		switch {
+		case clean == "db/catalog.db" || clean == "db/media.db" || clean == "db/userdata.db":
+			dst = filepath.Join(dbDir, filepath.Base(clean))
+		case strings.HasPrefix(clean, "assets/"):
+			rel := strings.TrimPrefix(clean, "assets/")
+			if strings.Contains(rel, "/") || strings.HasPrefix(rel, "peer-") {
+				continue
+			}
+			dst = filepath.Join(assetsDir, rel)
+			if _, perr := safefs.PathWithinRoot(assetsDir, dst); perr != nil {
+				return MetadataRestoreReport{}, perr
+			}
+		default:
+			continue
+		}
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+		if err != nil {
+			return MetadataRestoreReport{}, err
+		}
+		if _, err := io.Copy(out, io.LimitReader(tr, 512<<20)); err != nil {
+			_ = out.Close()
+			return MetadataRestoreReport{}, err
+		}
+		if err := out.Close(); err != nil {
+			return MetadataRestoreReport{}, err
+		}
+	}
+
+	imp, err := targetStore.ImportLibraryMetadataSnapshot(ctx, dbDir, assetsDir, targetRoot, restoreUserdata)
+	if err != nil {
+		return MetadataRestoreReport{}, err
+	}
+	return MetadataRestoreReport{
+		LibraryID:        imp.LibraryID,
+		WorksRestored:    imp.WorksRestored,
+		EditionsRestored: imp.EditionsRestored,
+		FilesRestored:    imp.FilesRestored,
+		AssetsRestored:   imp.AssetsRestored,
+		UserdataRestored: imp.UserdataRestored,
+	}, nil
 }
 
 // RestoreBackupCopy downloads a verified backup copy from its target peer over
@@ -1566,20 +1893,35 @@ func RunRestoreDrill(ctx context.Context, store *storage.Store, localID peer.Ide
 }
 
 // SyncUserdataFromPeer pulls all incremental authorized userdata_oplog entries
-// from peerRec in paginated batches over mTLS 1.3 and applies them
-// deterministically, advancing the peer cursor across filtered-out pages.
+// from peerRec in paginated batches over mTLS 1.3, independently enforces
+// receiver-side authorization scope, detects remote/local permission expansions
+// to trigger idempotent backfill replay, and advances the peer cursor cleanly
+// across filtered-out pages.
 func SyncUserdataFromPeer(ctx context.Context, store *storage.Store, localID peer.Identity, peerRec storage.PairedPeer) (int, error) {
 	if !peerRec.CanSyncUserdata {
 		return 0, ErrUserdataForbidden
 	}
-	afterSeq, err := store.UserdataPeerCursor(ctx, peerRec.NodeID)
+	allowedLibs, err := store.AllowedBrowseLibraryIDs(ctx, peerRec.NodeID)
 	if err != nil {
 		return 0, err
 	}
+	localScopeHash := userdataScopeHash(ctx, store, peerRec.NodeID, peerRec.GrantedPermVersion, allowedLibs)
+	curState, err := store.UserdataPeerCursorState(ctx, peerRec.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	afterSeq := curState.LastSeq
+	sentPermVer := curState.PullPermVersion
+	if curState.PullScopeHash != "" && curState.PullScopeHash != localScopeHash {
+		afterSeq = 0
+	}
+
 	cli := peer.NewPinnedHTTPClient(localID, peerRec.CertSHA256, 15*time.Second)
 	totalApplied := 0
+	restarted := false
+	var lastRemotePermVer int64 = sentPermVer
 	for {
-		u := fmt.Sprintf("https://%s/peer/v1/userdata/ops?afterSeq=%d&limit=500", peerRec.Address, afterSeq)
+		u := fmt.Sprintf("https://%s/peer/v1/userdata/ops?afterSeq=%d&limit=500&permVersion=%d", peerRec.Address, afterSeq, sentPermVer)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return totalApplied, err
@@ -1597,31 +1939,63 @@ func SyncUserdataFromPeer(ctx context.Context, store *storage.Store, localID pee
 			return totalApplied, fmt.Errorf("backup: userdata sync HTTP %d", resp.StatusCode)
 		}
 		var wire struct {
-			Ops     []storage.UserdataOp `json:"ops"`
-			MaxSeq  int64                `json:"maxSeq"`
-			HasMore bool                 `json:"hasMore"`
+			Ops         []storage.UserdataOp `json:"ops"`
+			MaxSeq      int64                `json:"maxSeq"`
+			HasMore     bool                 `json:"hasMore"`
+			PermVersion int64                `json:"permVersion"`
+			Reset       bool                 `json:"reset"`
 		}
 		decErr := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&wire)
 		resp.Body.Close()
 		if decErr != nil {
 			return totalApplied, decErr
 		}
+		if wire.PermVersion > 0 {
+			lastRemotePermVer = wire.PermVersion
+			sentPermVer = wire.PermVersion
+		}
+		if wire.Reset {
+			afterSeq = 0
+		}
+		if !restarted && curState.PullPermVersion > 0 && wire.PermVersion > 0 && wire.PermVersion != curState.PullPermVersion && !wire.Reset && afterSeq > 0 {
+			restarted = true
+			afterSeq = 0
+			continue
+		}
+
 		if len(wire.Ops) > 0 {
-			applied, err := store.ApplyPeerUserdataOps(ctx, peerRec.NodeID, wire.Ops)
-			if err != nil {
-				return totalApplied, err
+			permitted := make([]storage.UserdataOp, 0, len(wire.Ops))
+			for _, op := range wire.Ops {
+				if opAuthorizedForPeer(ctx, store, peerRec.NodeID, allowedLibs, op, false) {
+					permitted = append(permitted, op)
+				}
 			}
-			totalApplied += applied
+			if len(permitted) > 0 {
+				applied, err := store.ApplyPeerUserdataOps(ctx, peerRec.NodeID, permitted)
+				if err != nil {
+					return totalApplied, err
+				}
+				totalApplied += applied
+			}
 		}
 		nextSeq := wire.MaxSeq
 		if len(wire.Ops) > 0 && wire.Ops[len(wire.Ops)-1].Seq > nextSeq {
 			nextSeq = wire.Ops[len(wire.Ops)-1].Seq
 		}
-		if nextSeq > afterSeq {
-			_ = store.SetUserdataPeerCursor(ctx, peerRec.NodeID, nextSeq)
-		}
-		if !wire.HasMore || nextSeq <= afterSeq {
+		if !wire.HasMore {
+			if err := store.SetUserdataPullCursorState(ctx, peerRec.NodeID, nextSeq, lastRemotePermVer, localScopeHash); err != nil {
+				return totalApplied, err
+			}
 			break
+		}
+		if nextSeq <= afterSeq {
+			if err := store.SetUserdataPullCursorState(ctx, peerRec.NodeID, nextSeq, lastRemotePermVer, localScopeHash); err != nil {
+				return totalApplied, err
+			}
+			break
+		}
+		if err := store.SetUserdataPeerCursor(ctx, peerRec.NodeID, nextSeq); err != nil {
+			return totalApplied, err
 		}
 		afterSeq = nextSeq
 	}

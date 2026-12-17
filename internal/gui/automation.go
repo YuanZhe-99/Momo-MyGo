@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,9 +27,26 @@ func (a *App) reviewPage() {
 				a.pill(strconv.Itoa(len(a.reviewItems)), p.warn, p.warnBg)
 			}
 		},
+		actions: func() {
+			a.segButtons([]choiceOpt{
+				{key: "rev-f-all", label: L.ReviewFilterAll(), active: a.reviewFilter == "", onClick: a.act(func() { a.reviewFilter = "" })},
+				{key: "rev-f-conf", label: L.ReviewFilterConflict(), active: a.reviewFilter == "conflict", onClick: a.act(func() { a.reviewFilter = "conflict" })},
+				{key: "rev-f-ed", label: L.ReviewFilterEdition(), active: a.reviewFilter == "edition", onClick: a.act(func() { a.reviewFilter = "edition" })},
+			})
+		},
 	})
 
-	if len(a.reviewItems) == 0 {
+	var filtered []storage.ReviewItem
+	for _, it := range a.reviewItems {
+		if a.reviewFilter == "conflict" && !strings.Contains(it.Kind, "conflict") {
+			continue
+		}
+		if a.reviewFilter == "edition" && !strings.Contains(it.Kind, "edition") {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	if len(filtered) == 0 {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(28)).Children(func() {
 			ui.Text(L.ReviewEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
 		})
@@ -36,21 +54,21 @@ func (a *App) reviewPage() {
 	}
 
 	var active *storage.ReviewItem
-	for i := range a.reviewItems {
-		if a.reviewItems[i].ReviewID == a.selectedReview {
-			active = &a.reviewItems[i]
+	for i := range filtered {
+		if filtered[i].ReviewID == a.selectedReview {
+			active = &filtered[i]
 			break
 		}
 	}
 	if active == nil {
-		active = &a.reviewItems[0]
+		active = &filtered[0]
 	}
 
 	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16), s.Gap(16)).Children(func() {
 		// Left queue list.
 		ui.ScrollView().Style(s.Width(260), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				for i, item := range a.reviewItems {
+				for i, item := range filtered {
 					id := item.ReviewID
 					bg, border := p.subtle, p.border
 					if id == active.ReviewID {
@@ -64,22 +82,31 @@ func (a *App) reviewPage() {
 						s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
 						s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
 					).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-							ui.Text(code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+								ui.Text(code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+								if item.Kind != "" {
+									a.pill(humanizeToken(item.Kind), p.warn, p.warnBg)
+								}
+							})
 							ui.Text(item.Summary).Style(s.FontSize(11), s.TextColor(p.muted))
 						})
-					}).OnClick(a.act(func() { a.selectedReview = id }))
+					}).OnClick(a.act(func() {
+						a.selectedReview = id
+						a.reviewPicks = map[string]string{}
+					}))
 				}
 			})
 		})
 
-		// Right side-by-side candidate comparison.
+		// Right side-by-side field cherry-pick comparison matching design/Review.html.
 		ui.ScrollView().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+				rid := active.ReviewID
 				ui.Row().Style(
 					s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
 					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(10),
+					s.Align(s.Center), s.Gap(8), s.Wrap(true),
 				).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 						ui.Text(active.WorkCode+" · "+a.displayTitle(active.WorkTitle)).Style(
@@ -87,7 +114,29 @@ func (a *App) reviewPage() {
 						)
 						ui.Text(active.Summary).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 					})
-					rid := active.ReviewID
+					if len(a.reviewPicks) > 0 {
+						picks := map[string]string{}
+						for k, v := range a.reviewPicks {
+							picks[k] = v
+						}
+						ui.Button(L.ReviewApplySelected()).Key("rev-apply-sel").Style(
+							s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
+							s.BorderWidth(1), s.BorderColor(p.border),
+						).OnClick(func() {
+							a.async(func() {
+								_ = a.node.ResolveReviewItem(a.ctx, rid, picks, false)
+								a.later(func() { a.reviewPicks = map[string]string{} })
+							})
+						})
+						ui.Button(L.ReviewLockAndConfirm()).Key("rev-lock-confirm").Style(
+							s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 12),
+						).OnClick(func() {
+							a.async(func() {
+								_ = a.node.ResolveReviewItem(a.ctx, rid, picks, true)
+								a.later(func() { a.reviewPicks = map[string]string{} })
+							})
+						})
+					}
 					ui.Button(L.ReviewDismiss()).Key("rev-dismiss").Style(
 						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
 					).OnClick(func() {
@@ -95,9 +144,18 @@ func (a *App) reviewPage() {
 					})
 				})
 
+				// Current local value summary row.
+				ui.Row().Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
+					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+					s.Align(s.Center), s.Gap(10),
+				).Children(func() {
+					ui.Text(L.ReviewCurrent()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(130))
+					ui.Text(a.displayTitle(active.WorkTitle)).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1))
+				})
+
 				for i, cand := range active.Candidates {
 					cFields := cand.Fields
-					rid := active.ReviewID
 					ui.Column().Style(
 						s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
 						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
@@ -113,6 +171,7 @@ func (a *App) reviewPage() {
 						})
 						for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags"} {
 							if v := strings.TrimSpace(cand.Fields[field]); v != "" {
+								fName, fVal := field, v
 								fieldLbl := humanizeToken(field)
 								switch field {
 								case "studio":
@@ -126,10 +185,32 @@ func (a *App) reviewPage() {
 								case "tags":
 									fieldLbl = L.WorkTags()
 								}
-								ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-									ui.Text(fieldLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(100))
-									ui.Text(v).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
-								})
+								picked := a.reviewPicks[fName] == fVal
+								rowBg, rowBorder := p.pane, p.border
+								if picked {
+									rowBg, rowBorder = p.tint, p.tintBorder
+								}
+								ui.ButtonBase().Key(fmt.Sprintf("rev-pick-%d-%s", i, fName)).Label(fieldLbl+": "+fVal).Style(
+									s.Width(s.Fill), s.Padding(6, 10), s.Radius(radiusCtl),
+									s.Background(rowBg), s.BorderWidth(1), s.BorderColor(rowBorder),
+								).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+										ui.Text(fieldLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(100))
+										ui.Text(fVal).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
+										if picked {
+											ui.Icon(icCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.accentText), s.NoShrink(true))
+										}
+									})
+								}).OnClick(a.act(func() {
+									if a.reviewPicks == nil {
+										a.reviewPicks = map[string]string{}
+									}
+									if a.reviewPicks[fName] == fVal {
+										delete(a.reviewPicks, fName)
+									} else {
+										a.reviewPicks[fName] = fVal
+									}
+								}))
 							}
 						}
 					})
@@ -152,12 +233,23 @@ func (a *App) organizePage() {
 				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 			).OnClick(func() { a.runOrganizeDryRun() })
 			if a.organizePlan != nil && a.organizePlan.ReadyCount > 0 {
-				ui.Button(L.OrganizeApplyMoves()).Key("org-apply").Style(
+				ui.Button(L.OrgApplyCount(strconv.Itoa(a.organizePlan.ReadyCount))).Key("org-apply").Style(
 					s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
 				).OnClick(func() { a.applyOrganizePlan() })
 			}
 		},
 	})
+
+	var curOrgLib *storage.Library
+	for i := range a.libraries {
+		if a.libraries[i].LibraryID == a.selectedOrgLib {
+			curOrgLib = &a.libraries[i]
+			break
+		}
+	}
+	if curOrgLib == nil && len(a.libraries) > 0 {
+		curOrgLib = &a.libraries[0]
+	}
 
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
@@ -166,19 +258,42 @@ func (a *App) organizePage() {
 				for _, lib := range a.libraries {
 					l := lib
 					opts = append(opts, choiceOpt{
-						key: "orgl-" + string(l.LibraryID), label: l.Name, active: a.selectedOrgLib == l.LibraryID,
-						onClick: a.act(func() { a.selectedOrgLib = l.LibraryID; a.organizePlan = nil }),
+						key: "orgl-" + string(l.LibraryID), label: l.Name, active: curOrgLib != nil && curOrgLib.LibraryID == l.LibraryID,
+						onClick: a.act(func() {
+							a.selectedOrgLib = l.LibraryID
+							if l.PathTemplate != "" {
+								a.organizeTpl.Set(l.PathTemplate)
+							}
+							a.organizePlan = nil
+						}),
 					})
 				}
 				a.choiceRow(L.ActionSelectLibrary(), opts)
 			}
-			// Template card.
+			// Library mode & template policy card matching design/Organize.html.
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
 				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
 			).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 					ui.Text(L.OrganizeTemplateLabel()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+					if curOrgLib != nil {
+						l := *curOrgLib
+						a.segButtons([]choiceOpt{
+							{key: "org-mode-idx", label: L.SetupModeIndex(), active: l.Mode != storage.ModeOrganize, onClick: func() {
+								a.updateLibrarySettings(l.LibraryID, storage.ModeIndexOnly, a.organizeTpl.Peek(), l.AutoFetch)
+							}},
+							{key: "org-mode-org", label: L.NavOrganize(), active: l.Mode == storage.ModeOrganize, onClick: func() {
+								a.updateLibrarySettings(l.LibraryID, storage.ModeOrganize, a.organizeTpl.Peek(), l.AutoFetch)
+							}},
+						})
+						ui.Button(L.OrgSavePolicy()).Key("org-save-pol").Style(
+							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
+							s.BorderWidth(1), s.BorderColor(p.border),
+						).OnClick(func() {
+							a.updateLibrarySettings(l.LibraryID, l.Mode, a.organizeTpl.Peek(), l.AutoFetch)
+						})
+					}
 					a.pill(L.OrganizeNoFilesYet(), p.success, p.successBg)
 				})
 				ui.TextInput(a.organizeTpl).Key("org-tpl").Style(s.Width(s.Fill))
@@ -217,10 +332,21 @@ func (a *App) organizePage() {
 						ui.Row().Style(
 							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
 							s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-							s.Align(s.Center), s.Gap(10),
+							s.Align(s.Center), s.Gap(10), s.Wrap(true),
 						).Children(func() {
 							ui.Text(it.Code).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.accentText), s.Width(96))
-							ui.Text(it.SrcRel+" → "+it.DstRel).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Text(it.SrcRel+" → "+it.DstRel).Style(s.FontSize(12), s.TextColor(p.text))
+								if it.Reason != "" {
+									ui.Text(it.Reason).Style(s.FontSize(11), s.TextColor(p.warn))
+								}
+							})
+							if len(it.Companions) > 0 {
+								a.pill(L.OrgCompanionsCount(strconv.Itoa(len(it.Companions))), p.muted, p.pane)
+							}
+							if it.CrossVolume {
+								a.pill(L.OrgCrossVolume(), p.accentText, p.tint)
+							}
 							if it.Status == "skipped_conflict" {
 								a.pill(L.OrganizeConflictCount(), p.warn, p.warnBg)
 							}
@@ -331,6 +457,30 @@ func (a *App) sourcesPage() {
 				}
 				a.choiceRow(L.ActionSelectLibrary(), opts)
 			}
+			// Per-library Auto-Fetch toggle matching design/Fetch.html.
+			if len(a.libraries) > 0 {
+				var targetLib *storage.Library
+				for i := range a.libraries {
+					if a.selectedFetchLib == "" || a.libraries[i].LibraryID == a.selectedFetchLib {
+						targetLib = &a.libraries[i]
+						break
+					}
+				}
+				if targetLib != nil {
+					tl := *targetLib
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCard),
+						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
+						s.Align(s.Center), s.Gap(10),
+					).Children(func() {
+						ui.Text(tl.Name+" · "+L.SettingsLibsAutoFetch()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+						a.privacyToggleBtn("src-autofetch-tog", tl.AutoFetch, func() {
+							a.updateLibrarySettings(tl.LibraryID, tl.Mode, tl.PathTemplate, !tl.AutoFetch)
+						})
+					})
+				}
+			}
+
 			// Compliance notice matching design/Fetch.html.
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
@@ -340,39 +490,111 @@ func (a *App) sourcesPage() {
 				ui.Text(L.SourcesTermsBody()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			})
 
+			if a.fetchCredNotice != "" {
+				ui.Text(a.fetchCredNotice).Style(s.FontSize(fontSmall), s.TextColor(p.success))
+			}
+
 			for i, prov := range a.fetchProviders {
 				pr := prov
-				ui.Row().Style(
+				idx := i
+				ui.Column().Style(
 					s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(12),
+					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
 				).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
-						ui.Text(pr.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
-						ui.Text(pr.SourcesDesc).Style(s.FontSize(11), s.TextColor(p.muted))
-					})
-					ui.Text(strings.Join(pr.Capabilities, " · ")).Style(s.FontSize(11), s.TextColor(p.muted))
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+								ui.Text(fmt.Sprintf("#%d %s", pr.Priority, pr.Name)).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+								if pr.AccessMode != "" {
+									a.pill(humanizeToken(pr.AccessMode), p.muted, p.pane)
+								}
+								if pr.LastLatencyMs > 0 {
+									ui.Text(fmt.Sprintf("%d ms", pr.LastLatencyMs)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
+								}
+							})
+							ui.Text(pr.SourcesDesc).Style(s.FontSize(11), s.TextColor(p.muted))
+							if pr.LastError != "" {
+								ui.Text(pr.LastError).Style(s.FontSize(11), s.TextColor(p.warn))
+							}
+						})
+						ui.Text(strings.Join(pr.Capabilities, " · ")).Style(s.FontSize(11), s.TextColor(p.muted))
 
-					statusColor, statusBg := p.success, p.successBg
-					if pr.HealthStatus == "paused" || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "rate_limited" || pr.HealthStatus == "unverified" {
-						statusColor, statusBg = p.warn, p.warnBg
-					} else if pr.HealthStatus == "disabled" {
-						statusColor, statusBg = p.muted, p.pane
-					}
-					a.pill(humanizeToken(pr.HealthStatus), statusColor, statusBg)
+						statusColor, statusBg := p.success, p.successBg
+						if pr.HealthStatus == "paused" || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "rate_limited" || pr.HealthStatus == "unverified" {
+							statusColor, statusBg = p.warn, p.warnBg
+						} else if pr.HealthStatus == "disabled" {
+							statusColor, statusBg = p.muted, p.pane
+						}
+						a.pill(humanizeToken(pr.HealthStatus), statusColor, statusBg)
 
-					toggleLbl := L.SourcesDisabled()
-					btnBg, btnFg := p.pane, p.text
-					if pr.Enabled {
-						toggleLbl = L.SourcesEnabled()
-						btnBg, btnFg = p.tint, p.accentText
-					}
-					ui.Button(toggleLbl).Key("src-tog-"+strconv.Itoa(i)).Style(
-						s.Background(btnBg), s.TextColor(btnFg), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(func() {
-						next := !pr.Enabled
-						a.async(func() { _ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, next, pr.Priority) })
+						// Priority reorder controls (Up / Down) matching design/Fetch.html.
+						if idx > 0 {
+							prev := a.fetchProviders[idx-1]
+							ui.Button(L.FetchMoveUp()).Key("src-up-"+strconv.Itoa(idx)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
+							).OnClick(func() {
+								a.async(func() {
+									_ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, pr.Enabled, prev.Priority)
+									_ = a.node.UpdateFetchProvider(a.ctx, prev.ProviderID, prev.Enabled, pr.Priority)
+								})
+							})
+						}
+						if idx+1 < len(a.fetchProviders) {
+							nextP := a.fetchProviders[idx+1]
+							ui.Button(L.FetchMoveDown()).Key("src-dn-"+strconv.Itoa(idx)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
+							).OnClick(func() {
+								a.async(func() {
+									_ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, pr.Enabled, nextP.Priority)
+									_ = a.node.UpdateFetchProvider(a.ctx, nextP.ProviderID, nextP.Enabled, pr.Priority)
+								})
+							})
+						}
+
+						if pr.AccessMode == "api_key" || pr.HealthStatus == "waiting_auth" {
+							ui.Button(L.FetchSaveKey()).Key("src-key-"+strconv.Itoa(idx)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 9),
+							).OnClick(a.act(func() {
+								if a.fetchCredProv == pr.ProviderID {
+									a.fetchCredProv = ""
+								} else {
+									a.fetchCredProv = pr.ProviderID
+									a.fetchCredKey.Set("")
+								}
+							}))
+						}
+
+						toggleLbl := L.SourcesDisabled()
+						btnBg, btnFg := p.pane, p.text
+						if pr.Enabled {
+							toggleLbl = L.SourcesEnabled()
+							btnBg, btnFg = p.tint, p.accentText
+						}
+						ui.Button(toggleLbl).Key("src-tog-"+strconv.Itoa(i)).Style(
+							s.Background(btnBg), s.TextColor(btnFg), s.Radius(radiusCtl), s.Padding(4, 10),
+						).OnClick(func() {
+							next := !pr.Enabled
+							a.async(func() { _ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, next, pr.Priority) })
+						})
 					})
+
+					if a.fetchCredProv == pr.ProviderID {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.TextInput(a.fetchCredKey).Placeholder(L.FetchApiKeyPlaceholder()).Password(true).Key("src-cred-in").Style(s.Grow(1))
+							ui.Button(L.ActionSave()).Key("src-cred-save").Style(
+								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
+							).OnClick(func() {
+								secret := strings.TrimSpace(a.fetchCredKey.Peek())
+								if a.node != nil && a.node.FetchEngine() != nil {
+									a.node.FetchEngine().SetCredential(pr.ProviderID, secret)
+								}
+								a.fetchCredKey.Set("")
+								a.fetchCredProv = ""
+								a.fetchCredNotice = pr.Name + ": " + L.FetchKeySaved()
+								a.changed()
+							})
+						})
+					}
 				})
 			}
 		})
@@ -428,11 +650,30 @@ func (a *App) tasksPage() {
 					s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCard),
 					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(6),
 				).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 						ui.Text(t.Title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						ui.Text(fmt.Sprintf("%d%%", t.ProgressPct)).Style(s.FontSize(12), s.TextColor(p.muted))
+						if !t.CreatedAt.IsZero() && !t.UpdatedAt.IsZero() && t.UpdatedAt.After(t.CreatedAt) {
+							ui.Text(t.UpdatedAt.Sub(t.CreatedAt).Truncate(100*time.Millisecond).String()).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
+						}
+						ui.Text(fmt.Sprintf("%d%%", t.ProgressPct)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
 						a.pill(statusLbl, fg, bg)
 						if t.Status == "running" {
+							ui.Button(L.TaskPause()).Key("task-pause-"+strconv.Itoa(i)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
+							).OnClick(func() {
+								a.async(func() { _ = a.node.PauseTask(a.ctx, tid) })
+							})
+							ui.Button(L.ActionCancel()).Key("task-cancel-"+strconv.Itoa(i)).Style(
+								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
+							).OnClick(func() {
+								a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
+							})
+						} else if t.Status == "paused" {
+							ui.Button(L.TaskResume()).Key("task-resume-"+strconv.Itoa(i)).Style(
+								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(3, 8),
+							).OnClick(func() {
+								a.async(func() { _ = a.node.ResumeTask(a.ctx, tid) })
+							})
 							ui.Button(L.ActionCancel()).Key("task-cancel-"+strconv.Itoa(i)).Style(
 								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
 							).OnClick(func() {
@@ -440,6 +681,25 @@ func (a *App) tasksPage() {
 							})
 						}
 					})
+					// Visual progress bar matching design/Tasks.html.
+					if t.Status == "running" || t.Status == "paused" || t.ProgressPct > 0 {
+						pct := float32(t.ProgressPct) / 100.0
+						if pct < 0 {
+							pct = 0
+						}
+						if pct > 1 {
+							pct = 1
+						}
+						barCol := p.accent
+						if t.Status == "completed" {
+							barCol = p.success
+						} else if t.Status == "failed" {
+							barCol = p.danger
+						}
+						ui.Box().Style(s.Width(s.Fill), s.Height(5), s.Radius(3), s.Background(p.border), s.Overflow(s.Clip)).Children(func() {
+							ui.Box().Style(s.Width(s.Percent(pct*100)), s.Height(5), s.Background(barCol))
+						})
+					}
 					if t.Detail != "" {
 						ui.Text(t.Detail).Style(s.FontSize(12), s.TextColor(p.muted))
 					}

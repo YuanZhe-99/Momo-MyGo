@@ -16,9 +16,9 @@ Momo MyGo 默认坚持零遥测、本地应用锁、脱敏通知与诊断、纯�
 
 ## 自启动、签名更新与安全回滚
 
-- **用户态自启动**（`internal/platform`）：在 Windows 生成 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 项、在 Linux 写入 `~/.config/autostart/momo-mygo.desktop`、在 macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`，全程零提权。
+- **用户态自启动与系统凭据存储**（`internal/platform`）：在 Windows 生成 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 项、在 Linux 写入 `~/.config/autostart/momo-mygo.desktop`、在 macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`（已通过 `plutil -lint` 校验），全程零提权；`internal/platform/secrets.go` 封装 MyGo 原生系统凭据存储（Keychain / 凭据管理器 / Secret Service）按需保管敏感凭据。
 - **签名更新与回滚**（`internal/updater`）：校验 Ed25519 发布清单签名与安装包 SHA-256；升级前通过 `PrepareSafeUpgrade` 对 `catalog.db`、`media.db` 与 `userdata.db` 执行 `VACUUM INTO` 一致性快照备份；若迁移或启动自检失败，可通过 `RollbackUpgrade` 完整回滚三库。
 
 ## 跨平台打包与无窗口部署
 
-单一 PC 二进制（`cmd/momo`）支持全 6 目标 `CGO_ENABLED=0` 构建（`windows/{arm64,amd64}`、`linux/{arm64,amd64}`、`darwin/{arm64,amd64}`），并以完全相同的核心运行在桌面 GUI 模式或 `--headless` 无窗口模式（适用于 Linux 服务器与 Docker 容器）。
+单一 PC 二进制（`cmd/momo`）支持全 6 桌面目标构建（`windows/{arm64,amd64}` 与 `linux/{arm64,amd64}` 均支持 `CGO_ENABLED=0`，`darwin/{arm64,amd64}` 支持原生构建且全部核心包通过 `CGO_ENABLED=0` 验证），并以完全相同的核心运行在桌面 GUI 模式或 `--headless` 无窗口模式（适用于 Linux 服务器与 Docker 容器）。在 macOS 上可通过 `go tool mygo build -platform darwin/arm64` 打包 `Momo MyGo.app`，包含 `packaging/icon.png`（`AppIcon.icns`）、`Info.plist`、四种 `.lproj` 语言包并通过 `codesign -vv --deep --strict` 校验。

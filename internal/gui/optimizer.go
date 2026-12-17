@@ -2,7 +2,11 @@ package gui
 
 import (
 	"fmt"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -32,9 +36,9 @@ func (a *App) optimizerPage() {
 
 	ui.ScrollView().Key("opt-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
-			// 5-stage verified pipeline card.
+			// 5-stage verified pipeline visual stepper matching design/Optimizer.html.
 			ui.Column().Key("opt-pipe").Style(
-				s.Width(s.Fill), s.Padding(16), s.Gap(8),
+				s.Width(s.Fill), s.Padding(16), s.Gap(10),
 				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
 			).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -46,6 +50,36 @@ func (a *App) optimizerPage() {
 					}
 				})
 				ui.Text(L.OptPipelineDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				stages := []string{"1. Analyze", "2. Trial", "3. VMAF / SSIM", "4. Full AV1", "5. Verify & Commit"}
+				activeStageIdx := -1
+				if len(a.optJobs) > 0 {
+					switch a.optJobs[0].Stage {
+					case "analyzing":
+						activeStageIdx = 0
+					case "trial":
+						activeStageIdx = 1
+					case "encoding":
+						activeStageIdx = 3
+					case "verifying", "committing":
+						activeStageIdx = 4
+					case "completed":
+						activeStageIdx = 5
+					}
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+					for i, stg := range stages {
+						bg, fg := p.pane, p.muted
+						if activeStageIdx > i {
+							bg, fg = p.successBg, p.success
+						} else if activeStageIdx == i {
+							bg, fg = p.tint, p.accentText
+						}
+						ui.Text(stg).Style(
+							s.Padding(4, 10), s.Radius(999), s.Background(bg),
+							s.FontSize(11), s.FontWeight(600), s.TextColor(fg),
+						)
+					}
+				})
 			})
 
 			if a.optNotice != "" {
@@ -145,9 +179,43 @@ func (a *App) optimizerPage() {
 						a.saveOptimizerPolicy(next)
 					})
 				})
+
+				// Savings gate, retention days & remote workers policy matching design/Optimizer.html.
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.OptMinSavings()).Style(s.FontSize(fontBody), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					for _, pct := range []int{15, 20, 30} {
+						v := pct
+						a.optSegBtn(fmt.Sprintf("sav-%d", v), fmt.Sprintf("%d%%", v), pol.MinSavingsPct == v, func() {
+							next := pol
+							next.MinSavingsPct = v
+							a.saveOptimizerPolicy(next)
+						})
+					}
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.OptRetentionDays()).Style(s.FontSize(fontBody), s.TextColor(p.text))
+					ui.Box().Style(s.Grow(1))
+					for _, days := range []int{7, 14, 30} {
+						d := days
+						a.optSegBtn(fmt.Sprintf("ret-%d", d), fmt.Sprintf("%dd", d), pol.RetentionDays == d, func() {
+							next := pol
+							next.RetentionDays = d
+							a.saveOptimizerPolicy(next)
+						})
+					}
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.OptAllowRemote()).Style(s.FontSize(fontBody), s.TextColor(p.text), s.Grow(1))
+					a.privacyToggleBtn("opt-remote-wk", pol.AllowRemoteWorkers, func() {
+						next := pol
+						next.AllowRemoteWorkers = !pol.AllowRemoteWorkers
+						a.saveOptimizerPolicy(next)
+					})
+				})
 			})
 
-			// Detected encoders card.
+			// Detected encoders & honest Apple Silicon / hardware capability card.
 			ui.Column().Key("opt-encoders").Style(
 				s.Width(s.Fill), s.Padding(16), s.Gap(8),
 				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
@@ -163,36 +231,74 @@ func (a *App) optimizerPage() {
 							if e.Available {
 								dotCol = p.success
 							}
-							ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotCol))
-							ui.Text(e.DisplayName).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text))
-							if e.Reason != "" {
-								ui.Text(e.Reason).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-							}
-							ui.Box().Style(s.Grow(1))
+							ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotCol), s.NoShrink(true))
+							ui.Text(e.DisplayName).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
 							if e.Available {
 								a.pill(e.Name, p.success, p.successBg)
+							} else {
+								a.pill(L.OptEncoderUnavailable(), p.muted, p.pane)
+							}
+						})
+					}
+					if runtime.GOOS == "darwin" && (a.optProbe.HasAV1HWDecode || a.optProbe.HasH264HWEncode || a.optProbe.HasHEVCHWEncode) {
+						ui.Row().Style(s.Width(s.Fill), s.PaddingTop(6), s.Gap(8), s.Wrap(true)).Children(func() {
+							if a.optProbe.HasAV1HWDecode {
+								a.pill(L.OptHWDecodeAV1(), p.success, p.successBg)
+							}
+							if a.optProbe.HasH264HWEncode || a.optProbe.HasHEVCHWEncode {
+								a.pill(L.OptHWEncodeVT(), p.accentText, p.tint)
 							}
 						})
 					}
 				}
 			})
 
-			// Recovery area card.
+			// Recovery area card (human-friendly work titles + total bytes + days left, NEVER raw paths).
+			var totalRecBytes int64
+			for _, rec := range a.optRecoveries {
+				totalRecBytes += rec.OrigBytes
+			}
 			ui.Column().Key("opt-recovery").Style(
 				s.Width(s.Fill), s.Padding(16), s.Gap(8),
 				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
 			).Children(func() {
-				ui.Text(L.OptRecoveryTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.OptRecoveryTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+					if totalRecBytes > 0 {
+						a.pill(fmtBytes(totalRecBytes), p.muted, p.pane)
+					}
+				})
 				if len(a.optRecoveries) == 0 {
 					ui.Text(L.OptRecoveryEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				} else {
 					for _, rec := range a.optRecoveries {
 						r := rec
+						workLabel := a.lookupTitle(r.MediaID)
+						if lbl, ok := a.workLabels[r.MediaID]; ok && lbl.Code != "" {
+							workLabel = lbl.Code + " · " + workLabel
+						} else if _, ok := a.workLabels[r.MediaID]; !ok && r.OrigRelPath != "" {
+							base := filepath.Base(r.OrigRelPath)
+							workLabel = strings.TrimSuffix(base, filepath.Ext(base))
+						}
+						sub := fmtBytes(r.OrigBytes)
+						if c := m3CodecLabel(r.OrigCodec); c != "" {
+							sub = c + " · " + sub
+						}
+						if !r.ExpiresAt.IsZero() {
+							days := int(time.Until(r.ExpiresAt).Hours() / 24)
+							if days < 0 {
+								days = 0
+							}
+							sub += " · " + L.OptDaysLeft(strconv.Itoa(days))
+						}
 						ui.Row().Key("rec-"+r.RecoveryID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-							ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-								ui.Text(fmt.Sprintf("%s (%s)", r.OrigRelPath, m3CodecLabel(r.OrigCodec))).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text))
-								ui.Text(fmtBytes(r.OrigBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Text(workLabel).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+								ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							})
+							if r.State == "needs_attention" {
+								a.pill(L.TasksFilterAttention(), p.warn, p.warnBg)
+							}
 							ui.Button(L.OptRestore()).Key("rec-rst-"+r.RecoveryID).Style(
 								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
 								s.BorderWidth(1), s.BorderColor(p.border),
@@ -202,7 +308,7 @@ func (a *App) optimizerPage() {
 				}
 			})
 
-			// Recent jobs card.
+			// Recent jobs card (including Work Code/Title).
 			ui.Column().Key("opt-jobs").Style(
 				s.Width(s.Fill), s.Padding(16), s.Gap(8),
 				s.Radius(radiusCard), s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
@@ -213,7 +319,11 @@ func (a *App) optimizerPage() {
 				} else {
 					for _, job := range a.optJobs {
 						j := job
-						ui.Row().Key("job-"+j.JobID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						jobWork := a.lookupTitle(j.MediaID)
+						if lbl, ok := a.workLabels[j.MediaID]; ok && lbl.Code != "" {
+							jobWork = lbl.Code
+						}
+						ui.Row().Key("job-"+j.JobID).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 							stFg, stBg := p.accentText, p.tint
 							switch j.Stage {
 							case "completed":
@@ -224,8 +334,9 @@ func (a *App) optimizerPage() {
 								stFg, stBg = p.warn, p.warnBg
 							}
 							a.pill(humanizeToken(j.Stage), stFg, stBg)
+							ui.Text(jobWork).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.text))
 							if j.Encoder != "" {
-								ui.Text(j.Encoder).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.text))
+								ui.Text(j.Encoder).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							}
 							if j.QualityMetric != "" {
 								ui.Text(fmt.Sprintf("%s %.2f · -%.1f%%", strings.ToUpper(j.QualityMetric), j.QualityScore, j.EstSavingsPct)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))

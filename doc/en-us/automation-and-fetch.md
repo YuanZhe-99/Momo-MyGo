@@ -22,12 +22,19 @@ Rules enforced by `internal/fetch`:
 
 - **Terms and honesty:** No CAPTCHA or access-control bypass; no media/resource downloads. Providers
   returning HTTP `401`/`403`, `429`, or unexpected response structure pause cleanly without breaking
-  other sources.
-- **Locks and Review Queue:** User-locked fields (`field_locks`) always win over Fetch. When enabled
-  providers disagree on fields such as release date, studio, or performers, the work is routed to
+  other sources. Network providers start disabled (`unverified` or `waiting_auth`), apply per-host
+  rate limiting, extract pure numeric FC2 article IDs (`FC2NumericID`), parse Next.js
+  `__NEXT_DATA__` / JSON-LD / OpenGraph, route the 29 verified amane studio domains
+  (`AmaneOfficialProvider`), share `western` API credentials with StashDB and ThePornDB, cache
+  Gfriends `Filetree.json` in memory with TTL, and propagate work performers to `people` adapters.
+- **Locks, manual review priority, and Review Queue:** User-locked fields (`field_locks`) and
+  manually reviewed works (`ReviewState == "reviewed"`) always win over automated Fetch/Import
+  updates (only empty unlocked fields may be filled on reviewed works). When enabled providers
+  disagree on fields such as release date, studio, or performers, the work is routed to
   `review_items` instead of guessing.
 - **Undoable provenance:** Every automated Fetch update records a pre-update snapshot in
-  `fetch_provenance` (`UndoBatch`) and caches lookups in `fetch_cache` with TTL.
+  `fetch_provenance` (`UndoBatch`, republishing multi-library catalog revisions via
+  `PublishWorkCatalogRevision`) and caches lookups in `fetch_cache` with TTL.
 
 ## Safe file organization, Dry Run, and Undo
 
@@ -47,6 +54,8 @@ length limits:
 ## Stability watcher and Task Center
 
 - `internal/watcher` polls registered library roots and waits until `(size, mtime_ns)` stabilize
-  across consecutive quiet ticks so partially copied NAS files are never scanned mid-write.
+  across consecutive quiet ticks so partially copied NAS files are never scanned mid-write;
+  vanished mid-copy files are pruned from `pending` on mounted roots while offline roots keep their
+  state intact.
 - `tasks` in `media.db` tracks Scan, Fetch, and Organize jobs; `storage.RedactLog` scrubs tokens,
   cookies, API keys, and absolute user paths before persisting or displaying logs.

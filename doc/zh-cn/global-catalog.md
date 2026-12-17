@@ -12,7 +12,7 @@
 
 - **按页加载摘要**：`ListCatalogPage` 仅对当前可见页（≤ 24 条）按 TTL 与 `metadata_revision` 命中 `peer_metadata_cache`（`media.db`），缺失条目通过 `POST /peer/v1/metadata/summaries`（单次上限 100）向在线对端批量按需获取。
 - **零路径远程详情**：`GET /peer/v1/works/{mediaID}` 返回完整元数据、版本与脱敏后的远程文件规格（`FileID`、编码、容器、分辨率、时长、大小），`RootPath` 与 `RelPath` 始终为空。
-- **分布式全文搜索**：`SearchGlobalWorks` 将本地 FTS5 结果与受超时限制的并发 `GET /peer/v1/search` 在线对端查询合并，并按 `MediaID` 去重。
+- **分布式全文搜索**：`SearchGlobalWorks` 将本地 FTS5 结果与受超时限制的并发 `GET /peer/v1/search` 在线对端查询合并，按 `MediaID` 去重并执行确定性窗口合并分页（`pageNum * pageSize`），确保跨页零重复且不遗漏边界条目。
 
 ## 离线保留与撤销清理
 

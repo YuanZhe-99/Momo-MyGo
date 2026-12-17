@@ -9,7 +9,7 @@ Momo MyGo 在相互信任的 PC 节点之间提供跨节点选择性备份（`in
 | 模式 | 范围 |
 |---|---|
 | `index_only` | 仅同步轻量目录索引（不传输媒体文件） |
-| `metadata_only` | 仅同步一致性 SQLite 快照与元数据（不传输视频） |
+| `metadata_only` | 严格按单库裁剪的一致性 SQLite 元数据快照（仅含该库作品、版本、实体、锁定、审核、引用封面及可选授权用户数据；不含视频、其他未选中库、主机绝对路径或对端凭据） |
 | `favorites` | 仅备份该媒体库中已收藏的作品 |
 | `full` | 备份该媒体库中全部可用媒体文件 |
 | `rule` | 按厂商/标签过滤条件、配额与限速执行选择性备份 |
@@ -23,6 +23,8 @@ Momo MyGo 在相互信任的 PC 节点之间提供跨节点选择性备份（`in
 - 只有当接收端通过 `POST /peer/v1/backup/commit/{copyID}` 完成整文件 SHA-256 校验并在 `backup_copies` 中写入 `verified = 1` 后，该副本才算备份完成。
 - 每个备份副本均记录 `origin_file_id`，防止节点间循环互备。
 
+- **校验恢复**：`RestoreBackupCopy` 在不覆盖既有文件的前提下恢复已校验媒体副本；`RestoreMetadataBundle` 执行 `integrity_check`、`foreign_key_check` 与 v2 单库清单校验后恢复元数据备份（兼容旧版 v1 归档），并将逻辑根槽位 `root://N` 重新绑定到目标库根目录。
+
 ## 恢复演练
 
 `POST /api/v1/backup/drill`（`Node.RunRestoreDrill`）执行非破坏性恢复校验：
@@ -33,8 +35,10 @@ Momo MyGo 在相互信任的 PC 节点之间提供跨节点选择性备份（`in
 
 ## 用户数据操作日志同步
 
-用户私有状态（`userdata.db`）通过增量逻辑操作日志（`userdata_oplog`）同步，并按对端节点在 `userdata_peer_cursors` 中记录游标：
+用户私有状态（`userdata.db`）通过增量逻辑操作日志（`userdata_oplog`）同步，并按对端节点在 `userdata_peer_cursors` 中记录游标（`userdata.db` v4 同步记录 `pull_perm_version`、`pull_scope_hash` 与 `push_scope_hash`）：
 
+- **双端对称授权作用域**：发送端（`PushUserdataToPeer`、`GET /peer/v1/userdata/ops`）在序列化发送前与接收端（`POST /peer/v1/userdata/push`、`SyncUserdataFromPeer`）在写入前均独立过滤每条操作。仅当作品位于已向该对端授予 `CanBrowse` 的非缓存本地库，或该对端在 `catalog_entries` 中处于活动共享状态时才允许同步——绝不因作品不存在而默认放行，且移动端 `offline_cache` 不会误判为未共享本地库。
+- **跨页过滤与权限变化补发**：拉取与推送均可无停滞跨越 500 条以上全过滤记录；权限扩展或重新授权会触发作用域指纹 / `permVersion` 变化并执行幂等重放补发，避免历史记录永久遗漏。撤销节点时同步清理游标、离线缓存文件、封面缓存、元数据缓存及孤立的对端用户数据。
 - **收藏**：显式取消收藏会写入墓碑记录（`value = "0"`），防止旧状态节点将已取消收藏的作品静默复活。
-- **播放进度**：严格按 `EditionID` 与 `rewatch_epoch` 记录，避免重看时盲目取最大进度，且不依赖多端设备时钟一致。
-- **评分与片单**：按逻辑序号与节点确定性合并，无冲突丢失。
+- **播放进度与观看历史**：严格按 `EditionID` 与 `rewatch_epoch` 记录，避免重看时盲目取最大进度，且不依赖多端设备时钟一致，同时幂等同步去重后的 `watch_history` 事件。
+- **评分与自定义分类**：按逻辑序号与节点确定性合并，无冲突丢失；仅包含未共享作品的自定义分类不会泄露名称，直到包含授权作品后再同步。

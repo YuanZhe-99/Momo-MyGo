@@ -353,6 +353,9 @@ func TestUserdataSyncAuthScopeAndPaginationOver500(t *testing.T) {
 	_ = stA.SetPeerUserdataPermission(ctx, idB.NodeID, true)
 	_ = stB.SetPeerUserdataPermission(ctx, idA.NodeID, true)
 	_ = stA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{NodeID: idB.NodeID, LibraryID: libA.LibraryID, CanBrowse: true})
+	_, _ = stA.UpsertLocalCatalogEntry(ctx, mShared, libA.LibraryID, "std", "SHR-001", storage.AvailabilityAvailable, 1)
+	_, _ = stA.UpsertLocalCatalogEntry(ctx, mHidden, libHidden.LibraryID, "std", "HID-001", storage.AvailabilityAvailable, 1)
+	syncAuthorizedCatalog(t, stA, stB, idA.NodeID, idB.NodeID)
 
 	// 2. Library scope: hidden work's favorite must NOT be pulled by B; shared work's progress (with playCount=2) MUST be pulled!
 	_, _ = stA.SetFavorite(ctx, mHidden, true, 5, "Secret")

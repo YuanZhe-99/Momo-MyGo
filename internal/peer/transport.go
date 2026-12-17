@@ -438,6 +438,7 @@ func PingPeer(ctx context.Context, localID Identity, peerRec storage.PairedPeer)
 		return 0, errors.New("peer: empty address")
 	}
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 5*time.Second)
+	defer cli.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+peerRec.Address+"/peer/v1/ping", nil)
 	if err != nil {
 		return 0, err

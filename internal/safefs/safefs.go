@@ -21,10 +21,21 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 )
 
 // ErrPathEscape reports that a candidate path resolves outside its allowed root.
 var ErrPathEscape = errors.New("safefs: path escapes allowed root")
+
+var (
+	errRenameNoReplaceUnsupported = errors.New("safefs: atomic rename-no-replace unsupported")
+	testForceNoLinkFallback       atomic.Bool
+)
+
+func setTestForceNoLinkFallback(on bool) func() {
+	prev := testForceNoLinkFallback.Swap(on)
+	return func() { testForceNoLinkFallback.Store(prev) }
+}
 
 // SamePath reports whether a and b refer to the same cleaned filesystem path,
 // accounting for case-insensitive defaults on Windows and macOS.
@@ -46,7 +57,7 @@ func PathWithinRoot(root, candidate string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	realRoot, err := filepath.EvalSymlinks(absRoot)
+	realRoot, err := resolveExistingPrefix(absRoot)
 	if err != nil {
 		realRoot = absRoot
 	}
@@ -115,33 +126,128 @@ func HashFile(ctx context.Context, path string) (string, error) {
 }
 
 // LinkOrMoveNoOverwrite publishes src at dst without ever overwriting an
-// existing file at dst. On filesystems supporting hard links (NTFS, ext4, APFS,
-// etc.), os.Link is atomic and fails with os.ErrExist if dst already exists.
-// When hard links are unsupported on the target filesystem, it falls back to
-// os.Rename only after verifying os.Lstat(dst) reports os.ErrNotExist.
+// existing file at dst, even under concurrent writers or on filesystems that
+// do not support hard links (FAT32, exFAT, SMB/NAS).
+// Strategy:
+//  1. Native atomic no-overwrite rename (macOS renameatx_np RENAME_EXCL,
+//     Linux renameat2 RENAME_NOREPLACE, Windows MoveFileExW flags=0).
+//  2. Atomic os.Link(src, dst) + os.Remove(src) where hard links are supported.
+//  3. Exclusive O_CREATE|O_EXCL copy + fsync + SHA-256 verification + source
+//     removal when neither atomic rename-no-replace nor hard links exist (never
+//     falling back to racy Lstat+os.Rename).
 func LinkOrMoveNoOverwrite(src, dst string) error {
-	if SamePath(src, dst) {
+	if filepath.Clean(src) == filepath.Clean(dst) {
 		return nil
 	}
-	if _, err := os.Lstat(dst); err == nil {
+	srcInfo, srcErr := os.Lstat(src)
+	if srcErr != nil {
+		return srcErr
+	}
+	if dstInfo, dstErr := os.Lstat(dst); dstErr == nil {
+		if os.SameFile(srcInfo, dstInfo) {
+			return nil
+		}
 		return os.ErrExist
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if !errors.Is(dstErr, os.ErrNotExist) {
+		return dstErr
+	}
+
+	if !testForceNoLinkFallback.Load() {
+		if err := renameNoReplace(src, dst); err == nil {
+			return nil
+		} else if errors.Is(err, os.ErrExist) {
+			return os.ErrExist
+		} else if !errors.Is(err, errRenameNoReplaceUnsupported) {
+			return err
+		}
+
+		if err := os.Link(src, dst); err == nil {
+			if rmErr := os.Remove(src); rmErr != nil {
+				return rmErr
+			}
+			return nil
+		} else if errors.Is(err, os.ErrExist) {
+			return os.ErrExist
+		} else if isCrossDeviceErr(err) {
+			return err
+		}
+	}
+
+	// Filesystem supports neither RENAME_EXCL/RENAME_NOREPLACE nor hard links
+	// (e.g. exFAT/FAT32/legacy SMB on macOS/Linux). Allocate dst exclusively via
+	// O_CREATE|O_EXCL, stream-copy + fsync + verify SHA-256, and remove src only
+	// after dst is verified on disk so a concurrent creator is never overwritten.
+	return copyExclusiveAndRemove(src, dst, srcInfo.Mode().Perm())
+}
+
+func isCrossDeviceErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "cross-device") || strings.Contains(msg, "different disk drive")
+}
+
+func copyExclusiveAndRemove(src, dst string, perm os.FileMode) error {
+	if perm == 0 {
+		perm = 0o600
+	}
+	in, err := os.Open(src)
+	if err != nil {
 		return err
 	}
-	if err := os.Link(src, dst); err == nil {
-		if rmErr := os.Remove(src); rmErr != nil {
-			return rmErr
-		}
-		return nil
-	} else if errors.Is(err, os.ErrExist) {
-		return os.ErrExist
-	} else {
-		// Hard link may be unsupported (e.g. FAT32/exFAT/SMB) or cross-device.
-		if _, stErr := os.Lstat(dst); stErr == nil {
-			return os.ErrExist
-		}
-		return os.Rename(src, dst)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	if err != nil {
+		_ = in.Close()
+		return err
 	}
+	cleanupDst := true
+	defer func() {
+		if cleanupDst {
+			_ = os.Remove(dst)
+		}
+	}()
+
+	srcHash := sha256.New()
+	buf := make([]byte, 1<<20)
+	for {
+		n, rerr := in.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				_ = out.Close()
+				_ = in.Close()
+				return werr
+			}
+			_, _ = srcHash.Write(buf[:n])
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			_ = out.Close()
+			_ = in.Close()
+			return rerr
+		}
+	}
+	syncErr := out.Sync()
+	closeOutErr := out.Close()
+	_ = in.Close()
+	if syncErr != nil || closeOutErr != nil {
+		return errors.Join(syncErr, closeOutErr)
+	}
+	want := hex.EncodeToString(srcHash.Sum(nil))
+	got, err := HashFile(context.Background(), dst)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(got, want) {
+		return fmt.Errorf("safefs: exclusive copy verification mismatch (got %s, want %s)", got, want)
+	}
+	cleanupDst = false
+	if err := os.Remove(src); err != nil {
+		return err
+	}
+	return nil
 }
 
 // StageCopyNoOverwrite copies src into an exclusive temp file next to dst,

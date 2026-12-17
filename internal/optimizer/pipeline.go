@@ -213,12 +213,34 @@ func (r FFmpegRunner) TrialEncodeAndEvaluate(ctx context.Context, srcPath, encod
 }
 
 func (r FFmpegRunner) measureQuality(ctx context.Context, encPath, refPath string) (string, float64, error) {
+	return r.measureQualityAt(ctx, encPath, refPath, 0, 0)
+}
+
+// measureQualityAt evaluates VMAF (or SSIM fallback) between encPath and
+// refPath, optionally restricted to [offsetSec, offsetSec+durationSec] via
+// frame-accurate seeking on both inputs. Streams are normalized with
+// settb=AVTB,setpts=N/FRAME_RATE/TB so container timebase differences (e.g.
+// MP4 1/12288 vs MKV 1/1000 rounding) never cause framesync misalignment.
+func (r FFmpegRunner) measureQualityAt(ctx context.Context, encPath, refPath string, offsetSec, durationSec float64) (string, float64, error) {
 	bin := r.ffmpeg()
-	if r.HasLibVMAF {
-		cmd := exec.CommandContext(ctx, bin,
-			"-hide_banner", "-i", encPath, "-i", refPath,
-			"-lavfi", "[0:v]setpts=PTS-STARTPTS[e];[1:v]setpts=PTS-STARTPTS[r];[e][r]libvmaf", "-f", "null", "-",
+	buildArgs := func(filter string) []string {
+		args := []string{"-hide_banner"}
+		if durationSec > 0 {
+			args = append(args,
+				"-ss", fmt.Sprintf("%.3f", offsetSec), "-t", fmt.Sprintf("%.3f", durationSec), "-i", encPath,
+				"-ss", fmt.Sprintf("%.3f", offsetSec), "-t", fmt.Sprintf("%.3f", durationSec), "-i", refPath,
+			)
+		} else {
+			args = append(args, "-i", encPath, "-i", refPath)
+		}
+		args = append(args,
+			"-lavfi", "[0:v]settb=AVTB,setpts=N/FRAME_RATE/TB[e];[1:v]settb=AVTB,setpts=N/FRAME_RATE/TB[r];[e][r]"+filter,
+			"-f", "null", "-",
 		)
+		return args
+	}
+	if r.HasLibVMAF {
+		cmd := exec.CommandContext(ctx, bin, buildArgs("libvmaf")...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err == nil {
@@ -229,10 +251,7 @@ func (r FFmpegRunner) measureQuality(ctx context.Context, encPath, refPath strin
 			}
 		}
 	}
-	cmd := exec.CommandContext(ctx, bin,
-		"-hide_banner", "-i", encPath, "-i", refPath,
-		"-lavfi", "[0:v]setpts=PTS-STARTPTS[e];[1:v]setpts=PTS-STARTPTS[r];[e][r]ssim", "-f", "null", "-",
-	)
+	cmd := exec.CommandContext(ctx, bin, buildArgs("ssim")...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -413,25 +432,10 @@ func (r FFmpegRunner) VerifyFullOutput(ctx context.Context, srcPath, outPath, pr
 		res.AvgScore = sc
 		res.MinScore = sc
 	} else {
-		tmpDir, err := os.MkdirTemp("", "momo-av1-verify-*")
-		if err != nil {
-			return res, err
-		}
-		defer os.RemoveAll(tmpDir)
 		offsets := sampleOffsetsSec(durMs, 3.0)
 		var scores []float64
-		for i, off := range offsets {
-			refSeg := filepath.Join(tmpDir, fmt.Sprintf("r%d.mkv", i))
-			encSeg := filepath.Join(tmpDir, fmt.Sprintf("e%d.mkv", i))
-			if _, err := exec.CommandContext(ctx, r.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
-				"-ss", fmt.Sprintf("%.3f", off), "-i", srcPath, "-t", "3", "-an", "-sn", "-c:v", "copy", refSeg).CombinedOutput(); err != nil {
-				continue
-			}
-			if _, err := exec.CommandContext(ctx, r.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
-				"-ss", fmt.Sprintf("%.3f", off), "-i", outPath, "-t", "3", "-an", "-sn", "-c:v", "copy", encSeg).CombinedOutput(); err != nil {
-				continue
-			}
-			m, sc, err := r.measureQuality(ctx, encSeg, refSeg)
+		for _, off := range offsets {
+			m, sc, err := r.measureQualityAt(ctx, outPath, srcPath, off, 3.0)
 			if err != nil {
 				continue
 			}
@@ -804,10 +808,20 @@ func OptimizeFile(
 
 		// Step 1: Move original into recovery area without overwrite.
 		if _, _, err := safefs.MoveNoOverwrite(ctx, srcPath, recPath, origSHA, false); err != nil {
-			_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+			// Only mark rolled_back if the original is still verified intact at srcPath;
+			// otherwise leave "staging" so RecoverInterrupted reconciles safely.
+			if curSHA, herr := probe.HashFile(ctx, srcPath); herr == nil && strings.EqualFold(curSHA, origSHA) {
+				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+			}
 			return failJob(fmt.Errorf("optimizer: move original to recovery area: %w", err))
 		}
-		_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "orig_moved")
+		if err := store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "orig_moved"); err != nil {
+			// Do not publish AV1 if durable journal advance failed; restore original cleanly.
+			if _, _, rbErr := safefs.MoveNoOverwrite(ctx, recPath, srcPath, origSHA, false); rbErr == nil {
+				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+			}
+			return failJob(fmt.Errorf("optimizer: advance recovery journal to orig_moved: %w", err))
+		}
 
 		// Step 2: Publish verified AV1 output at finalPath without overwrite.
 		if _, _, err := safefs.MoveNoOverwrite(ctx, tmpOut, finalPath, outSHA, false); err != nil {
@@ -826,9 +840,10 @@ func OptimizeFile(
 			mtime = fInfo.ModTime().UnixNano()
 		}
 		if err := store.UpdateMediaFileAfterAV1Full(ctx, file.FileID, finalRelSlash, "mkv", "av1", outInfo.Size(), mtime, outSHA, identity.FileRoleAV1Derivative, file.FileID); err != nil {
-			_, _, _ = safefs.MoveNoOverwrite(ctx, finalPath, tmpOut, outSHA, false)
-			if _, _, rbErr := safefs.MoveNoOverwrite(ctx, recPath, srcPath, origSHA, false); rbErr == nil {
-				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+			if _, _, parkErr := safefs.MoveNoOverwrite(ctx, finalPath, tmpOut, outSHA, false); parkErr == nil {
+				if _, _, rbErr := safefs.MoveNoOverwrite(ctx, recPath, srcPath, origSHA, false); rbErr == nil {
+					_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+				}
 			}
 			return failJob(err)
 		}
@@ -859,7 +874,7 @@ func RestoreOriginal(ctx context.Context, store *storage.Store, recoveryID strin
 	if !rec.RestoredAt.IsZero() || rec.State == "restored" {
 		return nil
 	}
-	if rec.State != "" && rec.State != "committed" {
+	if rec.State != "" && rec.State != "committed" && rec.State != "needs_attention" {
 		return fmt.Errorf("optimizer: recovery %s is in state %q and cannot be restored", recoveryID, rec.State)
 	}
 	recInfo, err := os.Stat(rec.RecoveryPath)
@@ -978,8 +993,56 @@ func RestoreOriginal(ctx context.Context, store *storage.Store, recoveryID strin
 	return store.MarkOptimizerRecoveryRestored(ctx, rec.RecoveryID)
 }
 
+type recoveryFileKind int
+
+const (
+	recoveryFileMissing recoveryFileKind = iota
+	recoveryFileOrig
+	recoveryFileReplaced
+	recoveryFileUnknown
+	recoveryFileError
+)
+
+func classifyRecoveryPath(ctx context.Context, path, origSHA string, origBytes int64, repSHA string, repBytes int64) recoveryFileKind {
+	if path == "" {
+		return recoveryFileMissing
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return recoveryFileMissing
+		}
+		return recoveryFileError
+	}
+	if !info.Mode().IsRegular() {
+		return recoveryFileUnknown
+	}
+	gotSHA, err := probe.HashFile(ctx, path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return recoveryFileMissing
+		}
+		return recoveryFileError
+	}
+	if origSHA != "" && strings.EqualFold(gotSHA, origSHA) && (origBytes <= 0 || info.Size() == origBytes) {
+		return recoveryFileOrig
+	}
+	if repSHA != "" && strings.EqualFold(gotSHA, repSHA) && (repBytes <= 0 || info.Size() == repBytes) {
+		return recoveryFileReplaced
+	}
+	return recoveryFileUnknown
+}
+
 // RecoverInterrupted reconciles any optimizer_recovery rows left in an
 // intermediate "staging" or "orig_moved" state after a crash or power loss.
+// Invariants:
+//   - Never deletes the sole verified copy of an original file.
+//   - Never treats path existence as identity (always verifies size + SHA-256).
+//   - Never overwrites or removes unknown/modified files; conflicts preserve
+//     all files and transition the record to "needs_attention" for manual action.
+//   - Skips offline volumes or transient permission/I/O errors without altering
+//     journal state so recovery succeeds automatically once storage returns.
+//   - Strictly idempotent across repeated invocations.
 func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 	pending, err := store.ListPendingOptimizerRecoveries(ctx)
 	if err != nil {
@@ -987,28 +1050,215 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 	}
 	recovered := 0
 	for _, rec := range pending {
+		if rec.OrigRootPath == "" || rec.OrigRelPath == "" || rec.OrigSHA256 == "" {
+			_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+			_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "failed", "Recovery record incomplete; manual inspection required")
+			continue
+		}
+		// If the library root (e.g. external drive or NAS mount) is offline,
+		// keep the journal pending so recovery runs automatically on remount.
+		if _, err := os.Stat(rec.OrigRootPath); err != nil {
+			continue
+		}
+
 		origFull := filepath.Join(rec.OrigRootPath, filepath.FromSlash(rec.OrigRelPath))
-		switch rec.State {
-		case "staging":
-			// Original was never moved (or move did not finish); keep original intact.
-			if _, err := os.Stat(origFull); err == nil {
-				if recSHA, herr := probe.HashFile(ctx, rec.RecoveryPath); herr == nil && strings.EqualFold(recSHA, rec.OrigSHA256) {
-					_ = os.Remove(rec.RecoveryPath)
+		if _, err := safefs.PathWithinRoot(rec.OrigRootPath, origFull); err != nil {
+			_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+			_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "failed", "Recovery original path failed root containment check")
+			continue
+		}
+		if rec.RecoveryPath != "" {
+			if _, err := safefs.PathWithinRoot(rec.OrigRootPath, rec.RecoveryPath); err != nil {
+				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+				_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "failed", "Recovery backup path failed root containment check")
+				continue
+			}
+		}
+		repFull := ""
+		if rec.ReplacedRelPath != "" {
+			repFull = filepath.Join(rec.OrigRootPath, filepath.FromSlash(rec.ReplacedRelPath))
+			if _, err := safefs.PathWithinRoot(rec.OrigRootPath, repFull); err != nil {
+				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+				_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "failed", "Recovery replacement path failed root containment check")
+				continue
+			}
+		}
+		sameExt := repFull != "" && safefs.SamePath(origFull, repFull)
+
+		origKind := classifyRecoveryPath(ctx, origFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes)
+		recKind := classifyRecoveryPath(ctx, rec.RecoveryPath, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes)
+		repKind := origKind
+		if !sameExt {
+			repKind = classifyRecoveryPath(ctx, repFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes)
+		}
+
+		// Never mutate state or touch files when I/O or permission errors prevent verification.
+		if origKind == recoveryFileError || recKind == recoveryFileError || repKind == recoveryFileError {
+			continue
+		}
+
+		mf, mfErr := store.GetMediaFile(ctx, rec.OrigFileID)
+		dbPointsToReplaced := mfErr == nil &&
+			rec.ReplacedRelPath != "" &&
+			rec.ReplacedSHA256 != "" &&
+			mf.RelPath == rec.ReplacedRelPath &&
+			strings.EqualFold(mf.ContentHash, rec.ReplacedSHA256) &&
+			strings.EqualFold(mf.VideoCodec, "av1")
+
+		origContainer := rec.OrigContainer
+		if origContainer == "" {
+			origContainer = strings.TrimPrefix(strings.ToLower(filepath.Ext(rec.OrigRelPath)), ".")
+		}
+		ensureDBOriginal := func() error {
+			if mfErr != nil {
+				return nil
+			}
+			if dbPointsToReplaced || mf.RelPath != rec.OrigRelPath || !strings.EqualFold(mf.ContentHash, rec.OrigSHA256) {
+				if err := store.UpdateMediaFileAfterAV1Full(ctx, rec.OrigFileID, rec.OrigRelPath, origContainer, rec.OrigCodec, rec.OrigBytes, rec.OrigMtimeNs, rec.OrigSHA256, identity.FileRoleOriginal, ""); err != nil {
+					return err
 				}
-				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+				_ = store.PublishWorkCatalogRevision(ctx, rec.MediaID)
+			}
+			return nil
+		}
+		markRolledBack := func(detail string) bool {
+			if err := store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back"); err != nil {
+				return false
+			}
+			_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "failed", detail)
+			return true
+		}
+		markNeedsAttention := func(detail string) {
+			_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+			_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "failed", detail)
+		}
+		removeVerifiedUncommittedAV1 := func() {
+			if sameExt || repFull == "" || dbPointsToReplaced || repKind != recoveryFileReplaced {
+				return
+			}
+			if classifyRecoveryPath(ctx, repFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes) == recoveryFileReplaced {
+				_ = os.Remove(repFull)
+			}
+		}
+
+		// Case 1: DB already committed AV1, verified AV1 is live at repFull, and
+		// verified original is preserved in recovery area -> forward-complete!
+		if dbPointsToReplaced && recKind == recoveryFileOrig && repKind == recoveryFileReplaced && (sameExt || origKind == recoveryFileMissing) {
+			if err := store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "committed"); err == nil {
+				_ = store.MarkOptimizerJobStage(ctx, rec.JobID, "completed", "Recovered completed AV1 replacement on startup")
+				_ = store.PublishWorkCatalogRevision(ctx, rec.MediaID)
 				recovered++
 			}
-		case "orig_moved":
-			// Restore original if recovery file is intact and original path is vacant.
-			if recSHA, herr := probe.HashFile(ctx, rec.RecoveryPath); herr == nil && strings.EqualFold(recSHA, rec.OrigSHA256) {
-				if _, err := os.Lstat(origFull); errors.Is(err, os.ErrNotExist) {
-					if _, _, merr := safefs.MoveNoOverwrite(ctx, rec.RecoveryPath, origFull, rec.OrigSHA256, false); merr == nil {
-						_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "rolled_back")
+			continue
+		}
+
+		// Case 2: Uncommitted AV1 was published at repFull while verified original
+		// sits in recovery area (crash between Step 2 and Step 3) -> roll back safely!
+		if recKind == recoveryFileOrig && repKind == recoveryFileReplaced && !dbPointsToReplaced {
+			if sameExt {
+				parked, perr := safefs.MoveToUniqueNoOverwrite(ctx, repFull, filepath.Dir(repFull), filepath.Base(repFull)+".momo-recover-av1", rec.RecoveryID[:8])
+				if perr != nil {
+					continue
+				}
+				if _, _, merr := safefs.MoveNoOverwrite(ctx, rec.RecoveryPath, origFull, rec.OrigSHA256, false); merr != nil {
+					_, _, _ = safefs.MoveNoOverwrite(ctx, parked, repFull, rec.ReplacedSHA256, false)
+					continue
+				}
+				if classifyRecoveryPath(ctx, origFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes) == recoveryFileOrig {
+					if err := ensureDBOriginal(); err == nil {
+						_ = os.Remove(parked)
+						if markRolledBack("Interrupted same-extension AV1 commit rolled back safely") {
+							recovered++
+						}
+					}
+				}
+				continue
+			}
+			if origKind == recoveryFileMissing {
+				if _, _, merr := safefs.MoveNoOverwrite(ctx, rec.RecoveryPath, origFull, rec.OrigSHA256, false); merr != nil {
+					continue
+				}
+				if classifyRecoveryPath(ctx, origFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes) == recoveryFileOrig {
+					if err := ensureDBOriginal(); err == nil {
+						removeVerifiedUncommittedAV1()
+						if markRolledBack("Interrupted AV1 commit rolled back and original restored") {
+							recovered++
+						}
+					}
+				}
+				continue
+			}
+			if origKind == recoveryFileOrig {
+				if !safefs.SamePath(origFull, rec.RecoveryPath) {
+					_ = os.Remove(rec.RecoveryPath)
+				}
+				if err := ensureDBOriginal(); err == nil {
+					removeVerifiedUncommittedAV1()
+					if markRolledBack("Interrupted AV1 commit cleaned; verified original preserved") {
+						recovered++
+					}
+				}
+				continue
+			}
+			// origKind == recoveryFileUnknown: preserve all files for manual resolution.
+			markNeedsAttention("Interrupted AV1 recovery conflict: original path occupied by another file; verified original preserved in recovery area")
+			continue
+		}
+
+		// Case 3: Verified original is already intact at origFull.
+		if origKind == recoveryFileOrig {
+			switch recKind {
+			case recoveryFileMissing:
+				if err := ensureDBOriginal(); err == nil {
+					removeVerifiedUncommittedAV1()
+					if markRolledBack("Interrupted AV1 job rolled back; original intact") {
+						recovered++
+					}
+				}
+			case recoveryFileOrig:
+				// Both origFull and rec.RecoveryPath contain the exact verified original bytes
+				// (e.g. interrupted link+unlink). Re-confirm origFull before unlinking duplicate.
+				if !safefs.SamePath(origFull, rec.RecoveryPath) &&
+					classifyRecoveryPath(ctx, origFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes) == recoveryFileOrig {
+					if err := os.Remove(rec.RecoveryPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+						continue
+					}
+				}
+				if err := ensureDBOriginal(); err == nil {
+					removeVerifiedUncommittedAV1()
+					if markRolledBack("Interrupted AV1 staging cleaned; verified original intact") {
+						recovered++
+					}
+				}
+			default:
+				// Recovery path holds modified/unknown bytes; never delete it.
+				markNeedsAttention("Interrupted AV1 recovery anomaly: recovery file modified; both original and recovery copy preserved")
+			}
+			continue
+		}
+
+		// Case 4: Unique verified original sits in recovery area and original path is vacant.
+		if recKind == recoveryFileOrig && origKind == recoveryFileMissing {
+			if _, _, merr := safefs.MoveNoOverwrite(ctx, rec.RecoveryPath, origFull, rec.OrigSHA256, false); merr != nil {
+				// Transient error (e.g. read-only directory / permission denied / ENOSPC):
+				// keep recovery file and pending state intact for automatic retry.
+				continue
+			}
+			if classifyRecoveryPath(ctx, origFull, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes) == recoveryFileOrig {
+				if err := ensureDBOriginal(); err == nil {
+					removeVerifiedUncommittedAV1()
+					if markRolledBack("Interrupted AV1 job rolled back and original restored from recovery area") {
 						recovered++
 					}
 				}
 			}
+			continue
 		}
+
+		// Case 5: Conflict or anomaly (e.g. unrelated/modified file occupies origFull
+		// while unique verified original sits in recovery area, or recovery copy was
+		// altered/missing). NEVER delete or overwrite ANY file!
+		markNeedsAttention("Interrupted AV1 recovery conflict: original path occupied or recovery state unexpected; all files preserved for manual resolution")
 	}
 	return recovered
 }

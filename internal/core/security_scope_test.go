@@ -240,3 +240,84 @@ func TestEditWorkMetadataLocksStudioSeriesPerformersTags(t *testing.T) {
 		t.Fatalf("locked tags overwritten: %+v", det.Relations.Tags)
 	}
 }
+
+func TestSyncCycleNoHiddenUserdataLeakAndRevokePurgesOfflineCache(t *testing.T) {
+	ctx := context.Background()
+	nodeA, err := Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nodeA.Close()
+	nodeB, err := Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nodeB.Close()
+
+	rootShared := t.TempDir()
+	rootHidden := t.TempDir()
+	rootB := t.TempDir()
+	libShared, _ := nodeA.CreateLibrary(ctx, CreateLibraryInput{Name: "A-Shared", Roots: []string{rootShared}})
+	libHidden, _ := nodeA.CreateLibrary(ctx, CreateLibraryInput{Name: "A-Hidden", Roots: []string{rootHidden}})
+	libB, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "B-Main", Roots: []string{rootB}})
+
+	payload := []byte("SYNTHETIC-SHARED-MEDIA")
+	_ = os.WriteFile(filepath.Join(rootShared, "CYC-001.mp4"), payload, 0o600)
+	_ = os.WriteFile(filepath.Join(rootHidden, "CYC-999.mp4"), []byte("HIDDEN-MEDIA"), 0o600)
+	wShared, _, _, _ := nodeA.RegisterWork(ctx, RegisterWorkInput{
+		LibraryID: libShared.LibraryID, RawCode: "CYC-001", Title: "Shared Cycle",
+		RootPath: rootShared, RelPath: "CYC-001.mp4", Container: "mp4", VideoCodec: "h264", SizeBytes: int64(len(payload)),
+	})
+	wHidden, _, _, _ := nodeA.RegisterWork(ctx, RegisterWorkInput{
+		LibraryID: libHidden.LibraryID, RawCode: "CYC-999", Title: "Hidden Cycle",
+		RootPath: rootHidden, RelPath: "CYC-999.mp4", Container: "mp4", VideoCodec: "h264", SizeBytes: 12,
+	})
+
+	_ = nodeA.SetRemoteAccess(ctx, true, "127.0.0.1:0")
+	_ = nodeB.SetRemoteAccess(ctx, true, "127.0.0.1:0")
+	inv, _ := nodeB.CreatePairingInvite(ctx)
+	if _, err := nodeA.PairWithPeer(ctx, inv.URI, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = nodeB.Store().TouchPeerSeen(ctx, nodeA.Config().NodeID, nodeA.PeerListenAddr())
+	_ = nodeA.SetPeerUserdataPermission(ctx, nodeB.Config().NodeID, true)
+	_ = nodeB.SetPeerUserdataPermission(ctx, nodeA.Config().NodeID, true)
+	_ = nodeA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
+		NodeID: nodeB.Config().NodeID, LibraryID: libShared.LibraryID, CanBrowse: true, CanPlay: true,
+	})
+	_ = nodeB.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
+		NodeID: nodeA.Config().NodeID, LibraryID: libB.LibraryID, CanBrowse: true,
+	})
+
+	_, _ = nodeA.SetFavorite(ctx, wShared.MediaID, true, 4, "SharedCycleNote")
+	_, _ = nodeA.SetFavorite(ctx, wHidden.MediaID, true, 5, "Secret")
+
+	// Background SyncCycle on both nodes must deliver shared work and NEVER leak hidden work.
+	nodeB.SyncCycle(ctx)
+	nodeA.SyncCycle(ctx)
+
+	if favH, _ := nodeB.Store().GetFavorite(ctx, wHidden.MediaID); favH.Favored || favH.Note != "" {
+		t.Fatalf("SyncCycle leaked hidden favorite/note to nodeB: %+v", favH)
+	}
+	if favS, _ := nodeB.Store().GetFavorite(ctx, wShared.MediaID); !favS.Favored || favS.Note != "SharedCycleNote" {
+		t.Fatalf("SyncCycle did not sync shared favorite to nodeB: %+v", favS)
+	}
+
+	// Download wShared offline on nodeB, then revoke nodeA -> offline cache file AND orphaned userdata purged!
+	saved, err := nodeB.SaveWorkOffline(ctx, wShared.MediaID)
+	if err != nil {
+		t.Fatalf("SaveWorkOffline: %v", err)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatalf("offline file missing before revoke: %v", err)
+	}
+	if err := nodeB.RevokePeer(ctx, nodeA.Config().NodeID); err != nil {
+		t.Fatalf("RevokePeer: %v", err)
+	}
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Fatalf("offline cache file survived RevokePeer: %s (err=%v)", saved, err)
+	}
+	if favAfter, _ := nodeB.Store().GetFavorite(ctx, wShared.MediaID); favAfter.Favored || favAfter.Note != "" {
+		t.Fatalf("orphaned peer-originated favorite survived RevokePeer: %+v", favAfter)
+	}
+}

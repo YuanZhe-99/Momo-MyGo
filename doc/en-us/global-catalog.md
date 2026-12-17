@@ -24,7 +24,8 @@ strictly keeping `catalog.db` lightweight.
   size) with empty `RootPath` and `RelPath`.
 - **Distributed full-text search:** `SearchGlobalWorks` combines local FTS5 results with bounded
   concurrent `GET /peer/v1/search` fan-out across online authorized peers, deduplicated by
-  `MediaID`.
+  `MediaID` and deterministically window-sliced (`pageNum * pageSize`) across pages with zero
+  cross-page duplicates or dropped boundary items.
 
 ## Offline retention and revocation purge
 

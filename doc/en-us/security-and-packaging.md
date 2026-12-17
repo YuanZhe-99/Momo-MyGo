@@ -27,9 +27,12 @@ rollback.
 
 ## Autostart, signed updates, and rollback
 
-- **User-space autostart** (`internal/platform`): builds `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-  entries on Windows, `~/.config/autostart/momo-mygo.desktop` on Linux, and
-  `~/Library/LaunchAgents/io.momomygo.momo.plist` on macOS — zero admin privilege escalation.
+- **User-space autostart & OS credential storage** (`internal/platform`): builds
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entries on Windows,
+  `~/.config/autostart/momo-mygo.desktop` on Linux, and
+  `~/Library/LaunchAgents/io.momomygo.momo.plist` on macOS (validated with `plutil -lint`) — zero
+  admin privilege escalation. `internal/platform/secrets.go` wraps MyGo OS credential storage
+  (Keychain / Credential Manager / Secret Service) for opt-in secret storage.
 - **Signed updates & rollback** (`internal/updater`): verifies Ed25519 release manifests and
   artifact SHA-256 checksums, creates a consistent `VACUUM INTO` pre-upgrade snapshot of
   `catalog.db`, `media.db`, and `userdata.db` (`PrepareSafeUpgrade`), and restores all three
@@ -37,6 +40,9 @@ rollback.
 
 ## Packaging and headless deployment
 
-Every PC binary (`cmd/momo`) builds with `CGO_ENABLED=0` across six targets
-(`windows/{arm64,amd64}`, `linux/{arm64,amd64}`, `darwin/{arm64,amd64}`) and runs identically in
-desktop GUI mode or `--headless` mode (including Linux servers and Docker containers).
+Every PC binary (`cmd/momo`) builds across all six desktop targets (`windows/{arm64,amd64}` and
+`linux/{arm64,amd64}` with `CGO_ENABLED=0`, plus native `darwin/{arm64,amd64}` and pure-Go
+`CGO_ENABLED=0` core packages) and runs identically in desktop GUI mode or `--headless` mode
+(including Linux servers and Docker containers). On macOS, `go tool mygo build -platform
+darwin/arm64` packages `Momo MyGo.app` with `packaging/icon.png` (`AppIcon.icns`), `Info.plist`,
+all four `.lproj` localizations, and valid `codesign -vv --deep --strict` signatures.

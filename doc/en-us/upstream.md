@@ -42,6 +42,11 @@ workflow**, and **open user decisions**.
     failed at runtime (`DLL amfrt32.dll failed to open`); no `libvmaf` (only `vmafmotion`).
   - Debian WSL2 ARM64 (`FFmpeg 7.1.6`): `libaom-av1` and `libsvtav1` passed synthetic `128×128`
     encode; `av1_nvenc` failed without `libcuda.so.1`; no QSV, AMF, or `libvmaf`.
+  - macOS Apple M1 ARM64 (2026-12-17, Homebrew `ffmpeg 9.1_1`): `libsvtav1` (`4.3.0`, 10-bit)
+    passed real multi-track encode + 3-point `libvmaf` (`3.2.1`, score 99.09, -78.5% size) and
+    `ssim`; VideoToolbox H.264/HEVC hardware decode/encode verified for live transcoding only
+    (`HasH264HWEncode=true`, `HasHEVCHWEncode=true`); Apple M1 has no AV1 hardware decode or
+    encode (`HasAV1HWDecode=false`, no `av1_videotoolbox`), strictly separated from AV1 encoders.
   - Conclusion: encoder availability MUST always be verified by an actual synthetic encode probe.
 - **MyGo `v1.0.0-beta.13` `ui/video`:** Windows 11 ARM64 upstream `TestPlays` and `TestSeek` passed.
   `TestReaderFrames` failed 4/4 times returning frame 4 at 233.3333 ms instead of frame 0; source
@@ -73,7 +78,9 @@ WANZ_FACTORY.
 
 ### Pending real device or later workflow
 
-- Native macOS (`x64`/`ARM64`) execution, AVFoundation playback, menu bar popover, and Keychain/Touch ID.
+- Native macOS `x64` (Intel) execution; native macOS `arm64` (Apple M1) GUI, AVFoundation
+  playback, `.app` bundle, LaunchAgent, and FFmpeg 9.1/VideoToolbox verified on 2026-12-17
+  (Touch ID / Keychain interactive prompt remains opt-in).
 - Native `x64` Windows and Linux hardware execution (cross-builds verified; ARM64 Windows and WSL2
   Debian ARM64 executed live).
 - Physical multi-machine LAN / virtual-NIC peer tests (WSL2 <-> Windows host node tests track

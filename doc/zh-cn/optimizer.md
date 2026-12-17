@@ -17,7 +17,9 @@ Momo MyGo 的永久 AV1 优化器（`internal/optimizer`）与播放期的临时
    - `keep_both`：保留原文件不动，并将校验通过的 AV1 文件注册为新版本。
    - `archive`：将原文件移入 `<libraryRoot>/.momo-archive/` 后再提交 AV1 文件。
 
-## 一键恢复与分布式工作节点
+## 一键恢复、崩溃恢复与分布式工作节点
 
-- `RestoreOriginal` 在恢复前校验恢复区文件的 SHA-256 与 `orig_sha256` 一致，随后原子恢复原文件与数据库编码元数据。
+- `RestoreOriginal` 在恢复前双向校验恢复区文件的体积与 `orig_sha256`、既有替换文件的 `replaced_sha256`，并拒绝覆盖原路径上的任何无关文件，随后原子恢复原文件与数据库元数据（同时支持 `committed` 与解除冲突后的 `needs_attention` 记录）。
+- `RecoverInterrupted` 严格依据文件 SHA-256 与数据库状态（而非路径是否存在）协调中断在 `staging` / `orig_moved` 的日志：对数据库已提交的记录前向完成，对未提交 AV1 输出安全回滚，遇到无关/已修改文件冲突时保留双方文件并转入 `needs_attention` 供人工处理，遇到离线卷或只读权限错误时保留原状以便后续重试，在任何情况下绝不删除唯一一份已校验原件。
+- 所有文件提交均采用 `internal/safefs` 原子不覆盖原语（macOS `renameatx_np RENAME_EXCL`、Linux `renameat2 RENAME_NOREPLACE`、Windows 无覆盖 `MoveFileExW`、`os.Link`，以及面向 exFAT/SMB 的 `O_CREATE|O_EXCL` 校验复制后删源）。
 - 可选的跨节点 AV1 能力查询（`GET /peer/v1/av1/capabilities`）通过证书固定的双向 TLS 1.3 运行，并严格受 `peer_library_permissions.can_av1 = 1` 权限门控。

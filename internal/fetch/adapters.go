@@ -426,19 +426,42 @@ func (p *ThePornDBProvider) Lookup(ctx context.Context, q LookupQuery) (Candidat
 	}, nil
 }
 
-// StructuredHTMLProvider extracts standard JSON-LD (application/ld+json) and
-// OpenGraph metadata from public catalog product pages. Bot-challenge or
-// CAPTCHA responses return ErrUnauthorized immediately without bypassing.
+// StructuredHTMLProvider extracts standard JSON-LD (application/ld+json),
+// Next.js __NEXT_DATA__, and OpenGraph metadata from public catalog product
+// pages. Bot-challenge or CAPTCHA responses return ErrUnauthorized immediately
+// without bypassing.
 type StructuredHTMLProvider struct {
-	ProviderID  string
-	Ver         string
-	URLTemplate string // contains %s placeholder for escaped code
-	Namespaces  map[string]bool
-	StudioHint  string
-	Confidence  float64
-	Client      *http.Client
-	Limiter     *HostRateLimiter
-	HeaderFn    func() map[string]string
+	ProviderID    string
+	Ver           string
+	URLTemplate   string // contains %s placeholder for escaped code
+	CodeTransform func(string) string
+	Namespaces    map[string]bool
+	StudioHint    string
+	Confidence    float64
+	Client        *http.Client
+	Limiter       *HostRateLimiter
+	HeaderFn      func() map[string]string
+}
+
+// FC2NumericID extracts the pure numeric FC2 article ID from canonical codes
+// such as "FC2-PPV-1234567" or "1234567".
+// Inputs: raw or canonical code string.
+// Returns: digits-only FC2 article ID, or empty string if not a valid FC2 ID.
+func FC2NumericID(code string) string {
+	s := strings.ToUpper(strings.TrimSpace(code))
+	s = strings.TrimPrefix(s, "FC2-PPV-")
+	s = strings.TrimPrefix(s, "FC2PPV-")
+	s = strings.TrimPrefix(s, "FC2-")
+	s = strings.TrimSpace(s)
+	if len(s) < 4 {
+		return ""
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return s
 }
 
 func (p *StructuredHTMLProvider) ID() string      { return p.ProviderID }
@@ -454,11 +477,18 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 	if p.URLTemplate == "" || strings.TrimSpace(q.Code) == "" {
 		return Candidate{}, ErrNotFound
 	}
+	lookupCode := strings.TrimSpace(q.Code)
+	if p.CodeTransform != nil {
+		lookupCode = strings.TrimSpace(p.CodeTransform(lookupCode))
+		if lookupCode == "" {
+			return Candidate{}, ErrNamespaceSkip
+		}
+	}
 	var hdrs map[string]string
 	if p.HeaderFn != nil {
 		hdrs = p.HeaderFn()
 	}
-	rawURL := fmt.Sprintf(p.URLTemplate, url.PathEscape(strings.TrimSpace(q.Code)))
+	rawURL := fmt.Sprintf(p.URLTemplate, url.PathEscape(lookupCode))
 	body, err := doMetadataGET(ctx, p.Client, p.Limiter, rawURL, hdrs)
 	if err != nil {
 		return Candidate{}, err
@@ -475,7 +505,7 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 		cand.Studio = p.StudioHint
 	}
 	cand.ProviderID = p.ProviderID
-	cand.ExternalID = q.Code
+	cand.ExternalID = lookupCode
 	cand.Confidence = p.Confidence
 	if cand.Confidence <= 0 {
 		cand.Confidence = 0.85
@@ -484,8 +514,9 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 }
 
 var (
-	reJSONLD = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
-	reMetaOG = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["'](og:title|og:description|og:image|description)["'][^>]+content=["']([^"']*)["'][^>]*>`)
+	reJSONLD   = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
+	reNextData = regexp.MustCompile(`(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>`)
+	reMetaOG   = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["'](og:title|og:description|og:image|description)["'][^>]+content=["']([^"']*)["'][^>]*>`)
 )
 
 func parseStructuredHTML(page string) Candidate {
@@ -522,6 +553,31 @@ func parseStructuredHTML(page string) Candidate {
 				}
 			}
 		}
+		if len(cand.Performers) == 0 {
+			if actors, ok := obj["actor"].([]any); ok {
+				for _, a := range actors {
+					if am, ok := a.(map[string]any); ok {
+						if nm, ok := am["name"].(string); ok && strings.TrimSpace(nm) != "" {
+							cand.Performers = append(cand.Performers, strings.TrimSpace(html.UnescapeString(nm)))
+						}
+					} else if nm, ok := a.(string); ok && strings.TrimSpace(nm) != "" {
+						cand.Performers = append(cand.Performers, strings.TrimSpace(html.UnescapeString(nm)))
+					}
+				}
+			}
+		}
+		if len(cand.Tags) == 0 {
+			if kw, ok := obj["keywords"].(string); ok && strings.TrimSpace(kw) != "" {
+				for _, part := range strings.Split(kw, ",") {
+					if t := strings.TrimSpace(html.UnescapeString(part)); t != "" {
+						cand.Tags = append(cand.Tags, t)
+					}
+				}
+			}
+		}
+	}
+	if m := reNextData.FindStringSubmatch(page); len(m) == 2 {
+		mergeNextDataCandidate(&cand, strings.TrimSpace(m[1]))
 	}
 	for _, m := range reMetaOG.FindAllStringSubmatch(page, 16) {
 		key := strings.ToLower(m[1])
@@ -544,46 +600,225 @@ func parseStructuredHTML(page string) Candidate {
 	return cand
 }
 
+// mergeNextDataCandidate extracts work fields from Next.js __NEXT_DATA__
+// payloads (matching Peach sources/avbase.py pageProps.work structure).
+func mergeNextDataCandidate(cand *Candidate, rawJSON string) {
+	var root struct {
+		Props struct {
+			PageProps struct {
+				Work *struct {
+					Title   string `json:"title"`
+					MinDate string `json:"min_date"`
+					Note    string `json:"note"`
+					Maker   struct {
+						Name string `json:"name"`
+					} `json:"maker"`
+					Series struct {
+						Name string `json:"name"`
+					} `json:"series"`
+					Products []struct {
+						ImageURL string `json:"image_url"`
+					} `json:"products"`
+					Casts []struct {
+						Actor struct {
+							Name string `json:"name"`
+						} `json:"actor"`
+					} `json:"casts"`
+					Genres []struct {
+						Name string `json:"name"`
+					} `json:"genres"`
+				} `json:"work"`
+			} `json:"pageProps"`
+		} `json:"props"`
+	}
+	if json.Unmarshal([]byte(rawJSON), &root) != nil || root.Props.PageProps.Work == nil {
+		return
+	}
+	w := root.Props.PageProps.Work
+	if cand.Title == "" {
+		cand.Title = strings.TrimSpace(w.Title)
+	}
+	if cand.ReleaseDate == "" {
+		cand.ReleaseDate = strings.TrimSpace(w.MinDate)
+	}
+	if cand.Synopsis == "" {
+		cand.Synopsis = strings.TrimSpace(w.Note)
+	}
+	if cand.Studio == "" {
+		cand.Studio = strings.TrimSpace(w.Maker.Name)
+	}
+	if cand.Series == "" {
+		cand.Series = strings.TrimSpace(w.Series.Name)
+	}
+	if cand.CoverURL == "" && len(w.Products) > 0 {
+		cand.CoverURL = strings.TrimSpace(w.Products[0].ImageURL)
+	}
+	if len(cand.Performers) == 0 {
+		for _, c := range w.Casts {
+			if nm := strings.TrimSpace(c.Actor.Name); nm != "" {
+				cand.Performers = append(cand.Performers, nm)
+			}
+		}
+	}
+	if len(cand.Tags) == 0 {
+		for _, g := range w.Genres {
+			if nm := strings.TrimSpace(g.Name); nm != "" {
+				cand.Tags = append(cand.Tags, nm)
+			}
+		}
+	}
+}
+
+// AmaneOfficialProvider routes standard catalog codes to their matching
+// official studio catalog domain from the 29 verified amane 0.30.0 makers.
+type AmaneOfficialProvider struct {
+	BaseURLOverride string
+	Client          *http.Client
+	Limiter         *HostRateLimiter
+}
+
+// AmanePrefixToMaker maps common studio release prefixes to their verified
+// amane 0.30.0 manufacturer key in AmaneMakerDomains.
+var AmanePrefixToMaker = map[string]string{
+	"ATID": "ATTACKERS", "RBD": "ATTACKERS", "SHKD": "ATTACKERS", "SSPD": "ATTACKERS",
+	"BF": "BEFREE", "CJOD": "BI", "BBAN": "BIBIAN", "DASD": "DAS", "DASS": "DAS",
+	"EBOD": "EBODY", "EBWH": "EBODY", "JUFE": "FITCH", "JUFD": "FITCH",
+	"HMN": "HONNAKA", "HND": "HONNAKA", "HNDS": "HONNAKA",
+	"IPX": "IDEA_POCKET", "IPZZ": "IDEA_POCKET", "IPZ": "IDEA_POCKET",
+	"CAWD": "KAWAII", "KAVR": "KAWAII", "BLK": "KIRAKIRA",
+	"JUL": "MADONNA", "JUQ": "MADONNA", "JUX": "MADONNA", "JUR": "MADONNA",
+	"MMND": "MIMAN", "MKON": "MKO_LABO",
+	"MIDV": "MOODYZ", "MIDE": "MOODYZ", "MIRD": "MOODYZ", "MIAB": "MOODYZ", "MIMK": "MOODYZ",
+	"MUDR": "MUKU", "MUKD": "MUKU", "MVSD": "MVG", "MVBD": "MVG",
+	"NHDTB": "NANPA_JAPAN", "MEYD": "OPPAI", "PPPD": "OPPAI", "PPPE": "OPPAI",
+	"PRED": "PREMIUM_BEAUTY", "PRTD": "PREMIUM_BEAUTY",
+	"RKI": "ROOKIE", "SSIS": "S1", "SSNI": "S1", "SNIS": "S1", "SONE": "S1",
+	"MEYD2": "TAMEIKEGORO", "T28": "TOSATSU", "VEC": "V", "WAAA": "WANZ_FACTORY", "WANZ": "WANZ_FACTORY",
+}
+
+func (p *AmaneOfficialProvider) ID() string      { return "amane_official" }
+func (p *AmaneOfficialProvider) Version() string { return "1" }
+func (p *AmaneOfficialProvider) SupportsNamespace(ns string) bool {
+	return normFetchNS(ns) == identity.NamespaceStandard
+}
+
+// ResolveMaker returns the verified amane manufacturer key and official domain
+// for code, or ("", "") if code's prefix does not map to a known amane maker.
+func (p *AmaneOfficialProvider) ResolveMaker(code string) (makerKey, domain string) {
+	prefix := strings.ToUpper(strings.TrimSpace(code))
+	if idx := strings.IndexAny(prefix, "-_ 0123456789"); idx > 0 {
+		prefix = prefix[:idx]
+	}
+	key, ok := AmanePrefixToMaker[prefix]
+	if !ok {
+		return "", ""
+	}
+	return key, AmaneMakerDomains[key]
+}
+
+func (p *AmaneOfficialProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
+	makerKey, domain := p.ResolveMaker(q.Code)
+	if domain == "" {
+		return Candidate{}, ErrNamespaceSkip
+	}
+	cid := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(q.Code), "-", ""))
+	if cid == "" {
+		return Candidate{}, ErrNotFound
+	}
+	base := "https://" + domain
+	if strings.TrimSpace(p.BaseURLOverride) != "" {
+		base = strings.TrimRight(p.BaseURLOverride, "/")
+	}
+	sub := &StructuredHTMLProvider{
+		ProviderID:  "amane_official",
+		Ver:         "1",
+		URLTemplate: base + "/works/detail/%s/",
+		StudioHint:  makerKey,
+		Confidence:  0.95,
+		Client:      p.Client,
+		Limiter:     p.Limiter,
+	}
+	return sub.Lookup(ctx, LookupQuery{Namespace: q.Namespace, Code: cid})
+}
+
 // GfriendsProvider reads the Gfriends Filetree.json index (matching Peach
 // gfriends.py) to resolve performer avatar URLs when performers are provided.
+// The parsed index is cached in memory for CacheTTL (default 6h) so batch
+// fetches do not re-download Filetree.json for every work.
 type GfriendsProvider struct {
 	IndexURL string
 	BaseURL  string
 	Client   *http.Client
 	Limiter  *HostRateLimiter
+	CacheTTL time.Duration
+
+	mu       sync.Mutex
+	cachedAt time.Time
+	index    map[string]string // lowercase performer name -> relative path
 }
 
 func (p *GfriendsProvider) ID() string                    { return "gfriends" }
 func (p *GfriendsProvider) Version() string               { return "1" }
 func (p *GfriendsProvider) SupportsNamespace(string) bool { return true }
 
-func (p *GfriendsProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
-	if len(q.Performers) == 0 || strings.TrimSpace(p.IndexURL) == "" {
-		return Candidate{}, ErrNotFound
+func (p *GfriendsProvider) loadIndex(ctx context.Context) (map[string]string, error) {
+	ttl := p.CacheTTL
+	if ttl <= 0 {
+		ttl = 6 * time.Hour
 	}
+	p.mu.Lock()
+	if p.index != nil && time.Since(p.cachedAt) < ttl {
+		idx := p.index
+		p.mu.Unlock()
+		return idx, nil
+	}
+	p.mu.Unlock()
+
 	body, err := doMetadataGET(ctx, p.Client, p.Limiter, p.IndexURL, nil)
 	if err != nil {
-		return Candidate{}, err
+		return nil, err
 	}
 	var tree struct {
 		Content map[string]map[string]string `json:"Content"`
 	}
 	if err := json.Unmarshal(body, &tree); err != nil {
-		return Candidate{}, fmt.Errorf("%w: gfriends filetree", ErrLayoutChanged)
+		return nil, fmt.Errorf("%w: gfriends filetree", ErrLayoutChanged)
 	}
-	want := strings.ToLower(strings.TrimSpace(q.Performers[0]))
+	idx := make(map[string]string, 1024)
 	for folder, entries := range tree.Content {
 		for name, file := range entries {
-			if strings.EqualFold(strings.TrimSuffix(name, ".jpg"), want) {
-				avatar := strings.TrimRight(p.BaseURL, "/") + "/Content/" + url.PathEscape(folder) + "/" + file
-				return Candidate{
-					ProviderID: "people",
-					ExternalID: name,
-					Confidence: 0.90,
-					CoverURL:   avatar,
-					Performers: []string{q.Performers[0]},
-				}, nil
+			key := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(name, ".jpg")))
+			if key != "" {
+				idx[key] = "/Content/" + url.PathEscape(folder) + "/" + file
 			}
+		}
+	}
+	p.mu.Lock()
+	p.index = idx
+	p.cachedAt = time.Now()
+	p.mu.Unlock()
+	return idx, nil
+}
+
+func (p *GfriendsProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
+	if len(q.Performers) == 0 || strings.TrimSpace(p.IndexURL) == "" {
+		return Candidate{}, ErrNotFound
+	}
+	idx, err := p.loadIndex(ctx)
+	if err != nil {
+		return Candidate{}, err
+	}
+	for _, perf := range q.Performers {
+		want := strings.ToLower(strings.TrimSpace(perf))
+		if rel, ok := idx[want]; ok {
+			avatar := strings.TrimRight(p.BaseURL, "/") + rel
+			return Candidate{
+				ProviderID: "people",
+				ExternalID: perf,
+				Confidence: 0.90,
+				CoverURL:   avatar,
+				Performers: []string{perf},
+			}, nil
 		}
 	}
 	return Candidate{}, ErrNotFound

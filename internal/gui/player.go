@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -43,8 +44,9 @@ func (a *App) openPlayer(mid identity.MediaID, edID identity.EditionID) {
 	if a.node == nil || mid == "" {
 		return
 	}
+	policy := a.prefs.effectiveSourcePolicy()
 	a.async(func() {
-		sources, err := a.node.ResolvePlaybackSources(a.ctx, mid, edID, resolver.PolicyBestOverall)
+		sources, err := a.node.ResolvePlaybackSources(a.ctx, mid, edID, policy)
 		if err != nil || len(sources) == 0 {
 			a.later(func() { a.playerErr = L.PlayerNoMedia() })
 			return
@@ -84,6 +86,17 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 			a.playerFilePath = sess.LocalPath
 			a.playerStream = sess.StreamURL
 			a.playerErr = ""
+
+			if a.prefs.ExternalPlayerDefault {
+				if sess.LocalPath != "" {
+					_ = mygo.Shell.OpenPath(sess.LocalPath)
+					return
+				}
+				if sess.StreamURL != "" {
+					_ = mygo.Shell.OpenExternal(sess.StreamURL)
+					return
+				}
+			}
 
 			var vp *ui.VideoPlayer
 			var openErr error
@@ -127,7 +140,7 @@ func (a *App) tryDesktopFailover(failed resolver.Candidate, posMs int64) bool {
 		CutKind:    failed.CutKind,
 		DurationMs: failed.DurationMs,
 	}
-	dec := resolver.ResolveFailover(remaining, failed.NodeID, activeEd, resolver.PolicyBestOverall, false)
+	dec := resolver.ResolveFailover(remaining, failed.NodeID, activeEd, a.prefs.effectiveSourcePolicy(), false)
 	if dec.Candidate == nil {
 		return false
 	}
@@ -162,7 +175,9 @@ func (a *App) savePlayerProgress() {
 	mid := a.playerMediaID
 	edID := a.playerEdID
 	a.async(func() {
-		_, _ = a.node.UpdateEditionProgress(a.ctx, mid, edID, posMs, durMs, completed)
+		if _, err := a.node.UpdateEditionProgress(a.ctx, mid, edID, posMs, durMs, completed); err == nil {
+			a.later(func() { a.Refresh() })
+		}
 	})
 }
 
@@ -180,6 +195,7 @@ func (a *App) popOutPlayer() {
 			})
 			a.playerW.OnClose(func(e *mygo.CloseEvent) {
 				a.savePlayerProgress()
+				a.closeVideoPlayer()
 				a.playerW = nil
 				a.playerPopped = false
 				a.changed()
@@ -201,13 +217,54 @@ func (a *App) dockPlayer() {
 	a.changed()
 }
 
+func (a *App) playerHeaderMeta() (title, sub, edition string) {
+	title = L.PlayerTitle()
+	sub = L.PlayerSubtitle()
+	if a.workDetail != nil && a.workDetail.Work.MediaID == a.playerMediaID {
+		w := a.workDetail.Work
+		if w.Code != "" {
+			title = w.Code
+			if !a.prefs.PrivacyBlur && w.Title != "" {
+				title += " · " + w.Title
+			}
+		} else if !a.prefs.PrivacyBlur && w.Title != "" {
+			title = w.Title
+		}
+		for _, ed := range a.workDetail.Editions {
+			if ed.Edition.EditionID == a.playerEdID {
+				edition = ed.Edition.Label
+				break
+			}
+		}
+	} else if lbl, ok := a.workLabels[a.playerMediaID]; ok {
+		if lbl.Code != "" {
+			title = lbl.Code
+			if !a.prefs.PrivacyBlur && lbl.Title != "" {
+				title += " · " + lbl.Title
+			}
+		}
+	}
+	return title, sub, edition
+}
+
 func (a *App) playerPage() {
 	p := a.pal()
+	title, sub, edLabel := a.playerHeaderMeta()
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icPlay).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
-		title: L.PlayerTitle(),
-		sub:   L.PlayerSubtitle(),
+		title: title,
+		sub:   sub,
+		badge: func() {
+			if edLabel != "" {
+				a.pill(edLabel, p.accentText, p.tint)
+			}
+		},
 		actions: func() {
+			if a.playerMediaID != "" {
+				deskLabelBtn("pl-back-detail", icArrowLeft, L.ActionBack(), p.subtle, p.text, p.border, func() {
+					a.openWork(a.playerMediaID)
+				})
+			}
 			deskLabelBtn("pl-popout", icExternal, L.ActionPopOutPlayer(), p.subtle, p.text, p.border, func() { a.popOutPlayer() })
 		},
 	})
@@ -216,11 +273,15 @@ func (a *App) playerPage() {
 
 func (a *App) detachedPlayerView() {
 	p := a.pal()
+	title, _, edLabel := a.playerHeaderMeta()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.pane)).Children(func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Height(40), s.Padding(0, 12), s.Align(s.Center),
+			s.Width(s.Fill), s.Height(40), s.Padding(0, 12), s.Align(s.Center), s.Gap(8),
 		).Children(func() {
-			ui.Text(L.PlayerTitle()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
+			if edLabel != "" {
+				a.pill(edLabel, p.accentText, p.tint)
+			}
 			ui.Button(L.ActionDockPlayer()).Key("pl-dock").Style(
 				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
 			).OnClick(func() { a.dockPlayer() })
@@ -272,6 +333,44 @@ func (a *App) playerSurface(detached bool) {
 				ui.Text(msg).Style(s.FontSize(fontBody), s.TextColor(s.Hex("#E4E4E7")))
 			})
 		})
+
+		// Interactive seek scrubber bar matching design/Player.html.
+		if a.videoPlayer != nil {
+			vp := a.videoPlayer
+			ui.Watch(func() float64 {
+				dur := vp.Duration()
+				if dur <= 0 {
+					return 0
+				}
+				frac := float64(vp.Position()) / float64(dur)
+				if frac < 0 {
+					return 0
+				}
+				if frac > 1 {
+					return 1
+				}
+				return frac
+			}, func(_, next float64) {
+				a.playerSeekSig.Set(next)
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Text(func() string { return formatClock(vp.Position()) }).Style(
+					s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoShrink(true),
+				)
+				ui.Slider(a.playerSeekSig, 0, 1).Key("pl-seek").Label(L.PlayerTitle()).Style(
+					s.Grow(1),
+				).OnChange(func() {
+					if dur := vp.Duration(); dur > 0 {
+						target := time.Duration(a.playerSeekSig.Peek() * float64(dur))
+						vp.Seek(target)
+						a.savePlayerProgress()
+					}
+				})
+				ui.Text(func() string { return formatClock(vp.Duration()) }).Style(
+					s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoShrink(true),
+				)
+			})
+		}
 
 		// Transport and window controls bar.
 		ui.Row().Style(
@@ -347,6 +446,15 @@ func (a *App) playerSurface(detached bool) {
 					vp.SetMuted(!vp.Muted())
 					a.changed()
 				})
+				ui.Slider(a.playerVolSig, 0, 1).Key("pl-vol").Label(L.PlayerVolume()).Style(
+					s.Width(92),
+				).OnChange(func() {
+					v := a.playerVolSig.Peek()
+					vp.SetVolume(v)
+					if v > 0 && vp.Muted() {
+						vp.SetMuted(false)
+					}
+				})
 
 				ui.Button(L.PlayerPiP()).Key("pl-pip").Style(
 					s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
@@ -385,29 +493,123 @@ func (a *App) playerSurface(detached bool) {
 			}
 		})
 
-		// Active source pill & multi-source switcher matching design/Player.html.
-		if len(a.playerSources) > 0 {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-				for i, src := range a.playerSources {
-					cand := src
-					active := a.playerActive != nil && a.playerActive.SourceID == cand.SourceID
-					bg, fg := p.subtle, p.text
-					if active {
-						bg, fg = p.tint, p.accentText
-					}
-					lbl := fmt.Sprintf("%s · %s · %s", cand.NodeName, cand.Mode, cand.VideoCodec)
-					ui.ButtonBase().Key(fmt.Sprintf("pl-src-%d", i)).Label(lbl).Style(
-						s.Padding(4, 10), s.Radius(999), s.Background(bg),
-					).Children(func() {
-						ui.Text(lbl).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
-					}).OnClick(func() {
-						a.savePlayerProgress()
-						a.startCandidateSession(cand)
+		// Active source switcher + Live Transcode delivery mode + Other Editions matching design/Player.html.
+		if len(a.playerSources) > 0 || (a.workDetail != nil && len(a.workDetail.Editions) > 1) {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				if len(a.playerSources) > 0 {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						for i, src := range a.playerSources {
+							cand := src
+							active := a.playerActive != nil && a.playerActive.SourceID == cand.SourceID
+							bg, fg := p.subtle, p.text
+							if active {
+								bg, fg = p.tint, p.accentText
+							}
+							lbl := formatSourceCandidateLabel(cand)
+							ui.ButtonBase().Key(fmt.Sprintf("pl-src-%d", i)).Label(lbl).Style(
+								s.Padding(4, 10), s.Radius(999), s.Background(bg),
+							).Children(func() {
+								ui.Text(lbl).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
+							}).OnClick(func() {
+								a.savePlayerProgress()
+								a.startCandidateSession(cand)
+							})
+						}
+
+						// Delivery mode switcher (Direct Play / Direct Stream / Live 720p / Live 480p).
+						if a.playerActive != nil {
+							type modeOpt struct {
+								key    string
+								label  string
+								mode   string
+								height int
+							}
+							opts := []modeOpt{
+								{key: "pl-mode-dp", label: L.MobDirectPlay(), mode: resolver.ModeDirectPlay, height: 0},
+								{key: "pl-mode-ds", label: L.MobDirectStream(), mode: resolver.ModeDirectStream, height: 0},
+								{key: "pl-mode-720", label: L.PlayerLive720p(), mode: resolver.ModeLiveTranscode, height: 720},
+								{key: "pl-mode-480", label: L.PlayerLive480p(), mode: resolver.ModeLiveTranscode, height: 480},
+							}
+							ui.Box().Style(s.Width(1), s.Height(16), s.Background(p.border))
+							for _, mo := range opts {
+								opt := mo
+								isCur := a.playerActive.Mode == opt.mode && (opt.height == 0 || a.playerActive.MaxHeight == opt.height)
+								bg, fg := p.subtle, p.muted
+								if isCur {
+									bg, fg = p.tint, p.accentText
+								}
+								ui.ButtonBase().Key(opt.key).Label(opt.label).Style(
+									s.Padding(4, 9), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(p.border),
+								).Children(func() {
+									ui.Text(opt.label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
+								}).OnClick(func() {
+									var curPos int64
+									if a.videoPlayer != nil {
+										curPos = a.videoPlayer.Position().Milliseconds()
+									}
+									a.savePlayerProgress()
+									next := *a.playerActive
+									next.Mode = opt.mode
+									next.MaxHeight = opt.height
+									next.MaxBitrateKbps = 0
+									a.startCandidateSessionAt(next, curPos)
+								})
+							}
+						}
+					})
+				}
+
+				if a.workDetail != nil && a.workDetail.Work.MediaID == a.playerMediaID && len(a.workDetail.Editions) > 1 {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(L.PlayerOtherEditions()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted))
+						for i, ed := range a.workDetail.Editions {
+							edID := ed.Edition.EditionID
+							active := edID == a.playerEdID
+							bg, fg := p.subtle, p.text
+							if active {
+								bg, fg = p.tint, p.accentText
+							}
+							ui.ButtonBase().Key(fmt.Sprintf("pl-ed-%d", i)).Label(ed.Edition.Label).Style(
+								s.Padding(3, 9), s.Radius(999), s.Background(bg),
+							).Children(func() {
+								ui.Text(ed.Edition.Label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
+							}).OnClick(func() {
+								if !active {
+									a.openPlayer(a.playerMediaID, edID)
+								}
+							})
+						}
+						ui.Text(L.PlayerSeparateTimeline()).Style(s.FontSize(11), s.TextColor(p.muted))
 					})
 				}
 			})
 		}
 	})
+}
+
+func formatSourceCandidateLabel(cand resolver.Candidate) string {
+	var mode string
+	switch cand.Mode {
+	case resolver.ModeDirectPlay:
+		mode = L.MobDirectPlay()
+	case resolver.ModeDirectStream:
+		mode = L.MobDirectStream()
+	case resolver.ModeLiveTranscode:
+		mode = L.MobLiveTranscode()
+	default:
+		mode = string(cand.Mode)
+	}
+	parts := make([]string, 0, 3)
+	if n := strings.TrimSpace(cand.NodeName); n != "" {
+		parts = append(parts, n)
+	}
+	if mode != "" {
+		parts = append(parts, mode)
+	}
+	if vc := strings.ToUpper(strings.TrimSpace(cand.VideoCodec)); vc != "" {
+		parts = append(parts, vc)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func formatClock(d time.Duration) string {

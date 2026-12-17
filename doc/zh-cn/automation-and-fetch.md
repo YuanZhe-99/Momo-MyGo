@@ -17,9 +17,9 @@
 
 `internal/fetch` 强制执行的规则：
 
-- **条款与诚实状态**：不绕过验证码或访问控制，不提供资源搜索或下载。返回 HTTP `401`/`403`、`429` 或页面/JSON 结构变化的来源会干净暂停，不影响其他来源继续工作。
-- **字段锁定与待审核队列**：用户锁定字段（`field_locks`）永远优先于 Fetch。当多个已启用来源在发行日期、片商或演员等字段存在冲突时，自动进入 `review_items` 待用户确认而非盲目猜测。
-- **可撤销溯源**：每次自动 Fetch 更新都会在 `fetch_provenance` 记录更新前快照（支持 `UndoBatch`），并在 `fetch_cache` 按 TTL 缓存查询结果。
+- **条款与诚实状态**：不绕过验证码或访问控制，不提供资源搜索或下载。返回 HTTP `401`/`403`、`429` 或页面/JSON 结构变化的来源会干净暂停，不影响其他来源继续工作。网络来源默认关闭（`unverified` 或 `waiting_auth`），统一按主机限速，支持 FC2 纯数字 ID 抽取（`FC2NumericID`）、Next.js `__NEXT_DATA__`/JSON-LD/OpenGraph 解析、amane 29 家官方厂商域路由（`AmaneOfficialProvider`）、`western` API 密钥向 StashDB 与 ThePornDB 回退传递、Gfriends `Filetree.json` 内存 TTL 缓存以及作品演员向 `people` 适配器传播。
+- **字段锁定、手工审核优先与待审核队列**：用户锁定字段（`field_locks`）与手工已审核作品（`ReviewState == "reviewed"`）永远优先于自动 Fetch/导入更新（已审核作品仅允许补全空缺的未锁字段）。当多个已启用来源在发行日期、片商或演员等字段存在冲突时，自动进入 `review_items` 待用户确认而非盲目猜测。
+- **可撤销溯源**：每次自动 Fetch 更新都会在 `fetch_provenance` 记录更新前快照（`UndoBatch` 并通过 `PublishWorkCatalogRevision` 同步多库目录修订），并在 `fetch_cache` 按 TTL 缓存查询结果。
 
 ## 安全文件整理、Dry Run 与一键撤销
 
@@ -31,5 +31,5 @@
 
 ## 文件稳定监听器与任务中心
 
-- `internal/watcher` 轮询已注册库根目录，等待文件 `(size, mtime_ns)` 在连续静默周期内不再变化后才触发扫描，避免 NAS 拷贝或写入中途触发误扫。
+- `internal/watcher` 轮询已注册库根目录，等待文件 `(size, mtime_ns)` 在连续静默周期内不再变化后才触发扫描，避免 NAS 拷贝或写入中途触发误扫；在线根目录下中途消失的未稳定文件会从 `pending` 清理，离线根目录保持状态不受影响。
 - `media.db` 中的 `tasks` 表记录扫描、Fetch 与整理任务；`storage.RedactLog` 在落盘与界面展示前自动脱敏令牌、Cookie、API Key 与私有用户路径。

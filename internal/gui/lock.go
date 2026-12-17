@@ -29,6 +29,21 @@ func (a *App) lockWall() {
 
 func (a *App) lockWallBody() {
 	p := a.pal()
+	// Allow typing the PIN directly on desktop keyboards (0-9, Backspace, Enter).
+	digits := []struct {
+		k ui.Key
+		d string
+	}{
+		{ui.Key0, "0"}, {ui.Key1, "1"}, {ui.Key2, "2"}, {ui.Key3, "3"}, {ui.Key4, "4"},
+		{ui.Key5, "5"}, {ui.Key6, "6"}, {ui.Key7, "7"}, {ui.Key8, "8"}, {ui.Key9, "9"},
+	}
+	for _, kd := range digits {
+		d := kd.d
+		ui.Shortcut(0, kd.k, func() { a.pressLockKey(d) })
+	}
+	ui.Shortcut(0, ui.KeyBackspace, func() { a.pressLockKey("⌫") })
+	ui.Shortcut(0, ui.KeyEnter, func() { a.attemptUnlock() })
+
 	ui.Column().Key("lock-wall").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center),
 		s.Padding(20), s.Background(p.base),
@@ -42,9 +57,13 @@ func (a *App) lockWallBody() {
 			ui.Text(L.LockTitle()).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text), s.TextAlign(s.Center))
 			ui.Text(L.LockSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.TextAlign(s.Center))
 
-			// 6-dot PIN indicator.
+			// Dynamic PIN indicator dots (minimum 6, expands up to 12 when longer PIN typed).
+			dotCount := 6
+			if len(a.lockPINBuf) > dotCount {
+				dotCount = len(a.lockPINBuf)
+			}
 			ui.Row().Key("lock-dots").Style(s.Gap(10), s.Padding(6, 0)).Children(func() {
-				for i := 0; i < 6; i++ {
+				for i := 0; i < dotCount; i++ {
 					col := p.border
 					if i < len(a.lockPINBuf) {
 						col = p.accent
@@ -104,6 +123,7 @@ func (a *App) lockWallBody() {
 					})
 				})
 			}
+			ui.Text(L.LockBackgroundSafe()).Style(s.FontSize(11), s.TextColor(p.muted), s.TextAlign(s.Center), s.PaddingTop(4))
 		})
 	})
 }
@@ -183,6 +203,7 @@ func (a *App) lockSetupForm(prefix string) {
 				a.lockSetupConfirm.Set("")
 				a.lockSetupErr = ""
 			}))
+			ui.Text(L.LockBackgroundSafe()).Style(s.FontSize(11), s.TextColor(p.muted), s.TextAlign(s.Center), s.PaddingTop(4))
 		})
 	})
 }

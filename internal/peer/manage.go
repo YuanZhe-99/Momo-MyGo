@@ -213,6 +213,7 @@ func actionAllowed(p storage.PeerLibraryPermission, action string) bool {
 // effective per-library and user-data permissions.
 func FetchPeerSelfPermissions(ctx context.Context, localID Identity, remote storage.PairedPeer) (PeerSelfPermissions, error) {
 	cli := NewPinnedHTTPClient(localID, remote.CertSHA256, 8*time.Second)
+	defer cli.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+remote.Address+"/peer/v1/permissions/me", nil)
 	if err != nil {
 		return PeerSelfPermissions{}, err
@@ -238,6 +239,7 @@ func FetchPeerSelfPermissions(ctx context.Context, localID Identity, remote stor
 // TriggerRemoteManage sends an mTLS-authenticated management trigger to a paired PC.
 func TriggerRemoteManage(ctx context.Context, localID Identity, remote storage.PairedPeer, req ManageTriggerRequest) (ManageTriggerResponse, error) {
 	cli := NewPinnedHTTPClient(localID, remote.CertSHA256, 20*time.Second)
+	defer cli.CloseIdleConnections()
 	raw, _ := json.Marshal(req)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+remote.Address+"/peer/v1/manage/trigger", bytes.NewReader(raw))
 	if err != nil {

@@ -7,7 +7,9 @@ package optimizer
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -29,14 +31,17 @@ type EncoderCapability struct {
 // ProbeReport summarizes all probed AV1 encoders and quality evaluation filters
 // available on the current machine.
 type ProbeReport struct {
-	FFmpegPath   string              `json:"ffmpegPath,omitempty"`
-	FFmpegFound  bool                `json:"ffmpegFound"`
-	Platform     string              `json:"platform"`
-	HasLibVMAF   bool                `json:"hasLibVmaf"`
-	HasSSIM      bool                `json:"hasSsim"`
-	Preferred    string              `json:"preferred,omitempty"`
-	Encoders     []EncoderCapability `json:"encoders"`
-	ProbedAtUnix int64               `json:"probedAtUnix"`
+	FFmpegPath      string              `json:"ffmpegPath,omitempty"`
+	FFmpegFound     bool                `json:"ffmpegFound"`
+	Platform        string              `json:"platform"`
+	HasLibVMAF      bool                `json:"hasLibVmaf"`
+	HasSSIM         bool                `json:"hasSsim"`
+	HasAV1HWDecode  bool                `json:"hasAv1HwDecode"`
+	HasH264HWEncode bool                `json:"hasH264HwEncode"`
+	HasHEVCHWEncode bool                `json:"hasHevcHwEncode"`
+	Preferred       string              `json:"preferred,omitempty"`
+	Encoders        []EncoderCapability `json:"encoders"`
+	ProbedAtUnix    int64               `json:"probedAtUnix"`
 }
 
 type encoderSpec struct {
@@ -106,7 +111,40 @@ func ProbeEncoders(ctx context.Context, ffmpegBin string) ProbeReport {
 		}
 		rep.Encoders = append(rep.Encoders, cap)
 	}
+	if runtime.GOOS == "darwin" {
+		// Separately probe VideoToolbox H.264/HEVC encode (never counted as AV1 HW
+		// encode!) and true AV1 VideoToolbox hardware decode (M3+ only; false on M1/M2).
+		rep.HasH264HWEncode, _ = probeSyntheticEncode(ctx, resolved, "h264_videotoolbox", "yuv420p", []string{"-b:v", "400k"})
+		rep.HasHEVCHWEncode, _ = probeSyntheticEncode(ctx, resolved, "hevc_videotoolbox", "yuv420p", []string{"-b:v", "400k"})
+		if rep.Preferred != "" {
+			rep.HasAV1HWDecode = probeAV1VideoToolboxDecode(ctx, resolved, rep.Preferred)
+		}
+	}
 	return rep
+}
+
+func probeAV1VideoToolboxDecode(ctx context.Context, ffmpegBin, av1Encoder string) bool {
+	tmpDir, err := os.MkdirTemp("", "momo-av1-hwdec-*")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(tmpDir)
+	clip := filepath.Join(tmpDir, "tiny.mp4")
+	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(tctx, ffmpegBin,
+		"-hide_banner", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc2=size=64x64:rate=10",
+		"-frames:v", "5", "-pix_fmt", "yuv420p", "-c:v", av1Encoder, clip,
+	).Run(); err != nil {
+		return false
+	}
+	// Require actual videotoolbox_vld output so software fallback never masquerades as HW decode.
+	return exec.CommandContext(tctx, ffmpegBin,
+		"-hide_banner", "-loglevel", "error",
+		"-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld",
+		"-i", clip, "-f", "null", "-",
+	).Run() == nil
 }
 
 func probeSyntheticEncode(ctx context.Context, ffmpegBin, encoder, pixFmt string, extra []string) (bool, string) {

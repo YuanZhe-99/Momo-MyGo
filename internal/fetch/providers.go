@@ -336,7 +336,9 @@ type GraphQLProvider struct {
 	ProviderID string
 	Endpoint   string
 	APIKey     string
+	APIKeyFn   func() string
 	Client     *http.Client
+	Limiter    *HostRateLimiter
 }
 
 func (p *GraphQLProvider) ID() string      { return p.ProviderID }
@@ -345,19 +347,34 @@ func (p *GraphQLProvider) SupportsNamespace(ns string) bool {
 	return ns == "western" || ns == "local" || ns == ""
 }
 
+func (p *GraphQLProvider) resolveAPIKey() string {
+	if p.APIKeyFn != nil {
+		if k := strings.TrimSpace(p.APIKeyFn()); k != "" {
+			return k
+		}
+	}
+	return strings.TrimSpace(p.APIKey)
+}
+
 func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
-	if p.APIKey == "" {
+	apiKey := p.resolveAPIKey()
+	if apiKey == "" {
 		return Candidate{}, ErrUnauthorized
 	}
 	if p.Endpoint == "" || q.Code == "" {
 		return Candidate{}, ErrNotFound
 	}
+	if u, err := url.Parse(p.Endpoint); err == nil {
+		if err := p.Limiter.Wait(ctx, strings.ToLower(u.Host)); err != nil {
+			return Candidate{}, err
+		}
+	}
 	cli := p.Client
 	if cli == nil {
-		cli = &http.Client{Timeout: 8 * time.Second}
+		cli = NewSafeHTTPClient(10 * time.Second)
 	}
 	payload, _ := json.Marshal(map[string]any{
-		"query":     `query($code:String!){ findScene(code:$code){ id title release_date studio{name} performers{name} tags{name} } }`,
+		"query":     `query($code:String!){ findScene(code:$code){ id title details release_date images{url} studio{name} performers{ name performer{name} } tags{name} } }`,
 		"variables": map[string]string{"code": q.Code},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint, bytes.NewReader(payload))
@@ -365,7 +382,7 @@ func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate,
 		return Candidate{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("ApiKey", p.APIKey)
+	req.Header.Set("ApiKey", apiKey)
 	resp, err := cli.Do(req)
 	if err != nil {
 		return Candidate{}, err
@@ -374,20 +391,30 @@ func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate,
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return Candidate{}, ErrUnauthorized
 	}
-	if resp.StatusCode == http.StatusTooManyRequests {
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 		return Candidate{}, ErrRateLimited
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return Candidate{}, fmt.Errorf("fetch: graphql http %d", resp.StatusCode)
 	}
 	var out struct {
 		Data struct {
 			FindScene *struct {
 				ID          string `json:"id"`
 				Title       string `json:"title"`
+				Details     string `json:"details"`
 				ReleaseDate string `json:"release_date"`
-				Studio      struct {
+				Images      []struct {
+					URL string `json:"url"`
+				} `json:"images"`
+				Studio struct {
 					Name string `json:"name"`
 				} `json:"studio"`
 				Performers []struct {
-					Name string `json:"name"`
+					Name      string `json:"name"`
+					Performer struct {
+						Name string `json:"name"`
+					} `json:"performer"`
 				} `json:"performers"`
 				Tags []struct {
 					Name string `json:"name"`
@@ -404,19 +431,29 @@ func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate,
 	sc := out.Data.FindScene
 	perfs := make([]string, 0, len(sc.Performers))
 	for _, pr := range sc.Performers {
-		perfs = append(perfs, pr.Name)
+		if n := firstNonEmpty(pr.Performer.Name, pr.Name); n != "" {
+			perfs = append(perfs, n)
+		}
 	}
 	tags := make([]string, 0, len(sc.Tags))
 	for _, tg := range sc.Tags {
-		tags = append(tags, tg.Name)
+		if n := strings.TrimSpace(tg.Name); n != "" {
+			tags = append(tags, n)
+		}
+	}
+	coverURL := ""
+	if len(sc.Images) > 0 {
+		coverURL = strings.TrimSpace(sc.Images[0].URL)
 	}
 	return Candidate{
 		ProviderID:  p.ProviderID,
 		ExternalID:  sc.ID,
 		Confidence:  0.94,
-		Title:       sc.Title,
-		Studio:      sc.Studio.Name,
-		ReleaseDate: sc.ReleaseDate,
+		Title:       strings.TrimSpace(sc.Title),
+		Studio:      strings.TrimSpace(sc.Studio.Name),
+		ReleaseDate: strings.TrimSpace(sc.ReleaseDate),
+		Synopsis:    strings.TrimSpace(sc.Details),
+		CoverURL:    coverURL,
 		Performers:  perfs,
 		Tags:        tags,
 	}, nil

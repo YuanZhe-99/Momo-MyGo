@@ -343,11 +343,13 @@ func (s *Store) GetOptimizerRecovery(ctx context.Context, recoveryID string) (Op
 	return scanOptimizerRecovery(s.mediaDB.QueryRowContext(ctx, `SELECT `+optimizerRecoveryCols+` FROM optimizer_recovery WHERE recovery_id = ?`, recoveryID).Scan)
 }
 
-// ListActiveOptimizerRecoveries returns all committed, un-restored recovery entries.
+// ListActiveOptimizerRecoveries returns all committed or conflict
+// (needs_attention), un-restored recovery entries so both normal backups and
+// crash-recovery conflicts remain visible for user action.
 func (s *Store) ListActiveOptimizerRecoveries(ctx context.Context) ([]OptimizerRecovery, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
 		SELECT `+optimizerRecoveryCols+`
-		FROM optimizer_recovery WHERE restored_at = 0 AND state = 'committed' ORDER BY created_at DESC`)
+		FROM optimizer_recovery WHERE restored_at = 0 AND state IN ('committed', 'needs_attention') ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -361,6 +363,20 @@ func (s *Store) ListActiveOptimizerRecoveries(ctx context.Context) ([]OptimizerR
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// MarkOptimizerJobStage updates a job's terminal stage and redacted detail by
+// jobID (used by crash recovery to release stuck active-file locks).
+func (s *Store) MarkOptimizerJobStage(ctx context.Context, jobID, stage, detail string) error {
+	if jobID == "" {
+		return nil
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE optimizer_jobs
+		SET stage = ?, detail = ?, updated_at = ?
+		WHERE job_id = ? AND stage NOT IN ('completed', 'skipped', 'failed', 'restored', 'rolled_back', 'cancelled')`,
+		stage, RedactLog(detail), s.nowUnix(), jobID)
+	return err
 }
 
 // ListPendingOptimizerRecoveries returns journaled recovery records left in an

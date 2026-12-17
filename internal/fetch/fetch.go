@@ -73,17 +73,31 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		ProviderID: "official", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true},
 		Members: []Provider{
+			&AmaneOfficialProvider{Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "prestige", Ver: "1", URLTemplate: "https://www.prestige-av.com/goods/goods_detail.php?sku=%s", StudioHint: "Prestige", Confidence: 0.95, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "faleno", Ver: "1", URLTemplate: "https://faleno.jp/top/works/%s/", StudioHint: "FALENO", Confidence: 0.95, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "dahlia", Ver: "1", URLTemplate: "https://dahlia-av.jp/works/%s/", StudioHint: "DAHLIA", Confidence: 0.95, Client: cli, Limiter: lim},
 		},
 	})
+	cookieHeader := func(keys ...string) func() map[string]string {
+		return func() map[string]string {
+			for _, k := range keys {
+				if v := strings.TrimSpace(e.Credential(k)); v != "" {
+					return map[string]string{"Cookie": v}
+				}
+			}
+			return nil
+		}
+	}
 	e.Register(&ChainProvider{
 		ProviderID: "general", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, identity.NamespaceUncensored: true},
 		Members: []Provider{
 			&R18DevProvider{Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "")) }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm", "general")},
 			&StructuredHTMLProvider{ProviderID: "avbase", Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "javbus", Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus", "general")},
+			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb", "general")},
 		},
 	})
 	e.Register(&ChainProvider{
@@ -91,20 +105,27 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		Namespaces: map[string]bool{identity.NamespaceUncensored: true, "amateur": true, identity.NamespaceStandard: true},
 		Members: []Provider{
 			&OnePondoProvider{Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim, HeaderFn: cookieHeader("mgstage", "category")},
+			&StructuredHTMLProvider{ProviderID: "avsox", Ver: "1", URLTemplate: "https://avsox.click/cn/search/%s", Namespaces: map[string]bool{identity.NamespaceUncensored: true}, Confidence: 0.84, Client: cli, Limiter: lim},
 		},
 	})
 	e.Register(&ChainProvider{
 		ProviderID: "fc2", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceFC2: true},
 		Members: []Provider{
-			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", StudioHint: "FC2", Confidence: 0.88, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.88, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "fc2cmadb", Ver: "1", URLTemplate: "https://fc2cmadb.com/video/%s", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.85, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "fc2ppvdb", Ver: "1", URLTemplate: "https://fc2ppvdb.com/articles/%s", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.84, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "javten", Ver: "1", URLTemplate: "https://javten.com/video/%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.82, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "javarchive", Ver: "1", URLTemplate: "https://javarchive.com/fc2-ppv-%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.82, Client: cli, Limiter: lim},
 		},
 	})
 	e.Register(&ChainProvider{
 		ProviderID: "amane_opt", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true, identity.NamespaceFC2: true},
 		Members: []Provider{
+			&StructuredHTMLProvider{ProviderID: "fc2club", Ver: "1", URLTemplate: "https://fc2club.top/html/FC2-%s.html", CodeTransform: FC2NumericID, Namespaces: map[string]bool{identity.NamespaceFC2: true}, StudioHint: "FC2", Confidence: 0.80, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "freejavbt", Ver: "1", URLTemplate: "https://freejavbt.com/movie/%s", Confidence: 0.78, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "airav", Ver: "1", URLTemplate: "https://www.airav.wiki/video/%s", Confidence: 0.80, Client: cli, Limiter: lim},
 		},
 	})
@@ -112,14 +133,28 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		ProviderID: "western", Ver: "1",
 		Namespaces: map[string]bool{"western": true, "local": true},
 		Members: []Provider{
-			&GraphQLProvider{ProviderID: "stashdb", Endpoint: "https://stashdb.org/graphql", APIKey: "", Client: cli},
-			&ThePornDBProvider{APIKeyFn: func() string { return e.Credential("theporndb") }, Client: cli, Limiter: lim},
+			&GraphQLProvider{
+				ProviderID: "stashdb",
+				Endpoint:   "https://stashdb.org/graphql",
+				APIKeyFn:   func() string { return firstNonEmpty(e.Credential("stashdb"), e.Credential("western")) },
+				Client:     cli,
+				Limiter:    lim,
+			},
+			&ThePornDBProvider{
+				APIKeyFn: func() string { return firstNonEmpty(e.Credential("theporndb"), e.Credential("western")) },
+				Client:   cli,
+				Limiter:  lim,
+			},
+			&StructuredHTMLProvider{ProviderID: "vixen", Ver: "1", URLTemplate: "https://www.vixen.com/videos/%s", StudioHint: "Vixen Media Group", Confidence: 0.88, Client: cli, Limiter: lim},
 		},
 	})
 	e.Register(&ChainProvider{
 		ProviderID: "people", Ver: "1",
 		Members: []Provider{
 			&GfriendsProvider{IndexURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Filetree.json", BaseURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master", Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "seesaa", Ver: "1", URLTemplate: "https://seesaawiki.jp/w/sougouwiki/d/%s", Confidence: 0.82, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "minnano_av", Ver: "1", URLTemplate: "https://www.minnano-av.com/search_result.php?search_scope=actress&search_word=%s", Confidence: 0.82, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "avwikidb", Ver: "1", URLTemplate: "https://avwikidb.com/work/%s", Confidence: 0.82, Client: cli, Limiter: lim},
 		},
 	})
 	return e, nil
@@ -199,12 +234,19 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 		return false, false, nil, err
 	}
 
+	perfs := make([]string, 0, len(rel.Performers))
+	for _, p := range rel.Performers {
+		if nm := strings.TrimSpace(p.Name); nm != "" {
+			perfs = append(perfs, nm)
+		}
+	}
 	q := LookupQuery{
-		MediaID:   mediaID,
-		Namespace: w.Namespace,
-		Code:      w.Code,
-		FilePath:  filePath,
-		RootPath:  rootPath,
+		MediaID:    mediaID,
+		Namespace:  w.Namespace,
+		Code:       w.Code,
+		FilePath:   filePath,
+		RootPath:   rootPath,
+		Performers: perfs,
 	}
 
 	var candidates []Candidate
@@ -271,6 +313,9 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 			ProviderVersion: prov.Version(), Status: "ok", PayloadJSON: string(rawCand),
 		}, e.cacheTTL)
 		candidates = append(candidates, cand)
+		if len(q.Performers) == 0 && len(cand.Performers) > 0 {
+			q.Performers = append([]string(nil), cand.Performers...)
+		}
 		logs = append(logs, fmt.Sprintf("[fetch] %s %s ok", w.Code, rec.ProviderID))
 	}
 
@@ -320,12 +365,13 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 	var applied []string
 	winProvider := candidates[0].ProviderID
 
+	reviewed := w.ReviewState == "reviewed"
 	pickStr := func(field, cur string, get func(Candidate) string) string {
 		canon := storage.CanonicalFieldLockName(field)
 		if locked[field] || locked[canon] || conflictSet[field] || conflictSet[canon] {
 			return ""
 		}
-		if mode == ModeFillMissing && strings.TrimSpace(cur) != "" {
+		if (mode == ModeFillMissing || reviewed) && strings.TrimSpace(cur) != "" {
 			return ""
 		}
 		for _, c := range candidates {
@@ -343,21 +389,21 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 	upd.ReleaseDate = pickStr("release_date", w.ReleaseDate, func(c Candidate) string { return c.ReleaseDate })
 	upd.Synopsis = pickStr("synopsis", w.Synopsis, func(c Candidate) string { return c.Synopsis })
 
-	if !locked["performers"] && !conflictSet["performers"] && (mode == ModeFullRefresh || len(rel.Performers) == 0) {
+	if !locked["performers"] && !conflictSet["performers"] && ((mode == ModeFullRefresh && !reviewed) || len(rel.Performers) == 0) {
 		for _, c := range candidates {
 			if len(c.Performers) > 0 {
 				upd.Performers = c.Performers
-				upd.ReplacePerfs = mode == ModeFullRefresh
+				upd.ReplacePerfs = mode == ModeFullRefresh && !reviewed
 				applied = append(applied, "performers")
 				break
 			}
 		}
 	}
-	if !locked["tags"] && !conflictSet["tags"] && (mode == ModeFullRefresh || len(rel.Tags) == 0) {
+	if !locked["tags"] && !conflictSet["tags"] && ((mode == ModeFullRefresh && !reviewed) || len(rel.Tags) == 0) {
 		for _, c := range candidates {
 			if len(c.Tags) > 0 {
 				upd.Tags = c.Tags
-				upd.ReplaceTags = mode == ModeFullRefresh
+				upd.ReplaceTags = mode == ModeFullRefresh && !reviewed
 				applied = append(applied, "tags")
 				break
 			}
@@ -368,13 +414,14 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 		return false, conflict, logs, nil
 	}
 
-	// Commit to media.db first, then sync catalog.db revision, and record undoable provenance.
+	// Commit to media.db first, then sync catalog.db revision across all local libraries,
+	// and record undoable provenance.
 	_, err = e.store.UpsertWork(ctx, upd)
 	if err != nil {
 		return false, conflict, logs, err
 	}
 	if primaryLibID != "" {
-		if err := e.store.SyncLocalCatalogAvailability(ctx, mediaID, primaryLibID); err != nil {
+		if err := e.store.PublishWorkCatalogRevision(ctx, mediaID); err != nil {
 			return false, conflict, logs, err
 		}
 	}
@@ -427,9 +474,7 @@ func (e *Engine) UndoBatch(ctx context.Context, batchID string) error {
 		if err != nil {
 			return err
 		}
-		if fs, _ := e.store.ListMediaFiles(ctx, r.MediaID); len(fs) > 0 {
-			_ = e.store.SyncLocalCatalogAvailability(ctx, r.MediaID, fs[0].LibraryID)
-		}
+		_ = e.store.PublishWorkCatalogRevision(ctx, r.MediaID)
 	}
 	return e.store.MarkFetchProvenanceUndone(ctx, batchID)
 }

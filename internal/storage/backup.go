@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -371,6 +372,61 @@ func (s *Store) UserdataPushCursor(ctx context.Context, peerNode identity.NodeID
 	return seq, err
 }
 
+// UserdataCursorState tracks bidirectional userdata_oplog sync cursors and the
+// authorization scope fingerprints last synchronized with a peer so permission
+// expansions trigger safe idempotent backfill without stalling normal paging.
+type UserdataCursorState struct {
+	LastSeq         int64
+	LastPushSeq     int64
+	PullPermVersion int64
+	PullScopeHash   string
+	PushScopeHash   string
+}
+
+// UserdataPeerCursorState loads the saved pull/push cursor and scope metadata
+// for peerNode from userdata.db.
+func (s *Store) UserdataPeerCursorState(ctx context.Context, peerNode identity.NodeID) (UserdataCursorState, error) {
+	var st UserdataCursorState
+	err := s.userdataDB.QueryRowContext(ctx, `
+		SELECT last_seq, last_push_seq, pull_perm_version, pull_scope_hash, push_scope_hash
+		FROM userdata_peer_cursors WHERE node_id = ?`, string(peerNode),
+	).Scan(&st.LastSeq, &st.LastPushSeq, &st.PullPermVersion, &st.PullScopeHash, &st.PushScopeHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UserdataCursorState{}, nil
+	}
+	return st, err
+}
+
+// SetUserdataPushCursorState persists the highest local userdata_oplog seq
+// scanned/pushed to peerNode together with the authorization scope fingerprint.
+func (s *Store) SetUserdataPushCursorState(ctx context.Context, peerNode identity.NodeID, seq int64, scopeHash string) error {
+	_, err := s.userdataDB.ExecContext(ctx, `
+		INSERT INTO userdata_peer_cursors (node_id, last_seq, last_push_seq, last_sync_at, push_scope_hash)
+		VALUES (?, 0, ?, ?, ?)
+		ON CONFLICT (node_id) DO UPDATE SET
+			last_push_seq   = excluded.last_push_seq,
+			push_scope_hash = excluded.push_scope_hash,
+			last_sync_at    = excluded.last_sync_at`,
+		string(peerNode), seq, s.nowUnix(), scopeHash)
+	return err
+}
+
+// SetUserdataPullCursorState persists the highest remote userdata_oplog seq
+// pulled from peerNode together with the peer's permission version and local
+// authorization scope fingerprint.
+func (s *Store) SetUserdataPullCursorState(ctx context.Context, peerNode identity.NodeID, seq, permVersion int64, scopeHash string) error {
+	_, err := s.userdataDB.ExecContext(ctx, `
+		INSERT INTO userdata_peer_cursors (node_id, last_seq, last_push_seq, last_sync_at, pull_perm_version, pull_scope_hash)
+		VALUES (?, ?, 0, ?, ?, ?)
+		ON CONFLICT (node_id) DO UPDATE SET
+			last_seq          = excluded.last_seq,
+			pull_perm_version = excluded.pull_perm_version,
+			pull_scope_hash   = excluded.pull_scope_hash,
+			last_sync_at      = excluded.last_sync_at`,
+		string(peerNode), seq, s.nowUnix(), permVersion, scopeHash)
+	return err
+}
+
 // SetUserdataPushCursor advances the highest local userdata_oplog seq pushed to peerNode.
 func (s *Store) SetUserdataPushCursor(ctx context.Context, peerNode identity.NodeID, seq int64) error {
 	_, err := s.userdataDB.ExecContext(ctx, `
@@ -398,8 +454,14 @@ func (s *Store) SetUserdataPeerCursor(ctx context.Context, peerNode identity.Nod
 
 // ApplyPeerUserdataOps deterministically merges remote userdata_oplog entries
 // using logical versions + device tie-breakers, preserving explicit unfavorite
-// tombstones and rewatch epochs (never blindly taking max(position_ms)).
+// tombstones, watch history events, custom lists, and rewatch epochs (never
+// blindly taking max(position_ms)).
+// Notes: Callers manage pull/push cursors explicitly via SetUserdataPullCursorState
+// and SetUserdataPushCursorState so inbound pushes never clobber pull cursors.
 func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.NodeID, ops []UserdataOp) (int, error) {
+	if len(ops) == 0 {
+		return 0, nil
+	}
 	tx, err := s.userdataDB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -407,13 +469,12 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 	defer tx.Rollback()
 
 	applied := 0
-	var maxSeq int64
 	for _, op := range ops {
-		if op.Seq > maxSeq {
-			maxSeq = op.Seq
-		}
 		switch op.EntityKind {
 		case "favorite":
+			if !identity.ValidID(op.EntityID) {
+				continue
+			}
 			var p struct {
 				Favored bool   `json:"favored"`
 				Rating  int    `json:"rating"`
@@ -421,6 +482,12 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 			}
 			if json.Unmarshal([]byte(op.OpJSON), &p) != nil {
 				continue
+			}
+			if p.Rating < 0 {
+				p.Rating = 0
+			}
+			if p.Rating > 5 {
+				p.Rating = 5
 			}
 			var curRev int64
 			var curDev string
@@ -445,16 +512,26 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 			applied++
 
 		case "edition_progress":
+			if !identity.ValidID(op.EntityID) {
+				continue
+			}
 			var p struct {
 				MediaID      string `json:"mediaId"`
+				EventID      string `json:"eventId"`
 				PositionMs   int64  `json:"positionMs"`
 				DurationMs   int64  `json:"durationMs"`
 				Completed    bool   `json:"completed"`
 				PlayCount    int    `json:"playCount"`
 				RewatchEpoch int    `json:"rewatchEpoch"`
 			}
-			if json.Unmarshal([]byte(op.OpJSON), &p) != nil {
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil || !identity.ValidID(p.MediaID) {
 				continue
+			}
+			if p.PositionMs < 0 {
+				p.PositionMs = 0
+			}
+			if p.PlayCount < 0 {
+				p.PlayCount = 0
 			}
 			var curEpoch int
 			var curRev int64
@@ -485,9 +562,25 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 			); err != nil {
 				return applied, err
 			}
+			evID := p.EventID
+			if evID == "" && op.Seq > 0 {
+				evID = fmt.Sprintf("sync:%s:%d", op.DeviceID, op.Seq)
+			}
+			if evID != "" {
+				if _, err := tx.ExecContext(ctx, `
+					INSERT OR IGNORE INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id)
+					VALUES (?, ?, ?, ?, ?, ?)`,
+					evID, p.MediaID, op.EntityID, p.PositionMs, op.CreatedAt, string(op.DeviceID),
+				); err != nil {
+					return applied, err
+				}
+			}
 			applied++
 
 		case "custom_list":
+			if op.EntityID == "" {
+				continue
+			}
 			var p struct {
 				Name    string `json:"name"`
 				Deleted bool   `json:"deleted"`
@@ -518,12 +611,25 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 
 		case "custom_list_item":
 			var p struct {
-				ListID  string `json:"listId"`
-				MediaID string `json:"mediaId"`
-				Deleted bool   `json:"deleted"`
+				ListID   string `json:"listId"`
+				ListName string `json:"listName"`
+				MediaID  string `json:"mediaId"`
+				Deleted  bool   `json:"deleted"`
 			}
-			if json.Unmarshal([]byte(op.OpJSON), &p) != nil || p.ListID == "" || p.MediaID == "" {
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil || p.ListID == "" || !identity.ValidID(p.MediaID) {
 				continue
+			}
+			// Ensure parent list exists when a previously hidden-only list gains its first shared item.
+			listName := p.ListName
+			if listName == "" {
+				listName = "List"
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT OR IGNORE INTO custom_lists (list_id, name, created_at, updated_at, logical_rev, device_id, deleted)
+				VALUES (?, ?, ?, ?, 0, ?, 0)`,
+				p.ListID, listName, op.CreatedAt, op.CreatedAt, string(op.DeviceID),
+			); err != nil {
+				return applied, err
 			}
 			var curRev int64
 			var curDev string
@@ -547,17 +653,5 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 		}
 	}
 
-	if maxSeq > 0 {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO userdata_peer_cursors (node_id, last_seq, last_sync_at)
-			VALUES (?, ?, ?)
-			ON CONFLICT (node_id) DO UPDATE SET
-				last_seq     = MAX(userdata_peer_cursors.last_seq, excluded.last_seq),
-				last_sync_at = excluded.last_sync_at`,
-			string(peerNode), maxSeq, s.nowUnix(),
-		); err != nil {
-			return applied, err
-		}
-	}
 	return applied, tx.Commit()
 }

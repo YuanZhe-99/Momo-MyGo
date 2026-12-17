@@ -1741,6 +1741,18 @@ func (msgs Messages) WorkStudio() string {
 	return Catalog.Format(msgs.locale, "WorkStudio", nil)
 }
 
+// WorkTitle says "Title"
+// in the language the app shows.
+func WorkTitle() string {
+	return i18n.Say(func(l string) string { return In(l).WorkTitle() })
+}
+
+// WorkTitle says "Title"
+// in the language of msgs.
+func (msgs Messages) WorkTitle() string {
+	return Catalog.Format(msgs.locale, "WorkTitle", nil)
+}
+
 // WorkSeries says "Series"
 // in the language the app shows.
 func WorkSeries() string {
@@ -4511,4 +4523,2152 @@ func MobPrivacyToggle() string {
 // in the language of msgs.
 func (msgs Messages) MobPrivacyToggle() string {
 	return Catalog.Format(msgs.locale, "MobPrivacyToggle", nil)
+}
+
+// ActionChooseFolder says "Choose folder"
+// in the language the app shows.
+func ActionChooseFolder() string {
+	return i18n.Say(func(l string) string { return In(l).ActionChooseFolder() })
+}
+
+// ActionChooseFolder says "Choose folder"
+// in the language of msgs.
+func (msgs Messages) ActionChooseFolder() string {
+	return Catalog.Format(msgs.locale, "ActionChooseFolder", nil)
+}
+
+// ActionChooseFile says "Choose file"
+// in the language the app shows.
+func ActionChooseFile() string {
+	return i18n.Say(func(l string) string { return In(l).ActionChooseFile() })
+}
+
+// ActionChooseFile says "Choose file"
+// in the language of msgs.
+func (msgs Messages) ActionChooseFile() string {
+	return Catalog.Format(msgs.locale, "ActionChooseFile", nil)
+}
+
+// SettingsSearchPlaceholder says "Search settings"
+// in the language the app shows.
+func SettingsSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSearchPlaceholder() })
+}
+
+// SettingsSearchPlaceholder says "Search settings"
+// in the language of msgs.
+func (msgs Messages) SettingsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "SettingsSearchPlaceholder", nil)
+}
+
+// SettingsGroupPrefs says "Preferences"
+// in the language the app shows.
+func SettingsGroupPrefs() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsGroupPrefs() })
+}
+
+// SettingsGroupPrefs says "Preferences"
+// in the language of msgs.
+func (msgs Messages) SettingsGroupPrefs() string {
+	return Catalog.Format(msgs.locale, "SettingsGroupPrefs", nil)
+}
+
+// SettingsNavLibraries says "Libraries & scan"
+// in the language the app shows.
+func SettingsNavLibraries() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavLibraries() })
+}
+
+// SettingsNavLibraries says "Libraries & scan"
+// in the language of msgs.
+func (msgs Messages) SettingsNavLibraries() string {
+	return Catalog.Format(msgs.locale, "SettingsNavLibraries", nil)
+}
+
+// SettingsNavPlayback says "Playback"
+// in the language the app shows.
+func SettingsNavPlayback() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavPlayback() })
+}
+
+// SettingsNavPlayback says "Playback"
+// in the language of msgs.
+func (msgs Messages) SettingsNavPlayback() string {
+	return Catalog.Format(msgs.locale, "SettingsNavPlayback", nil)
+}
+
+// SettingsNavNotifications says "Notifications"
+// in the language the app shows.
+func SettingsNavNotifications() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavNotifications() })
+}
+
+// SettingsNavNotifications says "Notifications"
+// in the language of msgs.
+func (msgs Messages) SettingsNavNotifications() string {
+	return Catalog.Format(msgs.locale, "SettingsNavNotifications", nil)
+}
+
+// SettingsNavNodeNetwork says "Node & network"
+// in the language the app shows.
+func SettingsNavNodeNetwork() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavNodeNetwork() })
+}
+
+// SettingsNavNodeNetwork says "Node & network"
+// in the language of msgs.
+func (msgs Messages) SettingsNavNodeNetwork() string {
+	return Catalog.Format(msgs.locale, "SettingsNavNodeNetwork", nil)
+}
+
+// SettingsNavAV1Hardware says "AV1 & hardware"
+// in the language the app shows.
+func SettingsNavAV1Hardware() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavAV1Hardware() })
+}
+
+// SettingsNavAV1Hardware says "AV1 & hardware"
+// in the language of msgs.
+func (msgs Messages) SettingsNavAV1Hardware() string {
+	return Catalog.Format(msgs.locale, "SettingsNavAV1Hardware", nil)
+}
+
+// SettingsNavUpdatesDiag says "Updates & diagnostics"
+// in the language the app shows.
+func SettingsNavUpdatesDiag() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavUpdatesDiag() })
+}
+
+// SettingsNavUpdatesDiag says "Updates & diagnostics"
+// in the language of msgs.
+func (msgs Messages) SettingsNavUpdatesDiag() string {
+	return Catalog.Format(msgs.locale, "SettingsNavUpdatesDiag", nil)
+}
+
+// SettingsGeneralLead says "How Momo MyGo looks, starts, stays running in the background and plays media."
+// in the language the app shows.
+func SettingsGeneralLead() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsGeneralLead() })
+}
+
+// SettingsGeneralLead says "How Momo MyGo looks, starts, stays running in the background and plays media."
+// in the language of msgs.
+func (msgs Messages) SettingsGeneralLead() string {
+	return Catalog.Format(msgs.locale, "SettingsGeneralLead", nil)
+}
+
+// SettingsSecAppearance says "Language & appearance"
+// in the language the app shows.
+func SettingsSecAppearance() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSecAppearance() })
+}
+
+// SettingsSecAppearance says "Language & appearance"
+// in the language of msgs.
+func (msgs Messages) SettingsSecAppearance() string {
+	return Catalog.Format(msgs.locale, "SettingsSecAppearance", nil)
+}
+
+// SettingsSecBackground says "Start, tray & background node"
+// in the language the app shows.
+func SettingsSecBackground() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSecBackground() })
+}
+
+// SettingsSecBackground says "Start, tray & background node"
+// in the language of msgs.
+func (msgs Messages) SettingsSecBackground() string {
+	return Catalog.Format(msgs.locale, "SettingsSecBackground", nil)
+}
+
+// SettingsSecPlayback says "Playback defaults"
+// in the language the app shows.
+func SettingsSecPlayback() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSecPlayback() })
+}
+
+// SettingsSecPlayback says "Playback defaults"
+// in the language of msgs.
+func (msgs Messages) SettingsSecPlayback() string {
+	return Catalog.Format(msgs.locale, "SettingsSecPlayback", nil)
+}
+
+// SettingsLangDesc says "English, 简体中文, 繁體中文 and 日本語 built in."
+// in the language the app shows.
+func SettingsLangDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLangDesc() })
+}
+
+// SettingsLangDesc says "English, 简体中文, 繁體中文 and 日本語 built in."
+// in the language of msgs.
+func (msgs Messages) SettingsLangDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsLangDesc", nil)
+}
+
+// SettingsThemeDesc says "The button in the sidebar footer switches light and dark too."
+// in the language the app shows.
+func SettingsThemeDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsThemeDesc() })
+}
+
+// SettingsThemeDesc says "The button in the sidebar footer switches light and dark too."
+// in the language of msgs.
+func (msgs Messages) SettingsThemeDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsThemeDesc", nil)
+}
+
+// SettingsNavLayoutDesc says "Sidebar or compact rail on window material, or top tabs across the top."
+// in the language the app shows.
+func SettingsNavLayoutDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNavLayoutDesc() })
+}
+
+// SettingsNavLayoutDesc says "Sidebar or compact rail on window material, or top tabs across the top."
+// in the language of msgs.
+func (msgs Messages) SettingsNavLayoutDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsNavLayoutDesc", nil)
+}
+
+// SettingsAccentDesc says "Follows your desktop accent color, or use Momo Peach."
+// in the language the app shows.
+func SettingsAccentDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAccentDesc() })
+}
+
+// SettingsAccentDesc says "Follows your desktop accent color, or use Momo Peach."
+// in the language of msgs.
+func (msgs Messages) SettingsAccentDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsAccentDesc", nil)
+}
+
+// SettingsAutostartDescMac says "Starts this node automatically when you log in to your Mac."
+// in the language the app shows.
+func SettingsAutostartDescMac() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAutostartDescMac() })
+}
+
+// SettingsAutostartDescMac says "Starts this node automatically when you log in to your Mac."
+// in the language of msgs.
+func (msgs Messages) SettingsAutostartDescMac() string {
+	return Catalog.Format(msgs.locale, "SettingsAutostartDescMac", nil)
+}
+
+// SettingsAutostartDescPC says "Starts this node automatically when you sign in to this computer."
+// in the language the app shows.
+func SettingsAutostartDescPC() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAutostartDescPC() })
+}
+
+// SettingsAutostartDescPC says "Starts this node automatically when you sign in to this computer."
+// in the language of msgs.
+func (msgs Messages) SettingsAutostartDescPC() string {
+	return Catalog.Format(msgs.locale, "SettingsAutostartDescPC", nil)
+}
+
+// SettingsStartTrayMac says "Start in the menu bar"
+// in the language the app shows.
+func SettingsStartTrayMac() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartTrayMac() })
+}
+
+// SettingsStartTrayMac says "Start in the menu bar"
+// in the language of msgs.
+func (msgs Messages) SettingsStartTrayMac() string {
+	return Catalog.Format(msgs.locale, "SettingsStartTrayMac", nil)
+}
+
+// SettingsStartTrayPC says "Start in the system tray"
+// in the language the app shows.
+func SettingsStartTrayPC() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartTrayPC() })
+}
+
+// SettingsStartTrayPC says "Start in the system tray"
+// in the language of msgs.
+func (msgs Messages) SettingsStartTrayPC() string {
+	return Catalog.Format(msgs.locale, "SettingsStartTrayPC", nil)
+}
+
+// SettingsStartTrayDesc says "Run the node quietly with no window open (headless-ready on Linux too)."
+// in the language the app shows.
+func SettingsStartTrayDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartTrayDesc() })
+}
+
+// SettingsStartTrayDesc says "Run the node quietly with no window open (headless-ready on Linux too)."
+// in the language of msgs.
+func (msgs Messages) SettingsStartTrayDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsStartTrayDesc", nil)
+}
+
+// SettingsCloseWindow says "Closing the window"
+// in the language the app shows.
+func SettingsCloseWindow() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCloseWindow() })
+}
+
+// SettingsCloseWindow says "Closing the window"
+// in the language of msgs.
+func (msgs Messages) SettingsCloseWindow() string {
+	return Catalog.Format(msgs.locale, "SettingsCloseWindow", nil)
+}
+
+// SettingsCloseWindowDesc says "Node service stays decoupled from the UI so peers, backups and AV1 keep running."
+// in the language the app shows.
+func SettingsCloseWindowDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCloseWindowDesc() })
+}
+
+// SettingsCloseWindowDesc says "Node service stays decoupled from the UI so peers, backups and AV1 keep running."
+// in the language of msgs.
+func (msgs Messages) SettingsCloseWindowDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsCloseWindowDesc", nil)
+}
+
+// SettingsKeepMenuBar says "Keep in menu bar"
+// in the language the app shows.
+func SettingsKeepMenuBar() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsKeepMenuBar() })
+}
+
+// SettingsKeepMenuBar says "Keep in menu bar"
+// in the language of msgs.
+func (msgs Messages) SettingsKeepMenuBar() string {
+	return Catalog.Format(msgs.locale, "SettingsKeepMenuBar", nil)
+}
+
+// SettingsKeepTray says "Keep in tray"
+// in the language the app shows.
+func SettingsKeepTray() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsKeepTray() })
+}
+
+// SettingsKeepTray says "Keep in tray"
+// in the language of msgs.
+func (msgs Messages) SettingsKeepTray() string {
+	return Catalog.Format(msgs.locale, "SettingsKeepTray", nil)
+}
+
+// SettingsQuitNode says "Quit node"
+// in the language the app shows.
+func SettingsQuitNode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsQuitNode() })
+}
+
+// SettingsQuitNode says "Quit node"
+// in the language of msgs.
+func (msgs Messages) SettingsQuitNode() string {
+	return Catalog.Format(msgs.locale, "SettingsQuitNode", nil)
+}
+
+// SettingsHideDock says "Hide Dock icon while closed"
+// in the language the app shows.
+func SettingsHideDock() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHideDock() })
+}
+
+// SettingsHideDock says "Hide Dock icon while closed"
+// in the language of msgs.
+func (msgs Messages) SettingsHideDock() string {
+	return Catalog.Format(msgs.locale, "SettingsHideDock", nil)
+}
+
+// SettingsHideDockDesc says "Keep Momo MyGo in the menu bar only when no window is open."
+// in the language the app shows.
+func SettingsHideDockDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHideDockDesc() })
+}
+
+// SettingsHideDockDesc says "Keep Momo MyGo in the menu bar only when no window is open."
+// in the language of msgs.
+func (msgs Messages) SettingsHideDockDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsHideDockDesc", nil)
+}
+
+// SettingsDefaultPlayer says "Default player"
+// in the language the app shows.
+func SettingsDefaultPlayer() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDefaultPlayer() })
+}
+
+// SettingsDefaultPlayer says "Default player"
+// in the language of msgs.
+func (msgs Messages) SettingsDefaultPlayer() string {
+	return Catalog.Format(msgs.locale, "SettingsDefaultPlayer", nil)
+}
+
+// SettingsDefaultPlayerDesc says "Built-in player first; external MPV or VLC stays one click away."
+// in the language the app shows.
+func SettingsDefaultPlayerDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDefaultPlayerDesc() })
+}
+
+// SettingsDefaultPlayerDesc says "Built-in player first; external MPV or VLC stays one click away."
+// in the language of msgs.
+func (msgs Messages) SettingsDefaultPlayerDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsDefaultPlayerDesc", nil)
+}
+
+// SettingsPlayerBuiltin says "Built-in (Hardware decode)"
+// in the language the app shows.
+func SettingsPlayerBuiltin() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPlayerBuiltin() })
+}
+
+// SettingsPlayerBuiltin says "Built-in (Hardware decode)"
+// in the language of msgs.
+func (msgs Messages) SettingsPlayerBuiltin() string {
+	return Catalog.Format(msgs.locale, "SettingsPlayerBuiltin", nil)
+}
+
+// SettingsPlayerExternal says "External player"
+// in the language the app shows.
+func SettingsPlayerExternal() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPlayerExternal() })
+}
+
+// SettingsPlayerExternal says "External player"
+// in the language of msgs.
+func (msgs Messages) SettingsPlayerExternal() string {
+	return Catalog.Format(msgs.locale, "SettingsPlayerExternal", nil)
+}
+
+// SettingsPlayerWindowDesc says "Opens in the main pane by default; pop out into a separate window anytime."
+// in the language the app shows.
+func SettingsPlayerWindowDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPlayerWindowDesc() })
+}
+
+// SettingsPlayerWindowDesc says "Opens in the main pane by default; pop out into a separate window anytime."
+// in the language of msgs.
+func (msgs Messages) SettingsPlayerWindowDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsPlayerWindowDesc", nil)
+}
+
+// SettingsSourcePolicy says "Source selection preference"
+// in the language the app shows.
+func SettingsSourcePolicy() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSourcePolicy() })
+}
+
+// SettingsSourcePolicy says "Source selection preference"
+// in the language of msgs.
+func (msgs Messages) SettingsSourcePolicy() string {
+	return Catalog.Format(msgs.locale, "SettingsSourcePolicy", nil)
+}
+
+// SettingsSourcePolicyDesc says "Balance local availability, video quality, codec decode and network speed."
+// in the language the app shows.
+func SettingsSourcePolicyDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSourcePolicyDesc() })
+}
+
+// SettingsSourcePolicyDesc says "Balance local availability, video quality, codec decode and network speed."
+// in the language of msgs.
+func (msgs Messages) SettingsSourcePolicyDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsSourcePolicyDesc", nil)
+}
+
+// SettingsSourceAuto says "Automatic"
+// in the language the app shows.
+func SettingsSourceAuto() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSourceAuto() })
+}
+
+// SettingsSourceAuto says "Automatic"
+// in the language of msgs.
+func (msgs Messages) SettingsSourceAuto() string {
+	return Catalog.Format(msgs.locale, "SettingsSourceAuto", nil)
+}
+
+// SettingsSourceQuality says "Best quality"
+// in the language the app shows.
+func SettingsSourceQuality() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSourceQuality() })
+}
+
+// SettingsSourceQuality says "Best quality"
+// in the language of msgs.
+func (msgs Messages) SettingsSourceQuality() string {
+	return Catalog.Format(msgs.locale, "SettingsSourceQuality", nil)
+}
+
+// SettingsSourceFastest says "Fastest start"
+// in the language the app shows.
+func SettingsSourceFastest() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSourceFastest() })
+}
+
+// SettingsSourceFastest says "Fastest start"
+// in the language of msgs.
+func (msgs Messages) SettingsSourceFastest() string {
+	return Catalog.Format(msgs.locale, "SettingsSourceFastest", nil)
+}
+
+// SettingsLibsLead says "Manage local folders and mounted NAS paths, scan modes, and automatic Fetch policy."
+// in the language the app shows.
+func SettingsLibsLead() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLibsLead() })
+}
+
+// SettingsLibsLead says "Manage local folders and mounted NAS paths, scan modes, and automatic Fetch policy."
+// in the language of msgs.
+func (msgs Messages) SettingsLibsLead() string {
+	return Catalog.Format(msgs.locale, "SettingsLibsLead", nil)
+}
+
+// SettingsLibsAutoFetch says "Auto-Fetch metadata"
+// in the language the app shows.
+func SettingsLibsAutoFetch() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLibsAutoFetch() })
+}
+
+// SettingsLibsAutoFetch says "Auto-Fetch metadata"
+// in the language of msgs.
+func (msgs Messages) SettingsLibsAutoFetch() string {
+	return Catalog.Format(msgs.locale, "SettingsLibsAutoFetch", nil)
+}
+
+// SettingsNotifLead says "Notifications stay private by default and never expose media titles or cover art."
+// in the language the app shows.
+func SettingsNotifLead() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifLead() })
+}
+
+// SettingsNotifLead says "Notifications stay private by default and never expose media titles or cover art."
+// in the language of msgs.
+func (msgs Messages) SettingsNotifLead() string {
+	return Catalog.Format(msgs.locale, "SettingsNotifLead", nil)
+}
+
+// SettingsNotifDesktop says "Desktop notifications"
+// in the language the app shows.
+func SettingsNotifDesktop() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifDesktop() })
+}
+
+// SettingsNotifDesktop says "Desktop notifications"
+// in the language of msgs.
+func (msgs Messages) SettingsNotifDesktop() string {
+	return Catalog.Format(msgs.locale, "SettingsNotifDesktop", nil)
+}
+
+// SettingsNotifDesktopDesc says "Show task completion alerts for scans, backups, and AV1 optimization."
+// in the language the app shows.
+func SettingsNotifDesktopDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifDesktopDesc() })
+}
+
+// SettingsNotifDesktopDesc says "Show task completion alerts for scans, backups, and AV1 optimization."
+// in the language of msgs.
+func (msgs Messages) SettingsNotifDesktopDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsNotifDesktopDesc", nil)
+}
+
+// SettingsNotifRedacted says "Redacted notifications & logs"
+// in the language the app shows.
+func SettingsNotifRedacted() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifRedacted() })
+}
+
+// SettingsNotifRedacted says "Redacted notifications & logs"
+// in the language of msgs.
+func (msgs Messages) SettingsNotifRedacted() string {
+	return Catalog.Format(msgs.locale, "SettingsNotifRedacted", nil)
+}
+
+// SettingsNotifRedactedDesc says "Desktop notifications never show titles or covers; logs scrub tokens and paths."
+// in the language the app shows.
+func SettingsNotifRedactedDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifRedactedDesc() })
+}
+
+// SettingsNotifRedactedDesc says "Desktop notifications never show titles or covers; logs scrub tokens and paths."
+// in the language of msgs.
+func (msgs Messages) SettingsNotifRedactedDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsNotifRedactedDesc", nil)
+}
+
+// SettingsPrivacyLead says "Private by default. Zero telemetry, redacted logs, local lock and safe updates."
+// in the language the app shows.
+func SettingsPrivacyLead() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPrivacyLead() })
+}
+
+// SettingsPrivacyLead says "Private by default. Zero telemetry, redacted logs, local lock and safe updates."
+// in the language of msgs.
+func (msgs Messages) SettingsPrivacyLead() string {
+	return Catalog.Format(msgs.locale, "SettingsPrivacyLead", nil)
+}
+
+// SettingsSecAppLock says "App lock & screen privacy"
+// in the language the app shows.
+func SettingsSecAppLock() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSecAppLock() })
+}
+
+// SettingsSecAppLock says "App lock & screen privacy"
+// in the language of msgs.
+func (msgs Messages) SettingsSecAppLock() string {
+	return Catalog.Format(msgs.locale, "SettingsSecAppLock", nil)
+}
+
+// SettingsSecDataProtect says "Data protection & remote boundary"
+// in the language the app shows.
+func SettingsSecDataProtect() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSecDataProtect() })
+}
+
+// SettingsSecDataProtect says "Data protection & remote boundary"
+// in the language of msgs.
+func (msgs Messages) SettingsSecDataProtect() string {
+	return Catalog.Format(msgs.locale, "SettingsSecDataProtect", nil)
+}
+
+// SettingsSecUpdates says "Updates & technical diagnostics"
+// in the language the app shows.
+func SettingsSecUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSecUpdates() })
+}
+
+// SettingsSecUpdates says "Updates & technical diagnostics"
+// in the language of msgs.
+func (msgs Messages) SettingsSecUpdates() string {
+	return Catalog.Format(msgs.locale, "SettingsSecUpdates", nil)
+}
+
+// SettingsTelemetryTitle says "Telemetry & analytics"
+// in the language the app shows.
+func SettingsTelemetryTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTelemetryTitle() })
+}
+
+// SettingsTelemetryTitle says "Telemetry & analytics"
+// in the language of msgs.
+func (msgs Messages) SettingsTelemetryTitle() string {
+	return Catalog.Format(msgs.locale, "SettingsTelemetryTitle", nil)
+}
+
+// SettingsTelemetryOff says "Permanently off"
+// in the language the app shows.
+func SettingsTelemetryOff() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTelemetryOff() })
+}
+
+// SettingsTelemetryOff says "Permanently off"
+// in the language of msgs.
+func (msgs Messages) SettingsTelemetryOff() string {
+	return Catalog.Format(msgs.locale, "SettingsTelemetryOff", nil)
+}
+
+// SettingsCredTitle says "Credential storage"
+// in the language the app shows.
+func SettingsCredTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCredTitle() })
+}
+
+// SettingsCredTitle says "Credential storage"
+// in the language of msgs.
+func (msgs Messages) SettingsCredTitle() string {
+	return Catalog.Format(msgs.locale, "SettingsCredTitle", nil)
+}
+
+// SettingsCredDescMac says "Peer keys and optional source tokens live in macOS Keychain only."
+// in the language the app shows.
+func SettingsCredDescMac() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCredDescMac() })
+}
+
+// SettingsCredDescMac says "Peer keys and optional source tokens live in macOS Keychain only."
+// in the language of msgs.
+func (msgs Messages) SettingsCredDescMac() string {
+	return Catalog.Format(msgs.locale, "SettingsCredDescMac", nil)
+}
+
+// SettingsCredDescWin says "Peer keys and optional source tokens live in Windows Credential Manager only."
+// in the language the app shows.
+func SettingsCredDescWin() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCredDescWin() })
+}
+
+// SettingsCredDescWin says "Peer keys and optional source tokens live in Windows Credential Manager only."
+// in the language of msgs.
+func (msgs Messages) SettingsCredDescWin() string {
+	return Catalog.Format(msgs.locale, "SettingsCredDescWin", nil)
+}
+
+// SettingsCredDescLinux says "Peer keys and optional source tokens live in the system keyring only."
+// in the language the app shows.
+func SettingsCredDescLinux() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCredDescLinux() })
+}
+
+// SettingsCredDescLinux says "Peer keys and optional source tokens live in the system keyring only."
+// in the language of msgs.
+func (msgs Messages) SettingsCredDescLinux() string {
+	return Catalog.Format(msgs.locale, "SettingsCredDescLinux", nil)
+}
+
+// SettingsCredEncrypted says "Encrypted"
+// in the language the app shows.
+func SettingsCredEncrypted() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCredEncrypted() })
+}
+
+// SettingsCredEncrypted says "Encrypted"
+// in the language of msgs.
+func (msgs Messages) SettingsCredEncrypted() string {
+	return Catalog.Format(msgs.locale, "SettingsCredEncrypted", nil)
+}
+
+// SettingsUpdateTitle says "Safe updates & rollback"
+// in the language the app shows.
+func SettingsUpdateTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateTitle() })
+}
+
+// SettingsUpdateTitle says "Safe updates & rollback"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateTitle() string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateTitle", nil)
+}
+
+// SettingsUpdateDesc says "Backs up SQLite databases before every update; automatic rollback if a migration fails."
+// in the language the app shows.
+func SettingsUpdateDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateDesc() })
+}
+
+// SettingsUpdateDesc says "Backs up SQLite databases before every update; automatic rollback if a migration fails."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateDesc", nil)
+}
+
+// SettingsCreateSnapshot says "Backup databases now"
+// in the language the app shows.
+func SettingsCreateSnapshot() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCreateSnapshot() })
+}
+
+// SettingsCreateSnapshot says "Backup databases now"
+// in the language of msgs.
+func (msgs Messages) SettingsCreateSnapshot() string {
+	return Catalog.Format(msgs.locale, "SettingsCreateSnapshot", nil)
+}
+
+// SettingsCheckUpdates says "Check for updates"
+// in the language the app shows.
+func SettingsCheckUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCheckUpdates() })
+}
+
+// SettingsCheckUpdates says "Check for updates"
+// in the language of msgs.
+func (msgs Messages) SettingsCheckUpdates() string {
+	return Catalog.Format(msgs.locale, "SettingsCheckUpdates", nil)
+}
+
+// SettingsUpdateStatusLocal says "Running {version} · signed updates activate when a release channel is configured."
+// in the language the app shows.
+func SettingsUpdateStatusLocal(version string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateStatusLocal(version) })
+}
+
+// SettingsUpdateStatusLocal says "Running {version} · signed updates activate when a release channel is configured."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateStatusLocal(version string) string {
+	return Catalog.Format(msgs.locale, "SettingsUpdateStatusLocal", map[string]any{"version": version})
+}
+
+// SettingsBlurShortcutMac says "Press ⌘⇧B or click the eye icon in the footer to toggle instantly."
+// in the language the app shows.
+func SettingsBlurShortcutMac() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBlurShortcutMac() })
+}
+
+// SettingsBlurShortcutMac says "Press ⌘⇧B or click the eye icon in the footer to toggle instantly."
+// in the language of msgs.
+func (msgs Messages) SettingsBlurShortcutMac() string {
+	return Catalog.Format(msgs.locale, "SettingsBlurShortcutMac", nil)
+}
+
+// SettingsBlurShortcutPC says "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly."
+// in the language the app shows.
+func SettingsBlurShortcutPC() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBlurShortcutPC() })
+}
+
+// SettingsBlurShortcutPC says "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly."
+// in the language of msgs.
+func (msgs Messages) SettingsBlurShortcutPC() string {
+	return Catalog.Format(msgs.locale, "SettingsBlurShortcutPC", nil)
+}
+
+// SettingsHideHistDesc says "Keep Continue Watching hidden until you open History directly."
+// in the language the app shows.
+func SettingsHideHistDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHideHistDesc() })
+}
+
+// SettingsHideHistDesc says "Keep Continue Watching hidden until you open History directly."
+// in the language of msgs.
+func (msgs Messages) SettingsHideHistDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsHideHistDesc", nil)
+}
+
+// PlayerVolume says "Volume"
+// in the language the app shows.
+func PlayerVolume() string {
+	return i18n.Say(func(l string) string { return In(l).PlayerVolume() })
+}
+
+// PlayerVolume says "Volume"
+// in the language of msgs.
+func (msgs Messages) PlayerVolume() string {
+	return Catalog.Format(msgs.locale, "PlayerVolume", nil)
+}
+
+// PlayerLive480p says "Live 480p"
+// in the language the app shows.
+func PlayerLive480p() string {
+	return i18n.Say(func(l string) string { return In(l).PlayerLive480p() })
+}
+
+// PlayerLive480p says "Live 480p"
+// in the language of msgs.
+func (msgs Messages) PlayerLive480p() string {
+	return Catalog.Format(msgs.locale, "PlayerLive480p", nil)
+}
+
+// PlayerLive720p says "Live 720p"
+// in the language the app shows.
+func PlayerLive720p() string {
+	return i18n.Say(func(l string) string { return In(l).PlayerLive720p() })
+}
+
+// PlayerLive720p says "Live 720p"
+// in the language of msgs.
+func (msgs Messages) PlayerLive720p() string {
+	return Catalog.Format(msgs.locale, "PlayerLive720p", nil)
+}
+
+// PlayerOtherEditions says "Other editions"
+// in the language the app shows.
+func PlayerOtherEditions() string {
+	return i18n.Say(func(l string) string { return In(l).PlayerOtherEditions() })
+}
+
+// PlayerOtherEditions says "Other editions"
+// in the language of msgs.
+func (msgs Messages) PlayerOtherEditions() string {
+	return Catalog.Format(msgs.locale, "PlayerOtherEditions", nil)
+}
+
+// PlayerSeparateTimeline says "Separate timeline · starts at its own bookmark"
+// in the language the app shows.
+func PlayerSeparateTimeline() string {
+	return i18n.Say(func(l string) string { return In(l).PlayerSeparateTimeline() })
+}
+
+// PlayerSeparateTimeline says "Separate timeline · starts at its own bookmark"
+// in the language of msgs.
+func (msgs Messages) PlayerSeparateTimeline() string {
+	return Catalog.Format(msgs.locale, "PlayerSeparateTimeline", nil)
+}
+
+// NodesBrowsePeer says "Browse"
+// in the language the app shows.
+func NodesBrowsePeer() string {
+	return i18n.Say(func(l string) string { return In(l).NodesBrowsePeer() })
+}
+
+// NodesBrowsePeer says "Browse"
+// in the language of msgs.
+func (msgs Messages) NodesBrowsePeer() string {
+	return Catalog.Format(msgs.locale, "NodesBrowsePeer", nil)
+}
+
+// NodesClientServer says "Client + Server"
+// in the language the app shows.
+func NodesClientServer() string {
+	return i18n.Say(func(l string) string { return In(l).NodesClientServer() })
+}
+
+// NodesClientServer says "Client + Server"
+// in the language of msgs.
+func (msgs Messages) NodesClientServer() string {
+	return Catalog.Format(msgs.locale, "NodesClientServer", nil)
+}
+
+// NodesLastSeen says "Last seen {when}"
+// in the language the app shows.
+func NodesLastSeen(when string) string {
+	return i18n.Say(func(l string) string { return In(l).NodesLastSeen(when) })
+}
+
+// NodesLastSeen says "Last seen {when}"
+// in the language of msgs.
+func (msgs Messages) NodesLastSeen(when string) string {
+	return Catalog.Format(msgs.locale, "NodesLastSeen", map[string]any{"when": when})
+}
+
+// NodesRevokeWarning says "Revoking a device immediately removes its synced catalog entries, cached covers, and playback tickets."
+// in the language the app shows.
+func NodesRevokeWarning() string {
+	return i18n.Say(func(l string) string { return In(l).NodesRevokeWarning() })
+}
+
+// NodesRevokeWarning says "Revoking a device immediately removes its synced catalog entries, cached covers, and playback tickets."
+// in the language of msgs.
+func (msgs Messages) NodesRevokeWarning() string {
+	return Catalog.Format(msgs.locale, "NodesRevokeWarning", nil)
+}
+
+// PairTabShowQR says "Show QR & code"
+// in the language the app shows.
+func PairTabShowQR() string {
+	return i18n.Say(func(l string) string { return In(l).PairTabShowQR() })
+}
+
+// PairTabShowQR says "Show QR & code"
+// in the language of msgs.
+func (msgs Messages) PairTabShowQR() string {
+	return Catalog.Format(msgs.locale, "PairTabShowQR", nil)
+}
+
+// PairTabJoinLAN says "Join nearby (LAN)"
+// in the language the app shows.
+func PairTabJoinLAN() string {
+	return i18n.Say(func(l string) string { return In(l).PairTabJoinLAN() })
+}
+
+// PairTabJoinLAN says "Join nearby (LAN)"
+// in the language of msgs.
+func (msgs Messages) PairTabJoinLAN() string {
+	return Catalog.Format(msgs.locale, "PairTabJoinLAN", nil)
+}
+
+// PairTabManual says "Manual / URI"
+// in the language the app shows.
+func PairTabManual() string {
+	return i18n.Say(func(l string) string { return In(l).PairTabManual() })
+}
+
+// PairTabManual says "Manual / URI"
+// in the language of msgs.
+func (msgs Messages) PairTabManual() string {
+	return Catalog.Format(msgs.locale, "PairTabManual", nil)
+}
+
+// PairCopyURI says "Copy pairing URI"
+// in the language the app shows.
+func PairCopyURI() string {
+	return i18n.Say(func(l string) string { return In(l).PairCopyURI() })
+}
+
+// PairCopyURI says "Copy pairing URI"
+// in the language of msgs.
+func (msgs Messages) PairCopyURI() string {
+	return Catalog.Format(msgs.locale, "PairCopyURI", nil)
+}
+
+// PairCopied says "Copied"
+// in the language the app shows.
+func PairCopied() string {
+	return i18n.Say(func(l string) string { return In(l).PairCopied() })
+}
+
+// PairCopied says "Copied"
+// in the language of msgs.
+func (msgs Messages) PairCopied() string {
+	return Catalog.Format(msgs.locale, "PairCopied", nil)
+}
+
+// PairExpiresIn says "Expires in {time}"
+// in the language the app shows.
+func PairExpiresIn(time_ string) string {
+	return i18n.Say(func(l string) string { return In(l).PairExpiresIn(time_) })
+}
+
+// PairExpiresIn says "Expires in {time}"
+// in the language of msgs.
+func (msgs Messages) PairExpiresIn(time_ string) string {
+	return Catalog.Format(msgs.locale, "PairExpiresIn", map[string]any{"time": time_})
+}
+
+// PairCancel says "Cancel"
+// in the language the app shows.
+func PairCancel() string {
+	return i18n.Say(func(l string) string { return In(l).PairCancel() })
+}
+
+// PairCancel says "Cancel"
+// in the language of msgs.
+func (msgs Messages) PairCancel() string {
+	return Catalog.Format(msgs.locale, "PairCancel", nil)
+}
+
+// PairDone says "Done"
+// in the language the app shows.
+func PairDone() string {
+	return i18n.Say(func(l string) string { return In(l).PairDone() })
+}
+
+// PairDone says "Done"
+// in the language of msgs.
+func (msgs Messages) PairDone() string {
+	return Catalog.Format(msgs.locale, "PairDone", nil)
+}
+
+// PairKeychainNote says "Mutual TLS 1.3 certificates are pinned and stored strictly in OS credential storage."
+// in the language the app shows.
+func PairKeychainNote() string {
+	return i18n.Say(func(l string) string { return In(l).PairKeychainNote() })
+}
+
+// PairKeychainNote says "Mutual TLS 1.3 certificates are pinned and stored strictly in OS credential storage."
+// in the language of msgs.
+func (msgs Messages) PairKeychainNote() string {
+	return Catalog.Format(msgs.locale, "PairKeychainNote", nil)
+}
+
+// WorkRefreshMeta says "Refresh metadata"
+// in the language the app shows.
+func WorkRefreshMeta() string {
+	return i18n.Say(func(l string) string { return In(l).WorkRefreshMeta() })
+}
+
+// WorkRefreshMeta says "Refresh metadata"
+// in the language of msgs.
+func (msgs Messages) WorkRefreshMeta() string {
+	return Catalog.Format(msgs.locale, "WorkRefreshMeta", nil)
+}
+
+// WorkKeepOriginal says "Keep original"
+// in the language the app shows.
+func WorkKeepOriginal() string {
+	return i18n.Say(func(l string) string { return In(l).WorkKeepOriginal() })
+}
+
+// WorkKeepOriginal says "Keep original"
+// in the language of msgs.
+func (msgs Messages) WorkKeepOriginal() string {
+	return Catalog.Format(msgs.locale, "WorkKeepOriginal", nil)
+}
+
+// WorkKeepOriginalLocked says "Original protected"
+// in the language the app shows.
+func WorkKeepOriginalLocked() string {
+	return i18n.Say(func(l string) string { return In(l).WorkKeepOriginalLocked() })
+}
+
+// WorkKeepOriginalLocked says "Original protected"
+// in the language of msgs.
+func (msgs Messages) WorkKeepOriginalLocked() string {
+	return Catalog.Format(msgs.locale, "WorkKeepOriginalLocked", nil)
+}
+
+// WorkAddToList says "Add to list"
+// in the language the app shows.
+func WorkAddToList() string {
+	return i18n.Say(func(l string) string { return In(l).WorkAddToList() })
+}
+
+// WorkAddToList says "Add to list"
+// in the language of msgs.
+func (msgs Messages) WorkAddToList() string {
+	return Catalog.Format(msgs.locale, "WorkAddToList", nil)
+}
+
+// WorkAllSources says "Playback sources & copies"
+// in the language the app shows.
+func WorkAllSources() string {
+	return i18n.Say(func(l string) string { return In(l).WorkAllSources() })
+}
+
+// WorkAllSources says "Playback sources & copies"
+// in the language of msgs.
+func (msgs Messages) WorkAllSources() string {
+	return Catalog.Format(msgs.locale, "WorkAllSources", nil)
+}
+
+// WorkBestSource says "Best source"
+// in the language the app shows.
+func WorkBestSource() string {
+	return i18n.Say(func(l string) string { return In(l).WorkBestSource() })
+}
+
+// WorkBestSource says "Best source"
+// in the language of msgs.
+func (msgs Messages) WorkBestSource() string {
+	return Catalog.Format(msgs.locale, "WorkBestSource", nil)
+}
+
+// WorkBackupCopy says "Verified backup copy"
+// in the language the app shows.
+func WorkBackupCopy() string {
+	return i18n.Say(func(l string) string { return In(l).WorkBackupCopy() })
+}
+
+// WorkBackupCopy says "Verified backup copy"
+// in the language of msgs.
+func (msgs Messages) WorkBackupCopy() string {
+	return Catalog.Format(msgs.locale, "WorkBackupCopy", nil)
+}
+
+// WorkRecoveryOriginal says "Recovery area original"
+// in the language the app shows.
+func WorkRecoveryOriginal() string {
+	return i18n.Say(func(l string) string { return In(l).WorkRecoveryOriginal() })
+}
+
+// WorkRecoveryOriginal says "Recovery area original"
+// in the language of msgs.
+func (msgs Messages) WorkRecoveryOriginal() string {
+	return Catalog.Format(msgs.locale, "WorkRecoveryOriginal", nil)
+}
+
+// WorkAlsoKnownAs says "Also known as"
+// in the language the app shows.
+func WorkAlsoKnownAs() string {
+	return i18n.Say(func(l string) string { return In(l).WorkAlsoKnownAs() })
+}
+
+// WorkAlsoKnownAs says "Also known as"
+// in the language of msgs.
+func (msgs Messages) WorkAlsoKnownAs() string {
+	return Catalog.Format(msgs.locale, "WorkAlsoKnownAs", nil)
+}
+
+// WorkTranslatedTitle says "Original / translated title"
+// in the language the app shows.
+func WorkTranslatedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).WorkTranslatedTitle() })
+}
+
+// WorkTranslatedTitle says "Original / translated title"
+// in the language of msgs.
+func (msgs Messages) WorkTranslatedTitle() string {
+	return Catalog.Format(msgs.locale, "WorkTranslatedTitle", nil)
+}
+
+// WorkFieldLocks says "Field locks (protected from Fetch & sync)"
+// in the language the app shows.
+func WorkFieldLocks() string {
+	return i18n.Say(func(l string) string { return In(l).WorkFieldLocks() })
+}
+
+// WorkFieldLocks says "Field locks (protected from Fetch & sync)"
+// in the language of msgs.
+func (msgs Messages) WorkFieldLocks() string {
+	return Catalog.Format(msgs.locale, "WorkFieldLocks", nil)
+}
+
+// PalettePlaceholder says "Search works, studios, performers, or run an action…"
+// in the language the app shows.
+func PalettePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).PalettePlaceholder() })
+}
+
+// PalettePlaceholder says "Search works, studios, performers, or run an action…"
+// in the language of msgs.
+func (msgs Messages) PalettePlaceholder() string {
+	return Catalog.Format(msgs.locale, "PalettePlaceholder", nil)
+}
+
+// PaletteQuickActions says "Quick actions"
+// in the language the app shows.
+func PaletteQuickActions() string {
+	return i18n.Say(func(l string) string { return In(l).PaletteQuickActions() })
+}
+
+// PaletteQuickActions says "Quick actions"
+// in the language of msgs.
+func (msgs Messages) PaletteQuickActions() string {
+	return Catalog.Format(msgs.locale, "PaletteQuickActions", nil)
+}
+
+// PaletteEntities says "Performers, studios & tags"
+// in the language the app shows.
+func PaletteEntities() string {
+	return i18n.Say(func(l string) string { return In(l).PaletteEntities() })
+}
+
+// PaletteEntities says "Performers, studios & tags"
+// in the language of msgs.
+func (msgs Messages) PaletteEntities() string {
+	return Catalog.Format(msgs.locale, "PaletteEntities", nil)
+}
+
+// PaletteWorks says "Works"
+// in the language the app shows.
+func PaletteWorks() string {
+	return i18n.Say(func(l string) string { return In(l).PaletteWorks() })
+}
+
+// PaletteWorks says "Works"
+// in the language of msgs.
+func (msgs Messages) PaletteWorks() string {
+	return Catalog.Format(msgs.locale, "PaletteWorks", nil)
+}
+
+// LibFilterPlayable says "Playable now"
+// in the language the app shows.
+func LibFilterPlayable() string {
+	return i18n.Say(func(l string) string { return In(l).LibFilterPlayable() })
+}
+
+// LibFilterPlayable says "Playable now"
+// in the language of msgs.
+func (msgs Messages) LibFilterPlayable() string {
+	return Catalog.Format(msgs.locale, "LibFilterPlayable", nil)
+}
+
+// LibFilterAV1 says "AV1"
+// in the language the app shows.
+func LibFilterAV1() string {
+	return i18n.Say(func(l string) string { return In(l).LibFilterAV1() })
+}
+
+// LibFilterAV1 says "AV1"
+// in the language of msgs.
+func (msgs Messages) LibFilterAV1() string {
+	return Catalog.Format(msgs.locale, "LibFilterAV1", nil)
+}
+
+// LibBulkSelected says "{count} selected"
+// in the language the app shows.
+func LibBulkSelected(count string) string {
+	return i18n.Say(func(l string) string { return In(l).LibBulkSelected(count) })
+}
+
+// LibBulkSelected says "{count} selected"
+// in the language of msgs.
+func (msgs Messages) LibBulkSelected(count string) string {
+	return Catalog.Format(msgs.locale, "LibBulkSelected", map[string]any{"count": count})
+}
+
+// LibBulkFetch says "Fetch metadata"
+// in the language the app shows.
+func LibBulkFetch() string {
+	return i18n.Say(func(l string) string { return In(l).LibBulkFetch() })
+}
+
+// LibBulkFetch says "Fetch metadata"
+// in the language of msgs.
+func (msgs Messages) LibBulkFetch() string {
+	return Catalog.Format(msgs.locale, "LibBulkFetch", nil)
+}
+
+// LibBulkAV1 says "Queue AV1"
+// in the language the app shows.
+func LibBulkAV1() string {
+	return i18n.Say(func(l string) string { return In(l).LibBulkAV1() })
+}
+
+// LibBulkAV1 says "Queue AV1"
+// in the language of msgs.
+func (msgs Messages) LibBulkAV1() string {
+	return Catalog.Format(msgs.locale, "LibBulkAV1", nil)
+}
+
+// LibBulkClear says "Clear"
+// in the language the app shows.
+func LibBulkClear() string {
+	return i18n.Say(func(l string) string { return In(l).LibBulkClear() })
+}
+
+// LibBulkClear says "Clear"
+// in the language of msgs.
+func (msgs Messages) LibBulkClear() string {
+	return Catalog.Format(msgs.locale, "LibBulkClear", nil)
+}
+
+// LibSelectAll says "Select all"
+// in the language the app shows.
+func LibSelectAll() string {
+	return i18n.Say(func(l string) string { return In(l).LibSelectAll() })
+}
+
+// LibSelectAll says "Select all"
+// in the language of msgs.
+func (msgs Messages) LibSelectAll() string {
+	return Catalog.Format(msgs.locale, "LibSelectAll", nil)
+}
+
+// FavTabAll says "Favorites"
+// in the language the app shows.
+func FavTabAll() string {
+	return i18n.Say(func(l string) string { return In(l).FavTabAll() })
+}
+
+// FavTabAll says "Favorites"
+// in the language of msgs.
+func (msgs Messages) FavTabAll() string {
+	return Catalog.Format(msgs.locale, "FavTabAll", nil)
+}
+
+// FavTabFiveStar says "Rated 5★"
+// in the language the app shows.
+func FavTabFiveStar() string {
+	return i18n.Say(func(l string) string { return In(l).FavTabFiveStar() })
+}
+
+// FavTabFiveStar says "Rated 5★"
+// in the language of msgs.
+func (msgs Messages) FavTabFiveStar() string {
+	return Catalog.Format(msgs.locale, "FavTabFiveStar", nil)
+}
+
+// FavTabLists says "Custom lists"
+// in the language the app shows.
+func FavTabLists() string {
+	return i18n.Say(func(l string) string { return In(l).FavTabLists() })
+}
+
+// FavTabLists says "Custom lists"
+// in the language of msgs.
+func (msgs Messages) FavTabLists() string {
+	return Catalog.Format(msgs.locale, "FavTabLists", nil)
+}
+
+// FavNewList says "New list"
+// in the language the app shows.
+func FavNewList() string {
+	return i18n.Say(func(l string) string { return In(l).FavNewList() })
+}
+
+// FavNewList says "New list"
+// in the language of msgs.
+func (msgs Messages) FavNewList() string {
+	return Catalog.Format(msgs.locale, "FavNewList", nil)
+}
+
+// FavCreateList says "Create"
+// in the language the app shows.
+func FavCreateList() string {
+	return i18n.Say(func(l string) string { return In(l).FavCreateList() })
+}
+
+// FavCreateList says "Create"
+// in the language of msgs.
+func (msgs Messages) FavCreateList() string {
+	return Catalog.Format(msgs.locale, "FavCreateList", nil)
+}
+
+// FavListPlaceholder says "List name…"
+// in the language the app shows.
+func FavListPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FavListPlaceholder() })
+}
+
+// FavListPlaceholder says "List name…"
+// in the language of msgs.
+func (msgs Messages) FavListPlaceholder() string {
+	return Catalog.Format(msgs.locale, "FavListPlaceholder", nil)
+}
+
+// FavBackupBanner says "Favorites Backup active · favorited works are included in your verified backup rules."
+// in the language the app shows.
+func FavBackupBanner() string {
+	return i18n.Say(func(l string) string { return In(l).FavBackupBanner() })
+}
+
+// FavBackupBanner says "Favorites Backup active · favorited works are included in your verified backup rules."
+// in the language of msgs.
+func (msgs Messages) FavBackupBanner() string {
+	return Catalog.Format(msgs.locale, "FavBackupBanner", nil)
+}
+
+// HistFilterAll says "All activity"
+// in the language the app shows.
+func HistFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).HistFilterAll() })
+}
+
+// HistFilterAll says "All activity"
+// in the language of msgs.
+func (msgs Messages) HistFilterAll() string {
+	return Catalog.Format(msgs.locale, "HistFilterAll", nil)
+}
+
+// HistFilterInProgress says "In progress"
+// in the language the app shows.
+func HistFilterInProgress() string {
+	return i18n.Say(func(l string) string { return In(l).HistFilterInProgress() })
+}
+
+// HistFilterInProgress says "In progress"
+// in the language of msgs.
+func (msgs Messages) HistFilterInProgress() string {
+	return Catalog.Format(msgs.locale, "HistFilterInProgress", nil)
+}
+
+// HistFilterCompleted says "Completed"
+// in the language the app shows.
+func HistFilterCompleted() string {
+	return i18n.Say(func(l string) string { return In(l).HistFilterCompleted() })
+}
+
+// HistFilterCompleted says "Completed"
+// in the language of msgs.
+func (msgs Messages) HistFilterCompleted() string {
+	return Catalog.Format(msgs.locale, "HistFilterCompleted", nil)
+}
+
+// HistClearAll says "Clear history"
+// in the language the app shows.
+func HistClearAll() string {
+	return i18n.Say(func(l string) string { return In(l).HistClearAll() })
+}
+
+// HistClearAll says "Clear history"
+// in the language of msgs.
+func (msgs Messages) HistClearAll() string {
+	return Catalog.Format(msgs.locale, "HistClearAll", nil)
+}
+
+// HistRemove says "Remove"
+// in the language the app shows.
+func HistRemove() string {
+	return i18n.Say(func(l string) string { return In(l).HistRemove() })
+}
+
+// HistRemove says "Remove"
+// in the language of msgs.
+func (msgs Messages) HistRemove() string {
+	return Catalog.Format(msgs.locale, "HistRemove", nil)
+}
+
+// HistToday says "Today"
+// in the language the app shows.
+func HistToday() string {
+	return i18n.Say(func(l string) string { return In(l).HistToday() })
+}
+
+// HistToday says "Today"
+// in the language of msgs.
+func (msgs Messages) HistToday() string {
+	return Catalog.Format(msgs.locale, "HistToday", nil)
+}
+
+// HistYesterday says "Yesterday"
+// in the language the app shows.
+func HistYesterday() string {
+	return i18n.Say(func(l string) string { return In(l).HistYesterday() })
+}
+
+// HistYesterday says "Yesterday"
+// in the language of msgs.
+func (msgs Messages) HistYesterday() string {
+	return Catalog.Format(msgs.locale, "HistYesterday", nil)
+}
+
+// HistEarlier says "Earlier"
+// in the language the app shows.
+func HistEarlier() string {
+	return i18n.Say(func(l string) string { return In(l).HistEarlier() })
+}
+
+// HistEarlier says "Earlier"
+// in the language of msgs.
+func (msgs Messages) HistEarlier() string {
+	return Catalog.Format(msgs.locale, "HistEarlier", nil)
+}
+
+// HistResume says "Resume"
+// in the language the app shows.
+func HistResume() string {
+	return i18n.Say(func(l string) string { return In(l).HistResume() })
+}
+
+// HistResume says "Resume"
+// in the language of msgs.
+func (msgs Messages) HistResume() string {
+	return Catalog.Format(msgs.locale, "HistResume", nil)
+}
+
+// HistWatchAgain says "Watch again"
+// in the language the app shows.
+func HistWatchAgain() string {
+	return i18n.Say(func(l string) string { return In(l).HistWatchAgain() })
+}
+
+// HistWatchAgain says "Watch again"
+// in the language of msgs.
+func (msgs Messages) HistWatchAgain() string {
+	return Catalog.Format(msgs.locale, "HistWatchAgain", nil)
+}
+
+// HistPrivacyRules says "Privacy rules"
+// in the language the app shows.
+func HistPrivacyRules() string {
+	return i18n.Say(func(l string) string { return In(l).HistPrivacyRules() })
+}
+
+// HistPrivacyRules says "Privacy rules"
+// in the language of msgs.
+func (msgs Messages) HistPrivacyRules() string {
+	return Catalog.Format(msgs.locale, "HistPrivacyRules", nil)
+}
+
+// SetupStepOf says "Step {step} of 2"
+// in the language the app shows.
+func SetupStepOf(step string) string {
+	return i18n.Say(func(l string) string { return In(l).SetupStepOf(step) })
+}
+
+// SetupStepOf says "Step {step} of 2"
+// in the language of msgs.
+func (msgs Messages) SetupStepOf(step string) string {
+	return Catalog.Format(msgs.locale, "SetupStepOf", map[string]any{"step": step})
+}
+
+// SetupMoreTitle says "Bring existing data or pair a device"
+// in the language the app shows.
+func SetupMoreTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreTitle() })
+}
+
+// SetupMoreTitle says "Bring existing data or pair a device"
+// in the language of msgs.
+func (msgs Messages) SetupMoreTitle() string {
+	return Catalog.Format(msgs.locale, "SetupMoreTitle", nil)
+}
+
+// SetupMoreLead says "Your local library is ready and scanning in the background. Everything below is optional and can be configured anytime."
+// in the language the app shows.
+func SetupMoreLead() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreLead() })
+}
+
+// SetupMoreLead says "Your local library is ready and scanning in the background. Everything below is optional and can be configured anytime."
+// in the language of msgs.
+func (msgs Messages) SetupMoreLead() string {
+	return Catalog.Format(msgs.locale, "SetupMoreLead", nil)
+}
+
+// SetupMoreImport says "Import from Peach or Jellyfin"
+// in the language the app shows.
+func SetupMoreImport() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreImport() })
+}
+
+// SetupMoreImport says "Import from Peach or Jellyfin"
+// in the language of msgs.
+func (msgs Messages) SetupMoreImport() string {
+	return Catalog.Format(msgs.locale, "SetupMoreImport", nil)
+}
+
+// SetupMoreImportDesc says "Read-only migration of metadata, favorites, and watch progress with root path mapping."
+// in the language the app shows.
+func SetupMoreImportDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreImportDesc() })
+}
+
+// SetupMoreImportDesc says "Read-only migration of metadata, favorites, and watch progress with root path mapping."
+// in the language of msgs.
+func (msgs Messages) SetupMoreImportDesc() string {
+	return Catalog.Format(msgs.locale, "SetupMoreImportDesc", nil)
+}
+
+// SetupMorePair says "Pair another PC or phone"
+// in the language the app shows.
+func SetupMorePair() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMorePair() })
+}
+
+// SetupMorePair says "Pair another PC or phone"
+// in the language of msgs.
+func (msgs Messages) SetupMorePair() string {
+	return Catalog.Format(msgs.locale, "SetupMorePair", nil)
+}
+
+// SetupMorePairDesc says "Turn on remote access when ready to share a deduplicated global library over mTLS 1.3."
+// in the language the app shows.
+func SetupMorePairDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMorePairDesc() })
+}
+
+// SetupMorePairDesc says "Turn on remote access when ready to share a deduplicated global library over mTLS 1.3."
+// in the language of msgs.
+func (msgs Messages) SetupMorePairDesc() string {
+	return Catalog.Format(msgs.locale, "SetupMorePairDesc", nil)
+}
+
+// SetupMoreFetch says "Configure metadata sources (Fetch)"
+// in the language the app shows.
+func SetupMoreFetch() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreFetch() })
+}
+
+// SetupMoreFetch says "Configure metadata sources (Fetch)"
+// in the language of msgs.
+func (msgs Messages) SetupMoreFetch() string {
+	return Catalog.Format(msgs.locale, "SetupMoreFetch", nil)
+}
+
+// SetupMoreFetchDesc says "Choose authorized sources, adjust priority, and review conflicts before saving."
+// in the language the app shows.
+func SetupMoreFetchDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreFetchDesc() })
+}
+
+// SetupMoreFetchDesc says "Choose authorized sources, adjust priority, and review conflicts before saving."
+// in the language of msgs.
+func (msgs Messages) SetupMoreFetchDesc() string {
+	return Catalog.Format(msgs.locale, "SetupMoreFetchDesc", nil)
+}
+
+// SetupMoreAV1Note says "Permanent AV1 optimization stays off by default for every library until you explicitly opt in."
+// in the language the app shows.
+func SetupMoreAV1Note() string {
+	return i18n.Say(func(l string) string { return In(l).SetupMoreAV1Note() })
+}
+
+// SetupMoreAV1Note says "Permanent AV1 optimization stays off by default for every library until you explicitly opt in."
+// in the language of msgs.
+func (msgs Messages) SetupMoreAV1Note() string {
+	return Catalog.Format(msgs.locale, "SetupMoreAV1Note", nil)
+}
+
+// SetupOpenApp says "Open Momo MyGo"
+// in the language the app shows.
+func SetupOpenApp() string {
+	return i18n.Say(func(l string) string { return In(l).SetupOpenApp() })
+}
+
+// SetupOpenApp says "Open Momo MyGo"
+// in the language of msgs.
+func (msgs Messages) SetupOpenApp() string {
+	return Catalog.Format(msgs.locale, "SetupOpenApp", nil)
+}
+
+// SetupAddLibraryTitle says "Add a library"
+// in the language the app shows.
+func SetupAddLibraryTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SetupAddLibraryTitle() })
+}
+
+// SetupAddLibraryTitle says "Add a library"
+// in the language of msgs.
+func (msgs Messages) SetupAddLibraryTitle() string {
+	return Catalog.Format(msgs.locale, "SetupAddLibraryTitle", nil)
+}
+
+// ReviewCurrent says "Current local value"
+// in the language the app shows.
+func ReviewCurrent() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewCurrent() })
+}
+
+// ReviewCurrent says "Current local value"
+// in the language of msgs.
+func (msgs Messages) ReviewCurrent() string {
+	return Catalog.Format(msgs.locale, "ReviewCurrent", nil)
+}
+
+// ReviewApplySelected says "Apply selected"
+// in the language the app shows.
+func ReviewApplySelected() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewApplySelected() })
+}
+
+// ReviewApplySelected says "Apply selected"
+// in the language of msgs.
+func (msgs Messages) ReviewApplySelected() string {
+	return Catalog.Format(msgs.locale, "ReviewApplySelected", nil)
+}
+
+// ReviewLockAndConfirm says "Lock all & confirm"
+// in the language the app shows.
+func ReviewLockAndConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewLockAndConfirm() })
+}
+
+// ReviewLockAndConfirm says "Lock all & confirm"
+// in the language of msgs.
+func (msgs Messages) ReviewLockAndConfirm() string {
+	return Catalog.Format(msgs.locale, "ReviewLockAndConfirm", nil)
+}
+
+// ReviewFilterAll says "All"
+// in the language the app shows.
+func ReviewFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewFilterAll() })
+}
+
+// ReviewFilterAll says "All"
+// in the language of msgs.
+func (msgs Messages) ReviewFilterAll() string {
+	return Catalog.Format(msgs.locale, "ReviewFilterAll", nil)
+}
+
+// ReviewFilterConflict says "Conflicts"
+// in the language the app shows.
+func ReviewFilterConflict() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewFilterConflict() })
+}
+
+// ReviewFilterConflict says "Conflicts"
+// in the language of msgs.
+func (msgs Messages) ReviewFilterConflict() string {
+	return Catalog.Format(msgs.locale, "ReviewFilterConflict", nil)
+}
+
+// ReviewFilterEdition says "Editions"
+// in the language the app shows.
+func ReviewFilterEdition() string {
+	return i18n.Say(func(l string) string { return In(l).ReviewFilterEdition() })
+}
+
+// ReviewFilterEdition says "Editions"
+// in the language of msgs.
+func (msgs Messages) ReviewFilterEdition() string {
+	return Catalog.Format(msgs.locale, "ReviewFilterEdition", nil)
+}
+
+// OrgSavePolicy says "Save policy"
+// in the language the app shows.
+func OrgSavePolicy() string {
+	return i18n.Say(func(l string) string { return In(l).OrgSavePolicy() })
+}
+
+// OrgSavePolicy says "Save policy"
+// in the language of msgs.
+func (msgs Messages) OrgSavePolicy() string {
+	return Catalog.Format(msgs.locale, "OrgSavePolicy", nil)
+}
+
+// OrgCompanionsCount says "+{count} companions"
+// in the language the app shows.
+func OrgCompanionsCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).OrgCompanionsCount(count) })
+}
+
+// OrgCompanionsCount says "+{count} companions"
+// in the language of msgs.
+func (msgs Messages) OrgCompanionsCount(count string) string {
+	return Catalog.Format(msgs.locale, "OrgCompanionsCount", map[string]any{"count": count})
+}
+
+// OrgCrossVolume says "Cross-volume copy+verify"
+// in the language the app shows.
+func OrgCrossVolume() string {
+	return i18n.Say(func(l string) string { return In(l).OrgCrossVolume() })
+}
+
+// OrgCrossVolume says "Cross-volume copy+verify"
+// in the language of msgs.
+func (msgs Messages) OrgCrossVolume() string {
+	return Catalog.Format(msgs.locale, "OrgCrossVolume", nil)
+}
+
+// OrgApplyCount says "Apply {count} safe moves"
+// in the language the app shows.
+func OrgApplyCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).OrgApplyCount(count) })
+}
+
+// OrgApplyCount says "Apply {count} safe moves"
+// in the language of msgs.
+func (msgs Messages) OrgApplyCount(count string) string {
+	return Catalog.Format(msgs.locale, "OrgApplyCount", map[string]any{"count": count})
+}
+
+// FetchMoveUp says "Up"
+// in the language the app shows.
+func FetchMoveUp() string {
+	return i18n.Say(func(l string) string { return In(l).FetchMoveUp() })
+}
+
+// FetchMoveUp says "Up"
+// in the language of msgs.
+func (msgs Messages) FetchMoveUp() string {
+	return Catalog.Format(msgs.locale, "FetchMoveUp", nil)
+}
+
+// FetchMoveDown says "Down"
+// in the language the app shows.
+func FetchMoveDown() string {
+	return i18n.Say(func(l string) string { return In(l).FetchMoveDown() })
+}
+
+// FetchMoveDown says "Down"
+// in the language of msgs.
+func (msgs Messages) FetchMoveDown() string {
+	return Catalog.Format(msgs.locale, "FetchMoveDown", nil)
+}
+
+// FetchApiKeyPlaceholder says "API key / token (in-memory only)…"
+// in the language the app shows.
+func FetchApiKeyPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FetchApiKeyPlaceholder() })
+}
+
+// FetchApiKeyPlaceholder says "API key / token (in-memory only)…"
+// in the language of msgs.
+func (msgs Messages) FetchApiKeyPlaceholder() string {
+	return Catalog.Format(msgs.locale, "FetchApiKeyPlaceholder", nil)
+}
+
+// FetchSaveKey says "Set key"
+// in the language the app shows.
+func FetchSaveKey() string {
+	return i18n.Say(func(l string) string { return In(l).FetchSaveKey() })
+}
+
+// FetchSaveKey says "Set key"
+// in the language of msgs.
+func (msgs Messages) FetchSaveKey() string {
+	return Catalog.Format(msgs.locale, "FetchSaveKey", nil)
+}
+
+// FetchKeySaved says "Credential set in memory"
+// in the language the app shows.
+func FetchKeySaved() string {
+	return i18n.Say(func(l string) string { return In(l).FetchKeySaved() })
+}
+
+// FetchKeySaved says "Credential set in memory"
+// in the language of msgs.
+func (msgs Messages) FetchKeySaved() string {
+	return Catalog.Format(msgs.locale, "FetchKeySaved", nil)
+}
+
+// ImportRootMappings says "Root path mappings"
+// in the language the app shows.
+func ImportRootMappings() string {
+	return i18n.Say(func(l string) string { return In(l).ImportRootMappings() })
+}
+
+// ImportRootMappings says "Root path mappings"
+// in the language of msgs.
+func (msgs Messages) ImportRootMappings() string {
+	return Catalog.Format(msgs.locale, "ImportRootMappings", nil)
+}
+
+// ImportAddMapping says "Add mapping"
+// in the language the app shows.
+func ImportAddMapping() string {
+	return i18n.Say(func(l string) string { return In(l).ImportAddMapping() })
+}
+
+// ImportAddMapping says "Add mapping"
+// in the language of msgs.
+func (msgs Messages) ImportAddMapping() string {
+	return Catalog.Format(msgs.locale, "ImportAddMapping", nil)
+}
+
+// ImportSourceRoot says "Source path (Peach / Jellyfin)"
+// in the language the app shows.
+func ImportSourceRoot() string {
+	return i18n.Say(func(l string) string { return In(l).ImportSourceRoot() })
+}
+
+// ImportSourceRoot says "Source path (Peach / Jellyfin)"
+// in the language of msgs.
+func (msgs Messages) ImportSourceRoot() string {
+	return Catalog.Format(msgs.locale, "ImportSourceRoot", nil)
+}
+
+// ImportLocalRoot says "Local folder path"
+// in the language the app shows.
+func ImportLocalRoot() string {
+	return i18n.Say(func(l string) string { return In(l).ImportLocalRoot() })
+}
+
+// ImportLocalRoot says "Local folder path"
+// in the language of msgs.
+func (msgs Messages) ImportLocalRoot() string {
+	return Catalog.Format(msgs.locale, "ImportLocalRoot", nil)
+}
+
+// BackupModeIndexOnly says "Index only"
+// in the language the app shows.
+func BackupModeIndexOnly() string {
+	return i18n.Say(func(l string) string { return In(l).BackupModeIndexOnly() })
+}
+
+// BackupModeIndexOnly says "Index only"
+// in the language of msgs.
+func (msgs Messages) BackupModeIndexOnly() string {
+	return Catalog.Format(msgs.locale, "BackupModeIndexOnly", nil)
+}
+
+// BackupModeMetadataOnly says "Metadata & assets"
+// in the language the app shows.
+func BackupModeMetadataOnly() string {
+	return i18n.Say(func(l string) string { return In(l).BackupModeMetadataOnly() })
+}
+
+// BackupModeMetadataOnly says "Metadata & assets"
+// in the language of msgs.
+func (msgs Messages) BackupModeMetadataOnly() string {
+	return Catalog.Format(msgs.locale, "BackupModeMetadataOnly", nil)
+}
+
+// BackupModeFavorites says "Favorites backup"
+// in the language the app shows.
+func BackupModeFavorites() string {
+	return i18n.Say(func(l string) string { return In(l).BackupModeFavorites() })
+}
+
+// BackupModeFavorites says "Favorites backup"
+// in the language of msgs.
+func (msgs Messages) BackupModeFavorites() string {
+	return Catalog.Format(msgs.locale, "BackupModeFavorites", nil)
+}
+
+// BackupModeRule says "Filtered rule"
+// in the language the app shows.
+func BackupModeRule() string {
+	return i18n.Say(func(l string) string { return In(l).BackupModeRule() })
+}
+
+// BackupModeRule says "Filtered rule"
+// in the language of msgs.
+func (msgs Messages) BackupModeRule() string {
+	return Catalog.Format(msgs.locale, "BackupModeRule", nil)
+}
+
+// BackupModeFull says "Full library"
+// in the language the app shows.
+func BackupModeFull() string {
+	return i18n.Say(func(l string) string { return In(l).BackupModeFull() })
+}
+
+// BackupModeFull says "Full library"
+// in the language of msgs.
+func (msgs Messages) BackupModeFull() string {
+	return Catalog.Format(msgs.locale, "BackupModeFull", nil)
+}
+
+// BackupQuotaGB says "Quota (GB, 0 = unlimited)"
+// in the language the app shows.
+func BackupQuotaGB() string {
+	return i18n.Say(func(l string) string { return In(l).BackupQuotaGB() })
+}
+
+// BackupQuotaGB says "Quota (GB, 0 = unlimited)"
+// in the language of msgs.
+func (msgs Messages) BackupQuotaGB() string {
+	return Catalog.Format(msgs.locale, "BackupQuotaGB", nil)
+}
+
+// BackupIncludeUserdata says "Include authorized user data"
+// in the language the app shows.
+func BackupIncludeUserdata() string {
+	return i18n.Say(func(l string) string { return In(l).BackupIncludeUserdata() })
+}
+
+// BackupIncludeUserdata says "Include authorized user data"
+// in the language of msgs.
+func (msgs Messages) BackupIncludeUserdata() string {
+	return Catalog.Format(msgs.locale, "BackupIncludeUserdata", nil)
+}
+
+// BackupTargetOffline says "Target offline"
+// in the language the app shows.
+func BackupTargetOffline() string {
+	return i18n.Say(func(l string) string { return In(l).BackupTargetOffline() })
+}
+
+// BackupTargetOffline says "Target offline"
+// in the language of msgs.
+func (msgs Messages) BackupTargetOffline() string {
+	return Catalog.Format(msgs.locale, "BackupTargetOffline", nil)
+}
+
+// BackupRestoreMetaBundle says "Restore metadata bundle…"
+// in the language the app shows.
+func BackupRestoreMetaBundle() string {
+	return i18n.Say(func(l string) string { return In(l).BackupRestoreMetaBundle() })
+}
+
+// BackupRestoreMetaBundle says "Restore metadata bundle…"
+// in the language of msgs.
+func (msgs Messages) BackupRestoreMetaBundle() string {
+	return Catalog.Format(msgs.locale, "BackupRestoreMetaBundle", nil)
+}
+
+// OptDaysLeft says "{days} days left"
+// in the language the app shows.
+func OptDaysLeft(days string) string {
+	return i18n.Say(func(l string) string { return In(l).OptDaysLeft(days) })
+}
+
+// OptDaysLeft says "{days} days left"
+// in the language of msgs.
+func (msgs Messages) OptDaysLeft(days string) string {
+	return Catalog.Format(msgs.locale, "OptDaysLeft", map[string]any{"days": days})
+}
+
+// OptAllowRemote says "Allow authorized remote workers"
+// in the language the app shows.
+func OptAllowRemote() string {
+	return i18n.Say(func(l string) string { return In(l).OptAllowRemote() })
+}
+
+// OptAllowRemote says "Allow authorized remote workers"
+// in the language of msgs.
+func (msgs Messages) OptAllowRemote() string {
+	return Catalog.Format(msgs.locale, "OptAllowRemote", nil)
+}
+
+// OptMinSavings says "Min savings %"
+// in the language the app shows.
+func OptMinSavings() string {
+	return i18n.Say(func(l string) string { return In(l).OptMinSavings() })
+}
+
+// OptMinSavings says "Min savings %"
+// in the language of msgs.
+func (msgs Messages) OptMinSavings() string {
+	return Catalog.Format(msgs.locale, "OptMinSavings", nil)
+}
+
+// OptRetentionDays says "Recovery retention (days)"
+// in the language the app shows.
+func OptRetentionDays() string {
+	return i18n.Say(func(l string) string { return In(l).OptRetentionDays() })
+}
+
+// OptRetentionDays says "Recovery retention (days)"
+// in the language of msgs.
+func (msgs Messages) OptRetentionDays() string {
+	return Catalog.Format(msgs.locale, "OptRetentionDays", nil)
+}
+
+// OptHWDecodeAV1 says "AV1 hardware decode"
+// in the language the app shows.
+func OptHWDecodeAV1() string {
+	return i18n.Say(func(l string) string { return In(l).OptHWDecodeAV1() })
+}
+
+// OptHWDecodeAV1 says "AV1 hardware decode"
+// in the language of msgs.
+func (msgs Messages) OptHWDecodeAV1() string {
+	return Catalog.Format(msgs.locale, "OptHWDecodeAV1", nil)
+}
+
+// OptHWEncodeVT says "VideoToolbox H.264/HEVC (live transcode only)"
+// in the language the app shows.
+func OptHWEncodeVT() string {
+	return i18n.Say(func(l string) string { return In(l).OptHWEncodeVT() })
+}
+
+// OptHWEncodeVT says "VideoToolbox H.264/HEVC (live transcode only)"
+// in the language of msgs.
+func (msgs Messages) OptHWEncodeVT() string {
+	return Catalog.Format(msgs.locale, "OptHWEncodeVT", nil)
+}
+
+// OptEncoderUnavailable says "Unavailable"
+// in the language the app shows.
+func OptEncoderUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).OptEncoderUnavailable() })
+}
+
+// OptEncoderUnavailable says "Unavailable"
+// in the language of msgs.
+func (msgs Messages) OptEncoderUnavailable() string {
+	return Catalog.Format(msgs.locale, "OptEncoderUnavailable", nil)
+}
+
+// TaskPause says "Pause"
+// in the language the app shows.
+func TaskPause() string {
+	return i18n.Say(func(l string) string { return In(l).TaskPause() })
+}
+
+// TaskPause says "Pause"
+// in the language of msgs.
+func (msgs Messages) TaskPause() string {
+	return Catalog.Format(msgs.locale, "TaskPause", nil)
+}
+
+// TaskResume says "Resume"
+// in the language the app shows.
+func TaskResume() string {
+	return i18n.Say(func(l string) string { return In(l).TaskResume() })
+}
+
+// TaskResume says "Resume"
+// in the language of msgs.
+func (msgs Messages) TaskResume() string {
+	return Catalog.Format(msgs.locale, "TaskResume", nil)
+}
+
+// TaskRunningNow says "Running now"
+// in the language the app shows.
+func TaskRunningNow() string {
+	return i18n.Say(func(l string) string { return In(l).TaskRunningNow() })
+}
+
+// TaskRunningNow says "Running now"
+// in the language of msgs.
+func (msgs Messages) TaskRunningNow() string {
+	return Catalog.Format(msgs.locale, "TaskRunningNow", nil)
+}
+
+// TaskNeedsAttention says "Needs attention"
+// in the language the app shows.
+func TaskNeedsAttention() string {
+	return i18n.Say(func(l string) string { return In(l).TaskNeedsAttention() })
+}
+
+// TaskNeedsAttention says "Needs attention"
+// in the language of msgs.
+func (msgs Messages) TaskNeedsAttention() string {
+	return Catalog.Format(msgs.locale, "TaskNeedsAttention", nil)
+}
+
+// TaskRecentHistory says "Recent history"
+// in the language the app shows.
+func TaskRecentHistory() string {
+	return i18n.Say(func(l string) string { return In(l).TaskRecentHistory() })
+}
+
+// TaskRecentHistory says "Recent history"
+// in the language of msgs.
+func (msgs Messages) TaskRecentHistory() string {
+	return Catalog.Format(msgs.locale, "TaskRecentHistory", nil)
+}
+
+// TrayLockApp says "Lock Momo MyGo"
+// in the language the app shows.
+func TrayLockApp() string {
+	return i18n.Say(func(l string) string { return In(l).TrayLockApp() })
+}
+
+// TrayLockApp says "Lock Momo MyGo"
+// in the language of msgs.
+func (msgs Messages) TrayLockApp() string {
+	return Catalog.Format(msgs.locale, "TrayLockApp", nil)
+}
+
+// TrayReviewPending says "Review queue ({count})"
+// in the language the app shows.
+func TrayReviewPending(count string) string {
+	return i18n.Say(func(l string) string { return In(l).TrayReviewPending(count) })
+}
+
+// TrayReviewPending says "Review queue ({count})"
+// in the language of msgs.
+func (msgs Messages) TrayReviewPending(count string) string {
+	return Catalog.Format(msgs.locale, "TrayReviewPending", map[string]any{"count": count})
+}
+
+// LockBackgroundSafe says "Background index sync & scheduled backups remain safe while locked."
+// in the language the app shows.
+func LockBackgroundSafe() string {
+	return i18n.Say(func(l string) string { return In(l).LockBackgroundSafe() })
+}
+
+// LockBackgroundSafe says "Background index sync & scheduled backups remain safe while locked."
+// in the language of msgs.
+func (msgs Messages) LockBackgroundSafe() string {
+	return Catalog.Format(msgs.locale, "LockBackgroundSafe", nil)
 }

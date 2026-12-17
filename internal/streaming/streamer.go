@@ -33,11 +33,19 @@ type Ticket struct {
 	ExpiresAt      time.Time
 }
 
-// Manager issues and serves short-lived 128-bit loopback stream tickets.
+// Manager issues and serves short-lived 128-bit loopback stream tickets and
+// reuses bounded pinned mTLS HTTP clients per peer to prevent socket and
+// goroutine leaks across high-frequency Range requests.
 type Manager struct {
 	mu      sync.RWMutex
 	localID peer.Identity
 	tickets map[string]Ticket
+	clients map[identity.NodeID]peerHTTPClient
+}
+
+type peerHTTPClient struct {
+	certSHA256 string
+	client     *http.Client
 }
 
 // NewManager constructs a stream ticket Manager bound to localID.
@@ -45,6 +53,7 @@ func NewManager(localID peer.Identity) *Manager {
 	return &Manager{
 		localID: localID,
 		tickets: map[string]Ticket{},
+		clients: map[identity.NodeID]peerHTTPClient{},
 	}
 }
 
@@ -55,17 +64,53 @@ func CanLiveTranscode() bool {
 	return err == nil
 }
 
-// Issue registers a new 128-bit random loopback playback ticket valid for ttl.
+// Issue registers a new 128-bit random loopback playback ticket valid for ttl
+// and prunes expired tickets to keep memory bounded in long-running sessions.
 func (m *Manager) Issue(t Ticket, ttl time.Duration) string {
 	if ttl <= 0 {
 		ttl = 2 * time.Hour
 	}
+	now := time.Now().UTC()
 	t.ID = string(identity.NewFileID())
-	t.ExpiresAt = time.Now().UTC().Add(ttl)
+	t.ExpiresAt = now.Add(ttl)
 	m.mu.Lock()
+	for id, existing := range m.tickets {
+		if now.After(existing.ExpiresAt) {
+			delete(m.tickets, id)
+		}
+	}
 	m.tickets[t.ID] = t
 	m.mu.Unlock()
 	return t.ID
+}
+
+// TicketCount returns the number of currently active (non-expired) tickets.
+func (m *Manager) TicketCount() int {
+	now := time.Now().UTC()
+	m.mu.RLock()
+	n := 0
+	for _, t := range m.tickets {
+		if !now.After(t.ExpiresAt) {
+			n++
+		}
+	}
+	m.mu.RUnlock()
+	return n
+}
+
+// Close revokes all tickets and closes idle connections on every cached peer
+// mTLS HTTP transport.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	clients := m.clients
+	m.tickets = map[string]Ticket{}
+	m.clients = map[identity.NodeID]peerHTTPClient{}
+	m.mu.Unlock()
+	for _, pc := range clients {
+		if pc.client != nil {
+			pc.client.CloseIdleConnections()
+		}
+	}
 }
 
 // Revoke deletes an active playback ticket.
@@ -76,7 +121,7 @@ func (m *Manager) Revoke(ticketID string) {
 }
 
 // RevokePeer invalidates every active playback ticket referencing peerNodeID
-// (called immediately when a peer is revoked).
+// and closes any cached mTLS HTTP connections to that peer.
 func (m *Manager) RevokePeer(peerNodeID identity.NodeID) {
 	m.mu.Lock()
 	for id, t := range m.tickets {
@@ -84,7 +129,12 @@ func (m *Manager) RevokePeer(peerNodeID identity.NodeID) {
 			delete(m.tickets, id)
 		}
 	}
+	pc, hadClient := m.clients[peerNodeID]
+	delete(m.clients, peerNodeID)
 	m.mu.Unlock()
+	if hadClient && pc.client != nil {
+		pc.client.CloseIdleConnections()
+	}
 }
 
 // ServeHTTP serves GET /stream/{ticketID} on loopback for Direct Play (local
@@ -95,6 +145,9 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	t, ok := m.tickets[tid]
 	m.mu.RUnlock()
 	if !ok || time.Now().UTC().After(t.ExpiresAt) {
+		if ok {
+			m.Revoke(tid)
+		}
 		http.Error(w, "invalid or expired stream ticket", http.StatusUnauthorized)
 		return
 	}
@@ -111,8 +164,31 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (m *Manager) clientForPeer(p storage.PairedPeer) *http.Client {
+	m.mu.RLock()
+	pc, ok := m.clients[p.NodeID]
+	m.mu.RUnlock()
+	if ok && pc.certSHA256 == p.CertSHA256 && pc.client != nil {
+		return pc.client
+	}
+	cli := peer.NewPinnedHTTPClient(m.localID, p.CertSHA256, 0)
+	if tr, ok := cli.Transport.(*http.Transport); ok {
+		tr.MaxIdleConns = 16
+		tr.MaxIdleConnsPerHost = 4
+		tr.IdleConnTimeout = 30 * time.Second
+	}
+	m.mu.Lock()
+	prev := m.clients[p.NodeID]
+	m.clients[p.NodeID] = peerHTTPClient{certSHA256: p.CertSHA256, client: cli}
+	m.mu.Unlock()
+	if prev.client != nil {
+		prev.client.CloseIdleConnections()
+	}
+	return cli
+}
+
 func (m *Manager) proxyRemoteRange(w http.ResponseWriter, r *http.Request, t Ticket) {
-	cli := peer.NewPinnedHTTPClient(m.localID, t.Peer.CertSHA256, 0)
+	cli := m.clientForPeer(t.Peer)
 	targetURL := "https://" + t.Peer.Address + "/peer/v1/files/" + string(t.FileID) + "/stream"
 	if t.Mode == resolver.ModeDirectStream || t.Mode == resolver.ModeLiveTranscode {
 		q := url.Values{}

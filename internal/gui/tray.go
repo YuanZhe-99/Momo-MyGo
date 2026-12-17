@@ -2,6 +2,7 @@ package gui
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -11,7 +12,8 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
-// Tray owns the system tray / menu bar status icon and menu.
+// Tray owns the system tray / menu bar status icon and dynamic status menu
+// matching design/Tray.html.
 type Tray struct {
 	app  *App
 	tray *mygo.Tray
@@ -41,18 +43,78 @@ func (t *Tray) refresh() {
 		return
 	}
 	a := t.app
-	key := L.TrayOpen() + L.TrayPrivacy() + L.TrayQuit()
+	runningTasks := 0
+	for _, tk := range a.tasks {
+		if tk.Status == "running" {
+			runningTasks++
+		}
+	}
+	netLabel := L.StatusLocalOnly()
+	if a.peerOverview.RemoteAccessEnabled {
+		netLabel = L.StatPeersSummary(a.status.OnlinePeers, len(a.peerOverview.Paired))
+	}
+	key := fmt.Sprintf("%s|%s|%s|%s|%v|%v|%d|%d",
+		L.TrayOpen(), L.TrayPrivacy(), L.TrayQuit(), netLabel,
+		a.prefs.PrivacyBlur, a.prefs.Lock.Enabled, a.status.ReviewPending, runningTasks)
 	if key == t.last {
 		return
 	}
 	t.last = key
-	t.tray.SetToolTip(L.AppTitle())
-	t.tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: L.TrayOpen(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Focus() }},
-		{Label: L.TrayPrivacy(), Click: func(*mygo.MenuItem, *mygo.Window) { a.togglePrivacy() }},
+	t.tray.SetToolTip(L.AppTitle() + " · " + netLabel)
+
+	items := []*mygo.MenuItem{
+		{Label: L.AppTitle() + " · " + netLabel, Disabled: true},
 		mygo.Separator(),
-		{Label: L.TrayQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Quit() }},
-	}))
+		{Label: L.TrayOpen(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Focus() }},
+	}
+	if a.status.ReviewPending > 0 {
+		items = append(items, &mygo.MenuItem{
+			Label: L.TrayReviewPending(fmt.Sprintf("%d", a.status.ReviewPending)),
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.page = pageReview
+				a.Focus()
+				a.changed()
+			},
+		})
+	}
+	if runningTasks > 0 {
+		items = append(items, &mygo.MenuItem{
+			Label: fmt.Sprintf("%s (%d)", L.NavTasks(), runningTasks),
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.page = pageTasks
+				a.Focus()
+				a.changed()
+			},
+		})
+	}
+	items = append(items,
+		mygo.Separator(),
+		&mygo.MenuItem{
+			Label:   L.TrayPrivacy(),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: a.prefs.PrivacyBlur,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.togglePrivacy() },
+		},
+	)
+	if a.prefs.Lock.Enabled {
+		items = append(items, &mygo.MenuItem{
+			Label: L.TrayLockApp(),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.LockNow() },
+		})
+	}
+	items = append(items,
+		&mygo.MenuItem{
+			Label: L.NavSettings(),
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.settingsOpen = true
+				a.Focus()
+				a.changed()
+			},
+		},
+		mygo.Separator(),
+		&mygo.MenuItem{Label: L.TrayQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Quit() }},
+	)
+	t.tray.SetMenu(mygo.NewMenu(items))
 }
 
 func trayIconPNG() []byte {

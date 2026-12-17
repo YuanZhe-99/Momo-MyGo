@@ -40,22 +40,47 @@
   "HomeSubtitle": "{works, plural, =0 {No works indexed yet} one {# work across {libraries} libraries} other {# works across {libraries} libraries}}",
   "@HomeSubtitle": {
     "placeholders": {
-      "works": {"type": "int"},
-      "libraries": {"type": "int"}
+      "works": {
+        "type": "int"
+      },
+      "libraries": {
+        "type": "int"
+      }
     }
   },
   "StatGlobalCatalog": "Global catalog",
   "StatDeduplicated": "Deduplicated",
   "StatLocalWorks": "{count, plural, =0 {No local works} one {# local work} other {# local works}}",
-  "@StatLocalWorks": {"placeholders": {"count": {"type": "int"}}},
+  "@StatLocalWorks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "StatPeerNodes": "Peer nodes",
   "StatPeersSummary": "{online} of {total} online",
-  "@StatPeersSummary": {"placeholders": {"online": {"type": "int"}, "total": {"type": "int"}}},
+  "@StatPeersSummary": {
+    "placeholders": {
+      "online": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "StatLibraries": "Libraries",
   "StatLibrariesSub": "Local disks and mounted NAS",
   "StatReviewQueue": "Review queue",
   "StatReviewPending": "{count, plural, =0 {All clear} one {# item waiting} other {# items waiting}}",
-  "@StatReviewPending": {"placeholders": {"count": {"type": "int"}}},
+  "@StatReviewPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "HomeContinueWatching": "Continue watching",
   "HomeRecentlyAdded": "Recently added",
   "HomeEmptyTitle": "Your local library is ready",
@@ -82,7 +107,13 @@
   "LibraryEmpty": "No works match the current filter.",
   "PrivacyHiddenTitle": "Hidden in privacy mode",
   "EditionsCount": "{count, plural, =0 {No editions} one {# edition} other {# editions}}",
-  "@EditionsCount": {"placeholders": {"count": {"type": "int"}}},
+  "@EditionsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "WorkDetailEditions": "Editions",
   "WorkDetailFiles": "Media files",
   "WorkDetailLocked": "Locked",
@@ -132,12 +163,22 @@
   "SettingsDiagVersion": "Version {version} · Protocol v{protocol}",
   "@SettingsDiagVersion": {
     "placeholders": {
-      "version": {"type": "String"},
-      "protocol": {"type": "int"}
+      "version": {
+        "type": "String"
+      },
+      "protocol": {
+        "type": "int"
+      }
     }
   },
   "SettingsDiagAPI": "Local API: {addr}",
-  "@SettingsDiagAPI": {"placeholders": {"addr": {"type": "String"}}},
+  "@SettingsDiagAPI": {
+    "placeholders": {
+      "addr": {
+        "type": "String"
+      }
+    }
+  },
   "SettingsDiagDB": "Databases: catalog.db, media.db, userdata.db",
   "TrayOpen": "Open Momo MyGo",
   "TrayPrivacy": "Toggle privacy blur",
@@ -147,9 +188,15 @@
   "ScanSummary": "Scanned {scanned} · Added {added} · Updated {updated}",
   "@ScanSummary": {
     "placeholders": {
-      "scanned": {"type": "int"},
-      "added": {"type": "int"},
-      "updated": {"type": "int"}
+      "scanned": {
+        "type": "int"
+      },
+      "added": {
+        "type": "int"
+      },
+      "updated": {
+        "type": "int"
+      }
     }
   },
   "ActionPrevPage": "Previous",
@@ -157,8 +204,12 @@
   "PageIndicator": "Page {page} of {total}",
   "@PageIndicator": {
     "placeholders": {
-      "page": {"type": "int"},
-      "total": {"type": "int"}
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "ActionClearFilter": "Clear filter",
@@ -170,11 +221,18 @@
   "ExploreTabTags": "Tags",
   "ExploreEmpty": "No entries in this category yet. Scan a library to index NFO metadata.",
   "ExploreWorksCount": "{count} works",
-  "@ExploreWorksCount": {"placeholders": {"count": {"type": "int"}}},
+  "@ExploreWorksCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ExploreMerge": "Merge duplicate",
   "ExploreMergeInto": "Merge into this",
   "ExploreMergeCancel": "Cancel merge",
   "WorkStudio": "Studio",
+  "WorkTitle": "Title",
   "WorkSeries": "Series",
   "WorkReleaseDate": "Release date",
   "WorkPerformers": "Performers",
@@ -405,5 +463,184 @@
   "MobDirectStream": "Direct Stream",
   "MobLiveTranscode": "Live Transcode",
   "MobToggleFavorite": "Favorite",
-  "MobPrivacyToggle": "Privacy blur"
+  "MobPrivacyToggle": "Privacy blur",
+  "ActionChooseFolder": "Choose folder",
+  "ActionChooseFile": "Choose file",
+  "SettingsSearchPlaceholder": "Search settings",
+  "SettingsGroupPrefs": "Preferences",
+  "SettingsNavLibraries": "Libraries & scan",
+  "SettingsNavPlayback": "Playback",
+  "SettingsNavNotifications": "Notifications",
+  "SettingsNavNodeNetwork": "Node & network",
+  "SettingsNavAV1Hardware": "AV1 & hardware",
+  "SettingsNavUpdatesDiag": "Updates & diagnostics",
+  "SettingsGeneralLead": "How Momo MyGo looks, starts, stays running in the background and plays media.",
+  "SettingsSecAppearance": "Language & appearance",
+  "SettingsSecBackground": "Start, tray & background node",
+  "SettingsSecPlayback": "Playback defaults",
+  "SettingsLangDesc": "English, 简体中文, 繁體中文 and 日本語 built in.",
+  "SettingsThemeDesc": "The button in the sidebar footer switches light and dark too.",
+  "SettingsNavLayoutDesc": "Sidebar or compact rail on window material, or top tabs across the top.",
+  "SettingsAccentDesc": "Follows your desktop accent color, or use Momo Peach.",
+  "SettingsAutostartDescMac": "Starts this node automatically when you log in to your Mac.",
+  "SettingsAutostartDescPC": "Starts this node automatically when you sign in to this computer.",
+  "SettingsStartTrayMac": "Start in the menu bar",
+  "SettingsStartTrayPC": "Start in the system tray",
+  "SettingsStartTrayDesc": "Run the node quietly with no window open (headless-ready on Linux too).",
+  "SettingsCloseWindow": "Closing the window",
+  "SettingsCloseWindowDesc": "Node service stays decoupled from the UI so peers, backups and AV1 keep running.",
+  "SettingsKeepMenuBar": "Keep in menu bar",
+  "SettingsKeepTray": "Keep in tray",
+  "SettingsQuitNode": "Quit node",
+  "SettingsHideDock": "Hide Dock icon while closed",
+  "SettingsHideDockDesc": "Keep Momo MyGo in the menu bar only when no window is open.",
+  "SettingsDefaultPlayer": "Default player",
+  "SettingsDefaultPlayerDesc": "Built-in player first; external MPV or VLC stays one click away.",
+  "SettingsPlayerBuiltin": "Built-in (Hardware decode)",
+  "SettingsPlayerExternal": "External player",
+  "SettingsPlayerWindowDesc": "Opens in the main pane by default; pop out into a separate window anytime.",
+  "SettingsSourcePolicy": "Source selection preference",
+  "SettingsSourcePolicyDesc": "Balance local availability, video quality, codec decode and network speed.",
+  "SettingsSourceAuto": "Automatic",
+  "SettingsSourceQuality": "Best quality",
+  "SettingsSourceFastest": "Fastest start",
+  "SettingsLibsLead": "Manage local folders and mounted NAS paths, scan modes, and automatic Fetch policy.",
+  "SettingsLibsAutoFetch": "Auto-Fetch metadata",
+  "SettingsNotifLead": "Notifications stay private by default and never expose media titles or cover art.",
+  "SettingsNotifDesktop": "Desktop notifications",
+  "SettingsNotifDesktopDesc": "Show task completion alerts for scans, backups, and AV1 optimization.",
+  "SettingsNotifRedacted": "Redacted notifications & logs",
+  "SettingsNotifRedactedDesc": "Desktop notifications never show titles or covers; logs scrub tokens and paths.",
+  "SettingsPrivacyLead": "Private by default. Zero telemetry, redacted logs, local lock and safe updates.",
+  "SettingsSecAppLock": "App lock & screen privacy",
+  "SettingsSecDataProtect": "Data protection & remote boundary",
+  "SettingsSecUpdates": "Updates & technical diagnostics",
+  "SettingsTelemetryTitle": "Telemetry & analytics",
+  "SettingsTelemetryOff": "Permanently off",
+  "SettingsCredTitle": "Credential storage",
+  "SettingsCredDescMac": "Peer keys and optional source tokens live in macOS Keychain only.",
+  "SettingsCredDescWin": "Peer keys and optional source tokens live in Windows Credential Manager only.",
+  "SettingsCredDescLinux": "Peer keys and optional source tokens live in the system keyring only.",
+  "SettingsCredEncrypted": "Encrypted",
+  "SettingsUpdateTitle": "Safe updates & rollback",
+  "SettingsUpdateDesc": "Backs up SQLite databases before every update; automatic rollback if a migration fails.",
+  "SettingsCreateSnapshot": "Backup databases now",
+  "SettingsCheckUpdates": "Check for updates",
+  "SettingsUpdateStatusLocal": "Running {version} · signed updates activate when a release channel is configured.",
+  "SettingsBlurShortcutMac": "Press ⌘⇧B or click the eye icon in the footer to toggle instantly.",
+  "SettingsBlurShortcutPC": "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly.",
+  "SettingsHideHistDesc": "Keep Continue Watching hidden until you open History directly.",
+  "PlayerVolume": "Volume",
+  "PlayerLive480p": "Live 480p",
+  "PlayerLive720p": "Live 720p",
+  "PlayerOtherEditions": "Other editions",
+  "PlayerSeparateTimeline": "Separate timeline · starts at its own bookmark",
+  "NodesBrowsePeer": "Browse",
+  "NodesClientServer": "Client + Server",
+  "NodesLastSeen": "Last seen {when}",
+  "NodesRevokeWarning": "Revoking a device immediately removes its synced catalog entries, cached covers, and playback tickets.",
+  "PairTabShowQR": "Show QR & code",
+  "PairTabJoinLAN": "Join nearby (LAN)",
+  "PairTabManual": "Manual / URI",
+  "PairCopyURI": "Copy pairing URI",
+  "PairCopied": "Copied",
+  "PairExpiresIn": "Expires in {time}",
+  "PairCancel": "Cancel",
+  "PairDone": "Done",
+  "PairKeychainNote": "Mutual TLS 1.3 certificates are pinned and stored strictly in OS credential storage.",
+  "WorkRefreshMeta": "Refresh metadata",
+  "WorkKeepOriginal": "Keep original",
+  "WorkKeepOriginalLocked": "Original protected",
+  "WorkAddToList": "Add to list",
+  "WorkAllSources": "Playback sources & copies",
+  "WorkBestSource": "Best source",
+  "WorkBackupCopy": "Verified backup copy",
+  "WorkRecoveryOriginal": "Recovery area original",
+  "WorkAlsoKnownAs": "Also known as",
+  "WorkTranslatedTitle": "Original / translated title",
+  "WorkFieldLocks": "Field locks (protected from Fetch & sync)",
+  "PalettePlaceholder": "Search works, studios, performers, or run an action…",
+  "PaletteQuickActions": "Quick actions",
+  "PaletteEntities": "Performers, studios & tags",
+  "PaletteWorks": "Works",
+  "LibFilterPlayable": "Playable now",
+  "LibFilterAV1": "AV1",
+  "LibBulkSelected": "{count} selected",
+  "LibBulkFetch": "Fetch metadata",
+  "LibBulkAV1": "Queue AV1",
+  "LibBulkClear": "Clear",
+  "LibSelectAll": "Select all",
+  "FavTabAll": "Favorites",
+  "FavTabFiveStar": "Rated 5★",
+  "FavTabLists": "Custom lists",
+  "FavNewList": "New list",
+  "FavCreateList": "Create",
+  "FavListPlaceholder": "List name…",
+  "FavBackupBanner": "Favorites Backup active · favorited works are included in your verified backup rules.",
+  "HistFilterAll": "All activity",
+  "HistFilterInProgress": "In progress",
+  "HistFilterCompleted": "Completed",
+  "HistClearAll": "Clear history",
+  "HistRemove": "Remove",
+  "HistToday": "Today",
+  "HistYesterday": "Yesterday",
+  "HistEarlier": "Earlier",
+  "HistResume": "Resume",
+  "HistWatchAgain": "Watch again",
+  "HistPrivacyRules": "Privacy rules",
+  "SetupStepOf": "Step {step} of 2",
+  "SetupMoreTitle": "Bring existing data or pair a device",
+  "SetupMoreLead": "Your local library is ready and scanning in the background. Everything below is optional and can be configured anytime.",
+  "SetupMoreImport": "Import from Peach or Jellyfin",
+  "SetupMoreImportDesc": "Read-only migration of metadata, favorites, and watch progress with root path mapping.",
+  "SetupMorePair": "Pair another PC or phone",
+  "SetupMorePairDesc": "Turn on remote access when ready to share a deduplicated global library over mTLS 1.3.",
+  "SetupMoreFetch": "Configure metadata sources (Fetch)",
+  "SetupMoreFetchDesc": "Choose authorized sources, adjust priority, and review conflicts before saving.",
+  "SetupMoreAV1Note": "Permanent AV1 optimization stays off by default for every library until you explicitly opt in.",
+  "SetupOpenApp": "Open Momo MyGo",
+  "SetupAddLibraryTitle": "Add a library",
+  "ReviewCurrent": "Current local value",
+  "ReviewApplySelected": "Apply selected",
+  "ReviewLockAndConfirm": "Lock all & confirm",
+  "ReviewFilterAll": "All",
+  "ReviewFilterConflict": "Conflicts",
+  "ReviewFilterEdition": "Editions",
+  "OrgSavePolicy": "Save policy",
+  "OrgCompanionsCount": "+{count} companions",
+  "OrgCrossVolume": "Cross-volume copy+verify",
+  "OrgApplyCount": "Apply {count} safe moves",
+  "FetchMoveUp": "Up",
+  "FetchMoveDown": "Down",
+  "FetchApiKeyPlaceholder": "API key / token (in-memory only)…",
+  "FetchSaveKey": "Set key",
+  "FetchKeySaved": "Credential set in memory",
+  "ImportRootMappings": "Root path mappings",
+  "ImportAddMapping": "Add mapping",
+  "ImportSourceRoot": "Source path (Peach / Jellyfin)",
+  "ImportLocalRoot": "Local folder path",
+  "BackupModeIndexOnly": "Index only",
+  "BackupModeMetadataOnly": "Metadata & assets",
+  "BackupModeFavorites": "Favorites backup",
+  "BackupModeRule": "Filtered rule",
+  "BackupModeFull": "Full library",
+  "BackupQuotaGB": "Quota (GB, 0 = unlimited)",
+  "BackupIncludeUserdata": "Include authorized user data",
+  "BackupTargetOffline": "Target offline",
+  "BackupRestoreMetaBundle": "Restore metadata bundle…",
+  "OptDaysLeft": "{days} days left",
+  "OptAllowRemote": "Allow authorized remote workers",
+  "OptMinSavings": "Min savings %",
+  "OptRetentionDays": "Recovery retention (days)",
+  "OptHWDecodeAV1": "AV1 hardware decode",
+  "OptHWEncodeVT": "VideoToolbox H.264/HEVC (live transcode only)",
+  "OptEncoderUnavailable": "Unavailable",
+  "TaskPause": "Pause",
+  "TaskResume": "Resume",
+  "TaskRunningNow": "Running now",
+  "TaskNeedsAttention": "Needs attention",
+  "TaskRecentHistory": "Recent history",
+  "TrayLockApp": "Lock Momo MyGo",
+  "TrayReviewPending": "Review queue ({count})",
+  "LockBackgroundSafe": "Background index sync & scheduled backups remain safe while locked."
 }

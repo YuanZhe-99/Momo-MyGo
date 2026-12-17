@@ -69,9 +69,9 @@ func main() {
 		return
 	}
 
-	name := "Momo-MyGo"
+	name := "Momo MyGo"
 	if *profile != "" {
-		name += "-" + *profile
+		name += " (" + *profile + ")"
 	}
 	mygo.App.SetName(name)
 	mygo.App.SetVersion(version.Version)
@@ -85,8 +85,25 @@ func main() {
 		mygo.App.SetLocale(lang)
 	}
 	mygo.App.OnSecondInstance(func([]string, string) { app.Focus() })
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if !hasVisibleWindows {
+			if runtime.GOOS == "android" || !app.Prefs().StartMinimized {
+				app.Focus()
+			} else if runtime.GOOS == "darwin" && app.Prefs().HideDockWhenClosed {
+				mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+			}
+		}
+	})
+	mygo.App.OnOpenURL(func(uri string) {
+		app.OpenDeepLink(uri)
+	})
 	mygo.App.WhenReady(func() {
 		if runtime.GOOS != "android" {
+			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+				{Role: mygo.RoleAppMenu},
+				{Role: mygo.RoleEditMenu},
+				{Role: mygo.RoleWindowMenu},
+			}))
 			app.NewTray()
 		}
 		if uri := os.Getenv("MOMO_AUTOPAIR_URI"); uri != "" {
@@ -97,8 +114,25 @@ func main() {
 				}
 			}()
 		}
-		app.Focus()
+		mygo.Power.OnResume(func() {
+			go node.SyncCycle(ctx)
+		})
+		mygo.Power.OnLockScreen(func() {
+			app.LockNow()
+		})
+		mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
+			if st.Online {
+				go node.SyncCycle(ctx)
+			}
+		})
+		if runtime.GOOS == "android" || !app.Prefs().StartMinimized {
+			app.Focus()
+		} else if runtime.GOOS == "darwin" && app.Prefs().HideDockWhenClosed {
+			mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+		}
 		mygo.App.OnWindowAllClosed(func() {})
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { app.BeforeQuit() })
+		mygo.App.OnLocaleChanged(func(string) { app.RefreshTray() })
 		app.Start()
 	})
 	if err := mygo.App.Run(); err != nil {

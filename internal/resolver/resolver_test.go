@@ -59,3 +59,80 @@ func TestResolveFailoverTimelineSafety(t *testing.T) {
 		t.Fatalf("mismatched cut failover MUST set ResumeAllowed=false, got %+v", dec2)
 	}
 }
+
+func TestResolveFailoverWithCapsAndBrowseOnlyExclusion(t *testing.T) {
+	mid, _ := identity.MediaIDForCode("standard", "SORA-101")
+	ed := identity.Edition{MediaID: mid, EditionID: identity.NewEditionID(), CutKind: identity.CutStandard, DurationMs: 3600_000}
+	nFailed, nMKV, nAV1, nBrowseOnly, nOffline := identity.NewNodeID(), identity.NewNodeID(), identity.NewNodeID(), identity.NewNodeID(), identity.NewNodeID()
+
+	// 1. MKV fallback chooses Direct Play when SupportsMKV is true, Direct Stream when false.
+	mkvCands := []Candidate{
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nFailed, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264"},
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nMKV, Online: true, AuthorizedPlay: true, Container: "mkv", VideoCodec: "h264"},
+	}
+	if dec := ResolveFailoverWithCaps(mkvCands, nFailed, ed, PolicyBestOverall, true, NativeMKVClientCaps()); dec.Candidate == nil || dec.Candidate.Mode != ModeDirectPlay {
+		t.Fatalf("MKV failover with NativeMKVClientCaps = %+v, want ModeDirectPlay", dec)
+	}
+	if dec := ResolveFailoverWithCaps(mkvCands, nFailed, ed, PolicyBestOverall, true, DefaultClientCaps()); dec.Candidate == nil || dec.Candidate.Mode != ModeDirectStream {
+		t.Fatalf("MKV failover with DefaultClientCaps = %+v, want ModeDirectStream", dec)
+	}
+
+	// 2. AV1 fallback falls back to Live Transcode when client lacks AV1 and source can transcode.
+	av1Cands := []Candidate{
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nFailed, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264"},
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nAV1, Online: true, AuthorizedPlay: true, SourceCanTranscode: true, Container: "mp4", VideoCodec: "av1"},
+	}
+	noAV1 := ClientCaps{SupportsH264: true}
+	if dec := ResolveFailoverWithCaps(av1Cands, nFailed, ed, PolicyBestOverall, false, noAV1); dec.Candidate == nil || dec.Candidate.Mode != ModeLiveTranscode {
+		t.Fatalf("AV1 failover without AV1 decode = %+v, want ModeLiveTranscode", dec)
+	}
+	withAV1 := ClientCaps{SupportsH264: true, SupportsAV1: true}
+	if dec := ResolveFailoverWithCaps(av1Cands, nFailed, ed, PolicyBestOverall, false, withAV1); dec.Candidate == nil || dec.Candidate.Mode != ModeDirectPlay {
+		t.Fatalf("AV1 failover with AV1 decode = %+v, want ModeDirectPlay", dec)
+	}
+
+	// 3. Browse-only remote and offline local/remote candidates are never playable.
+	ineligible := []Candidate{
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nFailed, Online: true, AuthorizedPlay: true},
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nBrowseOnly, IsLocal: false, Online: true, AuthorizedPlay: false, Container: "mp4", VideoCodec: "h264"},
+		{MediaID: mid, EditionID: ed.EditionID, DurationMs: ed.DurationMs, NodeID: nOffline, IsLocal: true, Online: false, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264"},
+	}
+	if dec := ResolveFailoverWithCaps(ineligible, nFailed, ed, PolicyBestOverall, true, NativeMKVClientCaps()); dec.Candidate != nil {
+		t.Fatalf("expected nil failover when only browse-only/offline sources remain, got %+v", dec.Candidate)
+	}
+}
+
+func TestResolveCandidatesPrefersOriginalRoleAndLocal(t *testing.T) {
+	mid, _ := identity.MediaIDForCode("standard", "SORA-202")
+	ed := identity.NewEditionID()
+	nLocal := identity.NewNodeID()
+	nPeer := identity.NewNodeID()
+	fBackup, fCache, fDeriv, fOrig, fRemoteOrig := identity.NewFileID(), identity.NewFileID(), identity.NewFileID(), identity.NewFileID(), identity.NewFileID()
+
+	raw := []Candidate{
+		{MediaID: mid, EditionID: ed, FileID: fRemoteOrig, FileRole: identity.FileRoleOriginal, NodeID: nPeer, IsLocal: false, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264", Height: 1080, RTTMs: 2},
+		{MediaID: mid, EditionID: ed, FileID: fCache, FileRole: identity.FileRoleOfflineCache, NodeID: nLocal, IsLocal: true, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264", Height: 1080},
+		{MediaID: mid, EditionID: ed, FileID: fBackup, FileRole: identity.FileRoleBackupCopy, NodeID: nLocal, IsLocal: true, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264", Height: 1080},
+		{MediaID: mid, EditionID: ed, FileID: fDeriv, FileRole: identity.FileRoleAV1Derivative, NodeID: nLocal, IsLocal: true, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264", Height: 1080},
+		{MediaID: mid, EditionID: ed, FileID: fOrig, FileRole: identity.FileRoleOriginal, NodeID: nLocal, IsLocal: true, Online: true, AuthorizedPlay: true, Container: "mp4", VideoCodec: "h264", Height: 1080},
+	}
+
+	got := ResolveCandidatesWithCaps(raw, PolicyBestOverall, false, DefaultClientCaps())
+	wantOrder := []identity.FileID{fOrig, fDeriv, fBackup, fCache, fRemoteOrig}
+	if len(got) != len(wantOrder) {
+		t.Fatalf("got %d candidates, want %d", len(got), len(wantOrder))
+	}
+	for i, want := range wantOrder {
+		if got[i].FileID != want {
+			t.Fatalf("position %d: got file %s (role=%s, score=%d), want %s", i, got[i].FileID, got[i].FileRole, got[i].Score, want)
+		}
+	}
+
+	// DefaultClientCaps keeps SupportsMKV=false; NativeMKVClientCaps enables it.
+	if DefaultClientCaps().SupportsMKV {
+		t.Fatal("expected DefaultClientCaps().SupportsMKV to remain false")
+	}
+	if !NativeMKVClientCaps().SupportsMKV {
+		t.Fatal("expected NativeMKVClientCaps().SupportsMKV to be true")
+	}
+}

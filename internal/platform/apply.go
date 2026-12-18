@@ -31,18 +31,24 @@ func ApplyAutostart(enable bool) error {
 	return ApplyFileAutostart(spec, enable)
 }
 
+func regCommand(args ...string) *exec.Cmd {
+	cmd := exec.Command("reg.exe", args...)
+	hideCommandWindow(cmd)
+	return cmd
+}
+
 func applyWindowsAutostart(spec AutostartSpec, enable bool) error {
 	if enable {
-		cmd := exec.Command("reg.exe", "add", spec.RegKey, "/v", "MomoMyGo", "/t", "REG_SZ", "/d", spec.RegValue, "/f")
+		cmd := regCommand("add", spec.RegKey, "/v", "MomoMyGo", "/t", "REG_SZ", "/d", spec.RegValue, "/f")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("platform: enable windows autostart: %w (%s)", err, string(out))
 		}
 		return nil
 	}
-	cmd := exec.Command("reg.exe", "delete", spec.RegKey, "/v", "MomoMyGo", "/f")
+	cmd := regCommand("delete", spec.RegKey, "/v", "MomoMyGo", "/f")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		// Ignore missing-value errors when disabling an entry that was not present.
-		if _, qerr := exec.Command("reg.exe", "query", spec.RegKey, "/v", "MomoMyGo").CombinedOutput(); qerr != nil {
+		if _, qerr := regCommand("query", spec.RegKey, "/v", "MomoMyGo").CombinedOutput(); qerr != nil {
 			return nil
 		}
 		return fmt.Errorf("platform: disable windows autostart: %w (%s)", err, string(out))

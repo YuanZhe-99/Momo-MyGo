@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	_ "modernc.org/sqlite"
 )
 
 // BackupInfo describes one verified 3-database pre-upgrade snapshot directory
@@ -191,22 +193,49 @@ func sanitizeVersion(v string) string {
 
 // RollbackUpgrade restores catalog.db, media.db, and userdata.db from backupDir
 // into <dataDir>/db after a failed migration or update health check.
+// Inputs: backupDir containing the three snapshot files; dataDir holding db/.
+// Returns: nil only when all three files are staged, pass PRAGMA integrity_check,
+// and replace the live database files cleanly; otherwise returns an error.
 // Notes: caller must close the active *storage.Store before calling RollbackUpgrade.
-// All three backup files are verified present before any live DB file is moved,
-// and existing live files are restored if copying any database fails.
+// All three staged copies are verified with PRAGMA integrity_check before any live
+// database file (or its WAL/SHM sidecar) is moved or removed, and existing live
+// files are restored if committing any database fails.
 func RollbackUpgrade(backupDir, dataDir string) error {
 	names := []string{"catalog.db", "media.db", "userdata.db"}
 	for _, name := range names {
 		src := filepath.Join(backupDir, name)
 		st, err := os.Stat(src)
-		if err != nil || st.IsDir() || st.Size() == 0 {
-			return fmt.Errorf("updater: backup file %s missing or empty: %w", name, err)
+		if err != nil {
+			return fmt.Errorf("updater: backup file %s missing or unreadable: %w", name, err)
+		}
+		if st.IsDir() || st.Size() == 0 {
+			return fmt.Errorf("updater: backup file %s is a directory or empty", name)
 		}
 	}
 	dbDir := filepath.Join(dataDir, "db")
 	if err := os.MkdirAll(dbDir, 0o700); err != nil {
 		return err
 	}
+	stageDir := filepath.Join(dbDir, ".rollback.tmp")
+	if err := os.RemoveAll(stageDir); err != nil {
+		return fmt.Errorf("updater: clean rollback staging dir: %w", err)
+	}
+	if err := os.MkdirAll(stageDir, 0o700); err != nil {
+		return fmt.Errorf("updater: create rollback staging dir: %w", err)
+	}
+	defer os.RemoveAll(stageDir)
+
+	for _, name := range names {
+		src := filepath.Join(backupDir, name)
+		staged := filepath.Join(stageDir, name)
+		if err := copyFileTo(src, staged); err != nil {
+			return fmt.Errorf("updater: stage %s failed: %w", name, err)
+		}
+		if err := verifySQLiteIntegrity(staged); err != nil {
+			return fmt.Errorf("updater: backup %s failed integrity check: %w", name, err)
+		}
+	}
+
 	var swapped []struct{ dst, old string }
 	revert := func() {
 		for i := len(swapped) - 1; i >= 0; i-- {
@@ -217,29 +246,20 @@ func RollbackUpgrade(backupDir, dataDir string) error {
 		}
 	}
 	for _, name := range names {
-		src := filepath.Join(backupDir, name)
+		staged := filepath.Join(stageDir, name)
 		dst := filepath.Join(dbDir, name)
-		tmp := dst + ".rollback.tmp"
-		_ = os.Remove(tmp)
-		if err := copyFileTo(src, tmp); err != nil {
-			_ = os.Remove(tmp)
-			revert()
-			return fmt.Errorf("updater: stage %s failed: %w", name, err)
-		}
 		oldPath := ""
 		if _, err := os.Stat(dst); err == nil {
 			oldPath = dst + ".pre-rollback"
 			_ = os.Remove(oldPath)
 			if err := os.Rename(dst, oldPath); err != nil {
-				_ = os.Remove(tmp)
 				revert()
 				return fmt.Errorf("updater: preserve live %s failed: %w", name, err)
 			}
 		}
 		_ = os.Remove(dst + "-wal")
 		_ = os.Remove(dst + "-shm")
-		if err := os.Rename(tmp, dst); err != nil {
-			_ = os.Remove(tmp)
+		if err := os.Rename(staged, dst); err != nil {
 			if oldPath != "" {
 				_ = os.Rename(oldPath, dst)
 			}
@@ -252,6 +272,33 @@ func RollbackUpgrade(backupDir, dataDir string) error {
 		if sw.old != "" {
 			_ = os.Remove(sw.old)
 		}
+	}
+	return nil
+}
+
+// verifySQLiteIntegrity opens path strictly read-only with the pure-Go SQLite
+// driver, runs PRAGMA integrity_check, and closes the handle before returning
+// so callers on Windows can immediately rename or delete path.
+func verifySQLiteIntegrity(path string) error {
+	dsn, err := storage.ReadOnlySQLiteDSN(path)
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	var res string
+	qerr := db.QueryRowContext(context.Background(), "PRAGMA integrity_check;").Scan(&res)
+	cerr := db.Close()
+	if qerr != nil {
+		return qerr
+	}
+	if cerr != nil {
+		return fmt.Errorf("close verification handle: %w", cerr)
+	}
+	if res != "ok" {
+		return errors.New(res)
 	}
 	return nil
 }

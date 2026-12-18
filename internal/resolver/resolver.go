@@ -34,8 +34,13 @@ type ClientCaps struct {
 	SupportsMKV  bool
 }
 
-// DefaultClientCaps returns permissive desktop decoder capabilities matching
-// prior resolver behavior when explicit hardware probe data is unavailable.
+// DefaultClientCaps returns baseline desktop decoder capabilities used when
+// explicit hardware/container probe data is unavailable.
+// Notes: SupportsMKV defaults to false to preserve existing desktop playback
+// expectations (remuxing MKV via Direct Stream when FFmpeg is available).
+// Callers whose player natively demuxes Matroska/MKV (such as Media3 on Android
+// or a probed desktop backend) should pass NativeMKVClientCaps or explicit
+// ClientCaps to ResolveCandidatesWithCaps and ResolveFailoverWithCaps.
 func DefaultClientCaps() ClientCaps {
 	return ClientCaps{
 		SupportsAV1:  true,
@@ -46,6 +51,14 @@ func DefaultClientCaps() ClientCaps {
 	}
 }
 
+// NativeMKVClientCaps returns DefaultClientCaps with SupportsMKV enabled for
+// players verified to demux Matroska/MKV containers natively without remuxing.
+func NativeMKVClientCaps() ClientCaps {
+	c := DefaultClientCaps()
+	c.SupportsMKV = true
+	return c
+}
+
 // Candidate describes one playable local or remote media file option.
 type Candidate struct {
 	SourceID           string             `json:"sourceId"`
@@ -54,6 +67,7 @@ type Candidate struct {
 	EditionLabel       string             `json:"editionLabel"`
 	CutKind            string             `json:"cutKind"`
 	FileID             identity.FileID    `json:"fileId"`
+	FileRole           string             `json:"fileRole,omitempty"`
 	NodeID             identity.NodeID    `json:"nodeId"`
 	NodeName           string             `json:"nodeName"`
 	IsLocal            bool               `json:"isLocal"`
@@ -131,15 +145,34 @@ func ResolveCandidatesWithCaps(raw []Candidate, policy string, canTranscode bool
 		if out[i].RTTMs != out[j].RTTMs {
 			return out[i].RTTMs < out[j].RTTMs
 		}
-		return out[i].Height > out[j].Height
+		if out[i].Height != out[j].Height {
+			return out[i].Height > out[j].Height
+		}
+		return fileRolePoints(out[i].FileRole) > fileRolePoints(out[j].FileRole)
 	})
 	return out
 }
 
-// ResolveFailover picks the best surviving candidate after failedNodeID drops,
-// permitting automatic timestamp resume ONLY if the fallback belongs to the
-// same EditionID or passes identity.SameTimeline.
+// ResolveFailover picks the best surviving candidate after failedNodeID drops
+// using DefaultClientCaps, permitting automatic timestamp resume ONLY if the
+// fallback belongs to the same EditionID or passes identity.SameTimeline.
+// Notes: callers with probed or platform-specific decoder capabilities should
+// call ResolveFailoverWithCaps instead.
 func ResolveFailover(candidates []Candidate, failedNodeID identity.NodeID, activeEdition identity.Edition, policy string, canTranscode bool) FailoverDecision {
+	return ResolveFailoverWithCaps(candidates, failedNodeID, activeEdition, policy, canTranscode, DefaultClientCaps())
+}
+
+// ResolveFailoverWithCaps picks the best surviving candidate after failedNodeID
+// drops using explicit caller decoder capabilities caps, permitting automatic
+// timestamp resume ONLY if the fallback belongs to the same EditionID or passes
+// identity.SameTimeline.
+// Inputs: candidates to inspect; failedNodeID to exclude; activeEdition being
+// played; routing policy; canTranscode flag for local FFmpeg availability; and
+// caller ClientCaps.
+// Returns: a FailoverDecision with Candidate == nil when no online,
+// play-authorized surviving source remains (browse-only remote sources are
+// always excluded).
+func ResolveFailoverWithCaps(candidates []Candidate, failedNodeID identity.NodeID, activeEdition identity.Edition, policy string, canTranscode bool, caps ClientCaps) FailoverDecision {
 	var remaining []Candidate
 	for _, c := range candidates {
 		if c.NodeID == failedNodeID {
@@ -147,7 +180,7 @@ func ResolveFailover(candidates []Candidate, failedNodeID identity.NodeID, activ
 		}
 		remaining = append(remaining, c)
 	}
-	ranked := ResolveCandidates(remaining, policy, canTranscode)
+	ranked := ResolveCandidatesWithCaps(remaining, policy, canTranscode, caps)
 	if len(ranked) == 0 {
 		return FailoverDecision{Reason: "no online authorized fallback source available"}
 	}
@@ -245,8 +278,11 @@ func scoreCandidate(c Candidate, policy string) int {
 	if c.IsLocal {
 		score += 400
 	} else {
-		// Remote penalty scaled by RTT (capped at 200).
+		// Remote penalty scaled by RTT (clamped to [0, 200]).
 		pen := c.RTTMs / 2
+		if pen < 0 {
+			pen = 0
+		}
 		if pen > 200 {
 			pen = 200
 		}
@@ -261,6 +297,8 @@ func scoreCandidate(c Candidate, policy string) int {
 	case ModeLiveTranscode:
 		score += 30
 	}
+
+	score += fileRolePoints(c.FileRole)
 
 	qualityPts := resolutionPoints(c.Height) + codecPoints(c.VideoCodec)
 	switch policy {
@@ -299,11 +337,26 @@ func codecPoints(codec string) int {
 	switch strings.ToLower(strings.TrimSpace(codec)) {
 	case "av1", "av01":
 		return 30
-	case "hevc", "h265", "hvc1":
+	case "hevc", "h265", "hvc1", "hev1":
 		return 24
 	case "h264", "avc1":
 		return 18
 	default:
 		return 10
+	}
+}
+
+func fileRolePoints(role string) int {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case identity.FileRoleOriginal:
+		return 10
+	case identity.FileRoleAV1Derivative:
+		return 6
+	case identity.FileRoleBackupCopy:
+		return 2
+	case identity.FileRoleOfflineCache:
+		return 1
+	default:
+		return 0
 	}
 }

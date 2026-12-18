@@ -101,7 +101,7 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	if !tt.HasText(L.In("en").OptOnlyOnAC()) || !tt.HasText(L.In("en").OptPurgeExpired()) {
 		t.Fatal("Optimizer page missing resource guards or purge expired button")
 	}
-	if !tt.HasText(L.In("en").OptRemoteWorkersTitle()) || !tt.HasText("Studio-GPU") || !tt.HasText("av1_nvenc") {
+	if !tt.HasText(L.In("en").OptRemoteWorkersTitle()) || !tt.HasText("Studio-GPU") || !tt.HasText("NVENC AV1") {
 		t.Fatal("Optimizer page missing online remote AV1 worker entry")
 	}
 	shoot(t, tt, "refined-optimizer")

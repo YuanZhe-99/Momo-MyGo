@@ -1,6 +1,6 @@
 # Version history
 
-## Unreleased (in progress; version stays 0.1.0)
+## Unreleased (version stays 0.1.0)
 
 2026-12-18 Post-`v0.1.0` review & redesign (`#1–#24`, no version bump or release tag yet;
 `internal/version` and `mygo.json` remain `0.1.0`):
@@ -24,10 +24,29 @@
   mirrored `doc/{en-us,zh-cn}/` docs (including `third-party.md` `tourart.go` attributions and
   `golang.org/x/image v0.46.0` direct promotion); removed mock remote `D:\Media\Main` path from
   `design/Sync.html` per zero-`root_path` policy and added a paused/initial-sync preview tab.
-- **Pending integration & verification:** Parallel `internal/core` + `internal/server` S4 wiring,
-  desktop management pages (`Sync`, `Devices`, `Import`, `Sources`, `Organize`, `AV1 Optimize`,
-  `Review`, `Tasks`, `Settings`), dual-node/cross-OS Windows↔WSL2 sync tests, real macOS/Linux/x64/
-  Android/hardware checks, and a fresh CI run remain tracked in `ROADMAP.md`.
+- **Landed core/server S4 & desktop management pages (`5e519b2`, `fc16ac7`, `09a8a16`, plus
+  post-merge verification polish):** Wired `internal/peersync` into `internal/core` and
+  `internal/server` (`/api/v1/sync/*`, library CRUD, Task Center scan/import progress & zombie
+  cleanup, `NodeStatus.SyncWarnings`, device AV1/sync settings, per-library fetch overrides, SSE
+  keepalive, redacted error responses, and multi-node loopback mTLS integration tests). Replaced
+  `internal/gui/backup.go` with `internal/gui/sync.go` (per-library × per-device `Off | Stream |
+  Sync` matrix, `#21` paused-warning banners, `#22`/`#23` initial-sync strategy modal, recovery
+  area, device-local sync options, local snapshot export/import), updated `Devices` (`nodes.go`) and
+  `Settings` (`settings.go`, live search key fix, library CRUD, idle lock `1/5/15/Never`, collapsed
+  Diagnostics disclosure), and aligned `Review`, `Organize`, `Sources`, `Tasks`, `Import` (2-step
+  wizard), and `AV1 Optimize` (2-column library vs device split, friendly encoder display names)
+  with the v0.2 design. Fixed the post-merge assertion in `internal/gui/remaining_ui_test.go:104`
+  (`"av1_nvenc"` → `"NVENC AV1"`).
+- **Verified vs pending:** Verified on Windows 11 ARM64 (`go1.27.5`, host default `CGO_ENABLED=0`)
+  across all 24/24 test-bearing packages (default and explicit `CGO_ENABLED=0`), all 6
+  `CGO_ENABLED=0` `cmd/momo` desktop cross-builds, `gofmt`, `git diff --check`, `go vet`,
+  `mygo vet`, `mygo i18n check -generated` (1,092 messages), `checkdocs`, masking/privacy audit,
+  and headless `ui.NewTester` screenshots, plus WSL2 Debian ARM64 `-race` on `internal/peersync`,
+  `internal/safefs`, and `internal/streaming` (0 races). Live Windows/macOS/Linux native GUI &
+  tray, real macOS/Linux/x64 hardware & remaining `-race` suites, live dual-PC / cross-OS
+  Windows↔WSL2 sync, fresh Android APK/device testing, real `ffmpeg`/hardware AV1, live external
+  Fetch upstreams, and a fresh CI run remain unverified and tracked in [platform-notes.md](platform-notes.md)
+  and `ROADMAP.md`.
 Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-18, unchanged.
 
 ## 0.1.0 · 2026-12-17

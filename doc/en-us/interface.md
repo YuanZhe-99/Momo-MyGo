@@ -55,14 +55,26 @@ shared by Kyokai and Nextcloud MyGo.
   `resolver.ResolveFailoverWithCaps`. Because `mygo/ui/video` (`v1.0.0-beta.14`) does not expose
   desktop audio/subtitle track-selection APIs, multi-track switching on desktop uses the external
   player handoff.
+- **Desktop management views (`Sync`, `Devices`, `Import`, `Sources`, `Organize`, `AV1 Optimize`,
+  `Review`, `Tasks`):** `internal/gui/sync.go` replaces `backup.go` with a calm 0-peer empty state,
+  `#21` paused-warning banners (with redacted reasons and explicit manual resume/rebind/unlink),
+  per-library × per-device `Off | Stream | Sync` matrix (mobile `Off | On`), `#22`/`#23`
+  initial-sync strategy modal, device-local sync options, recovery area, and local snapshot
+  export/import. `Devices` (`nodes.go`) mirrors per-device access controls with precomputed QR
+  bitmaps; `Import` (`import.go`) presents a 2-step `Peach Data` folder & Jellyfin wizard with
+  structured `ReasonCode` pills; `AV1 Optimize` (`optimizer.go`) splits library rules from device
+  settings and displays friendly encoder names (e.g. `NVENC AV1`, `SVT-AV1 (CPU)`); `Settings`
+  (`settings.go`) adds library CRUD and keeps internal DB filenames inside a collapsed Diagnostics
+  disclosure.
 - **Command Palette, QR Pairing & Settings:** `⌘K`/`Ctrl+K` opens the Command Palette; pairing
   renders a pure-Go ISO/IEC 18004 QR code alongside the 6-digit code; Settings provides live search.
   `internal/gui/app.go` registers `golang.org/x/image/webp` and `image/gif` decoders alongside PNG
   and JPEG.
 - **Privacy & `Peach` copy boundary:** Main views use calm user-facing copy and never surface raw
   `MediaID`, `FileID`, `NodeID`, hashes, raw FFmpeg stderr, internal namespaces, or `amane` (the
-  `amane_opt` row displays as **Additional**). **`Peach`** is strictly limited to `Import*`,
-  `SetupMoreImport*`, and the **Momo Peach** accent (`SettingsAccentPeach`/`SettingsAccentDesc`).
+  `amane_opt` row displays as **Additional catalogs**). **`Peach`** is strictly limited to
+  `Import*`, `SetupMoreImport*`, `HistoryImportedFrom("Peach")`, and the **Momo Peach** accent
+  (`SettingsAccentPeach`/`SettingsAccentDesc`).
 
 ## Localization
 

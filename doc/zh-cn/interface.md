@@ -15,8 +15,9 @@ Momo MyGo 的桌面界面（`internal/gui`）基于原生 MyGo 1.0（`github.com
 - **消除 `"LOCAL"` 回退（`#14`）：** 无番号作品绝不显示 `"LOCAL"`。卡片、缩略图、列表行与命令面板统一使用 `displayTitle`（片名或文件名）与确定性 `posterToneKey(mediaID, title, code)` 配色。
 - **扫描进度、`#21` 警告与作品详情：** 首页与媒体库展示实时 `scanBar` 进度（含跳转任务中心与取消），首次扫描期间展示柔和空态（扫描中不显示 `LibraryEmpty`），并展示 `#21` 暂停同步警告横幅。作品详情优先选择首个可用本地版本而非远端或陈旧空 `Editions[0]`，清晰列出 `#23` 替代编码与 `#24` 多分段文件，将路径/哈希/`FileID` 收纳在默认折叠的详情面板中，并保留可折叠**定向获取**面板。观看历史按「今天 / 昨天 / 本周早些时候 / 更早」分组展示单次合并会话行。
 - **通用纯图标播放器 HUD（`#8`、`#9`、`#10`）：** 默认在主窗格打开，随时可弹出独立窗口（响应式 `detachedPlayerView`）。控制栏采用紧凑线性矢量图标（`↺10`、播放/暂停、`↻10`、音量/静音、字幕提示、画中画、全屏、弹出、外部播放器）配本地化提示，并将来源、画质与版本切换整合至单一 `ui.PopoverBase`。`savePlayerProgressAt` 对拖动进度防抖（350 ms）并跳过冗余写入；故障切换使用 `resolver.ResolveFailoverWithCaps`。由于 `mygo/ui/video`（`v1.0.0-beta.14`）尚未开放桌面端音字幕轨切换 API，桌面多轨切换通过外部播放器交接完成。
+- **桌面管理页（`Sync`、`Devices`、`Import`、`Sources`、`Organize`、`AV1 Optimize`、`Review`、`Tasks`）：** `internal/gui/sync.go` 替代 `backup.go`，提供柔和零设备空态、`#21` 暂停警告横幅（原因脱敏并需手动恢复/重新绑定/取消关联）、按库 × 按设备 `Off | Stream | Sync` 矩阵（移动端 `Off | On`）、`#22`/`#23` 首次同步策略弹窗、本机同步选项、恢复区与本地快照导入导出；`Devices`（`nodes.go`）镜像展示按设备权限并预计算配对二维码；`Import`（`import.go`）提供两步 `Peach Data` 文件夹与 Jellyfin 向导及结构化 `ReasonCode` 状态徽章；`AV1 Optimize`（`optimizer.go`）将库规则与本机设置分栏并显示友好编码器名称（如 `NVENC AV1`、`SVT-AV1 (CPU)`）；`Settings`（`settings.go`）补齐媒体库 CRUD 并将内部数据库文件名收纳于默认折叠的诊断面板中。
 - **命令面板、二维码配对与设置：** `⌘K`/`Ctrl+K` 打开命令面板；配对弹窗渲染纯 Go ISO/IEC 18004 二维码与 6 位配对码；设置页支持实时搜索。`internal/gui/app.go` 除 PNG/JPEG 外还注册了 `golang.org/x/image/webp` 与 `image/gif` 解码器。
-- **隐私与 `Peach` 文案边界：** 主界面采用自然平实的用户文案，绝不暴露原始 `MediaID`、`FileID`、`NodeID`、哈希、原始 FFmpeg stderr、内部命名空间或 `amane`（`amane_opt` 在界面显示为 **Additional / 更多目录**）。**`Peach`** 仅允许出现在 `Import*`、`SetupMoreImport*` 与 **Momo Peach** 强调色（`SettingsAccentPeach`/`SettingsAccentDesc`）中。
+- **隐私与 `Peach` 文案边界：** 主界面采用自然平实的用户文案，绝不暴露原始 `MediaID`、`FileID`、`NodeID`、哈希、原始 FFmpeg stderr、内部命名空间或 `amane`（`amane_opt` 在界面显示为 **Additional catalogs / 额外目录**）。**`Peach`** 仅允许出现在 `Import*`、`SetupMoreImport*`、`HistoryImportedFrom("Peach")` 与 **Momo Peach** 强调色（`SettingsAccentPeach`/`SettingsAccentDesc`）中。
 
 ## 本地化
 

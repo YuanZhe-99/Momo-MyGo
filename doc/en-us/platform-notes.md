@@ -5,14 +5,70 @@ What is implemented and verified on each platform, with the machine and the evid
 | Platform | Architecture | Workflow scope | Verification evidence |
 |---|---|---|---|
 | Windows 11 | x64 | 01–10 | GitHub Actions `windows-latest` (`x64`, run `50192729125`): full `default` & `CGO_ENABLED=0` tests, `mygo vet`, and `cmd/momo` compile passed (`MyGo v1.0.0-beta.14`). Interactive desktop GUI / high-DPI (>100%) on physical x64 pending |
-| Windows 11 | ARM64 | 01–10 | Native Go and MyGo checks (`gofmt`, `go vet`, `mygo vet`, `i18n check` 645 messages, `checkdocs`), 23/23 test packages (`default` and `CGO_ENABLED=0`), all 6 `CGO_ENABLED=0` `cmd/momo` desktop cross-builds (MyGo `v1.0.0-beta.14`), real NTFS `MoveFileExW` & isolated registry/secret tests, live native `momo.exe` window (Mica, system accent, `Ctrl+K`, `Ctrl+,`, `Ctrl+Shift+B`, 1240×800 96 DPI, plus `v1.0.0-beta.14` smoke launch) and `ui.NewTester` PNG visual review of refined views, temporary portable `jellyfin-ffmpeg 8.1.3-2` (`libsvtav1` 4.3.0, SSIM 0.9935 / -82.8% and multi-point SSIM 0.99 / -78.4%, Direct Play/Stream/480p/720p live transcode), full dual-OS-process mTLS 1.3 E2E, and 50k-row scale (`load=5.487s`, `reconcile50k=1.48s`, `heapAlloc=24MiB`, `delta=+0` goroutines) |
+| Windows 11 | ARM64 | 01–10 | **2026-12-18 post-`v0.1.0` overhaul (`e8406d4..HEAD`, version `0.1.0`):** native Go/MyGo checks (`gofmt`, `git diff --check`, `go vet`, `mygo vet`, `i18n check -generated` 1,092 messages, `checkdocs`), 24/24 test-bearing packages (`default` and `CGO_ENABLED=0`; host `go env CGO_ENABLED=0`, no `gcc`), all 6 `CGO_ENABLED=0` `cmd/momo` cross-builds, masking/privacy audit (0 leaks), and `ui.NewTester` `1240×800` PNG visual review (`SetupWelcome`, `Sync` empty & `#21` paused warning, `Import` preview, `AV1 Optimize`, `Sources`, `Library`, `WorkDetail`, `Player`). `ffmpeg`/`ffprobe` not on PATH and no live native window/APK run in this pass. **`v0.1.0` baseline:** 23/23 packages, real NTFS `MoveFileExW` & isolated registry/secret tests, live native `momo.exe` window (Mica, system accent, `Ctrl+K`, `Ctrl+,`, `Ctrl+Shift+B`, 1240×800 96 DPI), temporary portable `jellyfin-ffmpeg 8.1.3-2` (`libsvtav1` 4.3.0, SSIM 0.9935 / -82.8% and multi-point SSIM 0.99 / -78.4%, Direct Play/Stream/480p/720p live transcode), full dual-OS-process mTLS 1.3 E2E, and 50k-row scale (`load=5.487s`, `reconcile50k=1.48s`, `heapAlloc=24MiB`, `delta=+0` goroutines) |
 | macOS | x64 | 01–10 | Native cross-build (`darwin/amd64`) verified on Apple Silicon macOS. Native Intel x64 execution pending Intel Mac hardware |
 | macOS | ARM64 | 01–10 | Verified on real Apple M1 (`macOS 27.2.1` `arm64`, Metal 4, Retina): full `-race` and `CGO_ENABLED=0` suites (23 packages), live native GUI & AVPlayer playback across all 26 design screens, `Momo MyGo.app` bundle + `codesign --strict`, APFS/NFC-NFD/offline mounts, LaunchAgent `plutil -lint`, real FFmpeg 9.1 (VideoToolbox H.264/HEVC, `libsvtav1`, `libvmaf` 99.09 / -78.5%, 480p/720p live transcode), dual-OS-process mTLS 1.3 E2E, and 50k-row stability (`delta=+0` goroutines) |
 | Linux | x64 | 01–10 | GitHub Actions `ubuntu-24.04` (`x64`, run `50192729125`): full `default`, `CGO_ENABLED=0`, and `-race` tests with FFmpeg, `mygo vet`, and `cmd/momo` compile passed (`MyGo v1.0.0-beta.14`). Interactive desktop GUI on physical x64 pending |
-| Linux | ARM64 | 01–10 | Debian WSL2 (`go 1.27.5 linux/arm64`, `gcc`): 10/10 core/backend packages verified `-race`-clean (`safefs`, `backup`, `optimizer`, `storage`, `peer`, `server`, `watcher`, `fetch`, `scanner`, `core`) including Linux `RENAME_NOREPLACE`; earlier cross-kernel mTLS 1.3 run paired with Windows 11 ARM64 passed cross-500-hidden-row sync, HTTP 206 Range + RTT (148–175 ms), rename refresh, library backfill, browse-only play block, revoke purge, and 501-op userdata push. Physical LAN pending |
+| Linux | ARM64 | 01–10 | **2026-12-18 post-`v0.1.0` overhaul (`go1.27.5 linux/arm64`, Debian WSL2, `gcc 14.2.0`):** `go test -race -count=1` passed on `internal/peersync` (`91.443s`), `internal/safefs` (`1.055s`), and `internal/streaming` (`1.904s`). **`v0.1.0` baseline:** 10/10 core/backend packages verified `-race`-clean including Linux `RENAME_NOREPLACE`; earlier cross-kernel mTLS 1.3 run paired with Windows 11 ARM64 passed cross-500-hidden-row sync, HTTP 206 Range + RTT (148–175 ms), rename refresh, library backfill, browse-only play block, revoke purge, and 501-op userdata push. Full post-overhaul `-race`, cross-OS Windows↔WSL2 live sync, and physical LAN pending |
 | Android | ARM64 | 11–16 | Android 16 ARM64 emulator (`Pixel_9a_API_36`, `arm64-v8a`, `1080×2424`) paired with Windows 11 ARM64 over ADB reverse using 16 KB page-aligned `momo-mygo-0.0.14.apk` (`zipalign -c -P 16 -v 4` OK, localhost-only `mygo_network_security.xml`, 553-message ARB, `QrScanActivity` `exported=false`): cold launch 1047–2494 ms, Gboard IME dock hide & restore, live `momo://pair` deep link, pre-grant 0 works, post-grant 3 works + remote covers (`LEAK_IN_LIBRARY=0`), AV1 filter, symmetric P0-1 per-peer `Sync user data` opt-in switch + bidirectional PC↔Android favorite/rating sync (`LEAK_IN_FAVORITES=0`), single-edition source scoping, Media3 1.5.1 Direct Play & live Windows FFmpeg 480p transcode (`CLEARTEXT=0`, `PlaybackException=0`, decoded frames rendered), `.mkv` offline save preserving extension, App Lock PIN setup, `2208×1840` foldable split, `2424×1080` 4-column landscape grid, and `Revoke` purging all cached covers and offline files (`REMAINING_CACHE_FILES=0`); release-signed `0.0.14` APK/AAB verified with `zipalign -c -P 16 4` and `apksigner verify --print-certs`; post-`0.0.15` debug `momo-mygo-0.0.15.apk` (`28.16 MB`, `zipalign -c -P 16 4` OK) and `.aab` (`14.34 MB`) built with MyGo `v1.0.0-beta.14` and 645-message ARB. Physical phone/foldable/tablet, camera QR, and biometric prompt pending |
 
 ## Records
+
+2026-12-18 Post-`v0.1.0` overhaul (`#1–#24`, `e8406d4..09a8a16`, 18 commits + post-merge
+verification polish; version held at `0.1.0`, no tag/push; Go `1.27.5` and MyGo `v1.0.0-beta.14`
+checked 2026-12-18, unchanged):
+- **Post-merge test fix:** Updated `internal/gui/remaining_ui_test.go:104` to assert the friendly
+  encoder label `"NVENC AV1"` rendered by `optimizer.go` instead of raw `"av1_nvenc"` (following
+  the v0.2 `AV1 Optimize` merge in `09a8a16`).
+- **Windows 11 ARM64 (`windows/arm64`, OS build `10.0.26300.0`, `go1.27.5`, host default
+  `go env CGO_ENABLED=0`, no `gcc`):**
+  - `gofmt -l cmd internal tools locales` → clean (exit `0`, `0.44s`)
+  - `git diff --check e8406d4..HEAD` → clean (exit `0`, `0.15s`)
+  - `go vet ./...` → clean (exit `0`, `8.20s`)
+  - `go tool mygo vet .` → clean (exit `0`, `4.27s`)
+  - `go tool mygo i18n check -generated` → `1092 messages in en, ja, zh-Hans, zh-Hant` (exit `0`,
+    `0.62s`)
+  - `go run ./tools/checkdocs` → `docs mirror: ok` (exit `0`, `0.99s`; re-run after editing docs)
+  - `go test -count=1 ./...` (default `CGO_ENABLED=0` on host) → **24/24** test-bearing packages
+    passed (4 `[no test files]`: `cmd/momo`, `internal/androidhost`, `locales`, `tools/checkdocs`),
+    exit `0`, `52.61s` (incl. `internal/core` `47.412s` and `internal/peersync` `23.544s` loopback
+    mTLS multi-node sync suites)
+  - `CGO_ENABLED=0 go test -count=1 ./...` → **24/24** test-bearing packages passed, exit `0`,
+    `66.24s`
+  - **6-target `CGO_ENABLED=0` `./cmd/momo` cross-builds:** all 6 passed — `windows/amd64`
+    (`39.53 MB`, `15.64s`), `windows/arm64` (`36.04 MB`, `5.18s`), `darwin/amd64` (`39.25 MB`,
+    `15.69s`), `darwin/arm64` (`36.51 MB`, `11.82s`), `linux/amd64` (`39.00 MB`, `13.53s`), and
+    `linux/arm64` (`35.98 MB`, `8.41s`).
+- **WSL2 Debian ARM64 (`go1.27.5 linux/arm64`, `gcc (Debian 14.2.0-19) 14.2.0`):**
+  - `go test -race -count=1 ./internal/peersync/... ./internal/safefs/... ./internal/streaming/...` →
+    passed (`internal/peersync` `91.443s`, `internal/safefs` `1.055s`, `internal/streaming`
+    `1.904s`; exit `0`, `104.65s`, zero data races).
+- **Privacy, masking & hygiene audit (`e8406d4..HEAD`):** `origin` host/port checked against both
+  the diff and tracked files with `0` hits; `0` forbidden extensions (`.db`, `.pem`, `.key`, `.jks`,
+  `.env`, `.dev/`, `build/`); `0` private user paths or key headers; `0` `amane` in rendered UI or
+  `locales/`; `Peach` restricted to `Import*`, `SetupMoreImport*`, `HistoryImportedFrom("Peach")`,
+  and the `Momo Peach` accent; verified `internal/storage/sync.go` `SyncMediaFile` vs embedded
+  `identity.MediaFile` `DerivedFromSHA256`/`DerivedFromSyncFileID` shadowing has zero callers
+  reading the empty embedded fields; counted `179` unused `L.*` message functions in production Go
+  code (`175` unused including tests, out of `1,091` generated message functions in
+  `locales/catalog_gen.go`), plus one case-only key pair (`PlayerPiP`/`PlayerPip`) in
+  `locales/en.json` (left untouched to avoid unnecessary locale churn).
+- **Headless visual smoke check (`ui.NewTester`, `1240×800`, PNGs saved outside repo):** Inspected
+  `setup-welcome.png`, `w08-backup-en-light.png` (`Sync` empty state), `sync-paused-warning.png`
+  (`#21` paused warning banner with redacted path & readable-again hint), `w04-import-en-light.png`
+  (`Import` step 2 preview), `w02-player-en-light.png` (`Player`), `refined-optimizer.png`
+  (`AV1 Optimize` showing friendly `NVENC AV1` pill), `refined-sources.png` (`Sources` showing
+  `Additional catalogs`), `w02-library-en-light.png`, and `w02-workdetail-en-light.png` — zero
+  blank areas, overlap, or raw jargon.
+- **Environment & unverified items for the post-`v0.1.0` overhaul:** `ffmpeg` and `ffprobe` are
+  **not** on the Windows host `PATH` (real FFmpeg transcode/AV1 tests were skipped). Android SDK
+  (`android-34`..`android-37.2`), NDK (`28.2.13676358`, `30.0.16248370`), `adb`, and JDK 21 are
+  installed, but an Android APK/AAB build was **not** run in this pass. Still unverified on this
+  overhaul: live native Windows/macOS/Linux desktop GUI & tray rendering, native `x64` hardware,
+  full macOS/Linux suites and `-race` on the remaining 21 packages, live dual-PC LAN and cross-OS
+  Windows↔WSL2 sync execution, fresh Android APK build and real Android phone/foldable/tablet (plus
+  emulator) testing, real `ffmpeg`/`ffprobe` and discrete GPU AV1 encoders (`NVENC`/`QSV`/`AMF`)
+  plus Windows `libvmaf`, live external Fetch upstreams, and a fresh GitHub Actions CI run.
 
 2026-12-17 GitHub Actions CI & `v0.1.0` release (commits `1fd011e`, `71557a6`, and `v0.1.0`; Go
 `1.27.5` and MyGo `v1.0.0-beta.14` checked, unchanged):

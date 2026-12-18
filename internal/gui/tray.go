@@ -1,17 +1,25 @@
 package gui
 
 import (
-	"bytes"
+	_ "embed"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"runtime"
 
 	"github.com/egoist/mygo"
 
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
+
+// trayIconDarwinPNG and trayIconDesktopPNG hold supersampled black-and-transparent
+// monochrome peach template PNGs matching design/frame.js and design/Tray.html.
+// MyGo sizes macOS menu bar items to 18 pt (36x36 is exact 2x Retina) and adapts
+// template PNGs to dark/light bars on macOS, Windows, and Linux automatically.
+//
+//go:embed assets/tray-darwin.png
+var trayIconDarwinPNG []byte
+
+//go:embed assets/tray.png
+var trayIconDesktopPNG []byte
 
 // Tray owns the system tray / menu bar status icon and dynamic status menu
 // matching design/Tray.html.
@@ -26,7 +34,7 @@ type Tray struct {
 func (a *App) NewTray() *Tray {
 	t, err := mygo.NewTray(mygo.TrayOptions{
 		Icon:           trayIconPNG(),
-		IconIsTemplate: runtime.GOOS == "darwin",
+		IconIsTemplate: true,
 		ToolTip:        L.AppTitle(),
 	})
 	if err != nil {
@@ -116,18 +124,21 @@ func (t *Tray) refresh() {
 	t.tray.SetMenu(mygo.NewMenu(items))
 }
 
+// trayIconPNG returns the embedded monochrome peach template PNG for the
+// current desktop platform's system tray or menu bar.
+// Returns: 36x36 PNG bytes on darwin (2x Retina for MyGo's 18 pt status item)
+// and 48x48 PNG bytes on Windows/Linux.
 func trayIconPNG() []byte {
-	img := image.NewNRGBA(image.Rect(0, 0, 16, 16))
-	c := color.NRGBA{R: 240, G: 98, B: 126, A: 255}
-	for y := 3; y < 13; y++ {
-		for x := 3; x < 13; x++ {
-			dx, dy := x-8, y-8
-			if dx*dx+dy*dy <= 22 {
-				img.SetNRGBA(x, y, c)
-			}
-		}
+	return trayIconPNGForOS(runtime.GOOS)
+}
+
+// trayIconPNGForOS selects the embedded black-and-transparent template PNG for
+// the given runtime.GOOS value so tests can inspect every desktop asset.
+// Inputs: goos is a Go OS name such as "darwin", "windows", or "linux".
+// Returns: encoded RGBA PNG bytes with black ink (#000000) and smooth alpha.
+func trayIconPNGForOS(goos string) []byte {
+	if goos == "darwin" {
+		return trayIconDarwinPNG
 	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
+	return trayIconDesktopPNG
 }

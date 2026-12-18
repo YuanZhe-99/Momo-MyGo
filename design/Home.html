@@ -11,159 +11,158 @@
     <header class="pane-header">
       <span class="mark" style="width:18px;height:18px;border-radius:5px"></span>
       <span class="ph-title">Home</span>
-      <span class="ph-sub">1,486 works across 3 nodes · 2 online</span>
-      <span class="pill ok"><span class="dot"></span>Index up to date</span>
       <span class="grow"></span>
-      <a class="btn sm" href="Tasks.html"><i data-icon="refresh"></i>Scan now</a>
-      <a class="btn sm primary" href="NodesPair.html"><i data-icon="plus"></i>Pair PC</a>
+      <a class="btn sm" href="Library.html"><i data-icon="refresh"></i>Scan all</a>
+      <a class="btn sm primary" href="NodesPair.html"><i data-icon="plus"></i>Connect device</a>
     </header>
     <div class="pane-body">
       <div class="inner">
 
+        <!-- Overview tiles -->
         <section class="tiles">
-          <a class="stat" href="Library.html" style="color:inherit;text-decoration:none">
-            <div class="k">Global catalog</div>
-            <div class="v num">1,486 <span class="capsule ok">Deduplicated</span></div>
-            <div class="x">1,042 on <span data-mac="this Mac">this PC</span> · 444 remote only</div>
+          <a class="stat" href="Library.html">
+            <div class="k">Library</div>
+            <div class="v">1,486</div>
+            <div class="x">1,042 on <span data-mac="this Mac">this PC</span> · 3 libraries</div>
           </a>
-          <a class="stat" href="Nodes.html" style="color:inherit;text-decoration:none">
-            <div class="k">Peer nodes</div>
-            <div class="v"><span class="dot c-ok"></span>2 of 3 online</div>
-            <div class="x">Studio-PC (LAN 2 ms) · NAS offline</div>
+          <a class="stat" href="Sync.html">
+            <div class="k">Sync</div>
+            <div class="v"><span class="dot c-ok"></span>Up to date</div>
+            <div class="x">2 libraries synced · 2 min ago</div>
           </a>
-          <a class="stat" href="Optimizer.html" style="color:inherit;text-decoration:none">
-            <div class="k">AV1 space saved</div>
-            <div class="v num">318 GB <span class="capsule accent">44%</span></div>
-            <div class="x">184 verified · 1 encoding on Studio-PC</div>
+          <a class="stat" href="Nodes.html">
+            <div class="k">Devices</div>
+            <div class="v"><span class="dot c-ok"></span>2 online</div>
+            <div class="x">Studio-PC · LivingRoom-NAS offline</div>
           </a>
-          <a class="stat" href="Backup.html" style="color:inherit;text-decoration:none">
-            <div class="k">Verified backups</div>
-            <div class="v"><span class="dot c-ok"></span>2 of 3 libraries</div>
-            <div class="x">Last restore drill 3 days ago</div>
+          <a class="stat" href="Optimizer.html">
+            <div class="k">Space saved</div>
+            <div class="v">318 GB</div>
+            <div class="x">184 videos optimized with AV1</div>
           </a>
         </section>
 
-        <div class="col" style="gap:8px">
-          <div class="notice">
-            <span class="round"><i data-icon="inbox"></i></span>
-            <div class="col grow">
-              <span class="t">4 items wait for your review</span>
-              <span class="s">2 low-confidence Fetch matches, 1 edition timeline difference, and 1 field edit conflict from Studio-PC. Locked fields were kept untouched.</span>
-            </div>
-            <a class="btn primary" href="Review.html">Review</a>
+        <!-- Needs attention -->
+        <div class="notice">
+          <span class="round"><i data-icon="inbox" data-size="16"></i></span>
+          <div class="col grow">
+            <span class="t">4 items waiting for review</span>
+            <span class="s">2 ambiguous matches, 1 edition difference, and 1 edit conflict with Studio-PC.</span>
           </div>
-          <div class="notice neutral">
-            <span class="round"><i data-icon="server"></i></span>
-            <div class="col grow">
-              <span class="t">LivingRoom-NAS is offline</span>
-              <span class="s">Its cached catalog stays browsable, and 188 works stored only there are marked unavailable to play until it reconnects.</span>
-            </div>
-            <a class="btn" href="Nodes.html">Check nodes</a>
+          <a class="btn sm primary" href="Review.html">Review</a>
+        </div>
+
+        <!-- Continue watching -->
+        <div>
+          <div class="section-head" style="margin-bottom:10px">
+            <h2>Continue watching</h2><span class="n">4</span><span class="grow"></span>
+            <a class="small" href="History.html">View history</a>
+          </div>
+          <div class="shelf" style="--cols:4">
+            <a class="mcard" href="Player.html">
+              <div class="poster wide" data-p="MOMO-104|KAZE|0|4K,AV1|fav|68"></div>
+              <div class="mcode"><span class="ellipsis">MOMO-104</span><span class="srcdots"><i></i><i class="r"></i></span></div>
+              <div class="mtitle">Summer Harbor Walk</div>
+              <div class="mmeta"><span>1:20 / 1:58</span><span>·</span><span>38 min left</span></div>
+            </a>
+            <a class="mcard" href="Player.html">
+              <div class="poster wide" data-p="KAZE-218|KAZE|1|1080p||34"></div>
+              <div class="mcode"><span class="ellipsis">KAZE-218</span><span class="srcdots"><i class="r"></i></span></div>
+              <div class="mtitle">Evening Train to Kamakura</div>
+              <div class="mmeta"><span>0:41 / 2:02</span><span>·</span><span>Studio-PC</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster wide" data-p="SORA-042|SORA|2|4K,2 ED|fav|52"></div>
+              <div class="mcode"><span class="ellipsis">SORA-042</span><span class="srcdots"><i></i></span></div>
+              <div class="mtitle">Winter Observatory · Director's Cut</div>
+              <div class="mmeta"><span>1:09 / 2:14</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster wide" data-p="HARU-309|HARU|3|1080p,AV1||19"></div>
+              <div class="mcode"><span class="ellipsis">HARU-309</span><span class="srcdots"><i></i><i class="r"></i></span></div>
+              <div class="mtitle">Rain Over Kyoto Station</div>
+              <div class="mmeta"><span>0:18 / 1:34</span></div>
+            </a>
           </div>
         </div>
 
-        <div class="section-head">
-          <h2>Continue watching</h2><span class="n">4</span><span class="grow"></span>
-          <a class="small" href="History.html">All history</a>
-        </div>
-        <div class="shelf" style="--cols:4">
-          <a class="mcard" href="Player.html">
-            <div class="poster wide" data-p="MOMO-104|KAZE|0|4K,AV1|fav|68"></div>
-            <div class="mcode">MOMO-104 <span class="srcdots" title="Local + Studio-PC"><i></i><i class="r"></i></span></div>
-            <div class="mtitle">Summer Harbor Walk · Original Release</div>
-            <div class="mmeta"><span>1:20 / 1:58</span><span>·</span><span class="t-ok">Local Direct Play</span></div>
-          </a>
-          <a class="mcard" href="Player.html">
-            <div class="poster wide" data-p="KAZE-218|KAZE|1|1080p||34"></div>
-            <div class="mcode">KAZE-218 <span class="srcdots" title="Studio-PC LAN"><i class="r"></i></span></div>
-            <div class="mtitle">Evening Train to Kamakura</div>
-            <div class="mmeta"><span>0:41 / 2:02</span><span>·</span><span class="t-sync">Studio-PC · LAN</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster wide" data-p="SORA-042|SORA|2|4K,2 ED|fav|52"></div>
-            <div class="mcode">SORA-042 <span class="srcdots" title="Local"><i></i></span></div>
-            <div class="mtitle">Winter Observatory · Director's Cut</div>
-            <div class="mmeta"><span>1:09 / 2:14</span><span>·</span><span>Edition 2 of 2</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster wide" data-p="HARU-309|HARU|3|1080p,AV1||19"></div>
-            <div class="mcode">HARU-309 <span class="srcdots" title="Local + Backup"><i></i><i class="r"></i></span></div>
-            <div class="mtitle">Rain Over Kyoto Station</div>
-            <div class="mmeta"><span>0:18 / 1:34</span><span>·</span><span class="t-ok">Local Direct Play</span></div>
-          </a>
+        <!-- Recently added -->
+        <div>
+          <div class="section-head" style="margin-bottom:10px">
+            <h2>Recently added</h2><span class="n">6 today</span><span class="grow"></span>
+            <a class="small" href="Library.html">Browse all</a>
+          </div>
+          <div class="mgrid" style="--cols:6">
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster" data-p="YUKI-117|TSUKI|4|4K,AV1|fav|"></div>
+              <div class="mcode"><span class="ellipsis">YUKI-117</span><span class="srcdots"><i></i><i class="r"></i></span></div>
+              <div class="mtitle">Morning Bakery</div>
+              <div class="mmeta"><span>2026</span><span>·</span><span>Tsuki Studio</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster" data-p="TSUKI-088|TSUKI|5|4K||"></div>
+              <div class="mcode"><span class="ellipsis">TSUKI-088</span><span class="srcdots"><i></i></span></div>
+              <div class="mtitle">Midnight Jazz Session</div>
+              <div class="mmeta"><span>2026</span><span>·</span><span>Tsuki Studio</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster" data-p="UMI-512|SORA|6|1080p||"></div>
+              <div class="mcode"><span class="ellipsis">UMI-512</span><span class="srcdots"><i class="r"></i></span></div>
+              <div class="mtitle">Pacific Lighthouse</div>
+              <div class="mmeta"><span>2025</span><span>·</span><span>Studio-PC</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster" data-p="HOSI-064|HARU|7|4K,AV1|fav|"></div>
+              <div class="mcode"><span class="ellipsis">HOSI-064</span><span class="srcdots"><i></i><i class="r"></i></span></div>
+              <div class="mtitle">Autumn Cedar Trail</div>
+              <div class="mmeta"><span>2025</span><span>·</span><span>Haru Film</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster" data-p="NAMI-203|KAZE|8|1080p||"></div>
+              <div class="mcode"><span class="ellipsis">NAMI-203</span><span class="srcdots"><i></i></span></div>
+              <div class="mtitle">Coastal Ferry Notes</div>
+              <div class="mmeta"><span>2025</span><span>·</span><span>Kaze Pictures</span></div>
+            </a>
+            <a class="mcard" href="WorkDetail.html">
+              <div class="poster off" data-p="KIRI-091|UMI|9|Offline||"></div>
+              <div class="mcode"><span class="ellipsis">KIRI-091</span><span class="srcdots"><i class="o"></i></span></div>
+              <div class="mtitle">Mountain Fog Study</div>
+              <div class="mmeta"><span>NAS offline</span></div>
+            </a>
+          </div>
         </div>
 
-        <div class="section-head">
-          <h2>Recently added</h2><span class="n">Today · 6 new</span><span class="grow"></span>
-          <a class="small" href="Library.html">Browse global library</a>
-        </div>
-        <div class="mgrid" style="--cols:6">
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster" data-p="YUKI-117|TSUKI|4|4K,AV1|fav|"></div>
-            <div class="mcode">YUKI-117 <span class="srcdots"><i></i><i class="r"></i></span></div>
-            <div class="mtitle">Morning Bakery Documentary</div>
-            <div class="mmeta"><span>2026</span><span>·</span><span>Tsuki Studio</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster" data-p="TSUKI-088|TSUKI|5|4K||"></div>
-            <div class="mcode">TSUKI-088 <span class="srcdots"><i></i></span></div>
-            <div class="mtitle">Midnight Jazz Studio Session</div>
-            <div class="mmeta"><span>2026</span><span>·</span><span>Tsuki Studio</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster" data-p="UMI-512|SORA|6|1080p||"></div>
-            <div class="mcode">UMI-512 <span class="srcdots"><i class="r"></i></span></div>
-            <div class="mtitle">Pacific Lighthouse Archive</div>
-            <div class="mmeta"><span>2025</span><span>·</span><span>Studio-PC</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster" data-p="HOSI-064|HARU|7|4K,AV1|fav|"></div>
-            <div class="mcode">HOSI-064 <span class="srcdots"><i></i><i class="r"></i></span></div>
-            <div class="mtitle">Autumn Cedar Trail</div>
-            <div class="mmeta"><span>2025</span><span>·</span><span>Haru Film</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster" data-p="NAMI-203|KAZE|8|1080p||"></div>
-            <div class="mcode">NAMI-203 <span class="srcdots"><i></i></span></div>
-            <div class="mtitle">Coastal Ferry Notes</div>
-            <div class="mmeta"><span>2025</span><span>·</span><span>Kaze Pictures</span></div>
-          </a>
-          <a class="mcard" href="WorkDetail.html">
-            <div class="poster off" data-p="KIRI-091|UMI|9|Offline||"></div>
-            <div class="mcode">KIRI-091 <span class="srcdots"><i class="o"></i></span></div>
-            <div class="mtitle">Mountain Fog Study</div>
-            <div class="mmeta"><span>NAS offline</span></div>
-          </a>
-        </div>
-
-        <div class="section-head">
-          <h2>Libraries on <span data-mac="this Mac">this PC</span></h2><span class="n">3</span><span class="grow"></span>
-          <a class="btn sm" href="Organize.html"><i data-icon="folder-tree"></i>Organize rules</a>
-        </div>
-        <div class="list">
-          <div class="item">
-            <span class="tile ok"><i data-icon="drive"></i></span>
-            <div class="col grow">
-              <span class="t">Main Library</span>
-              <span class="s"><span class="mono" data-mac="~/Media/Main">D:\Media\Main</span> · Organizing mode · Auto-Fetch on · AV1 Optimize on</span>
-            </div>
-            <span class="chip"><span class="dot c-ok"></span><span class="col"><span class="w">Watching</span><span class="d">812 works</span></span></span>
+        <!-- Libraries on this device -->
+        <div>
+          <div class="section-head" style="margin-bottom:8px">
+            <h2>Your libraries</h2><span class="n">3</span><span class="grow"></span>
+            <a class="btn sm ghost" href="Sync.html">Manage sync</a>
           </div>
-          <div class="item">
-            <span class="tile accent"><i data-icon="folder"></i></span>
-            <div class="col grow">
-              <span class="t">Documentary Archive</span>
-              <span class="s"><span class="mono" data-mac="/Volumes/Archive/Docs">E:\Archive\Docs</span> · Index-only mode · Full Backup to Studio-PC</span>
+          <div class="list">
+            <a class="item" href="Library.html" style="color:inherit">
+              <span class="tile accent"><i data-icon="folder"></i></span>
+              <div class="col grow">
+                <span class="t">Main Library</span>
+                <span class="s"><span class="mono" data-mac="~/Media/Main">D:\Media\Main</span> · Synced with Studio-PC</span>
+              </div>
+              <span class="chip"><span class="dot c-ok"></span><span class="col"><span class="w">Synced</span><span class="d">812 works</span></span></span>
+            </a>
+            <a class="item" href="Library.html" style="color:inherit">
+              <span class="tile"><i data-icon="folder"></i></span>
+              <div class="col grow">
+                <span class="t">Documentary Archive</span>
+                <span class="s"><span class="mono" data-mac="/Volumes/Archive/Docs">E:\Archive\Docs</span> · Syncing with Studio-PC</span>
+              </div>
+              <span class="chip"><span class="dot c-sync"></span><span class="col"><span class="w">Syncing</span><span class="d">230 works</span></span></span>
+            </a>
+            <div class="item">
+              <span class="tile"><i data-icon="drive"></i></span>
+              <div class="col grow">
+                <span class="t">Personal Vault</span>
+                <span class="s">External drive disconnected · Only on <span data-mac="this Mac">this PC</span></span>
+              </div>
+              <span class="chip"><span class="dot c-hollow"></span><span class="col"><span class="w">Disconnected</span><span class="d">144 works</span></span></span>
             </div>
-            <span class="chip"><span class="dot c-ok"></span><span class="col"><span class="w">Up to date</span><span class="d">230 works</span></span></span>
-          </div>
-          <div class="item">
-            <span class="tile"><i data-icon="drive"></i></span>
-            <div class="col grow">
-              <span class="t">USB Vault (Disconnected)</span>
-              <span class="s">External drive offline · catalog entries preserved, playback disabled until connected</span>
-            </div>
-            <span class="chip"><span class="dot c-hollow"></span><span class="col"><span class="w">Offline</span><span class="d">144 works</span></span></span>
           </div>
         </div>
 

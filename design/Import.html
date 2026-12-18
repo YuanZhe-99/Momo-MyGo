@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Import from Peach &amp; Jellyfin — Momo MyGo</title>
+<title>Import — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="import">
@@ -10,143 +10,200 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="download" class="ph-icon"></i>
-      <span class="ph-title">Import &amp; migration</span>
-      <span class="ph-sub">Read-only, idempotent merge of Peach, Jellyfin &amp; local files</span>
-      <span class="pill ok"><span class="dot"></span>Read-only to sources</span>
+      <span class="ph-title">Import</span>
+      <span class="ph-sub">Bring in titles, covers, categories, favorites, and watch history</span>
       <span class="grow"></span>
-      <button class="btn sm"><i data-icon="arrow-left"></i>Back</button>
-      <button class="btn sm primary"><i data-icon="check"></i>Import 1,412 matched works</button>
+      <span class="seg" data-interactive="imp-step">
+        <span class="on" data-show="sources">1. Sources</span>
+        <span data-show="preview">2. Preview</span>
+      </span>
+      <button class="btn sm primary" data-panel-group="imp-step" data-panel="sources" onclick="document.querySelector('[data-show=preview]').click()">Preview import</button>
+      <button class="btn sm primary hidden" data-panel-group="imp-step" data-panel="preview"><i data-icon="check"></i>Import 1,412 works</button>
     </header>
     <div class="pane-body">
-      <div class="inner">
+      <div class="inner med">
 
-        <div class="card" style="padding:14px 18px">
-          <div class="stepper">
-            <span class="st done"><i><i data-icon="check" data-size="12"></i></i>1. Connect sources</span>
-            <span class="ln"></span>
-            <span class="st done"><i><i data-icon="check" data-size="12"></i></i>2. Root path mapping &amp; fields</span>
-            <span class="ln"></span>
-            <span class="st on"><i>3</i>3. Preview matches &amp; conflicts</span>
-            <span class="ln"></span>
-            <span class="st"><i>4</i>4. Apply &amp; report</span>
-          </div>
+        <!-- Target library scope bar -->
+        <div class="scope-bar">
+          <span class="scope-tag">Target library</span>
+          <span class="field select" style="min-width:190px;height:30px;font-size:13px">
+            <span class="row" style="gap:7px"><i data-icon="folder" data-size="14" class="t-sync"></i><span>Main Library</span></span>
+            <i data-icon="chevron-down" data-size="14" class="muted"></i>
+          </span>
+          <span class="grow"></span>
+          <span class="small muted">Matches existing videos only · source files aren't changed.</span>
         </div>
 
-        <section class="tiles">
-          <div class="stat">
-            <div class="k">Auto-matched works</div>
-            <div class="v t-ok num">1,412</div>
-            <div class="x">Joined by code, external ID &amp; path</div>
-          </div>
-          <div class="stat">
-            <div class="k">Conflicts to review</div>
-            <div class="v t-warn num">38</div>
-            <div class="x">Edition duration or field differences</div>
-          </div>
-          <div class="stat">
-            <div class="k">Unmatched records</div>
-            <div class="v num">19</div>
-            <div class="x">Files not found on mapped roots</div>
-          </div>
-          <div class="stat">
-            <div class="k">Duplicates created</div>
-            <div class="v num">0</div>
-            <div class="x">Re-running updates safely in place</div>
-          </div>
-        </section>
+        <!-- Step 1: Choose sources -->
+        <div class="col" style="gap:18px" data-panel-group="imp-step" data-panel="sources">
 
-        <section style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px">
-          <div class="card">
-            <div class="row"><span class="card-title">Connected sources &amp; path map</span><span class="grow"></span><span class="capsule ok">Read-only</span></div>
+          <!-- Peach Data folder (single folder picker, NOT ledger.db) -->
+          <div>
+            <div class="sgroup">Peach</div>
+            <div class="card" style="gap:12px">
+              <div class="row" style="gap:10px">
+                <span class="tile md accent"><i data-icon="folder-open"></i></span>
+                <div class="col grow">
+                  <span class="bold">Peach Data folder</span>
+                  <span class="small muted">Select the main Peach Data folder — Momo MyGo reads the database, covers, performer photos, and categories automatically.</span>
+                </div>
+              </div>
+              <div class="row" style="gap:8px">
+                <div class="field mono grow" data-mac="/Volumes/Media/Peach Data">D:\Media\Peach Data</div>
+                <button class="btn"><i data-icon="folder-open"></i>Choose folder…</button>
+              </div>
+              <div class="row small" style="gap:12px;flex-wrap:wrap">
+                <span class="row t-ok" style="gap:5px"><i data-icon="circle-check" data-size="14"></i>Database found · 1,390 items</span>
+                <span class="row t-ok" style="gap:5px"><i data-icon="circle-check" data-size="14"></i>Covers &amp; thumbnails found</span>
+                <span class="row t-ok" style="gap:5px"><i data-icon="circle-check" data-size="14"></i>14 categories</span>
+                <span class="row muted" style="gap:5px">128 favorites</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Jellyfin (optional) -->
+          <div>
+            <div class="sgroup">Jellyfin (optional)</div>
+            <div class="card" style="gap:12px">
+              <div class="row" style="gap:10px">
+                <span class="tile md"><i data-icon="server"></i></span>
+                <div class="col grow">
+                  <span class="bold">Connect to a Jellyfin server</span>
+                  <span class="small muted">Optional. Imports favorites, watched status, and playback position.</span>
+                </div>
+              </div>
+              <div class="col" style="gap:10px">
+                <div>
+                  <div class="label">Server address</div>
+                  <div class="field"><span class="ph">http://192.168.1.20:8096</span></div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                  <div>
+                    <div class="label">Username or user ID</div>
+                    <div class="field"><span class="ph">Alex</span></div>
+                  </div>
+                  <div>
+                    <div class="label">API key</div>
+                    <div class="field"><span class="ph">Used only for this import</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- What to import -->
+          <div>
+            <div class="sgroup">What to import</div>
             <div class="list">
-              <div class="item" style="padding:10px 12px">
-                <span class="tile accent"><i data-icon="database"></i></span>
-                <div class="col grow">
-                  <span class="t">Peach (Database backup)</span>
-                  <span class="s">Titles, studios, performers, tags, covers, favorites</span>
-                </div>
-                <span class="capsule ok">1,390</span>
+              <div class="srow">
+                <div class="col grow"><span class="t">Titles, studios, series &amp; dates</span></div>
+                <span class="switch on"></span>
               </div>
-              <div class="item" style="padding:10px 12px">
-                <span class="tile accent"><i data-icon="server"></i></span>
-                <div class="col grow">
-                  <span class="t">Jellyfin (Home server · User: Alex)</span>
-                  <span class="s">Favorites, played count, playback progress</span>
-                </div>
-                <span class="capsule ok">1,448</span>
+              <div class="srow">
+                <div class="col grow"><span class="t">Covers, thumbnails &amp; performer photos</span></div>
+                <span class="switch on"></span>
               </div>
-              <div class="item" style="padding:10px 12px">
-                <span class="tile ok"><i data-icon="drive"></i></span>
+              <div class="srow">
+                <div class="col grow"><span class="t">Performers, tags &amp; Peach categories</span></div>
+                <span class="switch on"></span>
+              </div>
+              <div class="srow">
+                <div class="col grow"><span class="t">Favorites &amp; ratings</span></div>
+                <span class="switch on"></span>
+              </div>
+              <div class="srow">
                 <div class="col grow">
-                  <span class="t">Root path mapping (auto-inferred)</span>
-                  <span class="s mono">/media/library  ↔  <span data-mac="~/Media/Main">D:\Media\Main</span></span>
+                  <span class="t">Watch history &amp; playback position</span>
+                  <span class="s">Applied only when the video length matches your local file.</span>
                 </div>
-                <button class="btn sm ghost"><i data-icon="pencil"></i></button>
+                <span class="switch on"></span>
               </div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="row"><span class="card-title">Selected fields to import</span><span class="grow"></span><span class="small muted">Existing locked fields are never overwritten</span></div>
-            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:13px">
-              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Titles, studio &amp; series (Peach)</span></div>
-              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Favorites (Peach + Jellyfin)</span></div>
-              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Performers &amp; tags (Peach)</span></div>
-              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Watched &amp; play count (Jellyfin)</span></div>
-              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Covers &amp; local NFO links</span></div>
-              <div class="row"><span class="check on"><i data-icon="check"></i></span><span>Progress (matching editions only)</span></div>
-            </div>
-            <div class="notice" style="padding:9px 12px;margin-top:2px">
-              <span class="round" style="width:28px;height:28px"><i data-icon="layers" data-size="14"></i></span>
+          <!-- Collapsible folder mapping -->
+          <div class="list">
+            <div class="srow" style="cursor:pointer">
+              <i data-icon="chevron-right" data-size="15" class="muted"></i>
               <div class="col grow">
-                <span class="s"><b>Timeline protection:</b> Playback progress from Jellyfin is applied only when duration matches the local edition; differing cuts go to Review instead of inheriting the wrong timestamp.</span>
+                <span class="t">Folder mapping</span>
+                <span class="s">Only needed if your videos are stored at a different path than in Peach or Jellyfin.</span>
               </div>
+              <span class="capsule">Optional</span>
             </div>
           </div>
-        </section>
 
-        <div class="section-head"><h2>Match &amp; conflict preview</h2><span class="n">Showing 4 of 1,469</span></div>
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Peach</th>
-              <th>Jellyfin</th>
-              <th>Local file</th>
-              <th>Decision</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="bold">MOMO-104</td>
-              <td>Metadata + Cover + Favorite</td>
-              <td>Watched 68% · 1:58:20</td>
-              <td class="mono small">MOMO-104.mkv (1:58:20)</td>
-              <td><span class="capsule ok">Merge automatically</span></td>
-            </tr>
-            <tr>
-              <td class="bold">HARU-309</td>
-              <td>Metadata + Tags</td>
-              <td>Watched 19% · 1:34:00</td>
-              <td class="mono small">HARU-309.mp4 (1:34:00)</td>
-              <td><span class="capsule ok">Merge automatically</span></td>
-            </tr>
-            <tr>
-              <td class="bold">SORA-042</td>
-              <td>Metadata + Favorite</td>
-              <td>Watched 52% · 1:59:10</td>
-              <td class="mono small">SORA-042_DC.mkv (2:14:05)</td>
-              <td><span class="capsule warn">Hold progress · different edition</span></td>
-            </tr>
-            <tr>
-              <td class="bold">KIRI-091</td>
-              <td>Metadata only</td>
-              <td>Favorited · /mnt/cold/…</td>
-              <td class="muted small">Root not mapped yet</td>
-              <td><span class="capsule">Map path or skip</span></td>
-            </tr>
-          </tbody>
-        </table>
+        </div>
+
+        <!-- Step 2: Preview matches -->
+        <div class="col hidden" style="gap:16px" data-panel-group="imp-step" data-panel="preview">
+          <div class="tiles c3">
+            <div class="stat">
+              <div class="k">Ready to import</div>
+              <div class="v t-ok">1,412</div>
+              <div class="x">Matched to files in Main Library</div>
+            </div>
+            <div class="stat">
+              <div class="k">Needs review</div>
+              <div class="v t-warn">38</div>
+              <div class="x">Different length or conflicting info</div>
+            </div>
+            <div class="stat">
+              <div class="k">No local file found</div>
+              <div class="v">19</div>
+              <div class="x">Skipped unless you map a folder</div>
+            </div>
+          </div>
+
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="code-col">Code</th>
+                <th>Peach</th>
+                <th>Jellyfin</th>
+                <th>Local file</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="code-col">MOMO-104</td>
+                <td class="nowrap">Info · Cover · Categories · Favorite</td>
+                <td class="nowrap">68% watched</td>
+                <td class="small muted ellipsis">MOMO-104.mkv · 1:58</td>
+                <td><span class="capsule ok">Ready</span></td>
+              </tr>
+              <tr>
+                <td class="code-col">HARU-309</td>
+                <td>Info · Cover · Tags</td>
+                <td>19% watched</td>
+                <td class="small muted ellipsis">HARU-309.mp4 · 1:34</td>
+                <td><span class="capsule ok">Ready</span></td>
+              </tr>
+              <tr>
+                <td class="code-col">STUDIOX-1074</td>
+                <td>Info · Cover</td>
+                <td class="faint">—</td>
+                <td class="small muted ellipsis">STUDIOX-1074.mp4 · 1:54</td>
+                <td><span class="capsule ok">Ready</span></td>
+              </tr>
+              <tr>
+                <td class="code-col">SORA-042</td>
+                <td class="nowrap">Info · Favorite</td>
+                <td class="nowrap">52% · 1:59</td>
+                <td class="small muted ellipsis">SORA-042_DC.mkv · 2:14</td>
+                <td><span class="capsule warn">Skip progress · different cut</span></td>
+              </tr>
+              <tr>
+                <td class="code-col">KIRI-091</td>
+                <td>Info · Cover</td>
+                <td class="faint">—</td>
+                <td class="small faint">Not found</td>
+                <td><span class="capsule">Skipped</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
       </div>
     </div>

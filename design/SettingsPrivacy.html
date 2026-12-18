@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Settings · Privacy, Security &amp; Updates — Momo MyGo</title>
+<title>Settings · Privacy &amp; Updates — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="settings">
@@ -11,9 +11,8 @@
     <header class="pane-header">
       <span class="mark" style="width:18px;height:18px;border-radius:5px"></span>
       <span class="ph-title">Home</span>
-      <span class="ph-sub">1,486 works across 3 nodes</span>
     </header>
-    <div class="pane-body"><div class="inner" style="opacity:.4">
+    <div class="pane-body"><div class="inner" style="opacity:.35">
       <div class="tiles"><div class="stat" style="height:82px"></div><div class="stat"></div><div class="stat"></div><div class="stat"></div></div>
     </div></div>
   </main>
@@ -26,98 +25,85 @@
     </div>
     <div class="sheet-main">
       <nav class="sheet-nav">
-        <div class="field" style="height:32px"><i data-icon="search" class="muted" data-size="14"></i><span class="ph">Search settings</span></div>
-        <div class="grp">Preferences</div>
+        <div class="field" style="height:32px;background:var(--surface)"><i data-icon="search" class="muted" data-size="14"></i><span class="ph">Search settings</span></div>
+        <div class="grp">App</div>
         <a class="nv" href="Settings.html"><i data-icon="gear"></i>General</a>
-        <span class="nv"><i data-icon="folder"></i>Libraries &amp; scan</span>
+        <span class="nv"><i data-icon="folder"></i>Libraries</span>
         <span class="nv"><i data-icon="play"></i>Playback</span>
-        <span class="nv"><i data-icon="bell"></i>Notifications</span>
+        <a class="nv on" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; lock</a>
         <div class="grp" data-mac="This Mac">This PC</div>
-        <a class="nv on" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; security</a>
-        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Node &amp; network</a>
+        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Devices &amp; network</a>
         <a class="nv" href="Optimizer.html"><i data-icon="zap"></i>AV1 &amp; hardware</a>
-        <div class="grp">Momo MyGo</div>
+        <div class="grp">About</div>
         <a class="nv" href="SettingsPrivacy.html"><i data-icon="info"></i>Updates &amp; diagnostics</a>
       </nav>
 
       <div class="sheet-page"><div class="inner">
-        <h1>Privacy, security &amp; updates</h1>
-        <p class="lead">Private by default. Zero telemetry, redacted logs, local lock and safe updates.</p>
+        <div class="row" style="gap:8px;margin-bottom:2px">
+          <h1>Privacy &amp; lock</h1>
+          <span class="scope-tag">App</span>
+        </div>
+        <p class="lead">Lock the app, hide covers, and manage updates.</p>
 
-        <div class="sgroup">App lock &amp; screen privacy</div>
+        <div class="sgroup">Screen &amp; lock</div>
         <div class="list">
           <div class="srow">
             <span class="tile accent"><i data-icon="lock"></i></span>
             <div class="col grow">
               <span class="t">App lock</span>
-              <span class="s">Require PIN or <span data-mac="Touch ID">Windows Hello</span> after 5 minutes idle or on wake.</span>
+              <span class="s">Require a PIN or <span data-mac="Touch ID">Windows Hello</span> after being idle or waking up.</span>
             </div>
-            <a class="btn sm" href="AppLock.html">Preview lock</a>
+            <a class="btn sm" href="AppLock.html">Set PIN</a>
             <span class="switch on"></span>
+          </div>
+          <div class="srow">
+            <span class="tile"><i data-icon="clock"></i></span>
+            <div class="col grow">
+              <span class="t">Lock after</span>
+            </div>
+            <span class="seg" data-interactive="lock-min"><span>1 min</span><span class="on">5 min</span><span>15 min</span><span>Never</span></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="eye-off"></i></span>
             <div class="col grow">
-              <span class="t">Blur covers &amp; hide titles on start</span>
-              <span class="s">Press <span class="kbd" data-mac="⌘⇧B">Ctrl+Shift+B</span> or click the eye icon in the footer to toggle instantly.</span>
+              <span class="t">Blur covers &amp; titles at startup</span>
+              <span class="s">Toggle anytime with <span class="kbd" data-mac="⌘⇧B">Ctrl+Shift+B</span>.</span>
             </div>
             <span class="switch"></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="history"></i></span>
             <div class="col grow">
-              <span class="t">Hide watch history from Home</span>
-              <span class="s">Keep Continue Watching hidden until you open History directly.</span>
+              <span class="t">Hide Continue Watching on Home</span>
             </div>
             <span class="switch"></span>
-          </div>
-        </div>
-
-        <div class="sgroup">Data protection &amp; remote boundary</div>
-        <div class="list">
-          <div class="srow">
-            <span class="tile ok"><i data-icon="shield-check"></i></span>
-            <div class="col grow">
-              <span class="t">Telemetry &amp; analytics</span>
-              <span class="s">Momo MyGo never collects usage data, crash media names or library contents.</span>
-            </div>
-            <span class="capsule ok">Permanently off</span>
-          </div>
-          <div class="srow">
-            <span class="tile"><i data-icon="key"></i></span>
-            <div class="col grow">
-              <span class="t">Credential storage</span>
-              <span class="s">Peer keys and optional source tokens live in <span data-mac="macOS Keychain">Windows Credential Manager</span> only.</span>
-            </div>
-            <span class="capsule ok">Encrypted</span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="bell"></i></span>
             <div class="col grow">
-              <span class="t">Redacted notifications &amp; logs</span>
-              <span class="s">Desktop notifications never show titles or covers; logs scrub tokens and paths.</span>
+              <span class="t">Hide titles in notifications</span>
             </div>
             <span class="switch on"></span>
           </div>
         </div>
 
-        <div class="sgroup">Updates &amp; technical diagnostics</div>
+        <div class="sgroup">Updates &amp; diagnostics</div>
         <div class="list">
           <div class="srow">
-            <span class="tile accent"><i data-icon="download"></i></span>
+            <span class="tile"><i data-icon="download"></i></span>
             <div class="col grow">
-              <span class="t">Momo MyGo v0.1.0 (Signed release)</span>
-              <span class="s">Backs up SQLite databases before every update; automatic rollback if a migration fails.</span>
+              <span class="t">Momo MyGo</span>
+              <span class="s">Version 0.1.0 · Up to date</span>
             </div>
             <button class="btn sm"><i data-icon="refresh"></i>Check for updates</button>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="log"></i></span>
             <div class="col grow">
-              <span class="t">Technical diagnostics</span>
-              <span class="s">Inspect internal IDs, database sizes (catalog / media / userdata), protocol version and export redacted support bundle.</span>
+              <span class="t">Diagnostics</span>
+              <span class="s">View internal IDs, storage details, and export a support bundle.</span>
             </div>
-            <button class="btn sm">Open diagnostics</button>
+            <button class="btn sm">Open</button>
           </div>
         </div>
       </div></div>

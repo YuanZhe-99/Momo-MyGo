@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Library List &amp; Bulk Actions — Momo MyGo</title>
+<title>Library (List) — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="library">
@@ -11,32 +11,27 @@
     <header class="pane-header">
       <i data-icon="film" class="ph-icon"></i>
       <span class="ph-title">Library</span>
-      <span class="ph-sub">1,486 works · 4 selected</span>
+      <span class="ph-sub num">1,486 works · 3 selected</span>
       <span class="grow"></span>
       <span class="seg">
-        <span class="on">Global</span>
-        <span data-mac="This Mac">This PC</span>
-        <span>Studio-PC</span>
-        <span>NAS</span>
-      </span>
-      <span class="seg">
-        <a href="Library.html" style="padding:4px 10px;color:var(--muted);display:inline-flex;align-items:center" title="Grid view"><i data-icon="grid" data-size="14"></i></a>
+        <a href="Library.html" title="Grid view"><i data-icon="grid" data-size="14"></i></a>
         <span class="on" title="List view"><i data-icon="list" data-size="14"></i></span>
       </span>
+      <button class="btn sm"><i data-icon="refresh"></i>Scan</button>
     </header>
     <div class="pane-body" style="padding-bottom:84px">
       <div class="inner">
 
         <div class="toolbar">
-          <a class="search-big" href="Search.html" style="text-decoration:none">
-            <i data-icon="search" data-size="16"></i>
-            <span>Filter current library…</span>
+          <a class="search-big" href="Search.html">
+            <i data-icon="search" data-size="15"></i>
+            <span>Search titles, codes, cast, studios…</span>
             <span class="kbd" data-mac="⌘K">Ctrl+K</span>
           </a>
-          <span class="facet">Studio <i data-icon="chevron-down"></i></span>
-          <span class="facet">Codec <i data-icon="chevron-down"></i></span>
-          <span class="facet">Status <i data-icon="chevron-down"></i></span>
-          <button class="btn sm"><i data-icon="check"></i>Select all on page</button>
+          <span class="facet"><i data-icon="folder"></i>All libraries <i data-icon="chevron-down"></i></span>
+          <span class="facet"><i data-icon="monitor"></i>All devices <i data-icon="chevron-down"></i></span>
+          <span class="facet">Format <i data-icon="chevron-down"></i></span>
+          <button class="btn sm"><i data-icon="check"></i>Select page</button>
         </div>
 
         <table class="tbl">
@@ -44,11 +39,10 @@
             <tr>
               <th style="width:36px"><span class="check on"><i data-icon="check"></i></span></th>
               <th class="thumb"></th>
-              <th>Code &amp; Title</th>
+              <th>Title</th>
               <th>Studio</th>
               <th>Year</th>
-              <th>Editions</th>
-              <th>Available on &amp; Format</th>
+              <th>Format</th>
               <th>Rating</th>
             </tr>
           </thead>
@@ -58,12 +52,11 @@
               <td class="thumb"><div class="poster" style="width:32px;border-radius:5px" data-p="||0|||"></div></td>
               <td>
                 <a class="bold" href="WorkDetail.html" style="color:inherit">MOMO-104</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Summer Harbor Walk</div>
+                <div class="small muted ellipsis" data-private style="max-width:300px">Summer Harbor Walk</div>
               </td>
               <td>Kaze Pictures</td>
               <td class="num">2026</td>
-              <td><span class="capsule">2 editions</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i></i><i class="r"></i></span><span class="spec"><span>4K</span><span>AV1 10-bit</span></span></div></td>
+              <td><div class="spec"><span>4K</span><span>AV1</span><span>2 editions</span></div></td>
               <td><span class="stars"><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i></span></td>
             </tr>
             <tr class="on">
@@ -71,12 +64,11 @@
               <td class="thumb"><div class="poster" style="width:32px;border-radius:5px" data-p="||1|||"></div></td>
               <td>
                 <a class="bold" href="WorkDetail.html" style="color:inherit">KAZE-218</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Evening Train to Kamakura</div>
+                <div class="small muted ellipsis" data-private style="max-width:300px">Evening Train to Kamakura</div>
               </td>
               <td>Kaze Pictures</td>
               <td class="num">2026</td>
-              <td><span class="capsule">1 edition</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i class="r"></i></span><span class="spec"><span>1080p</span><span>HEVC</span><span>Studio-PC</span></span></div></td>
+              <td><div class="spec"><span>1080p</span><span>HEVC</span><span>Studio-PC</span></div></td>
               <td><span class="stars"><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star" class="dim"></i></span></td>
             </tr>
             <tr class="on">
@@ -84,25 +76,23 @@
               <td class="thumb"><div class="poster" style="width:32px;border-radius:5px" data-p="||2|||"></div></td>
               <td>
                 <a class="bold" href="WorkDetail.html" style="color:inherit">SORA-042</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Winter Observatory</div>
+                <div class="small muted ellipsis" data-private style="max-width:300px">Winter Observatory</div>
               </td>
               <td>Sora Works</td>
               <td class="num">2025</td>
-              <td><span class="capsule accent">2 editions</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i></i></span><span class="spec"><span>4K</span><span>H.264</span></span></div></td>
+              <td><div class="spec"><span>4K</span><span>H.264</span><span>2 editions</span></div></td>
               <td><span class="stars"><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i></span></td>
             </tr>
-            <tr class="on">
-              <td><span class="check on"><i data-icon="check"></i></span></td>
+            <tr>
+              <td><span class="check"></span></td>
               <td class="thumb"><div class="poster" style="width:32px;border-radius:5px" data-p="||3|||"></div></td>
               <td>
                 <a class="bold" href="WorkDetail.html" style="color:inherit">HARU-309</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Rain Over Kyoto Station</div>
+                <div class="small muted ellipsis" data-private style="max-width:300px">Rain Over Kyoto Station</div>
               </td>
               <td>Haru Film</td>
               <td class="num">2025</td>
-              <td><span class="capsule">1 edition</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i></i><i class="r"></i></span><span class="spec"><span>1080p</span><span>AV1</span></span></div></td>
+              <td><div class="spec"><span>1080p</span><span>AV1</span></div></td>
               <td><span class="stars"><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star" class="dim"></i></span></td>
             </tr>
             <tr>
@@ -110,38 +100,23 @@
               <td class="thumb"><div class="poster" style="width:32px;border-radius:5px" data-p="||4|||"></div></td>
               <td>
                 <a class="bold" href="WorkDetail.html" style="color:inherit">YUKI-117</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Morning Bakery Documentary</div>
+                <div class="small muted ellipsis" data-private style="max-width:300px">Morning Bakery</div>
               </td>
               <td>Tsuki Studio</td>
               <td class="num">2026</td>
-              <td><span class="capsule">1 edition</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i></i><i class="r"></i></span><span class="spec"><span>4K</span><span>AV1 10-bit</span></span></div></td>
+              <td><div class="spec"><span>4K</span><span>AV1</span></div></td>
               <td><span class="muted small">Not rated</span></td>
             </tr>
             <tr>
               <td><span class="check"></span></td>
-              <td class="thumb"><div class="poster" style="width:32px;border-radius:5px" data-p="||5|||"></div></td>
-              <td>
-                <a class="bold" href="WorkDetail.html" style="color:inherit">TSUKI-088</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Midnight Jazz Studio Session</div>
-              </td>
-              <td>Tsuki Studio</td>
-              <td class="num">2026</td>
-              <td><span class="capsule">1 edition</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i></i></span><span class="spec"><span>4K</span><span>HEVC</span></span></div></td>
-              <td><span class="stars"><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i><i data-icon="star"></i></span></td>
-            </tr>
-            <tr>
-              <td><span class="check"></span></td>
-              <td class="thumb"><div class="poster off" style="width:32px;border-radius:5px" data-p="||9|||"></div></td>
+              <td class="thumb"><div class="poster off" style="width:32px;border-radius:5px" data-p="||6|||"></div></td>
               <td>
                 <a class="bold muted" href="WorkDetail.html">KIRI-091</a>
-                <div class="small muted ellipsis" data-private style="max-width:280px">Mountain Fog Study</div>
+                <div class="small muted ellipsis" data-private style="max-width:300px">Mountain Fog Study</div>
               </td>
               <td class="muted">Umi Docs</td>
               <td class="num muted">2024</td>
-              <td><span class="capsule">1 edition</span></td>
-              <td><div class="row" style="gap:6px"><span class="srcdots"><i class="o"></i></span><span class="capsule warn">LivingRoom-NAS offline</span></div></td>
+              <td><span class="capsule warn">LivingRoom-NAS offline</span></td>
               <td><span class="muted small">Not rated</span></td>
             </tr>
           </tbody>
@@ -151,13 +126,12 @@
     </div>
 
     <div class="bulkbar">
-      <span class="bold num">4 selected</span>
+      <span class="bold small num">3 selected</span>
       <span class="ph-sep"></span>
-      <a class="btn sm" href="Fetch.html"><i data-icon="globe"></i>Fetch metadata</a>
-      <a class="btn sm" href="Organize.html"><i data-icon="folder-tree"></i>Organize (Dry Run)</a>
+      <a class="btn sm" href="Fetch.html"><i data-icon="globe"></i>Fetch info</a>
+      <a class="btn sm" href="Organize.html"><i data-icon="folder-tree"></i>Organize</a>
       <button class="btn sm"><i data-icon="tag"></i>Tags</button>
-      <a class="btn sm" href="Backup.html"><i data-icon="archive"></i>Back up</a>
-      <a class="btn sm" href="Optimizer.html"><i data-icon="zap"></i>Queue AV1</a>
+      <a class="btn sm" href="Optimizer.html"><i data-icon="zap"></i>Optimize AV1</a>
       <button class="btn sm ghost" title="Clear selection"><i data-icon="x"></i></button>
     </div>
   </main>

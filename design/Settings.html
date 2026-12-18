@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Settings · General — Momo MyGo</title>
+<title>Settings — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="settings">
@@ -11,9 +11,8 @@
     <header class="pane-header">
       <span class="mark" style="width:18px;height:18px;border-radius:5px"></span>
       <span class="ph-title">Home</span>
-      <span class="ph-sub">1,486 works across 3 nodes</span>
     </header>
-    <div class="pane-body"><div class="inner" style="opacity:.4">
+    <div class="pane-body"><div class="inner" style="opacity:.35">
       <div class="tiles"><div class="stat" style="height:82px"></div><div class="stat"></div><div class="stat"></div><div class="stat"></div></div>
       <div class="card" style="height:180px"></div>
     </div></div>
@@ -27,23 +26,25 @@
     </div>
     <div class="sheet-main">
       <nav class="sheet-nav">
-        <div class="field" style="height:32px"><i data-icon="search" class="muted" data-size="14"></i><span class="ph">Search settings</span></div>
-        <div class="grp">Preferences</div>
+        <div class="field" style="height:32px;background:var(--surface)"><i data-icon="search" class="muted" data-size="14"></i><span class="ph">Search settings</span></div>
+        <div class="grp">App</div>
         <a class="nv on" href="Settings.html"><i data-icon="gear"></i>General</a>
-        <span class="nv"><i data-icon="folder"></i>Libraries &amp; scan</span>
+        <span class="nv"><i data-icon="folder"></i>Libraries</span>
         <span class="nv"><i data-icon="play"></i>Playback</span>
-        <span class="nv"><i data-icon="bell"></i>Notifications</span>
+        <a class="nv" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; lock</a>
         <div class="grp" data-mac="This Mac">This PC</div>
-        <a class="nv" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; security</a>
-        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Node &amp; network</a>
+        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Devices &amp; network</a>
         <a class="nv" href="Optimizer.html"><i data-icon="zap"></i>AV1 &amp; hardware</a>
-        <div class="grp">Momo MyGo</div>
+        <div class="grp">About</div>
         <a class="nv" href="SettingsPrivacy.html"><i data-icon="info"></i>Updates &amp; diagnostics</a>
       </nav>
 
       <div class="sheet-page"><div class="inner">
-        <h1>General</h1>
-        <p class="lead">How Momo MyGo looks, starts, stays running in the background and plays media.</p>
+        <div class="row" style="gap:8px;margin-bottom:2px">
+          <h1>General</h1>
+          <span class="scope-tag">App</span>
+        </div>
+        <p class="lead">Language, appearance, startup behavior, and playback defaults.</p>
 
         <div class="sgroup">Language &amp; appearance</div>
         <div class="list">
@@ -51,43 +52,40 @@
             <span class="tile"><i data-icon="language"></i></span>
             <div class="col grow">
               <span class="t">Language</span>
-              <span class="s">English, 简体中文, 繁體中文 and 日本語 built in.</span>
+              <span class="s">Follow your system language or pick one manually.</span>
             </div>
-            <span class="field select" style="min-width:190px"><span>System (English)</span><i data-icon="chevron-down" data-size="14"></i></span>
+            <span class="field select" style="min-width:175px;height:32px;font-size:13px"><span>System (English)</span><i data-icon="chevron-down" data-size="14" class="muted"></i></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="contrast"></i></span>
             <div class="col grow">
               <span class="t">Appearance</span>
-              <span class="s">The button in the sidebar footer switches light and dark too.</span>
             </div>
-            <span class="seg"><span class="on">System</span><span>Light</span><span>Dark</span></span>
+            <span class="seg" data-interactive="set-theme"><span class="on">System</span><span>Light</span><span>Dark</span></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="layout"></i></span>
             <div class="col grow">
-              <span class="t">Navigation layout</span>
-              <span class="s">Sidebar on the window's material or top tabs across the top.</span>
+              <span class="t">Navigation</span>
             </div>
-            <span class="seg"><span class="on">Sidebar</span><span>Top tabs</span></span>
+            <span class="seg" data-interactive="set-nav"><span class="on">Sidebar</span><span>Top tabs</span></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="sparkle"></i></span>
             <div class="col grow">
               <span class="t">Accent color</span>
-              <span class="s">Follows your desktop accent color, or use Momo Peach.</span>
             </div>
-            <span class="seg"><span class="on">Desktop</span><span>Momo Peach</span></span>
+            <span class="seg" data-interactive="set-accent"><span class="on">System</span><span>Momo Peach</span></span>
           </div>
         </div>
 
-        <div class="sgroup">Start, tray &amp; background node</div>
+        <div class="sgroup">Startup &amp; background</div>
         <div class="list">
           <div class="srow">
             <span class="tile"><i data-icon="power"></i></span>
             <div class="col grow">
-              <span class="t">Launch at login</span>
-              <span class="s" data-mac="Starts this node automatically when you log in to your Mac.">Starts this node automatically when you sign in to Windows.</span>
+              <span class="t">Open at login</span>
+              <span class="s" data-mac="Start automatically when you log in to your Mac.">Start automatically when you sign in to Windows.</span>
             </div>
             <span class="switch on"></span>
           </div>
@@ -95,23 +93,22 @@
             <span class="tile"><i data-icon="window"></i></span>
             <div class="col grow">
               <span class="t" data-mac="Start in the menu bar">Start in the system tray</span>
-              <span class="s">Run the node quietly with no window open (headless-ready on Linux too).</span>
+              <span class="s">Keep running quietly without opening a window.</span>
             </div>
             <span class="switch on"></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="x"></i></span>
             <div class="col grow">
-              <span class="t">Closing the window</span>
-              <span class="s">Node service stays decoupled from the UI so peers, backups and AV1 keep running.</span>
+              <span class="t">When closing the window</span>
+              <span class="s">Keep running so syncing and streaming stay active.</span>
             </div>
-            <span class="seg"><span class="on" data-mac="Keep in menu bar">Keep in tray</span><span>Quit node</span></span>
+            <span class="seg" data-interactive="set-close"><span class="on" data-mac="Keep in menu bar">Keep in tray</span><span>Quit</span></span>
           </div>
           <div class="srow mac-only">
             <span class="tile"><i data-icon="dock"></i></span>
             <div class="col grow">
-              <span class="t">Hide Dock icon while closed</span>
-              <span class="s">Keep Momo MyGo in the menu bar only when no window is open.</span>
+              <span class="t">Hide Dock icon when closed</span>
             </div>
             <span class="switch on"></span>
           </div>
@@ -120,28 +117,20 @@
         <div class="sgroup">Playback defaults</div>
         <div class="list">
           <div class="srow">
-            <span class="tile"><i data-icon="play"></i></span>
-            <div class="col grow">
-              <span class="t">Default player</span>
-              <span class="s">Built-in player first; external MPV or VLC stays one click away.</span>
-            </div>
-            <span class="field select" style="min-width:190px"><span>Built-in (Hardware decode)</span><i data-icon="chevron-down" data-size="14"></i></span>
-          </div>
-          <div class="srow">
             <span class="tile"><i data-icon="window"></i></span>
             <div class="col grow">
               <span class="t">Player window</span>
-              <span class="s">Opens in the main pane by default; pop out into a separate window anytime.</span>
+              <span class="s">You can still pop out into a separate window anytime while watching.</span>
             </div>
-            <span class="seg"><span class="on">Main pane</span><span>Own window</span></span>
+            <span class="seg" data-interactive="set-player"><span class="on">In main window</span><span>Separate window</span></span>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="switch"></i></span>
             <div class="col grow">
-              <span class="t">Source selection preference</span>
-              <span class="s">Balance local availability, video quality, codec decode and network speed.</span>
+              <span class="t">Preferred source</span>
+              <span class="s">Used when a video is available on more than one device.</span>
             </div>
-            <span class="seg"><span class="on">Automatic</span><span>Best quality</span><span>Fastest start</span></span>
+            <span class="seg" data-interactive="set-src"><span class="on">Automatic</span><span>Best quality</span><span>Fastest</span></span>
           </div>
         </div>
       </div></div>

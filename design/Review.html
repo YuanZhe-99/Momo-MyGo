@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Review &amp; Conflicts — Momo MyGo</title>
+<title>Review — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="review">
@@ -10,51 +10,54 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="inbox" class="ph-icon"></i>
-      <span class="ph-title">Review queue</span>
-      <span class="ph-sub">4 items waiting · locked fields stay protected</span>
-      <span class="pill warn"><span class="dot"></span>4 need you</span>
+      <span class="ph-title">Review</span>
+      <span class="pill warn"><span class="dot"></span>4 waiting</span>
       <span class="grow"></span>
-      <button class="btn sm"><i data-icon="undo"></i>Undo history</button>
+      <button class="btn sm"><i data-icon="undo"></i>Undo</button>
       <button class="btn sm primary"><i data-icon="check"></i>Apply &amp; next</button>
     </header>
     <div class="pane-body">
       <div class="inner">
 
-        <section style="display:grid;grid-template-columns:280px minmax(0,1fr);gap:16px;align-items:start">
-          <div class="col" style="gap:10px">
-            <div class="seg" style="width:100%">
-              <span class="on grow" style="justify-content:center">All <span class="n">4</span></span>
-              <span class="grow" style="justify-content:center">Fetch <span class="n">2</span></span>
-              <span class="grow" style="justify-content:center">Sync <span class="n">2</span></span>
+        <!-- Library scope filter -->
+        <div class="toolbar">
+          <span class="facet"><i data-icon="folder"></i>All libraries <i data-icon="chevron-down"></i></span>
+          <span class="seg" data-interactive="rev-filter">
+            <span class="on">All <span class="n">4</span></span>
+            <span>Matches <span class="n">2</span></span>
+            <span>Editions <span class="n">1</span></span>
+            <span>Sync <span class="n">1</span></span>
+          </span>
+        </div>
+
+        <section style="display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;align-items:start">
+          <div class="list">
+            <div class="item" style="background:var(--accent-tint);align-items:flex-start;padding:11px 12px;cursor:pointer">
+              <div class="poster" style="width:36px;border-radius:5px" data-p="||3|||"></div>
+              <div class="col grow" style="gap:2px">
+                <div class="row" style="gap:6px"><span class="t">HARU-309</span><span class="capsule warn">Match</span></div>
+                <span class="s">Sources disagree on date &amp; cast</span>
+              </div>
             </div>
-            <div class="list">
-              <div class="item" style="background:var(--accent-tint);align-items:flex-start;padding:11px 12px">
-                <div class="poster" style="width:36px;border-radius:5px" data-p="||3|||"></div>
-                <div class="col grow" style="gap:2px">
-                  <div class="row" style="gap:6px"><span class="t">HARU-309</span><span class="capsule warn">Conflict</span></div>
-                  <span class="s">2 provider candidates disagree on release date &amp; performers</span>
-                </div>
+            <div class="item" style="align-items:flex-start;padding:11px 12px;cursor:pointer">
+              <div class="poster" style="width:36px;border-radius:5px" data-p="||2|||"></div>
+              <div class="col grow" style="gap:2px">
+                <div class="row" style="gap:6px"><span class="t">SORA-042</span><span class="capsule accent">Edition</span></div>
+                <span class="s">Length differs by 15 min</span>
               </div>
-              <div class="item" style="align-items:flex-start;padding:11px 12px">
-                <div class="poster" style="width:36px;border-radius:5px" data-p="||2|||"></div>
-                <div class="col grow" style="gap:2px">
-                  <div class="row" style="gap:6px"><span class="t">SORA-042</span><span class="capsule accent">Edition</span></div>
-                  <span class="s">Duration differs by 15 min — new Edition or replacement?</span>
-                </div>
+            </div>
+            <div class="item" style="align-items:flex-start;padding:11px 12px;cursor:pointer">
+              <div class="poster" style="width:36px;border-radius:5px" data-p="||9|||"></div>
+              <div class="col grow" style="gap:2px">
+                <div class="row" style="gap:6px"><span class="t ellipsis">harbor_raw.mkv</span><span class="capsule warn">Unmatched</span></div>
+                <span class="s">No code found in filename</span>
               </div>
-              <div class="item" style="align-items:flex-start;padding:11px 12px">
-                <div class="poster" style="width:36px;border-radius:5px" data-p="||9|||"></div>
-                <div class="col grow" style="gap:2px">
-                  <div class="row" style="gap:6px"><span class="t">Unknown file</span><span class="capsule warn">No code</span></div>
-                  <span class="s">harbor_raw_2026.mkv — needs code or keep local ID</span>
-                </div>
-              </div>
-              <div class="item" style="align-items:flex-start;padding:11px 12px">
-                <div class="poster" style="width:36px;border-radius:5px" data-p="||4|||"></div>
-                <div class="col grow" style="gap:2px">
-                  <div class="row" style="gap:6px"><span class="t">YUKI-117</span><span class="capsule">Node edit</span></div>
-                  <span class="s">Tags edited on Studio-PC and <span data-mac="this Mac">this PC</span></span>
-                </div>
+            </div>
+            <div class="item" style="align-items:flex-start;padding:11px 12px;cursor:pointer">
+              <div class="poster" style="width:36px;border-radius:5px" data-p="||4|||"></div>
+              <div class="col grow" style="gap:2px">
+                <div class="row" style="gap:6px"><span class="t">YUKI-117</span><span class="capsule">Sync</span></div>
+                <span class="s">Tags edited on Studio-PC</span>
               </div>
             </div>
           </div>
@@ -62,14 +65,13 @@
           <div class="col" style="gap:14px">
             <div class="card">
               <div class="row" style="gap:12px">
-                <div class="poster" style="width:46px;border-radius:7px" data-p="||3|||"></div>
+                <div class="poster" style="width:44px;border-radius:7px" data-p="||3|||"></div>
                 <div class="col grow" style="gap:2px">
                   <div class="row" style="gap:8px">
-                    <span style="font-size:17px;font-weight:700">HARU-309</span>
-                    <span class="capsule warn">Field conflict</span>
+                    <span style="font-size:16px;font-weight:700">HARU-309</span>
                     <span class="capsule">Main Library</span>
                   </div>
-                  <span class="small muted">Click any cell to choose the winning value. Locked fields are kept automatically and cannot be overwritten by Fetch.</span>
+                  <span class="small muted">Pick the values you want to keep. Locked fields stay unchanged.</span>
                 </div>
               </div>
             </div>
@@ -77,57 +79,50 @@
             <div class="cmp" style="--c:3">
               <div class="h f">Field</div>
               <div class="h">
-                <span class="row" style="gap:6px">Current (Local NFO)</span>
-                <span class="small muted">Imported 2 days ago</span>
+                <span>Current</span>
+                <span class="small muted">Local NFO</span>
               </div>
               <div class="h">
                 <span class="row" style="gap:6px">r18.dev <span class="capsule ok">98%</span></span>
-                <span class="small muted">Priority 1 · fetched 12m ago</span>
+                <span class="small muted">12 min ago</span>
               </div>
               <div class="h">
                 <span class="row" style="gap:6px">JavDB <span class="capsule">91%</span></span>
-                <span class="small muted">Priority 2 · fetched 12m ago</span>
+                <span class="small muted">12 min ago</span>
               </div>
 
-              <div class="f"><span>Title</span></div>
+              <div class="f">Title</div>
               <div class="pick">
-                <span class="lockbtn on" title="Locked by you"><i data-icon="lock"></i></span>
-                <span class="grow bold" data-private>Rain Over Kyoto Station</span>
+                <span class="lockbtn on" title="Locked"><i data-icon="lock"></i></span>
+                <span class="grow bold ellipsis" data-private>Rain Over Kyoto Station</span>
               </div>
               <div class="muted"><span class="ellipsis" data-private>Rain Over Kyoto Station (HD)</span></div>
               <div class="muted"><span class="ellipsis" data-private>Kyoto Station in Rain</span></div>
 
-              <div class="f"><span>Studio</span></div>
-              <div><span>Haru Film</span></div>
+              <div class="f">Studio</div>
+              <div>Haru Film</div>
               <div class="pick"><span class="radio on"></span><span>Haru Film</span></div>
               <div><span class="radio"></span><span>Haru Film</span></div>
 
-              <div class="f"><span>Release date</span></div>
-              <div class="muted"><span>Missing</span></div>
+              <div class="f">Release date</div>
+              <div class="muted">—</div>
               <div class="pick diff"><span class="radio on"></span><span class="num bold">2025-11-18</span></div>
               <div class="diff"><span class="radio"></span><span class="num">2025-11-21</span></div>
 
-              <div class="f"><span>Performers</span></div>
-              <div class="muted"><span>Hana Suzuki</span></div>
+              <div class="f">Cast</div>
+              <div class="muted">Hana Suzuki</div>
               <div class="pick diff"><span class="radio on"></span><span>Hana Suzuki, Yuki Mori</span></div>
               <div class="diff"><span class="radio"></span><span>Hana Suzuki</span></div>
 
-              <div class="f"><span>Series</span></div>
-              <div class="muted"><span>Missing</span></div>
-              <div class="pick"><span class="radio on"></span><span>Kansai Rain Stories</span></div>
-              <div class="muted"><span>—</span></div>
-
-              <div class="f last"><span>Tags</span></div>
-              <div class="last"><span>Documentary, Rail</span></div>
-              <div class="pick last"><span class="radio on"></span><span>Documentary, Rail, Rain, 1080p</span></div>
-              <div class="last"><span class="radio"></span><span>Documentary, Train</span></div>
+              <div class="f last">Tags</div>
+              <div class="last">Documentary, Rail</div>
+              <div class="pick last"><span class="radio on"></span><span>Documentary, Rail, Rain</span></div>
+              <div class="last">Documentary, Train</div>
             </div>
 
-            <div class="row" style="gap:8px">
-              <span class="small muted row" style="gap:6px"><i data-icon="shield-check" data-size="14" class="t-ok"></i>Applying creates an undoable revision; raw provider responses stay out of peer sync.</span>
-              <span class="grow"></span>
+            <div class="row" style="gap:8px;justify-content:flex-end">
               <button class="btn">Keep current</button>
-              <button class="btn">Lock all &amp; confirm</button>
+              <button class="btn">Apply &amp; lock all</button>
               <button class="btn primary"><i data-icon="check"></i>Apply selected</button>
             </div>
           </div>

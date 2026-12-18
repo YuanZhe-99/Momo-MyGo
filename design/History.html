@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Watch History — Momo MyGo</title>
+<title>History — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="history">
@@ -10,115 +10,116 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="history" class="ph-icon"></i>
-      <span class="ph-title">Watch history</span>
-      <span class="ph-sub">Progress is tracked per edition and synced privately</span>
+      <span class="ph-title">History</span>
       <span class="grow"></span>
-      <a class="btn sm" href="SettingsPrivacy.html"><i data-icon="eye-off"></i>Privacy rules</a>
-      <button class="btn sm danger"><i data-icon="trash"></i>Clear history</button>
+      <a class="btn sm" href="SettingsPrivacy.html"><i data-icon="eye-off"></i>Privacy</a>
+      <button class="btn sm danger"><i data-icon="trash"></i>Clear</button>
     </header>
     <div class="pane-body">
-      <div class="inner">
+      <div class="inner narrow">
 
         <div class="toolbar">
-          <span class="seg">
-            <span class="on">All activity</span>
+          <span class="seg" data-interactive="hist-filter">
+            <span class="on">All</span>
             <span>In progress <span class="n">4</span></span>
-            <span>Completed</span>
+            <span>Watched</span>
           </span>
           <span class="grow"></span>
-          <span class="facet">Device: All nodes <i data-icon="chevron-down"></i></span>
+          <span class="facet">All libraries <i data-icon="chevron-down"></i></span>
+          <span class="facet">All devices <i data-icon="chevron-down"></i></span>
         </div>
 
+        <!-- One clean entry per viewing session (never duplicated on seeks/pauses) -->
         <div class="day">Today</div>
         <div class="list">
           <div class="item">
-            <div class="poster wide" style="width:96px;border-radius:7px" data-p="MOMO-104||0|AV1||68"></div>
-            <div class="col grow" style="gap:3px">
+            <div class="poster wide" style="width:92px" data-p="MOMO-104||0|AV1||68"></div>
+            <div class="col grow" style="gap:4px">
               <div class="row" style="gap:8px">
                 <a class="t" href="WorkDetail.html" style="color:inherit">MOMO-104</a>
-                <span class="muted" data-private>Summer Harbor Walk</span>
-                <span class="capsule accent">Original Release</span>
+                <span class="muted small ellipsis" data-private>Summer Harbor Walk</span>
+                <span class="capsule">Original</span>
               </div>
-              <div class="s">Watched on <span data-mac="This Mac">This PC</span> · Local 4K AV1 Direct Play · 14:22</div>
-              <div class="row" style="gap:10px;max-width:340px;margin-top:2px">
-                <div class="meter grow"><i style="width:68%;background:var(--accent)"></i></div>
+              <div class="row" style="gap:10px;max-width:320px">
+                <div class="meter grow"><i style="width:68%"></i></div>
                 <span class="small muted num">1:20:14 / 1:58:20</span>
               </div>
+              <div class="s">14:22 · <span data-mac="This Mac">This PC</span></div>
             </div>
             <a class="btn sm primary" href="Player.html"><i data-icon="play"></i>Resume</a>
-            <button class="icon-btn" title="Remove from history"><i data-icon="x"></i></button>
+            <button class="icon-btn" title="Remove"><i data-icon="x"></i></button>
           </div>
+
           <div class="item">
-            <div class="poster wide" style="width:96px;border-radius:7px" data-p="KAZE-218||1|||34"></div>
-            <div class="col grow" style="gap:3px">
+            <div class="poster wide" style="width:92px" data-p="KAZE-218||1|||34"></div>
+            <div class="col grow" style="gap:4px">
               <div class="row" style="gap:8px">
                 <a class="t" href="WorkDetail.html" style="color:inherit">KAZE-218</a>
-                <span class="muted" data-private>Evening Train to Kamakura</span>
-                <span class="capsule">Standard Edition</span>
+                <span class="muted small ellipsis" data-private>Evening Train to Kamakura</span>
               </div>
-              <div class="s">Watched on Studio-PC · Streamed over LAN · 11:05</div>
-              <div class="row" style="gap:10px;max-width:340px;margin-top:2px">
-                <div class="meter grow"><i style="width:34%;background:var(--accent)"></i></div>
+              <div class="row" style="gap:10px;max-width:320px">
+                <div class="meter grow"><i style="width:34%"></i></div>
                 <span class="small muted num">0:41:28 / 2:02:10</span>
               </div>
+              <div class="s">11:05 · Studio-PC</div>
             </div>
             <a class="btn sm" href="Player.html"><i data-icon="play"></i>Resume</a>
-            <button class="icon-btn" title="Remove from history"><i data-icon="x"></i></button>
+            <button class="icon-btn" title="Remove"><i data-icon="x"></i></button>
           </div>
         </div>
 
         <div class="day">Yesterday</div>
         <div class="list">
           <div class="item">
-            <div class="poster wide" style="width:96px;border-radius:7px" data-p="SORA-042||2|2 ED||52"></div>
-            <div class="col grow" style="gap:3px">
+            <div class="poster wide" style="width:92px" data-p="SORA-042||2|2 ED||52"></div>
+            <div class="col grow" style="gap:4px">
               <div class="row" style="gap:8px">
                 <a class="t" href="WorkDetail.html" style="color:inherit">SORA-042</a>
-                <span class="muted" data-private>Winter Observatory</span>
+                <span class="muted small ellipsis" data-private>Winter Observatory</span>
                 <span class="capsule accent">Director's Cut</span>
               </div>
-              <div class="s">Watched on <span data-mac="This Mac">This PC</span> · Progress kept separate from Theatrical Cut · 22:40</div>
-              <div class="row" style="gap:10px;max-width:340px;margin-top:2px">
-                <div class="meter grow"><i style="width:52%;background:var(--accent)"></i></div>
+              <div class="row" style="gap:10px;max-width:320px">
+                <div class="meter grow"><i style="width:52%"></i></div>
                 <span class="small muted num">1:09:44 / 2:14:05</span>
               </div>
+              <div class="s">22:40 · <span data-mac="This Mac">This PC</span></div>
             </div>
             <a class="btn sm" href="Player.html"><i data-icon="play"></i>Resume</a>
-            <button class="icon-btn" title="Remove from history"><i data-icon="x"></i></button>
+            <button class="icon-btn" title="Remove"><i data-icon="x"></i></button>
           </div>
+
           <div class="item">
-            <div class="poster wide" style="width:96px;border-radius:7px" data-p="AOKI-019||6|AV1||100"></div>
-            <div class="col grow" style="gap:3px">
+            <div class="poster wide" style="width:92px" data-p="AOKI-019||6|AV1||100"></div>
+            <div class="col grow" style="gap:4px">
               <div class="row" style="gap:8px">
                 <a class="t" href="WorkDetail.html" style="color:inherit">AOKI-019</a>
-                <span class="muted" data-private>Glassblowing Studio Tour</span>
-                <span class="capsule ok">Completed</span>
+                <span class="muted small ellipsis" data-private>Glassblowing Studio Tour</span>
+                <span class="capsule ok">Watched</span>
               </div>
-              <div class="s">Watched on <span data-mac="This Mac">This PC</span> · 2nd rewatch · 19:15</div>
+              <div class="s">19:15 · <span data-mac="This Mac">This PC</span></div>
             </div>
             <a class="btn sm" href="Player.html"><i data-icon="rotate"></i>Watch again</a>
-            <button class="icon-btn" title="Remove from history"><i data-icon="x"></i></button>
+            <button class="icon-btn" title="Remove"><i data-icon="x"></i></button>
           </div>
         </div>
 
         <div class="day">Earlier this week</div>
         <div class="list">
           <div class="item">
-            <div class="poster wide" style="width:96px;border-radius:7px" data-p="HARU-309||3|||19"></div>
-            <div class="col grow" style="gap:3px">
+            <div class="poster wide" style="width:92px" data-p="HARU-309||3|||19"></div>
+            <div class="col grow" style="gap:4px">
               <div class="row" style="gap:8px">
                 <a class="t" href="WorkDetail.html" style="color:inherit">HARU-309</a>
-                <span class="muted" data-private>Rain Over Kyoto Station</span>
-                <span class="capsule">Standard Edition</span>
+                <span class="muted small ellipsis" data-private>Rain Over Kyoto Station</span>
               </div>
-              <div class="s">Imported from Jellyfin · matched to local file · Mon 21:08</div>
-              <div class="row" style="gap:10px;max-width:340px;margin-top:2px">
-                <div class="meter grow"><i style="width:19%;background:var(--accent)"></i></div>
+              <div class="row" style="gap:10px;max-width:320px">
+                <div class="meter grow"><i style="width:19%"></i></div>
                 <span class="small muted num">0:18:10 / 1:34:00</span>
               </div>
+              <div class="s">Mon 21:08 · Imported from Jellyfin</div>
             </div>
             <a class="btn sm" href="Player.html"><i data-icon="play"></i>Resume</a>
-            <button class="icon-btn" title="Remove from history"><i data-icon="x"></i></button>
+            <button class="icon-btn" title="Remove"><i data-icon="x"></i></button>
           </div>
         </div>
 

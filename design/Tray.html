@@ -2,98 +2,155 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Tray Flyout &amp; Menu Bar — Momo MyGo</title>
+<title>Menu bar &amp; tray — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 <style>
-  .desk { background: linear-gradient(135deg, #D995A8 0%, #9FAED9 50%, #C6B7DF 100%); }
-  .theme-dark .desk { background: linear-gradient(135deg, #271522 0%, #172038 52%, #1D1830 100%); }
-  .desk .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: rgba(243, 243, 243, 0.86); backdrop-filter: blur(20px); border-top: 1px solid rgba(0,0,0,.08); display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 12px; font-size: 12px; color: #18181B; border-radius: 0; }
-  .theme-dark .desk .taskbar { background: rgba(30, 30, 34, 0.90); border-top-color: rgba(255,255,255,.08); color: #fff; }
+  .desk { background: linear-gradient(135deg, #2D3D2B 0%, #1F2D27 50%, #1B222C 100%); }
+  :root:not(.theme-dark) .desk { background: linear-gradient(135deg, #D995A8 0%, #9FAED9 50%, #C6B7DF 100%); }
+  .desk .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: rgba(243, 243, 243, 0.88); backdrop-filter: blur(20px); border-top: 1px solid rgba(0,0,0,.08); display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 12px; font-size: 12px; color: #18181B; }
+  .theme-dark .desk .taskbar { background: rgba(28, 28, 32, 0.92); border-top-color: rgba(255,255,255,.08); color: #fff; }
   .tb-icon { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
   .tb-icon.on { background: rgba(0,0,0,.08); }
-  .theme-dark .tb-icon.on { background: rgba(255,255,255,.10); }
-  .desk .menubar { position: absolute; left: 0; right: 0; top: 0; height: 28px; background: rgba(246, 246, 246, 0.78); backdrop-filter: blur(20px); display: flex; align-items: center; justify-content: flex-start; gap: 14px; padding: 0 14px; font-size: 13px; color: #18181B; border-radius: 0; }
-  .theme-dark .desk .menubar { background: rgba(30, 30, 34, 0.72); color: #fff; }
-  .mb-item { padding: 2px 6px; border-radius: 5px; display: flex; align-items: center; gap: 4px; }
+  .theme-dark .tb-icon.on { background: rgba(255,255,255,.12); }
+  .desk .menubar { position: absolute; left: 0; right: 0; top: 0; height: 28px; background: rgba(246, 246, 246, 0.78); backdrop-filter: blur(20px); display: flex; align-items: center; gap: 14px; padding: 0 14px; font-size: 13px; color: #18181B; }
+  .theme-dark .desk .menubar { background: rgba(24, 24, 28, 0.72); color: #F4F4F5; }
+  .mb-item { padding: 2px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; }
   .mb-item.on { background: rgba(0,0,0,.12); }
   .theme-dark .mb-item.on { background: rgba(255,255,255,.18); }
-  .desk .flyout { position: absolute; width: 372px; background: var(--pane); border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.06); overflow: hidden; }
-  .theme-dark .desk .flyout { box-shadow: 0 18px 48px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.1); }
-  .os-win .desk .flyout { right: 14px; bottom: 60px; }
-  .os-mac .desk .flyout { right: 92px; top: 34px; border-radius: 14px; }
+
+  .desk .flyout { position: absolute; width: 352px; background: var(--pane); border-radius: 14px; box-shadow: var(--pop-shadow); overflow: hidden; }
+  .os-win .desk .flyout { right: 14px; bottom: 60px; border-radius: 10px; }
+  .os-mac .desk .flyout { right: 86px; top: 34px; }
   .fly-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
   .fly-sec { padding: 4px 8px; }
-  .fly-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: 13.5px; color: inherit; text-decoration: none; }
+  .fly-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: 13.5px; color: inherit; text-decoration: none !important; }
+  .fly-row:hover { background: var(--hover); }
   .fly-row.t-danger { color: var(--danger-text); }
-  .fly-row:hover { background: var(--hover); text-decoration: none; }
   .fly-foot { border-top: 1px solid var(--hairline); padding: 6px 8px 8px; }
+
+  /* Icon specification card (design review helper placed opposite the flyout) */
+  .spec-card {
+    position: absolute; left: 48px; top: 96px; width: 520px;
+    background: var(--pane); border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: var(--pop-shadow); padding: 22px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .swatch {
+    display: flex; align-items: center; justify-content: center; gap: 22px;
+    padding: 18px 20px; border-radius: 12px;
+  }
+  .swatch.dark { background: #1E2420; color: #FFFFFF; border: 1px solid rgba(255,255,255,.08); }
+  .swatch.light { background: #ECECEF; color: #18181B; border: 1px solid rgba(0,0,0,.08); }
+  .swatch .sz { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 11px; opacity: .7; }
+  .old-dot { width: 48px; height: 48px; image-rendering: pixelated; }
 </style>
 </head>
 <body data-shell="none">
 <div class="window desk">
 
+  <!-- macOS menu bar with crisp monochrome peach template icon -->
   <div class="menubar mac-only">
     <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>
     <b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span>
     <span class="grow"></span>
-    <span class="mb-item on" title="Momo MyGo"><span class="mark" style="width:16px;height:16px;border-radius:4px"></span></span>
-    <i data-icon="wifi" data-size="15"></i><span>Wed Dec 16</span><span>14:25</span>
+    <span class="mb-item on" title="Momo MyGo"><span data-tray-glyph="17"></span></span>
+    <i data-icon="wifi" data-size="15"></i><span>Thu Dec 17</span><span>20:10</span>
   </div>
 
+  <!-- Windows 11 taskbar with crisp monochrome peach tray icon -->
   <div class="taskbar win-only">
     <span class="tb-icon"><i data-icon="chevron-down" data-size="14" style="transform:rotate(180deg)"></i></span>
-    <span class="tb-icon on" title="Momo MyGo"><span class="mark" style="width:18px;height:18px;border-radius:5px"></span></span>
+    <span class="tb-icon on" title="Momo MyGo"><span data-tray-glyph="16"></span></span>
     <span class="tb-icon"><i data-icon="wifi" data-size="16"></i></span>
-    <span class="col" style="text-align:right;line-height:1.25;margin-left:6px"><span>14:25</span><span>2026-12-16</span></span>
+    <span class="col" style="text-align:right;line-height:1.25;margin-left:6px"><span>20:10</span><span>2026-12-17</span></span>
   </div>
 
+  <!-- Redesigned icon verification panel -->
+  <div class="spec-card">
+    <div class="row">
+      <div class="col grow">
+        <span style="font-size:16px;font-weight:700">Redesigned status bar icon</span>
+        <span class="small muted">Symmetrical monochrome peach silhouette with curved crease and twin leaves — unmistakable next to the Apple menu, and crisp at Retina sizes.</span>
+      </div>
+    </div>
+
+    <div class="swatch dark">
+      <div class="sz">
+        <svg class="old-dot" viewBox="0 0 16 16" shape-rendering="crispEdges" fill="#fff">
+          <rect x="6" y="4" width="5" height="9"/><rect x="5" y="5" width="7" height="7"/><rect x="4" y="6" width="9" height="5"/>
+        </svg>
+        <span>Old (16px)</span>
+      </div>
+      <div style="width:1px;height:52px;background:rgba(255,255,255,.16)"></div>
+      <div class="sz"><span data-tray-glyph="16"></span><span>16 px</span></div>
+      <div class="sz"><span data-tray-glyph="18"></span><span>18 pt</span></div>
+      <div class="sz"><span data-tray-glyph="32"></span><span>32 px</span></div>
+      <div class="sz"><span data-tray-glyph="52"></span><span>Preview</span></div>
+    </div>
+
+    <div class="swatch light">
+      <div class="sz"><span data-tray-glyph="16"></span><span>16 px</span></div>
+      <div class="sz"><span data-tray-glyph="18"></span><span>18 pt</span></div>
+      <div class="sz"><span data-tray-glyph="32"></span><span>32 px</span></div>
+      <div class="sz"><span data-tray-glyph="52"></span><span>Light bar</span></div>
+    </div>
+
+    <div class="row" style="gap:12px;align-items:center">
+      <span class="mark lg" style="width:48px;height:48px;border-radius:13px"></span>
+      <div class="col grow">
+        <span class="bold small">Unified app mark</span>
+        <span class="small muted">Same peach silhouette inside the sidebar mark and first-run icon (can also replace the launcher play-triangle icon if you'd like).</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Flyout / popover -->
   <div class="flyout">
     <div class="fly-head">
-      <span class="mark" style="width:30px;height:30px;border-radius:8px"></span>
+      <span class="mark" style="width:28px;height:28px;border-radius:8px"></span>
       <div class="col grow">
         <span class="bold">Momo MyGo</span>
-        <span class="small muted">Node running · 2 peers online</span>
+        <span class="small muted">2 devices online</span>
       </div>
-      <span class="pill ok"><span class="dot"></span>Serving</span>
+      <span class="pill ok"><span class="dot"></span>Synced</span>
     </div>
 
     <div class="fly-sec">
       <a class="fly-row" style="background:var(--warn-tint)" href="Review.html">
         <span class="tile warn"><i data-icon="inbox"></i></span>
-        <span class="col grow"><span class="bold">4 items waiting for review</span><span class="small muted">Metadata matches &amp; edition checks</span></span>
+        <span class="col grow"><span class="bold">4 items waiting for review</span><span class="small muted">Matches &amp; edition checks</span></span>
         <span class="btn sm primary">Review</span>
       </a>
     </div>
 
     <div class="fly-sec">
-      <div class="small bold muted" style="padding:6px 8px 2px">Active background tasks</div>
-      <a class="fly-row" href="Optimizer.html">
-        <i data-icon="zap" class="t-sync"></i>
-        <span class="grow">AV1 Optimize · Studio-PC</span>
-        <span class="small muted num">64%</span>
-      </a>
+      <div class="small bold muted" style="padding:6px 8px 2px">Active</div>
       <a class="fly-row" href="Tasks.html">
-        <i data-icon="archive" class="t-ok"></i>
-        <span class="grow">Favorites Backup → Studio-PC</span>
+        <i data-icon="refresh" class="t-sync"></i>
+        <span class="grow">Scanning Main Library</span>
+        <span class="small muted num">38%</span>
+      </a>
+      <a class="fly-row" href="Sync.html">
+        <i data-icon="switch" class="t-ok"></i>
+        <span class="grow">Syncing Documentary Archive</span>
         <span class="small muted num">50%</span>
       </a>
-      <a class="fly-row" href="Nodes.html">
-        <i data-icon="server" class="muted"></i>
-        <span class="grow">LivingRoom-NAS</span>
-        <span class="small muted">Offline</span>
+      <a class="fly-row" href="Optimizer.html">
+        <i data-icon="zap" class="t-sync"></i>
+        <span class="grow">Optimizing TSUKI-088</span>
+        <span class="small muted num">64%</span>
       </a>
     </div>
 
     <div class="row" style="padding:8px 16px 12px;gap:8px">
-      <a class="btn sm primary grow" href="Home.html"><i data-icon="window"></i>Open</a>
-      <a class="btn sm grow" href="AppLock.html"><i data-icon="lock"></i>Lock</a>
-      <button class="btn sm grow"><i data-icon="pause"></i>Pause</button>
+      <a class="btn sm primary grow" href="Home.html">Open</a>
+      <a class="btn sm grow" href="AppLock.html">Lock</a>
+      <button class="btn sm grow">Pause</button>
     </div>
 
     <div class="fly-foot">
       <a class="fly-row" href="Settings.html"><i data-icon="gear" class="muted"></i><span>Settings…</span></a>
       <div class="fly-row"><i data-icon="eye-off" class="muted"></i><span class="grow">Blur covers &amp; titles</span><span class="switch"></span></div>
-      <div class="fly-row t-danger"><i data-icon="power"></i><span class="grow">Quit node &amp; stop serving</span><span class="small muted mac-only">⌘Q</span></div>
+      <div class="fly-row t-danger"><i data-icon="power"></i><span class="grow">Quit Momo MyGo</span><span class="small muted mac-only">⌘Q</span></div>
     </div>
   </div>
 

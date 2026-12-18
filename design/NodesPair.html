@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Pair a Device — Momo MyGo</title>
+<title>Connect a device — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="nodes">
@@ -10,38 +10,37 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="server" class="ph-icon"></i>
-      <span class="ph-title">Nodes</span>
-      <span class="ph-sub">2 peers online</span>
+      <span class="ph-title">Devices</span>
     </header>
-    <div class="pane-body"><div class="inner">
-      <div class="card" style="height:140px;opacity:.4"></div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;opacity:.4">
-        <div class="card" style="height:160px"></div><div class="card" style="height:160px"></div><div class="card" style="height:160px"></div>
+    <div class="pane-body"><div class="inner" style="opacity:.35">
+      <div class="card" style="height:100px"></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+        <div class="card" style="height:150px"></div><div class="card" style="height:150px"></div><div class="card" style="height:150px"></div>
       </div>
     </div></div>
   </main>
 
   <div class="scrim"></div>
-  <div class="dialog" style="width:620px;top:64px">
+  <div class="dialog" style="width:600px;top:68px">
     <div class="dialog-head">
-      <span class="tile accent"><i data-icon="qr"></i></span>
+      <span class="tile md accent"><i data-icon="qr"></i></span>
       <div class="col grow">
-        <span style="font-size:17px;font-weight:700">Pair another PC or phone</span>
-        <span class="small muted">Devices trust each other only after pairing. Nothing is shared until you choose library permissions.</span>
+        <span style="font-size:16.5px;font-weight:700">Connect a device</span>
+        <span class="small muted">After connecting, choose which libraries to share in Sync or Devices.</span>
       </div>
       <a class="icon-btn" href="Nodes.html" title="Close"><i data-icon="x"></i></a>
     </div>
 
     <div class="dialog-body">
-      <div class="seg" style="align-self:flex-start">
-        <span class="on">Show QR &amp; code</span>
-        <span>Join nearby (LAN)</span>
-        <span>Manual / EasyTier · Tailscale</span>
+      <div class="seg" data-interactive="pair-tab" style="align-self:flex-start">
+        <span class="on" data-show="qr">Show QR &amp; code</span>
+        <span data-show="join">Nearby</span>
+        <span data-show="manual">Enter address</span>
       </div>
 
-      <div class="card" style="flex-direction:row;gap:18px;align-items:center">
+      <div class="card" style="flex-direction:row;gap:18px;align-items:center" data-panel-group="pair-tab" data-panel="qr">
         <div class="qr" aria-label="Pairing QR code">
-          <svg viewBox="0 0 29 29" width="148" height="148" shape-rendering="crispEdges">
+          <svg viewBox="0 0 29 29" width="144" height="144" shape-rendering="crispEdges">
             <rect width="29" height="29" fill="#fff"/>
             <g fill="#18181B">
               <path d="M1 1h7v7H1zM2 2v5h5V2zM3 3h3v3H3zM21 1h7v7h-7zM22 2v5h5V2zM23 3h3v3h-3zM1 21h7v7H1zM2 22v5h5v-5zM3 23h3v3H3z"/>
@@ -50,41 +49,59 @@
           </svg>
         </div>
         <div class="col grow" style="gap:10px">
-          <div class="small muted">Scan from Momo MyGo on another PC or phone, or type this one-time pairing code:</div>
+          <div class="small muted">Scan from Momo MyGo on another device, or enter this one-time code:</div>
           <div class="code6">
             <span>4</span><span>8</span><span>2</span><span style="margin-left:6px">9</span><span>1</span><span>7</span>
           </div>
           <div class="row small muted" style="gap:8px">
             <span class="dot c-sync"></span>
-            <span>Expires in <b class="num" style="color:var(--text)">04:42</b> · single use</span>
+            <span>Expires in <b class="num" style="color:var(--text)">04:42</b></span>
             <span class="grow"></span>
             <button class="btn sm"><i data-icon="refresh"></i>New code</button>
           </div>
         </div>
       </div>
 
-      <div class="col" style="gap:6px">
-        <div class="small bold muted">Discovered on your local network</div>
+      <div class="col hidden" style="gap:8px" data-panel-group="pair-tab" data-panel="join">
         <div class="list">
-          <div class="item" style="padding:10px 12px">
+          <div class="item">
             <span class="tile"><i data-icon="laptop"></i></span>
             <div class="col grow">
               <span class="t">MacBook-Pro</span>
-              <span class="s">LAN · 192.168.1.41 · Not paired yet</span>
+              <span class="s">Local network · 192.168.1.41</span>
             </div>
-            <button class="btn sm primary">Pair</button>
+            <button class="btn sm primary">Connect</button>
           </div>
         </div>
       </div>
 
-      <div class="row small muted" style="gap:8px;align-items:flex-start">
-        <i data-icon="shield-check" data-size="15" class="t-ok"></i>
-        <span>Connections are encrypted end-to-end. Device keys are saved in <span data-mac="macOS Keychain">Windows Credential Manager</span> — never stored in plain text.</span>
+      <div class="col hidden" style="gap:10px" data-panel-group="pair-tab" data-panel="manual">
+        <div>
+          <div class="label">Device address or pairing link</div>
+          <div class="field"><span class="ph">192.168.1.41:41920 or momo://pair?…</span></div>
+        </div>
+        <div>
+          <div class="label">6-digit code</div>
+          <div class="field" style="width:180px"><span class="ph">482 917</span></div>
+        </div>
+      </div>
+
+      <div class="col" style="gap:6px">
+        <div class="small bold muted">Nearby on your network</div>
+        <div class="list">
+          <div class="item">
+            <span class="tile"><i data-icon="laptop"></i></span>
+            <div class="col grow">
+              <span class="t">MacBook-Pro</span>
+              <span class="s">192.168.1.41</span>
+            </div>
+            <button class="btn sm primary">Connect</button>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="dialog-foot">
-      <span class="small muted">Closes with ×, Cancel or Esc</span>
       <span class="grow"></span>
       <a class="btn" href="Nodes.html">Cancel</a>
       <a class="btn primary" href="Nodes.html">Done</a>

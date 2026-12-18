@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Fetch &amp; Sources — Momo MyGo</title>
+<title>Sources — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="fetch">
@@ -10,136 +10,197 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="globe" class="ph-icon"></i>
-      <span class="ph-title">Fetch &amp; sources</span>
-      <span class="ph-sub">Authorized metadata sources · Peach full compatibility matrix</span>
+      <span class="ph-title">Sources</span>
+      <span class="ph-sub">Choose where Momo MyGo looks up titles, covers, and cast</span>
       <span class="grow"></span>
-      <button class="btn sm"><i data-icon="activity"></i>Health check</button>
+      <button class="btn sm"><i data-icon="activity"></i>Check connection</button>
       <button class="btn sm primary"><i data-icon="refresh"></i>Fetch missing</button>
     </header>
     <div class="pane-body">
-      <div class="inner">
+      <div class="inner narrow">
 
-        <section class="card">
-          <div class="row" style="gap:12px;flex-wrap:wrap">
-            <span class="card-title">Library policy</span>
-            <span class="field select" style="min-width:190px;height:30px;font-size:13px"><span>Main Library</span><i data-icon="chevron-down" data-size="14"></i></span>
-            <span class="grow"></span>
-            <span class="row small" style="gap:8px"><span class="muted">Auto-fetch new files</span><span class="switch on"></span></span>
-            <span class="seg">
-              <span class="on">Fill missing only</span>
-              <span>Selected fields</span>
-              <span>Manual full refresh</span>
+        <!-- Library scope bar -->
+        <div class="scope-bar">
+          <span class="scope-tag">Library</span>
+          <span class="field select" style="min-width:190px;height:30px;font-size:13px">
+            <span class="row" style="gap:7px"><i data-icon="folder" data-size="14" class="t-sync"></i><span>Main Library</span></span>
+            <i data-icon="chevron-down" data-size="14" class="muted"></i>
+          </span>
+          <span class="small muted">812 works</span>
+          <span class="grow"></span>
+          <span class="row small" style="gap:8px">
+            <span class="muted">Auto-fetch new files</span>
+            <span class="switch on"></span>
+          </span>
+        </div>
+
+        <!-- Library behavior (clean inset group) -->
+        <div class="list">
+          <div class="srow">
+            <div class="col grow">
+              <span class="t">Source list</span>
+              <span class="s">Inherit your default sources or customize them just for Main Library.</span>
+            </div>
+            <span class="seg" data-interactive="src-scope">
+              <span class="on">Use defaults</span>
+              <span>Custom for this library</span>
             </span>
           </div>
-          <div class="small muted">User-locked and manually reviewed fields always win. Credentials stay in <span data-mac="macOS Keychain">Windows Credential Manager</span> and never enter peer sync, logs or exports.</div>
-        </section>
-
-        <div class="notice neutral">
-          <span class="round"><i data-icon="shield-check"></i></span>
-          <div class="col grow">
-            <span class="t">Metadata only — within each source's terms</span>
-            <span class="s">Momo MyGo fetches catalog metadata for media you already own. No file downloads, resource searches or access-control bypassing. Paused or restricted sources stop cleanly without breaking other results.</span>
+          <div class="srow">
+            <div class="col grow">
+              <span class="t">When fetching</span>
+              <span class="s">Fields you lock are never replaced.</span>
+            </div>
+            <span class="seg" data-interactive="src-mode">
+              <span class="on">Fill missing</span>
+              <span>Replace unlocked</span>
+            </span>
           </div>
         </div>
 
-        <div class="section-head">
-          <h2>Source matrix</h2><span class="n">8 categories · drag to reorder priority</span><span class="grow"></span>
-          <span class="seg"><span class="on">All</span><span>Works</span><span>Performers</span><span>Local &amp; Custom</span></span>
+        <!-- Filter bar -->
+        <div class="row" style="margin-top:4px">
+          <span class="seg" data-interactive="src-filter">
+            <span class="on">All</span>
+            <span>Works</span>
+            <span>People</span>
+            <span>Needs setup</span>
+          </span>
+          <span class="grow"></span>
+          <span class="small muted">Checked from top to bottom</span>
         </div>
 
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th>Category &amp; Sources</th>
-              <th>Capabilities</th>
-              <th>Access &amp; Auth</th>
-              <th>Status</th>
-              <th>Enabled</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>
-                <div class="bold">1. Official studio catalogs</div>
-                <div class="small muted">amane studio adapters · Prestige · FALENO · DAHLIA</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Cover</span><span>Studio</span><span>Series</span></div></td>
-              <td><span class="capsule">Public catalog</span></td>
-              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Healthy · 180 ms</span></td>
-              <td><span class="switch on"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">2. General metadata</div>
-                <div class="small muted">r18.dev · DMM / FANZA · AVBase · JavBus · JavDB</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Cover</span><span>Tags</span><span>Cast</span></div></td>
-              <td><span class="capsule ok">Authorized · Rate capped</span></td>
-              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>4 ready · 1 rate-limited</span></td>
-              <td><span class="switch on"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">3. Category-specific catalogs</div>
-                <div class="small muted">MGStage · 1pondo · AVSOX</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Cover</span><span>Tags</span></div></td>
-              <td><span class="capsule">Namespace matched</span></td>
-              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Healthy</span></td>
-              <td><span class="switch on"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">4. FC2 catalogs</div>
-                <div class="small muted">FC2 product page · FC2CMADB · FC2PPV-DB · JAVten · JavArchive</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Cover</span><span>Creator</span></div></td>
-              <td><span class="capsule">FC2 namespace only</span></td>
-              <td><span class="row small t-warn" style="gap:6px"><span class="dot c-warn"></span>1 source paused (layout changed)</span></td>
-              <td><span class="switch on"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">5. Optional amane sources</div>
-                <div class="small muted">FC2Club · FreeJavBT · AIRAV (off by default, matching Peach)</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Aliases</span></div></td>
-              <td><span class="capsule">Opt-in</span></td>
-              <td><span class="row small muted" style="gap:6px"><span class="dot c-muted"></span>Disabled</span></td>
-              <td><span class="switch"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">6. Regional catalogs</div>
-                <div class="small muted">Vixen Media Group · StashDB · ThePornDB</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Performer</span><span>Cover</span></div></td>
-              <td><span class="capsule warn">API key needed</span></td>
-              <td><span class="row small muted" style="gap:6px"><span class="dot c-hollow"></span>Waiting for key</span></td>
-              <td><span class="switch"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">7. Performers &amp; identities</div>
-                <div class="small muted">素人系総合 Wiki · av_neme · minnano-av · AVWikiDB · Instagram</div>
-              </td>
-              <td><div class="spec"><span>Performer</span><span>Aliases</span><span>Avatar</span></div></td>
-              <td><span class="capsule ok">Ready</span></td>
-              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Healthy</span></td>
-              <td><span class="switch on"></span></td>
-            </tr>
-            <tr>
-              <td>
-                <div class="bold">8. Local &amp; custom sources</div>
-                <div class="small muted">Sidecar NFO · Companion images · Peach / Jellyfin import · Custom API</div>
-              </td>
-              <td><div class="spec"><span>Work</span><span>Local NFO</span><span>Custom</span></div></td>
-              <td><span class="capsule ok">Always offline-safe</span></td>
-              <td><span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Active · Highest priority</span></td>
-              <td><span class="switch on"></span></td>
-            </tr>
-          </tbody>
-        </table>
+        <!-- Group 1: Local files -->
+        <div>
+          <div class="sgroup">Local files</div>
+          <div class="list">
+            <div class="item">
+              <span class="tile ok"><i data-icon="file-text"></i></span>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">Local NFO &amp; covers</span>
+                  <span class="capsule ok">Always first</span>
+                </div>
+                <span class="s">Reads .nfo files and cover images stored next to your videos.</span>
+              </div>
+              <span class="row small t-ok" style="gap:6px"><span class="dot c-ok"></span>Ready</span>
+              <span class="switch on"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 2: Online catalogs -->
+        <div>
+          <div class="sgroup">
+            <span>Online catalogs</span>
+            <span class="grow"></span>
+            <span class="faint">API keys are shared across libraries</span>
+          </div>
+          <div class="list">
+            <div class="item">
+              <i data-icon="grip" data-size="14" class="faint"></i>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">Official studio catalogs</span>
+                  <span class="capsule">Info · Cover · Studio</span>
+                </div>
+                <span class="s">Prestige, FALENO, DAHLIA, and more</span>
+              </div>
+              <span class="row small t-ok nowrap" style="gap:6px"><span class="dot c-ok"></span>Ready</span>
+              <button class="icon-btn" title="Choose individual sites"><i data-icon="chevron-right" data-size="15"></i></button>
+              <span class="switch on"></span>
+            </div>
+
+            <div class="item">
+              <i data-icon="grip" data-size="14" class="faint"></i>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">General catalogs</span>
+                  <span class="capsule">Info · Cover · Cast · Tags</span>
+                </div>
+                <span class="s">r18.dev, DMM / FANZA, AVBase, JavBus, JavDB</span>
+              </div>
+              <span class="row small t-ok nowrap" style="gap:6px"><span class="dot c-ok"></span>Ready</span>
+              <button class="icon-btn" title="Choose individual sites"><i data-icon="chevron-right" data-size="15"></i></button>
+              <span class="switch on"></span>
+            </div>
+
+            <div class="item">
+              <i data-icon="grip" data-size="14" class="faint"></i>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">Specialty catalogs</span>
+                  <span class="capsule">Info · Cover · Tags</span>
+                </div>
+                <span class="s">MGStage, 1pondo, AVSOX</span>
+              </div>
+              <span class="row small muted nowrap" style="gap:6px"><span class="dot c-muted"></span>Off</span>
+              <button class="icon-btn" title="Choose individual sites"><i data-icon="chevron-right" data-size="15"></i></button>
+              <span class="switch"></span>
+            </div>
+
+            <div class="item">
+              <i data-icon="grip" data-size="14" class="faint"></i>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">Independent (FC2)</span>
+                  <span class="capsule">Info · Cover · Creator</span>
+                </div>
+                <span class="s">FC2, FC2CMADB, FC2PPV-DB, JAVten, JavArchive</span>
+              </div>
+              <span class="row small t-warn nowrap" style="gap:6px"><span class="dot c-warn"></span>1 unreachable</span>
+              <button class="icon-btn" title="Choose individual sites"><i data-icon="chevron-right" data-size="15"></i></button>
+              <span class="switch on"></span>
+            </div>
+
+            <div class="item">
+              <i data-icon="grip" data-size="14" class="faint"></i>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">International catalogs</span>
+                  <span class="capsule">Info · Cast · Cover</span>
+                </div>
+                <span class="s">Vixen Media Group, StashDB, ThePornDB</span>
+              </div>
+              <button class="btn sm"><i data-icon="key" data-size="13"></i>Set API key</button>
+              <span class="switch"></span>
+            </div>
+
+            <div class="item">
+              <i data-icon="grip" data-size="14" class="faint"></i>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">Additional catalogs</span>
+                  <span class="capsule">Info · Aliases</span>
+                </div>
+                <span class="s">FC2Club, FreeJavBT, AIRAV · off by default</span>
+              </div>
+              <span class="row small muted nowrap" style="gap:6px"><span class="dot c-muted"></span>Off</span>
+              <button class="icon-btn" title="Choose individual sites"><i data-icon="chevron-right" data-size="15"></i></button>
+              <span class="switch"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 3: People -->
+        <div>
+          <div class="sgroup">People &amp; profiles</div>
+          <div class="list">
+            <div class="item">
+              <span class="tile accent"><i data-icon="compass"></i></span>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="t">Performer directories</span>
+                  <span class="capsule">Names · Aliases · Photos</span>
+                </div>
+                <span class="s">minnano-av, AVWikiDB, av_neme, and more</span>
+              </div>
+              <span class="row small t-ok nowrap" style="gap:6px"><span class="dot c-ok"></span>Ready</span>
+              <button class="icon-btn" title="Choose individual sites"><i data-icon="chevron-right" data-size="15"></i></button>
+              <span class="switch on"></span>
+            </div>
+          </div>
+        </div>
 
       </div>
     </div>

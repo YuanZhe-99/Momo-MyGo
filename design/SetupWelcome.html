@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Setup 1 · Local Library — Momo MyGo</title>
+<title>Welcome — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-shell="setup" data-step="1">
@@ -10,58 +10,139 @@
   <div class="setup-art"></div>
   <main class="pane">
     <header class="pane-header">
-      <span class="steps-dots"><i class="on"></i><i></i><i></i></span>
+      <span class="steps-dots" title="Step 1 of 2"><i class="on"></i><i></i></span>
       <span class="grow"></span>
-      <span class="field select" style="min-width:170px;height:32px"><span>System (English)</span><i data-icon="chevron-down" data-size="14"></i></span>
+      <!-- Active segment follows the resolved live language (never stuck on EN) -->
+      <span class="seg" id="setup-lang" data-interactive="setup-lang" aria-label="Language">
+        <span class="on" data-lang="en">EN</span>
+        <span data-lang="zh-Hans">简中</span>
+        <span data-lang="zh-Hant">繁中</span>
+        <span data-lang="ja">日本語</span>
+      </span>
     </header>
     <div class="setup-body">
       <div class="inner">
         <span class="mark lg"></span>
-        <h1>Welcome to Momo MyGo</h1>
-        <p class="lead">Manage your private media locally first. Add your folders now — remote access stays off until you turn it on and pair another device.</p>
+        <h1 id="sw-title">Welcome to Momo MyGo</h1>
+        <p class="lead" id="sw-lead">Choose a folder to add your first library. Everything stays on this device until you connect another.</p>
 
-        <div style="margin-top:4px">
-          <div class="label">First library folder (local disk, external drive or mounted NAS)</div>
-          <div class="row" style="gap:8px">
-            <div class="field focus mono grow" style="height:38px" data-mac="~/Media/Main">D:\Media\Main</div>
-            <button class="btn" style="height:38px"><i data-icon="folder-open"></i>Browse…</button>
+        <div class="col" style="gap:12px;margin-top:4px">
+          <div>
+            <div class="label" id="sw-name-lbl">Library name</div>
+            <div class="field" style="height:38px" id="sw-name-val">Main Library</div>
           </div>
-          <div class="hint">You can add more libraries and mounted paths at any time.</div>
+          <div>
+            <div class="label" id="sw-path-lbl">Folder</div>
+            <div class="row" style="gap:8px">
+              <div class="field focus mono grow" style="height:38px" data-mac="~/Media/Main">D:\Media\Main</div>
+              <button class="btn" style="height:38px" id="sw-browse"><i data-icon="folder-open"></i><span>Browse…</span></button>
+            </div>
+            <div class="hint" id="sw-path-hint">Local disk, external drive, or mounted NAS folder. You can add more libraries later.</div>
+          </div>
         </div>
 
         <div>
-          <div class="label">How should Momo MyGo handle files in this library?</div>
+          <div class="label" id="sw-mode-lbl">How should Momo MyGo handle files in this library?</div>
           <div class="row" style="gap:10px;align-items:stretch">
-            <div class="option on">
+            <div class="option on" data-opt-group="sw-mode">
               <span class="radio on" style="margin-top:2px"></span>
               <div class="col" style="gap:3px">
-                <span class="bold">Index only (Recommended to start)</span>
-                <span class="small muted">Read-only on your folders. Never moves or renames any file.</span>
+                <span class="bold" id="sw-m1-t">Index only (Recommended)</span>
+                <span class="small muted" id="sw-m1-s">Browse and play without moving or renaming any files.</span>
               </div>
             </div>
-            <div class="option">
+            <div class="option" data-opt-group="sw-mode">
               <span class="radio" style="margin-top:2px"></span>
               <div class="col" style="gap:3px">
-                <span class="bold">Organize with templates</span>
-                <span class="small muted">Uses Dry Run previews, conflict protection and undo logs.</span>
+                <span class="bold" id="sw-m2-t">Organize files</span>
+                <span class="small muted" id="sw-m2-s">Rename and sort files using a template. You always preview before anything moves.</span>
               </div>
             </div>
           </div>
-        </div>
-
-        <div class="row small muted" style="gap:8px;align-items:flex-start">
-          <i data-icon="shield-check" data-size="15" class="t-ok"></i>
-          <span>No central server, no cloud account and no telemetry. Every PC runs the same complete node.</span>
         </div>
       </div>
     </div>
     <footer class="setup-foot">
-      <a class="btn ghost" href="Home.html">Skip tour</a>
-      <span class="grow"></span>
-      <a class="btn primary" href="SetupMore.html">Continue<i data-icon="arrow-right"></i></a>
+      <div class="inner">
+        <a class="btn ghost" href="Home.html" id="sw-skip">Skip for now</a>
+        <span class="grow"></span>
+        <a class="btn primary" href="SetupMore.html"><span id="sw-next">Continue</span><i data-icon="arrow-right"></i></a>
+      </div>
     </footer>
   </main>
 </div>
 <script src="frame.js"></script>
+<script>
+// Live demo of #1 fix: clicking any language pill updates both active highlight and UI copy.
+(function () {
+  const copy = {
+    en: {
+      title: 'Welcome to Momo MyGo',
+      lead: 'Choose a folder to add your first library. Everything stays on this device until you connect another.',
+      nameLbl: 'Library name', nameVal: 'Main Library', pathLbl: 'Folder', browse: 'Browse…',
+      hint: 'Local disk, external drive, or mounted NAS folder. You can add more libraries later.',
+      modeLbl: 'How should Momo MyGo handle files in this library?',
+      m1t: 'Index only (Recommended)', m1s: 'Browse and play without moving or renaming any files.',
+      m2t: 'Organize files', m2s: 'Rename and sort files using a template. You always preview before anything moves.',
+      skip: 'Skip for now', next: 'Continue',
+    },
+    'zh-Hans': {
+      title: '欢迎使用 Momo MyGo',
+      lead: '选择一个文件夹来添加你的第一个媒体库。在你连接其他设备前，所有内容仅保留在本机。',
+      nameLbl: '媒体库名称', nameVal: '我的媒体库', pathLbl: '文件夹', browse: '选择文件夹…',
+      hint: '支持本机硬盘、外接硬盘或已挂载的 NAS 文件夹，之后随时可以添加更多媒体库。',
+      modeLbl: '希望如何处理这个媒体库中的文件？',
+      m1t: '仅索引（推荐）', m1s: '只读取和播放，不移动或重命名任何文件。',
+      m2t: '按模板整理', m2s: '按你设定的规则整理文件夹和文件名，每次都会先预览确认。',
+      skip: '暂时跳过', next: '继续',
+    },
+    'zh-Hant': {
+      title: '歡迎使用 Momo MyGo',
+      lead: '選擇一個資料夾來新增你的第一個媒體庫。在你連接其他裝置前，所有內容只保留在本機。',
+      nameLbl: '媒體庫名稱', nameVal: '我的媒體庫', pathLbl: '資料夾', browse: '選擇資料夾…',
+      hint: '支援本機硬碟、外接硬碟或已掛載的 NAS 資料夾，之後隨時可以新增更多媒體庫。',
+      modeLbl: '希望如何處理這個媒體庫中的檔案？',
+      m1t: '僅索引（建議）', m1s: '只讀取與播放，不移動或重新命名任何檔案。',
+      m2t: '依範本整理', m2s: '依你設定的規則整理資料夾與檔名，每次都會先預覽確認。',
+      skip: '暫時略過', next: '繼續',
+    },
+    ja: {
+      title: 'Momo MyGo へようこそ',
+      lead: '最初のライブラリを追加するフォルダを選択してください。他のデバイスを接続するまで、すべてこの端末内に留まります。',
+      nameLbl: 'ライブラリ名', nameVal: 'メインライブラリ', pathLbl: 'フォルダ', browse: '選択…',
+      hint: 'ローカルディスク、外付けドライブ、マウント済み NAS に対応。後から追加できます。',
+      modeLbl: 'このライブラリのファイルの扱い方',
+      m1t: 'インデックスのみ（推奨）', m1s: 'ファイルを移動・リネームせずに閲覧と再生を行います。',
+      m2t: 'テンプレートで整理', m2s: 'ルールに沿って整理します。実行前に必ずプレビューで確認できます。',
+      skip: '今はスキップ', next: '続ける',
+    },
+  };
+  document.querySelectorAll('#setup-lang [data-lang]').forEach(el => {
+    el.addEventListener('click', () => {
+      const c = copy[el.dataset.lang];
+      if (!c) return;
+      document.getElementById('sw-title').textContent = c.title;
+      document.getElementById('sw-lead').textContent = c.lead;
+      document.getElementById('sw-name-lbl').textContent = c.nameLbl;
+      document.getElementById('sw-name-val').textContent = c.nameVal;
+      document.getElementById('sw-path-lbl').textContent = c.pathLbl;
+      document.querySelector('#sw-browse span').textContent = c.browse;
+      document.getElementById('sw-path-hint').textContent = c.hint;
+      document.getElementById('sw-mode-lbl').textContent = c.modeLbl;
+      document.getElementById('sw-m1-t').textContent = c.m1t;
+      document.getElementById('sw-m1-s').textContent = c.m1s;
+      document.getElementById('sw-m2-t').textContent = c.m2t;
+      document.getElementById('sw-m2-s').textContent = c.m2s;
+      document.getElementById('sw-skip').textContent = c.skip;
+      document.getElementById('sw-next').textContent = c.next;
+    });
+  });
+  const initLang = new URLSearchParams(location.search).get('lang');
+  if (initLang && copy[initLang]) {
+    const el = document.querySelector(`#setup-lang [data-lang="${initLang}"]`);
+    if (el) el.click();
+  }
+})();
+</script>
 </body>
 </html>

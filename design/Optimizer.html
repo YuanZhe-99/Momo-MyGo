@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AV1 Optimizer — Momo MyGo</title>
+<title>AV1 Optimize — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="optimizer">
@@ -10,135 +10,187 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="zap" class="ph-icon"></i>
-      <span class="ph-title">AV1 Optimizer</span>
-      <span class="ph-sub">Verified permanent AV1 encoding · strictly separate from live playback transcoding</span>
-      <span class="pill sync"><span class="dot"></span>1 encoding on Studio-PC</span>
+      <span class="ph-title">AV1 Optimize</span>
+      <span class="pill sync hidden" data-panel-group="opt-state" data-panel="running"><span class="dot"></span>1 running</span>
       <span class="grow"></span>
-      <button class="btn sm"><i data-icon="pause"></i>Pause queue</button>
-      <button class="btn sm primary"><i data-icon="play"></i>Scan eligible</button>
+      <span class="seg" data-interactive="opt-state" title="Preview state">
+        <span class="on" data-show="idle">Idle</span>
+        <span data-show="running">Running</span>
+      </span>
+      <button class="btn sm primary"><i data-icon="search"></i>Find videos</button>
     </header>
     <div class="pane-body">
       <div class="inner">
 
-        <section class="card">
-          <div class="row" style="gap:10px;flex-wrap:wrap">
-            <span class="card-title">Active job · TSUKI-088</span>
-            <span class="capsule accent">Encoding on Studio-PC (NVENC AV1)</span>
-            <span class="capsule">10-bit HDR10 · Audio stream copy</span>
-            <span class="grow"></span>
-            <span class="small muted num">64% · ~4 min left</span>
-          </div>
+        <!-- Library scope bar -->
+        <div class="scope-bar">
+          <span class="scope-tag">Library</span>
+          <span class="field select" style="min-width:190px;height:30px;font-size:13px">
+            <span class="row" style="gap:7px"><i data-icon="folder" data-size="14" class="t-sync"></i><span>Main Library</span></span>
+            <i data-icon="chevron-down" data-size="14" class="muted"></i>
+          </span>
+          <span class="small muted">318 GB saved · 184 videos</span>
+          <span class="grow"></span>
+          <span class="row small" style="gap:8px">
+            <span class="muted">Auto-optimize</span>
+            <span class="switch on"></span>
+          </span>
+        </div>
 
-          <div class="pipe">
-            <div class="ps done">
-              <span class="bub"><i data-icon="check"></i></span>
-              <span class="pt">1. Analyze</span>
-              <span class="px">4K HEVC · 8.4 GB</span>
+        <!-- Active job card (only visible while encoding) -->
+        <div class="scan-bar hidden" data-panel-group="opt-state" data-panel="running">
+          <span class="spinner"></span>
+          <div class="col grow" style="gap:2px">
+            <div class="row" style="gap:8px">
+              <span class="bold">Optimizing TSUKI-088</span>
+              <span class="capsule accent">Studio-PC</span>
             </div>
-            <div class="ps done">
-              <span class="bub"><i data-icon="check"></i></span>
-              <span class="pt">2. Trial encode</span>
-              <span class="px">6 scenes · adaptive CQ</span>
-            </div>
-            <div class="ps done">
-              <span class="bub"><i data-icon="check"></i></span>
-              <span class="pt">3. VMAF evaluate</span>
-              <span class="px">VMAF 97.4 · −46% est.</span>
-            </div>
-            <div class="ps on">
-              <span class="bub"><i data-icon="zap"></i></span>
-              <span class="pt">4. Full encode</span>
-              <span class="px">3.8× speed · 64%</span>
-            </div>
-            <div class="ps">
-              <span class="bub"><i data-icon="shield-check"></i></span>
-              <span class="pt">5. Verify &amp; commit</span>
-              <span class="px">Decode, sync &amp; tracks</span>
-            </div>
+            <span class="small muted">Encoding · 8.4 GB → ~4.5 GB · about 4 min left</span>
           </div>
+          <div class="meter"><i style="width:64%"></i></div>
+          <span class="small bold num">64%</span>
+          <button class="btn sm ghost" title="Pause"><i data-icon="pause" data-size="14"></i></button>
+          <button class="btn sm ghost" title="Cancel"><i data-icon="x" data-size="14"></i></button>
+        </div>
 
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-top:4px">
-            <div class="stat" style="background:var(--pane)">
-              <div class="k">Trial quality score</div>
-              <div class="gauge"><b class="t-ok">97.4</b><span class="small muted">VMAF (target ≥ 97)</span></div>
-              <div class="x">Min scene 95.8 · SSIM 0.991</div>
-            </div>
-            <div class="stat" style="background:var(--pane)">
-              <div class="k">Estimated savings</div>
-              <div class="gauge"><b class="t-sync">46%</b><span class="small muted">8.4 GB → 4.5 GB</span></div>
-              <div class="x">Clears 20% minimum savings threshold</div>
-            </div>
-            <div class="stat" style="background:var(--pane)">
-              <div class="k">Original safety</div>
-              <div class="gauge"><b style="font-size:18px">Replace</b><span class="small muted">(Recovery area)</span></div>
-              <div class="x">Original kept 14 days after full verify</div>
-            </div>
-          </div>
-        </section>
+        <!-- Two cleanly separated columns: Library settings vs This Device -->
+        <section style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start">
 
-        <section style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px">
-          <div class="card">
-            <div class="row">
-              <span class="card-title">Library optimization policy</span>
-              <span class="grow"></span>
-              <span class="field select" style="min-width:170px;height:30px;font-size:13px"><span>Main Library</span><i data-icon="chevron-down" data-size="14"></i></span>
+          <!-- Left: Library rules -->
+          <div>
+            <div class="sgroup">
+              <span>Main Library rules</span>
+              <span class="scope-tag">Library</span>
             </div>
             <div class="list">
-              <div class="srow" style="min-height:46px;padding:8px 12px">
-                <div class="col grow"><span class="t small">Auto-optimize this library</span><span class="s">Off by default for new libraries; single works can lock Original</span></div>
-                <span class="switch on"></span>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Quality</span>
+                  <span class="s">Higher keeps more detail with slightly larger files.</span>
+                </div>
+                <span class="seg" data-interactive="q-preset">
+                  <span>Balanced</span>
+                  <span class="on">High</span>
+                  <span>Archival</span>
+                </span>
               </div>
-              <div class="srow" style="min-height:46px;padding:8px 12px">
-                <div class="col grow"><span class="t small">Quality profile</span><span class="s">Adaptive quality with VMAF/SSIM check, never blind fixed CRF</span></div>
-                <span class="seg"><span class="on">Visual first</span><span>Archival</span><span>Balanced</span></span>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Original files</span>
+                  <span class="s">Replaced files stay in recovery before removal.</span>
+                </div>
+                <span class="seg" data-interactive="orig-mode">
+                  <span class="on">Replace</span>
+                  <span>Keep both</span>
+                  <span>Archive</span>
+                </span>
               </div>
-              <div class="srow" style="min-height:46px;padding:8px 12px">
-                <div class="col grow"><span class="t small">Original file handling</span><span class="s">Never deletes unverified originals; skips low-gain files (&lt; 20%)</span></div>
-                <span class="seg"><span class="on">Replace</span><span>Keep Both</span><span>Archive</span></span>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Minimum space saved</span>
+                  <span class="s">Skip videos that don't shrink at least this much.</span>
+                </div>
+                <span class="seg" data-interactive="min-save">
+                  <span>15%</span>
+                  <span class="on">20%</span>
+                  <span>30%</span>
+                </span>
               </div>
-              <div class="srow" style="min-height:46px;padding:8px 12px">
-                <div class="col grow"><span class="t small">Execution &amp; playback priority</span><span class="s">Run while idle &amp; plugged in · pause automatically during playback</span></div>
-                <span class="capsule ok">Studio-PC + Local</span>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Keep originals in recovery</span>
+                </div>
+                <span class="seg" data-interactive="rec-days">
+                  <span>7 days</span>
+                  <span class="on">14 days</span>
+                  <span>30 days</span>
+                </span>
+              </div>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Encode on</span>
+                  <span class="s">Pick which devices can optimize videos in this library.</span>
+                </div>
+                <div class="row" style="gap:6px">
+                  <span class="facet on"><span data-mac="This Mac">This PC</span></span>
+                  <span class="facet on">Studio-PC</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="col" style="gap:12px">
-            <div class="card">
-              <div class="row"><span class="card-title">Detected AV1 encoders</span><span class="grow"></span><span class="small muted">Probed per machine</span></div>
+          <!-- Right: This device hardware + recovery -->
+          <div class="col" style="gap:18px">
+            <div>
+              <div class="sgroup">
+                <span data-mac="This Mac">This PC</span>
+                <span class="scope-tag">Device</span>
+                <span class="grow"></span>
+                <button class="btn sm ghost" style="height:24px;padding:0 6px"><i data-icon="refresh" data-size="13"></i>Re-check</button>
+              </div>
               <div class="list">
-                <div class="item" style="padding:8px 12px">
-                  <span class="dot c-ok"></span>
-                  <div class="col grow"><span class="bold small">Studio-PC · NVENC AV1 (10-bit)</span><span class="small muted">Hardware · Authorized worker · Idle</span></div>
-                  <span class="capsule ok">Preferred</span>
+                <div class="srow">
+                  <div class="col grow">
+                    <span class="t">Available encoder</span>
+                    <span class="s">SVT-AV1 (software) · NVIDIA AV1 on Studio-PC</span>
+                  </div>
+                  <span class="capsule ok">Ready</span>
                 </div>
-                <div class="item" style="padding:8px 12px">
-                  <span class="dot c-ok"></span>
-                  <div class="col grow"><span class="bold small"><span data-mac="This Mac">This PC</span> · SVT-AV1 (10-bit)</span><span class="small muted">Software CPU · 8 threads capped</span></div>
-                  <span class="capsule">Fallback</span>
+                <div class="srow">
+                  <div class="col grow"><span class="t">Only when plugged in</span></div>
+                  <span class="switch on"></span>
                 </div>
-                <div class="item" style="padding:8px 12px">
-                  <span class="dot c-muted"></span>
-                  <div class="col grow"><span class="bold small muted">QSV AV1 / AMF AV1</span><span class="small muted">Not available on <span data-mac="this Mac">this PC</span></span></div>
-                  <span class="capsule">Unavailable</span>
+                <div class="srow">
+                  <div class="col grow"><span class="t">Only when idle</span></div>
+                  <span class="switch on"></span>
+                </div>
+                <div class="srow">
+                  <div class="col grow"><span class="t">CPU threads</span></div>
+                  <span class="seg" data-interactive="cpu-t">
+                    <span class="on">Auto</span>
+                    <span>2</span>
+                    <span>4</span>
+                    <span>8</span>
+                  </span>
+                </div>
+                <div class="srow">
+                  <div class="col grow"><span class="t">Keep free disk space</span></div>
+                  <span class="seg" data-interactive="free-gb">
+                    <span>1 GB</span>
+                    <span class="on">2 GB</span>
+                    <span>5 GB</span>
+                    <span>10 GB</span>
+                  </span>
                 </div>
               </div>
             </div>
 
-            <div class="card">
-              <div class="row"><span class="card-title">Recovery area</span><span class="grow"></span><span class="small muted num">23.4 GB · 3 originals</span></div>
+            <div>
+              <div class="sgroup">
+                <span>Recovery</span>
+                <span class="faint num">23.4 GB · 3 files</span>
+                <span class="grow"></span>
+                <button class="btn sm ghost" style="height:24px;padding:0 6px">Clean expired</button>
+              </div>
               <div class="list">
-                <div class="item" style="padding:8px 12px">
-                  <div class="col grow"><span class="bold small">MOMO-104 (Original HEVC · 7.9 GB)</span><span class="small muted">Replaced 3 days ago · 11 days left</span></div>
-                  <button class="btn sm"><i data-icon="undo"></i>Restore</button>
+                <div class="item">
+                  <div class="col grow">
+                    <span class="t">MOMO-104</span>
+                    <span class="s">7.9 GB · 11 days left</span>
+                  </div>
+                  <button class="btn sm"><i data-icon="undo" data-size="13"></i>Restore</button>
                 </div>
-                <div class="item" style="padding:8px 12px">
-                  <div class="col grow"><span class="bold small">HOSI-064 (Original H.264 · 6.2 GB)</span><span class="small muted">Replaced 6 days ago · 8 days left</span></div>
-                  <button class="btn sm"><i data-icon="undo"></i>Restore</button>
+                <div class="item">
+                  <div class="col grow">
+                    <span class="t">HOSI-064</span>
+                    <span class="s">6.2 GB · 8 days left</span>
+                  </div>
+                  <button class="btn sm"><i data-icon="undo" data-size="13"></i>Restore</button>
                 </div>
               </div>
             </div>
           </div>
+
         </section>
 
       </div>

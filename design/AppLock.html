@@ -5,9 +5,9 @@
 <title>App Lock — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 <style>
-  .pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; justify-content: center; margin-top: 6px; }
-  .pad button { height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--pane); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
-  .pad button:hover { background: var(--surface); }
+  .pad { display: grid; grid-template-columns: repeat(3, 62px); gap: 10px; justify-content: center; margin-top: 4px; }
+  .pad button { height: 46px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .pad button:hover { background: var(--surface-2); }
 </style>
 </head>
 <body data-page="home" data-privacy-force="1">
@@ -30,11 +30,11 @@
   </main>
 
   <div class="lockwall">
-    <div class="card" style="width:360px;padding:28px 26px;align-items:center;text-align:center;background:var(--pane);box-shadow:var(--pop-shadow)">
+    <div class="card" style="width:348px;padding:28px 26px;align-items:center;text-align:center;background:var(--pane);box-shadow:var(--pop-shadow)">
       <span class="mark lg"></span>
       <div class="col" style="gap:4px">
-        <span style="font-size:20px;font-weight:700">Momo MyGo is locked</span>
-        <span class="small muted">Enter your PIN or use <span data-mac="Touch ID">Windows Hello</span> to view your library.</span>
+        <span style="font-size:19px;font-weight:700">Momo MyGo is locked</span>
+        <span class="small muted">Enter your PIN or use <span data-mac="Touch ID">Windows Hello</span>.</span>
       </div>
 
       <div class="pin" style="margin:6px 0">
@@ -45,15 +45,15 @@
         <button>1</button><button>2</button><button>3</button>
         <button>4</button><button>5</button><button>6</button>
         <button>7</button><button>8</button><button>9</button>
-        <button title="Use biometrics"><i data-icon="fingerprint" data-size="20"></i></button>
+        <button title="Biometrics"><i data-icon="fingerprint" data-size="20"></i></button>
         <button>0</button>
-        <button title="Backspace"><i data-icon="arrow-left" data-size="18"></i></button>
+        <button title="Delete"><i data-icon="arrow-left" data-size="18"></i></button>
       </div>
 
       <div class="row" style="width:100%;margin-top:6px">
         <a class="btn primary wide" href="Home.html"><i data-icon="fingerprint"></i><span data-mac="Unlock with Touch ID">Unlock with Windows Hello</span></a>
       </div>
-      <div class="small muted">Background index sync &amp; scheduled backups remain safe while locked.</div>
+      <div class="small muted">Sync continues in the background while locked.</div>
     </div>
   </div>
 </div>

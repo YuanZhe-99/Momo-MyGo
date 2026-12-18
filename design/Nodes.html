@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Nodes &amp; Permissions — Momo MyGo</title>
+<title>Devices — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="nodes">
@@ -10,135 +10,145 @@
   <main class="pane">
     <header class="pane-header">
       <i data-icon="server" class="ph-icon"></i>
-      <span class="ph-title">Nodes</span>
-      <span class="ph-sub">Every PC is a complete node · lightweight index shared on trust</span>
-      <span class="pill ok"><span class="dot"></span>2 peers online</span>
+      <span class="ph-title">Devices</span>
+      <span class="pill ok"><span class="dot"></span>2 online</span>
       <span class="grow"></span>
-      <button class="btn sm"><i data-icon="refresh"></i>Sync index now</button>
-      <a class="btn sm primary" href="NodesPair.html"><i data-icon="qr"></i>Pair a device</a>
+      <button class="btn sm"><i data-icon="refresh"></i>Sync now</button>
+      <a class="btn sm primary" href="NodesPair.html"><i data-icon="qr"></i>Connect device</a>
     </header>
     <div class="pane-body">
       <div class="inner">
 
+        <!-- This device -->
         <div class="card">
           <div class="row" style="gap:14px">
-            <span class="node-ic"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
+            <span class="node-ic"><i data-icon="laptop" class="mac-only"></i><i data-icon="monitor" class="win-only"></i><i class="corner-dot c-ok"></i></span>
             <div class="col grow" style="gap:2px">
               <div class="row" style="gap:8px">
-                <span style="font-size:16px;font-weight:700" data-mac="This Mac">This PC</span>
-                <span class="capsule ok">Remote access on</span>
-                <span class="capsule">Client + Server</span>
+                <span style="font-size:15.5px;font-weight:700" data-mac="This Mac">This PC</span>
+                <span class="scope-tag">This device</span>
               </div>
-              <span class="small muted">Listening on LAN (192.168.1.24) and EasyTier mesh · encrypted &amp; authenticated per paired device. Remote access starts off until you enable it.</span>
+              <span class="small muted">Local network · 192.168.1.24 · 3 libraries · 0 active streams</span>
             </div>
             <div class="row" style="gap:10px">
-              <span class="small muted">Allow paired peers</span>
+              <span class="small muted">Allow connections</span>
               <span class="switch on"></span>
             </div>
           </div>
-          <div class="hr"></div>
-          <div class="figures">
-            <div class="figure"><div class="k">Lightweight index shared</div><div class="v">1,042 <small>works · 148 KB</small></div><div class="b"><i style="width:100%;background:var(--success)"></i></div></div>
-            <div class="figure"><div class="k">Active streams served</div><div class="v">0 <small>sessions</small></div><div class="b"></div></div>
-            <div class="figure"><div class="k">AV1 compute offered</div><div class="v">Authorized <small>NVENC + SVT-AV1</small></div><div class="b"><i style="width:30%;background:var(--accent)"></i></div></div>
-          </div>
         </div>
 
-        <div class="section-head"><h2>Paired devices</h2><span class="n">3 devices</span></div>
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
-          <div class="card" style="border-color:var(--accent)">
-            <div class="row" style="gap:12px">
-              <span class="node-ic"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
-              <div class="col grow">
-                <span class="bold">Studio-PC</span>
-                <span class="small t-ok">Online · LAN direct · 2 ms</span>
+        <!-- Connected devices -->
+        <div>
+          <div class="sgroup">Connected devices · 3</div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+            <div class="card" style="border-color:var(--accent-border);box-shadow:inset 0 0 0 1px var(--accent);cursor:pointer">
+              <div class="row" style="gap:12px">
+                <span class="node-ic"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
+                <div class="col grow">
+                  <span class="bold">Studio-PC</span>
+                  <span class="small t-ok">Online · 2 ms</span>
+                </div>
+                <span class="capsule accent">Selected</span>
               </div>
-              <span class="capsule accent">Selected</span>
-            </div>
-            <div class="small muted">Index synced 3 minutes ago · 718 works · 102 KB catalog</div>
-            <div class="spec"><span>Windows x64</span><span>NVENC AV1</span><span>Backup target</span></div>
-            <div class="row" style="margin-top:auto">
-              <a class="btn sm grow" href="Library.html">Browse</a>
-              <button class="btn sm danger">Revoke</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="row" style="gap:12px">
-              <span class="node-ic"><i data-icon="server"></i><i class="corner-dot c-hollow"></i></span>
-              <div class="col grow">
-                <span class="bold">LivingRoom-NAS</span>
-                <span class="small muted">Offline · last seen 6h ago</span>
+              <div class="small muted">2 libraries synced · up to date 2 min ago</div>
+              <div class="spec"><span>Windows</span><span>NVIDIA AV1</span></div>
+              <div class="row" style="margin-top:auto">
+                <a class="btn sm grow" href="Library.html">Browse</a>
+                <button class="btn sm danger">Remove</button>
               </div>
             </div>
-            <div class="small muted">Cached catalog kept (310 works). Playback unavailable until online.</div>
-            <div class="spec"><span>Linux ARM64</span><span>Headless node</span><span>Archive</span></div>
-            <div class="row" style="margin-top:auto">
-              <button class="btn sm grow">Test connection</button>
-              <button class="btn sm danger">Revoke</button>
-            </div>
-          </div>
 
-          <div class="card">
-            <div class="row" style="gap:12px">
-              <span class="node-ic"><i data-icon="smartphone"></i><i class="corner-dot c-ok"></i></span>
-              <div class="col grow">
-                <span class="bold">Pixel Fold (Android)</span>
-                <span class="small t-sync">Online · EasyTier · 24 ms</span>
+            <div class="card" style="cursor:pointer">
+              <div class="row" style="gap:12px">
+                <span class="node-ic"><i data-icon="server"></i><i class="corner-dot c-hollow"></i></span>
+                <div class="col grow">
+                  <span class="bold">LivingRoom-NAS</span>
+                  <span class="small muted">Offline · 6h ago</span>
+                </div>
+              </div>
+              <div class="small muted">1 library synced · resumes when back online</div>
+              <div class="spec"><span>Linux</span></div>
+              <div class="row" style="margin-top:auto">
+                <button class="btn sm grow">Reconnect</button>
+                <button class="btn sm danger">Remove</button>
               </div>
             </div>
-            <div class="small muted">Mobile client · Browse, Play &amp; User data sync only</div>
-            <div class="spec"><span>Android ARM64</span><span>v0.1.0 client</span></div>
-            <div class="row" style="margin-top:auto">
-              <a class="btn sm grow" href="Mobile.html">Preview UI</a>
-              <button class="btn sm danger">Revoke</button>
+
+            <div class="card" style="cursor:pointer">
+              <div class="row" style="gap:12px">
+                <span class="node-ic"><i data-icon="smartphone"></i><i class="corner-dot c-ok"></i></span>
+                <div class="col grow">
+                  <span class="bold">Pixel Fold</span>
+                  <span class="small t-ok">Online · 24 ms</span>
+                </div>
+              </div>
+              <div class="small muted">1 library · streams &amp; offline downloads</div>
+              <div class="spec"><span>Android</span></div>
+              <div class="row" style="margin-top:auto">
+                <a class="btn sm grow" href="Mobile.html">Mobile view</a>
+                <button class="btn sm danger">Remove</button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="section-head">
-          <h2>Permissions for Studio-PC</h2><span class="n">Per library &amp; per action</span><span class="grow"></span>
-          <span class="small muted">Remote access uses FileIDs only — never raw disk paths</span>
-        </div>
-        <div class="list">
-          <div class="perm">
-            <div class="h l">Library on <span data-mac="this Mac">this PC</span></div>
-            <div class="h">Browse</div>
-            <div class="h">Play</div>
-            <div class="h">Edit</div>
-            <div class="h">Backup</div>
-            <div class="h">AV1</div>
-            <div class="h">Files</div>
-
-            <div class="l"><span class="tile ok"><i data-icon="drive"></i></span><div class="col"><span class="bold">Main Library</span><span class="small muted">812 works</span></div></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check"></span></div>
-
-            <div class="l"><span class="tile accent"><i data-icon="folder"></i></span><div class="col"><span class="bold">Documentary Archive</span><span class="small muted">230 works</span></div></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check"></span></div>
-            <div><span class="check on"><i data-icon="check"></i></span></div>
-            <div><span class="check"></span></div>
-            <div><span class="check"></span></div>
-
-            <div class="l" style="border-bottom:0"><span class="tile"><i data-icon="lock"></i></span><div class="col"><span class="bold">USB Vault (Private)</span><span class="small muted">Not shared with Studio-PC</span></div></div>
-            <div style="border-bottom:0"><span class="check"></span></div>
-            <div style="border-bottom:0"><span class="check"></span></div>
-            <div style="border-bottom:0"><span class="check"></span></div>
-            <div style="border-bottom:0"><span class="check"></span></div>
-            <div style="border-bottom:0"><span class="check"></span></div>
-            <div style="border-bottom:0"><span class="check"></span></div>
+        <!-- Mirror Library × Device view for selected device -->
+        <div>
+          <div class="sgroup">
+            <span>Libraries for Studio-PC</span>
+            <span class="scope-tag">Library × Device</span>
+            <span class="grow"></span>
+            <a class="small" href="Sync.html">Edit in Sync →</a>
           </div>
-        </div>
-
-        <div class="small muted row" style="gap:6px">
-          <i data-icon="shield-alert" data-size="14"></i>
-          <span>Revoking a device immediately invalidates its credentials and clears its protected index and cached metadata from <span data-mac="this Mac">this PC</span>.</span>
+          <div class="list">
+            <div class="srow">
+              <span class="tile accent"><i data-icon="folder"></i></span>
+              <div class="col grow">
+                <span class="t">Main Library</span>
+                <span class="s">812 works · Two-way sync (files, organization, info &amp; history)</span>
+              </div>
+              <span class="row small muted" style="gap:6px;margin-right:10px">
+                <span>AV1 helper</span>
+                <span class="switch on"></span>
+              </span>
+              <span class="seg" data-interactive="d-m1">
+                <span>Off</span>
+                <span>Stream</span>
+                <span class="on">Sync</span>
+              </span>
+            </div>
+            <div class="srow">
+              <span class="tile"><i data-icon="folder"></i></span>
+              <div class="col grow">
+                <span class="t">Documentary Archive</span>
+                <span class="s">230 works · Two-way sync</span>
+              </div>
+              <span class="row small muted" style="gap:6px;margin-right:10px">
+                <span>AV1 helper</span>
+                <span class="switch"></span>
+              </span>
+              <span class="seg" data-interactive="d-m2">
+                <span>Off</span>
+                <span>Stream</span>
+                <span class="on">Sync</span>
+              </span>
+            </div>
+            <div class="srow">
+              <span class="tile"><i data-icon="lock"></i></span>
+              <div class="col grow">
+                <span class="t">Personal Vault</span>
+                <span class="s">144 works · Not shared</span>
+              </div>
+              <span class="seg" data-interactive="d-m3">
+                <span class="on">Off</span>
+                <span>Stream</span>
+                <span>Sync</span>
+              </span>
+            </div>
+          </div>
+          <div class="small muted" style="margin-top:8px;padding-left:4px">
+            Removing a device disconnects it right away and clears its cached files from <span data-mac="this Mac">this PC</span>.
+          </div>
         </div>
 
       </div>

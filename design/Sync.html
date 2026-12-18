@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sync — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+</head>
+<body data-page="sync">
+<div class="window">
+  <main class="pane">
+    <header class="pane-header">
+      <i data-icon="refresh" class="ph-icon"></i>
+      <span class="ph-title">Sync</span>
+      <span class="pill sync" data-panel-group="sync-view" data-panel="paired"><span class="dot"></span>Syncing</span>
+      <span class="pill muted hidden" data-panel-group="sync-view" data-panel="empty"><span class="dot"></span>Local only</span>
+      <span class="grow"></span>
+      <span class="seg" data-interactive="sync-view" title="Preview state">
+        <span class="on" data-show="paired">Connected</span>
+        <span data-show="empty">No devices</span>
+      </span>
+      <button class="btn sm" data-panel-group="sync-view" data-panel="paired"><i data-icon="refresh"></i>Sync now</button>
+      <button class="btn sm hidden" disabled data-panel-group="sync-view" data-panel="empty"><i data-icon="refresh"></i>Sync now</button>
+      <a class="btn sm primary" href="NodesPair.html"><i data-icon="plus"></i>Connect device</a>
+    </header>
+    <div class="pane-body">
+      <div class="inner narrow">
+
+        <!-- Paired state (default) -->
+        <div class="col" style="gap:18px" data-panel-group="sync-view" data-panel="paired">
+          <div class="row" style="gap:8px">
+            <span class="scope-tag">Library × Device</span>
+            <span class="small muted">Pick which devices sync each library. Synced computers stay identical — videos, folder organization, deletions, info, covers, and watch history.</span>
+          </div>
+
+          <!-- Library 1 -->
+          <div class="card" style="gap:0;padding:0;overflow:hidden">
+            <div class="row" style="padding:14px 16px;gap:12px;border-bottom:1px solid var(--hairline)">
+              <span class="tile md accent"><i data-icon="folder"></i></span>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="bold">Main Library</span>
+                  <span class="capsule ok">Synced</span>
+                </div>
+                <span class="small muted"><span class="mono" data-mac="~/Media/Main">D:\Media\Main</span> · 812 works · 1.2 TB</span>
+              </div>
+              <a class="btn sm ghost" href="Organize.html">Organize rules</a>
+            </div>
+            <div class="list on-pane" style="border:0;border-radius:0">
+              <div class="srow">
+                <span class="tile"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
+                <div class="col grow">
+                  <span class="t">Studio-PC</span>
+                  <span class="s">Online · <span class="mono">D:\Media\Main</span> · Up to date 2 min ago</span>
+                </div>
+                <span class="seg" data-interactive="m1-studio">
+                  <span>Off</span>
+                  <span>Stream</span>
+                  <span class="on">Sync</span>
+                </span>
+              </div>
+              <div class="srow">
+                <span class="tile"><i data-icon="server"></i><i class="corner-dot c-hollow"></i></span>
+                <div class="col grow">
+                  <span class="t">LivingRoom-NAS</span>
+                  <span class="s">Offline · Not shared</span>
+                </div>
+                <span class="seg" data-interactive="m1-nas">
+                  <span class="on">Off</span>
+                  <span>Stream</span>
+                  <span>Sync</span>
+                </span>
+              </div>
+              <div class="srow">
+                <span class="tile"><i data-icon="smartphone"></i><i class="corner-dot c-ok"></i></span>
+                <div class="col grow">
+                  <span class="t">Pixel Fold</span>
+                  <span class="s">Info &amp; history synced · videos stream or save offline on demand</span>
+                </div>
+                <span class="switch on"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Library 2 (actively syncing) -->
+          <div class="card" style="gap:0;padding:0;overflow:hidden">
+            <div class="row" style="padding:14px 16px;gap:12px;border-bottom:1px solid var(--hairline)">
+              <span class="tile md"><i data-icon="folder"></i></span>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="bold">Documentary Archive</span>
+                  <span class="capsule accent">Syncing · 50%</span>
+                </div>
+                <span class="small muted"><span class="mono" data-mac="/Volumes/Archive/Docs">E:\Archive\Docs</span> · 230 works · 410 GB</span>
+              </div>
+            </div>
+            <div class="list on-pane" style="border:0;border-radius:0">
+              <div class="srow">
+                <span class="tile"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
+                <div class="col grow" style="gap:5px">
+                  <span class="t">Studio-PC</span>
+                  <div class="row" style="gap:10px">
+                    <div class="meter" style="width:180px"><i style="width:50%"></i></div>
+                    <span class="small muted num">3 files left · 1.4 / 2.8 GB</span>
+                  </div>
+                </div>
+                <span class="seg" data-interactive="m2-studio">
+                  <span>Off</span>
+                  <span>Stream</span>
+                  <span class="on">Sync</span>
+                </span>
+              </div>
+              <div class="srow">
+                <span class="tile"><i data-icon="server"></i><i class="corner-dot c-hollow"></i></span>
+                <div class="col grow">
+                  <span class="t">LivingRoom-NAS</span>
+                  <span class="s">Offline · resumes automatically when back online</span>
+                </div>
+                <span class="seg" data-interactive="m2-nas">
+                  <span>Off</span>
+                  <span>Stream</span>
+                  <span class="on">Sync</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Library 3 (local only) -->
+          <div class="card" style="gap:0;padding:0;overflow:hidden">
+            <div class="row" style="padding:14px 16px;gap:12px">
+              <span class="tile md"><i data-icon="lock"></i></span>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="bold">Personal Vault</span>
+                  <span class="capsule">Only on <span data-mac="this Mac">this PC</span></span>
+                </div>
+                <span class="small muted">144 works · Not shared with any other device</span>
+              </div>
+              <button class="btn sm">Choose devices</button>
+            </div>
+          </div>
+
+          <!-- Sync options -->
+          <div>
+            <div class="sgroup">Sync options</div>
+            <div class="list">
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Keep deleted files in recovery</span>
+                  <span class="s">When a file is deleted on another computer, move it to recovery instead of erasing it right away. Unplugged drives never trigger deletions.</span>
+                </div>
+                <span class="seg" data-interactive="del-keep">
+                  <span>Off</span>
+                  <span>7 days</span>
+                  <span class="on">14 days</span>
+                  <span>30 days</span>
+                </span>
+              </div>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Pause while playing video</span>
+                  <span class="s">Prevents transfers from slowing down playback.</span>
+                </div>
+                <span class="switch on"></span>
+              </div>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Transfer speed limit</span>
+                  <span class="s">Applies to video transfers from <span data-mac="this Mac">this PC</span>.</span>
+                </div>
+                <span class="field select" style="min-width:140px;height:30px;font-size:13px"><span>Unlimited</span><i data-icon="chevron-down" data-size="14" class="muted"></i></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Empty state (no paired devices yet) -->
+        <div class="col hidden" style="gap:16px" data-panel-group="sync-view" data-panel="empty">
+          <div class="empty-box">
+            <span class="tile lg accent"><i data-icon="refresh"></i></span>
+            <span class="t">No other devices connected</span>
+            <span class="s">Connect another computer or phone to keep your libraries, folder organization, covers, and watch history in sync.</span>
+            <a class="btn primary" href="NodesPair.html" style="margin-top:4px"><i data-icon="qr"></i>Connect a device</a>
+          </div>
+        </div>
+
+        <!-- Local export & import archive (always available) -->
+        <div>
+          <div class="sgroup">
+            <span>Export &amp; import library snapshot</span>
+            <span class="scope-tag">Library</span>
+          </div>
+          <div class="list">
+            <div class="srow">
+              <div class="col grow">
+                <span class="t">Library</span>
+                <span class="s">Export info, covers, and lists for a single library to move offline or keep a copy.</span>
+              </div>
+              <span class="field select" style="min-width:185px;height:32px;font-size:13px"><span>Main Library</span><i data-icon="chevron-down" data-size="14" class="muted"></i></span>
+            </div>
+            <div class="srow">
+              <div class="col grow">
+                <span class="t">Include personal data</span>
+                <span class="s">Favorites, ratings, custom lists, and watch progress.</span>
+              </div>
+              <span class="switch on"></span>
+            </div>
+            <div class="srow">
+              <div class="col grow">
+                <span class="t">Password (optional)</span>
+                <span class="s">Encrypts the exported file. Leave blank for no password.</span>
+              </div>
+              <div class="field" style="width:220px;height:32px"><span class="ph">Optional password…</span></div>
+            </div>
+            <div class="srow" style="justify-content:flex-end;gap:8px">
+              <button class="btn sm"><i data-icon="upload"></i>Import file…</button>
+              <button class="btn sm primary"><i data-icon="download"></i>Export…</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

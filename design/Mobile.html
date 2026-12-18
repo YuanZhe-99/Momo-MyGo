@@ -2,70 +2,68 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Android Mobile &amp; Foldable (v0.1.0) — Momo MyGo</title>
+<title>Android — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 <style>
   .m-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .m-sub { font-size: 12.5px; color: var(--m-var); }
+  .m-sub { font-size: 12px; color: var(--m-var); }
   .m-fold-wrap { display: flex; flex: 1; min-height: 0; }
   .m-fold-left { width: 320px; flex-shrink: 0; padding: 8px 12px 16px 6px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; border-right: 1px solid var(--m-out); }
   .m-fold-right { flex: 1; min-width: 0; padding: 12px 18px 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
   .m-pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--m-pri-c); color: var(--m-on-pri-c); }
   .m-pill.plain { background: var(--m-surf2); color: var(--m-var); }
-  .m-play-bg { flex: 1; background: radial-gradient(circle at 35% 40%, rgba(240,98,126,.32), transparent 60%), linear-gradient(160deg, #161822, #090A0F); color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 14px 16px 20px; position: relative; }
+  .m-play-bg { flex: 1; background: radial-gradient(circle at 35% 40%, rgba(240,98,126,.30), transparent 60%), linear-gradient(160deg, #161822, #090A0F); color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 16px 20px; position: relative; }
 </style>
 </head>
 <body class="canvas-page" data-shell="none" data-hide-os="1">
-<div class="ov" style="margin-bottom:28px">
+<div class="ov" style="margin-bottom:26px">
   <div class="row" style="gap:14px;align-items:center">
     <a class="btn sm" href="index.html"><i data-icon="arrow-left"></i>Index</a>
-    <h1 style="font-size:24px">Android Client · v0.1.0 (Material 3 Expressive)</h1>
-    <span class="capsule">Connects to paired PC nodes</span>
-    <span class="capsule">Reuse PC peer protocol</span>
+    <h1 style="font-size:24px">Android · Phone, Foldable &amp; Tablet</h1>
   </div>
-  <p class="muted" style="margin:6px 0 0">Phone screens (390×820) and unfolded foldable / tablet split layout (860×760, following MyAnime's shape-based split rule: width ≥ 600 dp, height ≥ 480 dp, aspect ≥ 0.82).</p>
+  <p class="muted" style="margin:6px 0 0">Material 3 Expressive. Floating dock on phones; navigation rail and two-pane split when unfolded (width ≥ 600 dp, height ≥ 480 dp, aspect ≥ 0.82).</p>
 </div>
 
 <div class="canvas">
 
-  <!-- Phone 1: Global Library -->
+  <!-- Phone 1: Library -->
   <div>
     <div class="phone"><div class="scr">
-      <div class="m-status"><span class="num">14:25</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
+      <div class="m-status"><span class="num">20:10</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
       <div class="m-top">
         <span class="mark" style="width:26px;height:26px;border-radius:8px"></span>
         <h1>Library</h1>
-        <span class="m-btn" title="Privacy blur"><i data-icon="eye"></i></span>
-        <span class="m-btn" title="Lock app"><i data-icon="lock"></i></span>
+        <span class="m-btn" title="Blur covers"><i data-icon="eye"></i></span>
+        <span class="m-btn" title="Lock"><i data-icon="lock"></i></span>
       </div>
       <div class="m-body">
         <div class="m-search"><i data-icon="search" data-size="18"></i><span>Search 1,486 works…</span></div>
         <div class="m-chips">
-          <span class="m-chip on">All nodes</span>
-          <span class="m-chip">Home-PC</span>
-          <span class="m-chip">Studio-PC</span>
+          <span class="m-chip on">All libraries</span>
+          <span class="m-chip">Main Library</span>
+          <span class="m-chip">Offline</span>
           <span class="m-chip">AV1</span>
         </div>
         <div class="m-grid2">
           <div class="mcard">
             <div class="poster" data-p="MOMO-104|KAZE|0|4K,AV1|fav|68"></div>
-            <div class="mcode">MOMO-104 <span class="srcdots"><i></i><i class="r"></i></span></div>
+            <div class="mcode"><span class="ellipsis">MOMO-104</span><span class="srcdots"><i></i></span></div>
             <div class="mtitle">Summer Harbor Walk</div>
           </div>
           <div class="mcard">
             <div class="poster" data-p="KAZE-218|KAZE|1|1080p||34"></div>
-            <div class="mcode">KAZE-218 <span class="srcdots"><i class="r"></i></span></div>
-            <div class="mtitle">Evening Train to Kamakura</div>
+            <div class="mcode"><span class="ellipsis">KAZE-218</span><span class="srcdots"><i class="r"></i></span></div>
+            <div class="mtitle">Evening Train</div>
           </div>
           <div class="mcard">
             <div class="poster" data-p="SORA-042|SORA|2|2 ED|fav|52"></div>
-            <div class="mcode">SORA-042 <span class="srcdots"><i></i></span></div>
+            <div class="mcode"><span class="ellipsis">SORA-042</span><span class="srcdots"><i class="r"></i></span></div>
             <div class="mtitle">Winter Observatory</div>
           </div>
           <div class="mcard">
             <div class="poster off" data-p="KIRI-091|UMI|9|Offline||"></div>
-            <div class="mcode">KIRI-091 <span class="srcdots"><i class="o"></i></span></div>
-            <div class="mtitle">LivingRoom-NAS offline</div>
+            <div class="mcode"><span class="ellipsis">KIRI-091</span><span class="srcdots"><i class="o"></i></span></div>
+            <div class="mtitle">Mountain Fog Study</div>
           </div>
         </div>
       </div>
@@ -76,22 +74,22 @@
         <span><i data-icon="gear"></i></span>
       </div>
     </div></div>
-    <p class="cap"><b>Global Library.</b> Cached lightweight index with on-demand summaries, node filter chips and offline items clearly dimmed.</p>
+    <p class="cap"><b>Library.</b> Filter by library, offline downloads, or AV1. Long titles truncate cleanly; videos without codes show their title.</p>
   </div>
 
-  <!-- Phone 2: Work Detail & Best Source -->
+  <!-- Phone 2: Work Detail -->
   <div>
     <div class="phone"><div class="scr">
-      <div class="m-status"><span class="num">14:26</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
+      <div class="m-status"><span class="num">20:11</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
       <div class="m-top">
         <span class="m-btn"><i data-icon="arrow-left"></i></span>
         <h1 style="font-size:20px">MOMO-104</h1>
-        <span class="m-btn"><i data-icon="heart" style="color:#E2466D"></i></span>
+        <span class="m-btn"><i data-icon="heart" style="color:#E2466D;fill:#E2466D"></i></span>
         <span class="m-btn"><i data-icon="more"></i></span>
       </div>
       <div class="m-body" style="padding-bottom:24px">
         <div class="row" style="gap:14px;align-items:flex-start">
-          <div class="poster" style="width:108px" data-p="MOMO-104|KAZE|0|AV1||68"></div>
+          <div class="poster" style="width:104px" data-p="MOMO-104|KAZE|0|AV1||68"></div>
           <div class="col grow" style="gap:6px">
             <span style="font-size:18px;font-weight:700;line-height:1.2" data-private>Summer Harbor Walk</span>
             <span class="m-sub">Kaze Pictures · 2026</span>
@@ -105,135 +103,136 @@
 
         <div class="m-fab m-pri" style="justify-content:center;width:100%">
           <i data-icon="play" data-size="20"></i>
-          <span>Resume · 1:20:14 (Studio-PC Direct)</span>
+          <span>Resume · 1:20:14</span>
+        </div>
+
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <span class="m-chip"><i data-icon="download" data-size="14"></i>Download</span>
+          <span class="m-chip"><i data-icon="bookmark" data-size="14"></i>Add to list</span>
+          <span class="m-chip"><i data-icon="refresh" data-size="14"></i>Refresh</span>
         </div>
 
         <div class="m-card">
-          <div class="row"><span class="bold" style="font-size:14px">Playback sources</span><span class="grow"></span><span class="m-sub">AV1 HW decode ok</span></div>
+          <span class="bold" style="font-size:14px">Sources</span>
           <div class="m-list">
             <div class="it">
               <span class="dot c-ok"></span>
-              <div class="col grow"><span class="bold" style="font-size:13.5px">Studio-PC · Direct Play</span><span class="m-sub">4K AV1 10-bit · LAN 3 ms</span></div>
-              <span class="m-pill">Best</span>
+              <div class="col grow"><span class="bold" style="font-size:13.5px">Studio-PC</span><span class="m-sub">4K AV1 · 3 ms</span></div>
+              <span class="m-pill">Selected</span>
             </div>
             <div class="it">
               <span class="dot c-sync"></span>
-              <div class="col grow"><span class="bold" style="font-size:13.5px">Home-PC · Direct Play</span><span class="m-sub">4K AV1 10-bit · EasyTier 22 ms</span></div>
-            </div>
-            <div class="it" style="opacity:.6">
-              <span class="dot c-hollow"></span>
-              <div class="col grow"><span class="bold" style="font-size:13.5px">LivingRoom-NAS</span><span class="m-sub">Offline · unavailable</span></div>
+              <div class="col grow"><span class="bold" style="font-size:13.5px">This Mac</span><span class="m-sub">4K AV1 · 18 ms</span></div>
             </div>
           </div>
         </div>
 
         <div class="m-card">
-          <span class="bold" style="font-size:14px">Remote PC actions (authorized)</span>
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <span class="m-chip"><i data-icon="download" data-size="14"></i>Save offline</span>
-            <span class="m-chip"><i data-icon="refresh" data-size="14"></i>Trigger Fetch</span>
-            <span class="m-chip"><i data-icon="archive" data-size="14"></i>Back up</span>
+          <span class="bold" style="font-size:14px">Cast &amp; tags</span>
+          <div class="chipset">
+            <span class="ent"><span class="av" style="background:#E2466D">AT</span>Aoi Tanaka</span>
+            <span class="ent"><span class="av" style="background:#2563EB">MS</span>Mina Sato</span>
+            <span class="ent plain">Documentary</span>
+            <span class="ent plain">4K HDR</span>
           </div>
         </div>
       </div>
     </div></div>
-    <p class="cap"><b>Work Detail.</b> Separate editions, automatic best-source pick with Android AV1 decode detection, and authorized remote task triggers.</p>
+    <p class="cap"><b>Work detail.</b> Wrapping action chips, edition switcher, cast &amp; tags, and one-tap offline download.</p>
   </div>
 
-  <!-- Phone 3: Mobile Player -->
+  <!-- Phone 3: Player -->
   <div>
     <div class="phone"><div class="scr" style="background:#000;color:#fff">
-      <div class="m-status" style="color:#fff"><span class="num">14:27</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
+      <div class="m-status" style="color:#fff"><span class="num">20:12</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
       <div class="m-play-bg">
         <div class="row" style="gap:8px">
           <span class="pbtn"><i data-icon="arrow-left"></i></span>
           <div class="col grow">
             <span class="bold">MOMO-104</span>
-            <span class="small" style="opacity:.75" data-private>Summer Harbor Walk · Original</span>
+            <span class="small ellipsis" style="opacity:.75" data-private>Summer Harbor Walk</span>
           </div>
-          <span class="pchip" style="height:26px;font-size:11.5px"><span class="dot c-ok"></span>Direct · AV1</span>
+          <span class="pchip" style="height:26px;font-size:11.5px">4K · AV1</span>
         </div>
 
-        <div class="col" style="align-items:center;gap:14px;margin:auto 0">
-          <div style="width:100%;aspect-ratio:16/9;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px">
-            <span style="letter-spacing:.14em;font-weight:700;opacity:.85">MEDIA3 / EXOPLAYER</span>
-            <span class="small" style="opacity:.55">Hardware AV1 10-bit · Studio-PC LAN</span>
+        <div class="col" style="align-items:center;gap:18px;margin:auto 0">
+          <div style="width:100%;aspect-ratio:16/9;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center">
+            <span style="letter-spacing:.12em;font-weight:700;opacity:.6">MOMO-104</span>
           </div>
           <div class="row" style="gap:24px">
-            <span class="pbtn"><i data-icon="skip-back"></i></span>
-            <span class="pbtn big"><i data-icon="pause"></i></span>
-            <span class="pbtn"><i data-icon="skip-fwd"></i></span>
+            <span class="pbtn"><i data-icon="rewind-10" data-size="24"></i></span>
+            <span class="pbtn big" style="width:52px;height:52px"><i data-icon="pause" data-size="24"></i></span>
+            <span class="pbtn"><i data-icon="forward-10" data-size="24"></i></span>
           </div>
         </div>
 
         <div class="col" style="gap:10px">
-          <div style="background:rgba(255,255,255,.10);border-radius:14px;padding:10px 12px;font-size:12.5px">
-            <div class="row" style="margin-bottom:4px"><span class="bold">Stream mode</span><span class="grow"></span><span style="opacity:.7">Never edits original</span></div>
-            <div class="row" style="gap:6px">
-              <span class="pchip" style="background:rgba(34,197,94,.28);height:26px;font-size:11.5px">Direct Play</span>
-              <span class="pchip" style="height:26px;font-size:11.5px">720p Live</span>
-              <span class="pchip" style="height:26px;font-size:11.5px">480p Cellular</span>
-            </div>
-          </div>
           <div class="seek">
             <span class="buf" style="width:84%"></span>
             <span class="done" style="width:68%"></span>
             <span class="knob" style="left:68%"></span>
           </div>
-          <div class="row small" style="justify-content:space-between;opacity:.8">
+          <div class="row small" style="justify-content:space-between;opacity:.85">
             <span class="num">1:20:14</span>
-            <span class="row" style="gap:12px"><i data-icon="subtitles" data-size="16"></i><i data-icon="rotate" data-size="16"></i><i data-icon="lock" data-size="16"></i></span>
+            <span class="row" style="gap:14px">
+              <span class="num" style="font-weight:600">1×</span>
+              <i data-icon="subtitles" data-size="16"></i>
+              <i data-icon="sliders" data-size="16"></i>
+              <i data-icon="rotate" data-size="16"></i>
+              <i data-icon="lock" data-size="16"></i>
+            </span>
             <span class="num">1:58:20</span>
           </div>
         </div>
       </div>
     </div></div>
-    <p class="cap"><b>Mobile Player.</b> Media3 / ExoPlayer with AV1 Direct Play, cellular live-transcode fallback, subtitle, rotate and lock.</p>
+    <p class="cap"><b>Player.</b> Clean icon controls matching desktop, with speed, subtitles, quality, rotate, and screen lock.</p>
   </div>
 
-  <!-- Phone 4: Nodes, Pairing & App Lock -->
+  <!-- Phone 4: Devices -->
   <div>
     <div class="phone"><div class="scr">
-      <div class="m-status"><span class="num">14:28</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
+      <div class="m-status"><span class="num">20:13</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
       <div class="m-top">
-        <h1>Nodes</h1>
+        <h1>Devices</h1>
         <span class="m-btn"><i data-icon="qr"></i></span>
       </div>
       <div class="m-body">
         <div class="m-card">
-          <div class="row"><span class="bold" style="font-size:15px">Connected PC nodes</span><span class="grow"></span><span class="m-pill">2 online</span></div>
+          <div class="row"><span class="bold" style="font-size:15px">Connected computers</span><span class="grow"></span><span class="m-pill">2 online</span></div>
           <div class="m-list">
             <div class="it">
               <span class="tile ok"><i data-icon="monitor"></i></span>
-              <div class="col grow"><span class="bold" style="font-size:14px">Studio-PC</span><span class="m-sub">LAN direct · 3 ms · 718 works</span></div>
+              <div class="col grow"><span class="bold" style="font-size:14px">Studio-PC</span><span class="m-sub">Online · 3 ms · Synced</span></div>
             </div>
             <div class="it">
-              <span class="tile accent"><i data-icon="monitor"></i></span>
-              <div class="col grow"><span class="bold" style="font-size:14px">Home-PC</span><span class="m-sub">EasyTier · 22 ms · 1,042 works</span></div>
+              <span class="tile accent"><i data-icon="laptop"></i></span>
+              <div class="col grow"><span class="bold" style="font-size:14px">This Mac</span><span class="m-sub">Online · 18 ms · Synced</span></div>
             </div>
-            <div class="it" style="opacity:.65">
+            <div class="it" style="opacity:.6">
               <span class="tile"><i data-icon="server"></i></span>
-              <div class="col grow"><span class="bold" style="font-size:14px">LivingRoom-NAS</span><span class="m-sub">Offline · cached index</span></div>
+              <div class="col grow"><span class="bold" style="font-size:14px">LivingRoom-NAS</span><span class="m-sub">Offline</span></div>
             </div>
           </div>
         </div>
 
         <div class="m-fab" style="justify-content:center;width:100%">
           <i data-icon="qr" data-size="20"></i>
-          <span>Scan QR code to pair another PC</span>
+          <span>Scan QR to connect</span>
         </div>
 
         <div class="m-card">
-          <span class="bold" style="font-size:14px">Privacy &amp; offline cache</span>
+          <span class="bold" style="font-size:14px">Offline downloads</span>
           <div class="m-list">
             <div class="it">
-              <i data-icon="fingerprint"></i>
-              <div class="col grow"><span class="bold" style="font-size:13.5px">Biometric app lock</span><span class="m-sub">Lock on background</span></div>
-              <span class="switch on"></span>
+              <i data-icon="drive"></i>
+              <div class="col grow"><span class="bold" style="font-size:13.5px">1.2 GB saved</span><span class="m-sub">2 videos available offline</span></div>
+              <i data-icon="chevron-right" data-size="16"></i>
             </div>
             <div class="it">
-              <i data-icon="drive"></i>
-              <div class="col grow"><span class="bold" style="font-size:13.5px">Cached covers &amp; offline media</span><span class="m-sub">1.2 GB used · Tap to clear</span></div>
+              <i data-icon="fingerprint"></i>
+              <div class="col grow"><span class="bold" style="font-size:13.5px">Biometric lock</span><span class="m-sub">Lock when leaving app</span></div>
+              <span class="switch on"></span>
             </div>
           </div>
         </div>
@@ -241,25 +240,25 @@
       <div class="m-dock">
         <span><i data-icon="film"></i></span>
         <span><i data-icon="heart"></i></span>
-        <span class="on"><i data-icon="server"></i>Nodes</span>
+        <span class="on"><i data-icon="server"></i>Devices</span>
         <span><i data-icon="gear"></i></span>
       </div>
     </div></div>
-    <p class="cap"><b>Multi-Node Connection.</b> Connects to multiple PCs over LAN or EasyTier/Tailscale, QR pairing, biometric lock and cache cleanup.</p>
+    <p class="cap"><b>Devices.</b> Connects to any synced computer identically; videos download on demand to save phone storage.</p>
   </div>
 
-  <!-- Foldable / Tablet Unfolded (860x760) -->
+  <!-- Foldable / Tablet Unfolded -->
   <div>
     <div class="phone fold"><div class="scr">
       <div class="hinge"></div>
-      <div class="m-status"><span class="num">14:25</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
+      <div class="m-status"><span class="num">20:10</span><span class="r"><i data-icon="wifi" data-size="14"></i><span class="num">88%</span></span></div>
       <div class="m-fold-wrap">
         <div class="m-rail">
           <span class="mark" style="width:30px;height:30px;border-radius:9px;margin-bottom:6px"></span>
           <span class="on"><i data-icon="film"></i></span><small>Library</small>
           <span><i data-icon="heart"></i></span><small>Favorites</small>
           <span><i data-icon="history"></i></span><small>History</small>
-          <span><i data-icon="server"></i></span><small>Nodes</small>
+          <span><i data-icon="server"></i></span><small>Devices</small>
           <span style="margin-top:auto"><i data-icon="eye"></i></span>
           <span style="margin-bottom:14px"><i data-icon="gear"></i></span>
         </div>
@@ -267,8 +266,8 @@
         <div class="m-fold-left">
           <div class="m-search" style="height:44px;font-size:14px"><i data-icon="search" data-size="16"></i><span>Search 1,486 works…</span></div>
           <div class="m-chips">
-            <span class="m-chip on" style="height:30px;font-size:12.5px">Global</span>
-            <span class="m-chip" style="height:30px;font-size:12.5px">Studio-PC</span>
+            <span class="m-chip on" style="height:30px;font-size:12.5px">All</span>
+            <span class="m-chip" style="height:30px;font-size:12.5px">Main</span>
             <span class="m-chip" style="height:30px;font-size:12.5px">AV1</span>
           </div>
           <div class="m-grid2" style="gap:10px">
@@ -297,35 +296,35 @@
 
         <div class="m-fold-right">
           <div class="row" style="gap:14px;align-items:flex-start">
-            <div class="poster" style="width:128px" data-p="MOMO-104|KAZE|0|4K,AV1|fav|68"></div>
+            <div class="poster" style="width:126px" data-p="MOMO-104|KAZE|0|4K,AV1|fav|68"></div>
             <div class="col grow" style="gap:6px">
               <div class="row" style="gap:8px"><span class="m-pill">MOMO-104</span><span class="m-sub">Kaze Pictures · 2026</span></div>
-              <span style="font-size:22px;font-weight:700;line-height:1.2" data-private>Summer Harbor Walk</span>
+              <span style="font-size:21px;font-weight:700;line-height:1.2" data-private>Summer Harbor Walk</span>
               <span class="m-sub" data-private>A quiet documentary following ferry crews and shipwrights from dawn to sunset along the southern harbor promenade.</span>
               <div class="row" style="gap:8px;padding-top:4px">
-                <span class="m-fab m-pri" style="height:44px;padding:0 18px;font-size:14px"><i data-icon="play" data-size="16"></i>Resume 1:20:14</span>
-                <span class="m-chip"><i data-icon="heart" data-size="14" style="color:#E2466D"></i>Favorited</span>
+                <span class="m-fab m-pri" style="height:42px;padding:0 18px;font-size:14px"><i data-icon="play" data-size="16"></i>Resume · 1:20:14</span>
+                <span class="m-chip"><i data-icon="heart" data-size="14" style="color:#E2466D;fill:#E2466D"></i>Favorited</span>
               </div>
             </div>
           </div>
 
           <div class="m-card">
-            <div class="row" style="gap:8px;flex-wrap:wrap"><span class="bold" style="font-size:14px">Editions &amp; Best Source</span><span class="grow"></span><span class="m-pill">Original · 1:58</span><span class="m-pill plain">Director's · 2:14</span></div>
+            <div class="row" style="gap:8px;flex-wrap:wrap"><span class="bold" style="font-size:14px">Editions &amp; sources</span><span class="grow"></span><span class="m-pill">Original · 1:58</span><span class="m-pill plain">Director's · 2:14</span></div>
             <div class="m-list">
               <div class="it">
                 <span class="dot c-ok"></span>
-                <div class="col grow"><span class="bold" style="font-size:13.5px">Studio-PC · Direct Play (Best)</span><span class="m-sub">4K AV1 10-bit HDR · LAN 3 ms · Matching timeline</span></div>
+                <div class="col grow"><span class="bold" style="font-size:13.5px">Studio-PC</span><span class="m-sub">4K AV1 · 3 ms</span></div>
                 <span class="m-pill">Selected</span>
               </div>
               <div class="it">
                 <span class="dot c-sync"></span>
-                <div class="col grow"><span class="bold" style="font-size:13.5px">Home-PC · Direct Play</span><span class="m-sub">4K AV1 10-bit · EasyTier 22 ms</span></div>
+                <div class="col grow"><span class="bold" style="font-size:13.5px">This Mac</span><span class="m-sub">4K AV1 · 18 ms</span></div>
               </div>
             </div>
           </div>
 
           <div class="m-card">
-            <span class="bold" style="font-size:14px">Performers &amp; Tags</span>
+            <span class="bold" style="font-size:14px">Cast &amp; tags</span>
             <div class="chipset">
               <span class="ent"><span class="av" style="background:#E2466D">AT</span>Aoi Tanaka</span>
               <span class="ent"><span class="av" style="background:#2563EB">MS</span>Mina Sato</span>
@@ -337,7 +336,7 @@
         </div>
       </div>
     </div></div>
-    <p class="cap" style="max-width:720px"><b>Foldable / Tablet Unfolded (860×760).</b> Navigation rail on the left, library grid in the primary pane, and live work detail + sources in the secondary pane.</p>
+    <p class="cap" style="max-width:720px"><b>Foldable / Tablet unfolded.</b> Navigation rail, library grid, and live detail pane side by side.</p>
   </div>
 
 </div>

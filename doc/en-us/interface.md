@@ -53,7 +53,11 @@ shared by Kyokai and Nextcloud MyGo.
   while scanning) and `#21` paused-sync warning banners. Work Detail prefers the first available
   local edition over remote or stale empty `Editions[0]`, lists `#23` alternate encodes and `#24`
   multi-part files cleanly, keeps paths/hashes/`FileID`s inside a collapsed details disclosure, and
-  includes the collapsible **Targeted fetch** drawer. History groups single-session coalesced rows
+  includes the collapsible **Targeted fetch** drawer plus a direct **Fetch info** button in the hero
+  action bar (with busy state and verification jump), localized edition/namespace labels
+  (`localizedEditionLabel` / `localizedNamespaceLabel`), and edition-type / Chinese-subtitle chips.
+  Library grid cards and list rows also provide a compact per-item **Fetch info** icon button for
+  single-work refreshes. History groups single-session coalesced rows
   under Today / Yesterday / Earlier this week / Earlier.
 - **Universal icon-only player HUD (`#8`, `#9`, `#10`):** Opens in-pane by default with pop-out
   anytime (reactive `detachedPlayerView`). Uses compact outlined vector icons (`↺10`, play/pause,
@@ -72,6 +76,14 @@ shared by Kyokai and Nextcloud MyGo.
   bitmaps; `Import` (`import.go`) presents a 2-step `Peach Data` folder & Jellyfin wizard
   (defaulting Jellyfin to username + password sign-in with an API-key toggle, per-source toggles,
   and non-blocking Peach continuation when Jellyfin fails) with structured `ReasonCode` pills;
+  `Review` (`automation.go`) presents a queue-level Select all / Deselect all toolbar with batch
+  **Keep current** and **Accept best** actions alongside a side-by-side before/after comparison
+  table backed by live `WorkDetail` values and lock flags, per-field checkboxes and **Select all
+  fields** / **Deselect all**, per-source **Use all**, **Combine** chips for `performers`/`tags`,
+  and localized review summaries (loading up to 200 pending items); `Sources` adds the **This
+  device** card (**Background auto-fetch** toggle and **Gentle / Balanced / Fast** speed control),
+  user-assisted verification banners (also surfaced in `Tasks`), and per-site **Verify** buttons on
+  blocked sites;
   `Tasks` (`automation.go`) displays redacted logs inside height-capped scrollable disclosures
   (collapsed by default with line counts on finished/cancelled tasks, expanded and scrollable on
   attention tasks); `AV1 Optimize` (`optimizer.go`) splits library rules from device
@@ -91,6 +103,6 @@ shared by Kyokai and Nextcloud MyGo.
 ## Localization
 
 All user-facing copy lives in ARB-formatted catalogs under `locales/` (`en`, `zh-Hans`, `zh-Hant`,
-`ja`; currently **1,138** messages per locale).
+`ja`; currently **1,198** messages per locale).
 `go tool mygo generate` writes `locales/catalog_gen.go` and `go tool mygo i18n check -generated`
 enforces complete parity across all four languages.

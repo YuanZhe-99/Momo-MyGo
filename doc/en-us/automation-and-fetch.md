@@ -60,9 +60,36 @@ Rules and recent hardening enforced by `internal/fetch`:
   `UpsertWork`, 10 MiB ceiling, SHA-256 filename, atomic write), and optional studio logos when
   exposed via JSON-LD `brand.logo` / `publisher.logo` (`SetStudioLogoByName`). Supports
   `ModeFillMissing`, `ModeFields`, `ModeFullRefresh`, `OnlyProviderID`, and per-field priorities.
+- **Background auto-fetch & speed profiles:** Device-local settings persisted in `node.json`
+  (`FetchBackgroundEnabled`, default `true`; `FetchSpeed`, normalized to `gentle` / `balanced` /
+  `fast`, default `balanced`) are managed via `Node.UpdateDeviceFetchSettings` and
+  `GET`/`PUT /api/v1/sources/device-settings`. `FetchSpeedSpec` maps `gentle` to `1500 ms` per host
+  (concurrency `1`), `balanced` to `750 ms` (concurrency `2`), and `fast` to `350 ms` (concurrency
+  `4`), updating the shared `HostRateLimiter` immediately and sizing the bounded worker pool in
+  `runFetchIDsWithOptions`. For non-offline libraries opted into `AutoFetch`, background fetch runs
+  periodically (`runBackgroundFetchLoop`, 15 min interval with 10 min per-library cooldown after a
+  5 s startup delay), after `ScanLibrary` adds new works, when `watcher` detects new files, and when
+  `AutoFetch` transitions `false → true`. Each batch queries only
+  `Store.ListLibraryMissingMetadataMediaIDs` (capped at 100 works) filtered by
+  `Engine.FilterUncachedMediaIDs`, skipping libraries with no enabled healthy online provider or an
+  already-active fetch task so zero empty tasks or unsolicited requests are created.
+- **User-assisted human verification (no bypass):** `doMetadataGETWithLimit`,
+  `StructuredHTMLProvider`, and `probeSite` classify `Cf-Mitigated: challenge` and interactive
+  CAPTCHA/verification pages as `*ChallengeError` (wrapping `ErrAccessBlocked` with
+  `IsChallenge: true` and the target URL), recording an in-memory `PendingChallenge` per site and
+  skipping challenged sites in `ChainProvider` (`ShouldSkipSite`) so healthy siblings keep running.
+  When a batch encounters a new challenge and no other enabled online provider can make progress,
+  the task auto-pauses with detail `verification_required`. Users can open the validated `http(s)`
+  URL in their own browser (`mygo.Shell.OpenExternal`), complete verification themselves, optionally
+  paste a session cookie stored strictly in the OS keychain (`fetch:<siteID>`, loaded for all
+  built-in sites on startup), and call `Node.ResolveFetchChallenge` (or `Node.SkipFetchChallenge`)
+  via the UI or `GET /api/v1/sources/challenges`, `POST /api/v1/sources/challenges/{siteID}/resolve`,
+  and `POST /api/v1/sources/challenges/{siteID}/skip`. Optional-cookie or public sites returning
+  HTTP `401` without a configured credential map to `blocked` rather than `waiting_auth`.
 - **Locks, conflict detection & `UndoBatch`:** User-locked fields (`field_locks`) and reviewed works
   (`ReviewState == "reviewed"`) always win. `detectConflicts` includes `title` and `series` and skips
-  locked fields (canonicalizing aliases). `UndoBatch` stores `CoverAsset`, `TranslatedTitle`, and
+  locked fields (canonicalizing aliases); `currentFieldMap` includes `translated_title` and `tags`
+  alongside core fields, and `Node.ResolveReviewItem` also applies `translated_title`. `UndoBatch` stores `CoverAsset`, `TranslatedTitle`, and
   `PublisherID` in `workSnapshot` and passes `WorkMetadataUpdate.ClearFields` to `UpsertWork` so
   originally empty unlocked fields are cleared on undo while respecting `field_locks` and
   `AppliedFields`.

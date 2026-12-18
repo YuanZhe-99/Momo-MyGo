@@ -32,5 +32,5 @@ side effects and notes where non-trivial).
 | `internal/updater` | Ed25519 signed release manifest verifier, pre-upgrade `VACUUM INTO` snapshot, and staged `PRAGMA integrity_check`-verified rollback | `VerifyManifest`, `VerifyArtifactSHA256`, `PrepareSafeUpgrade`, `RollbackUpgrade` |
 | `internal/version` | Product version | `Version`, `Older` |
 | `internal/watcher` | Lock-free-callback debounced filesystem stability watcher with `RecordKnown`/`Forget` feedback suppression, root-health checks, and vanishing-file detection | `New`, `Watcher.Run`, `Watcher.Poll`, `Watcher.RecordKnown`, `Watcher.Forget` |
-| `locales` | Four-locale ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`; 1,092 messages + 2 `mygo.*`) and generated accessors | `In`, `AppTitle` |
+| `locales` | Four-locale ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`; 1,198 messages) and generated accessors | `In`, `AppTitle` |
 | `tools/checkdocs` | Documentation mirror check | `main` |

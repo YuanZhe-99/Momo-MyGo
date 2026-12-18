@@ -442,6 +442,9 @@ func (n *Node) UpdateLibrarySettings(ctx context.Context, lib storage.Library) (
 	if orgChanged || polChanged {
 		n.notifyPeersIfReady(ctx, out.LibraryID, "policy")
 	}
+	if !cur.AutoFetch && out.AutoFetch {
+		n.triggerAutoFetch(out.LibraryID, true)
+	}
 	n.notify()
 	return out, nil
 }

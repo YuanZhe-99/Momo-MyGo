@@ -428,7 +428,7 @@ func (a *App) playerHeaderMeta() (title, sub, edition string) {
 		}
 		for _, ed := range a.workDetail.Editions {
 			if ed.Edition.EditionID == a.playerEdID {
-				edition = ed.Edition.Label
+				edition = localizedEditionLabel(ed.Edition.Label)
 				break
 			}
 		}
@@ -776,10 +776,7 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 				if active {
 					rowBg = rowOn
 				}
-				edLbl := ed.Edition.Label
-				if edLbl == "" {
-					edLbl = L.PlayerOriginal()
-				}
+				edLbl := localizedEditionLabel(ed.Edition.Label)
 				ui.ButtonBase().Key(prefix+"-ed-"+string(edID)).Label(edLbl).Style(
 					s.Width(s.Fill), s.Padding(7, 10), s.Radius(radiusCtl),
 					s.Background(rowBg), s.Hover(s.Background(rowHover)),

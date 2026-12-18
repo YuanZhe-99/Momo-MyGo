@@ -185,3 +185,121 @@ func TestCheckProvidersSkipsDisabledAndProbesEnabled(t *testing.T) {
 		t.Fatalf("aggregateSiteStatuses = %q, want waiting_auth", s)
 	}
 }
+
+func TestFetchSpeedProfilesAndChallengeLifecycle(t *testing.T) {
+	ctx := context.Background()
+	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), func() time.Time { return time.Unix(1700000000, 0).UTC() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	eng, err := NewEngine(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Speed profile normalization & limiter gap updates.
+	for _, tc := range []struct {
+		in      string
+		want    string
+		wantGap time.Duration
+		wantCon int
+	}{
+		{"gentle", SpeedGentle, 1500 * time.Millisecond, 1},
+		{"balanced", SpeedBalanced, 750 * time.Millisecond, 2},
+		{"fast", SpeedFast, 350 * time.Millisecond, 4},
+		{"unknown", SpeedBalanced, 750 * time.Millisecond, 2},
+	} {
+		eng.SetSpeedProfile(tc.in)
+		if eng.SpeedProfile() != tc.want || eng.Concurrency() != tc.wantCon || eng.limiter.MinGap() != tc.wantGap {
+			t.Fatalf("SetSpeedProfile(%q): profile=%q con=%d gap=%v", tc.in, eng.SpeedProfile(), eng.Concurrency(), eng.limiter.MinGap())
+		}
+	}
+
+	// HTTP 403 Cf-Mitigated and 200 CAPTCHA pages emit *ChallengeError{IsChallenge: true}.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cf":
+			w.Header().Set("Cf-Mitigated", "challenge")
+			http.Error(w, "Just a moment...", http.StatusForbidden)
+		case "/captcha":
+			_, _ = w.Write([]byte(`<html><body>Please verify you are a human <div class="cf-turnstile"></div></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	_, err = doMetadataGET(ctx, srv.Client(), nil, srv.URL+"/cf", nil)
+	var ce *ChallengeError
+	if !errors.Is(err, ErrAccessBlocked) || !errors.As(err, &ce) || !ce.IsChallenge {
+		t.Fatalf("cf challenge err = %v, want *ChallengeError{IsChallenge:true}", err)
+	}
+	sp := &StructuredHTMLProvider{ProviderID: "javdb", URLTemplate: srv.URL + "/%s", Client: srv.Client()}
+	_, err = sp.Lookup(ctx, LookupQuery{Code: "captcha"})
+	if !errors.As(err, &ce) || !ce.IsChallenge || ce.SiteID != "javdb" {
+		t.Fatalf("captcha html err = %v, want javdb ChallengeError", err)
+	}
+
+	// ChainProvider records challenge and skips the challenged member on the next call.
+	chalProv := &countingProvider{id: "javbus", err: &ChallengeError{SiteID: "javbus", URL: srv.URL + "/cf", Status: 403, IsChallenge: true}}
+	okProv := &countingProvider{id: "r18dev", cand: Candidate{ProviderID: "r18dev", Title: "Healthy Sibling"}}
+	chain := &ChainProvider{
+		ProviderID: "general",
+		OnMember:   eng.recordSiteOutcome,
+		ShouldSkip: eng.ShouldSkipSite,
+		Members:    []Provider{chalProv, okProv},
+	}
+	if cand, err := chain.Lookup(ctx, LookupQuery{Code: "ABC-001"}); err != nil || cand.Title != "Healthy Sibling" {
+		t.Fatalf("first lookup = %+v err=%v", cand, err)
+	}
+	if len(eng.PendingChallenges()) != 1 || eng.PendingChallenges()[0].SiteID != "javbus" {
+		t.Fatalf("expected javbus pending challenge, got %+v", eng.PendingChallenges())
+	}
+	if _, err := chain.Lookup(ctx, LookupQuery{Code: "ABC-002"}); err != nil {
+		t.Fatalf("second lookup err = %v", err)
+	}
+	if chalProv.calls != 1 {
+		t.Fatalf("challenged provider should be skipped on second lookup, calls=%d", chalProv.calls)
+	}
+
+	// SkipChallenge dismisses prompt while keeping site skipped; ClearSkippedSites clears it.
+	eng.SkipChallenge("javbus")
+	if len(eng.PendingChallenges()) != 0 || !eng.ShouldSkipSite("javbus") {
+		t.Fatalf("expected javbus dismissed and still skipped")
+	}
+	eng.ClearSkippedSites()
+	if eng.ShouldSkipSite("javbus") {
+		t.Fatal("ClearSkippedSites should lift skip flag")
+	}
+
+	// ResolveChallenge clears pending challenge and resets blocked parent group to unverified.
+	_ = st.UpdateFetchProvider(ctx, "general", true, 20, "blocked", 0, "blocked")
+	eng.RecordChallenge("javbus", srv.URL+"/cf")
+	eng.ResolveChallenge(ctx, "javbus")
+	if len(eng.PendingChallenges()) != 0 || eng.ShouldSkipSite("javbus") {
+		t.Fatal("ResolveChallenge should clear challenge and skip")
+	}
+	provs, _ := st.ListFetchProviders(ctx)
+	for _, p := range provs {
+		if p.ProviderID == "general" && p.HealthStatus != "unverified" {
+			t.Fatalf("general HealthStatus = %q, want unverified", p.HealthStatus)
+		}
+	}
+
+	// Optional-cookie site returning 401 without a credential maps to blocked (not waiting_auth).
+	eng.recordSiteOutcome("dmm", 12, ErrUnauthorized)
+	if eng.SiteStatuses()["dmm"].Status != "blocked" {
+		t.Fatalf("dmm 401 without cookie = %q, want blocked", eng.SiteStatuses()["dmm"].Status)
+	}
+
+	// currentFieldMap includes translated_title and tags.
+	cfm := currentFieldMap(
+		identity.Work{Title: "T", TranslatedTitle: "TT"},
+		storage.WorkRelations{Tags: []storage.EntitySummary{{Name: "TagA"}, {Name: "TagB"}}},
+	)
+	if cfm["translated_title"] != "TT" || cfm["tags"] != "TagA, TagB" {
+		t.Fatalf("currentFieldMap missing fields: %+v", cfm)
+	}
+}

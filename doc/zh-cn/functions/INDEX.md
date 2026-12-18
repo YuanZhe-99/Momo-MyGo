@@ -30,5 +30,5 @@
 | `internal/updater` | Ed25519 签名发布清单校验、升级前 `VACUUM INTO` 三库快照及暂存 `PRAGMA integrity_check` 校验回滚 | `VerifyManifest`, `VerifyArtifactSHA256`, `PrepareSafeUpgrade`, `RollbackUpgrade` |
 | `internal/version` | 产品版本号 | `Version`, `Older` |
 | `internal/watcher` | 无锁回调的防抖文件稳定监听器（`RecordKnown`/`Forget` 抑制反馈环、根健康检查与消失文件检测） | `New`, `Watcher.Run`, `Watcher.Poll`, `Watcher.RecordKnown`, `Watcher.Forget` |
-| `locales` | 四语言 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`；1,092 条消息 + 2 条 `mygo.*`）与生成访问器 | `In`, `AppTitle` |
+| `locales` | 四语言 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`；1,198 条消息）与生成访问器 | `In`, `AppTitle` |
 | `tools/checkdocs` | 文档镜像检查工具 | `main` |

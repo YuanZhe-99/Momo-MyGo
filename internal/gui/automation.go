@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"runtime"
 	"sort"
 	"strconv"
@@ -12,9 +13,12 @@ import (
 	"time"
 	"weak"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
@@ -29,12 +33,17 @@ import (
 type manageOpsState struct {
 	mu sync.Mutex
 
-	// Review per-library scope state.
-	reviewLibID  identity.LibraryID
-	reviewScoped bool
-	reviewItems  []storage.ReviewItem
-	reviewSeq    uint64
-	reviewErr    string
+	// Review per-library scope, multi-select batch, and live detail state.
+	reviewLibID     identity.LibraryID
+	reviewScoped    bool
+	reviewItems     []storage.ReviewItem
+	reviewSeq       uint64
+	reviewErr       string
+	reviewChecked   map[string]bool
+	reviewDetailID  identity.MediaID
+	reviewDetail    *core.WorkDetail
+	reviewDetailSeq uint64
+	reviewBatchBusy bool
 
 	// Organize state.
 	orgSyncedLibID  identity.LibraryID
@@ -57,6 +66,13 @@ type manageOpsState struct {
 	srcSiteStatuses map[string]fetch.SiteStatus
 	srcNotice       string
 	srcNoticeTone   string // "ok", "warn", "danger"
+
+	// User-assisted verification & single-work fetch transient state.
+	verifySiteID         string
+	verifyCookies        map[string]*ui.Signal[string]
+	openExternalFn       func(string) error
+	workFetchBusy        map[identity.MediaID]bool
+	workFetchNeedsVerify map[identity.MediaID]bool
 
 	// Persistent scroll offsets survive DynamicOn/region rebuilds across
 	// collapsible cards, toggles, and background refreshes; scrollScope resets
@@ -122,20 +138,24 @@ func (a *App) getManageState() *manageOpsState {
 		return st
 	}
 	st := &manageOpsState{
-		scrolls:          map[string]*ui.ScrollState{},
-		scrollScope:      map[string]string{},
-		taskLogOpen:      map[string]bool{},
-		srcExpanded:      map[string]bool{},
-		srcSiteStatuses:  map[string]fetch.SiteStatus{},
-		importCovers:     ui.NewSignal(true),
-		importEntities:   ui.NewSignal(true),
-		importWatchLater: ui.NewSignal("Watch Later"),
-		importJFMeta:     ui.NewSignal(false),
-		importJFCovers:   ui.NewSignal(false),
-		importJFEntities: ui.NewSignal(false),
-		importJFFavs:     ui.NewSignal(true),
-		importJFProg:     ui.NewSignal(true),
-		importJFPass:     ui.NewSignal(""),
+		scrolls:              map[string]*ui.ScrollState{},
+		scrollScope:          map[string]string{},
+		taskLogOpen:          map[string]bool{},
+		reviewChecked:        map[string]bool{},
+		srcExpanded:          map[string]bool{},
+		srcSiteStatuses:      map[string]fetch.SiteStatus{},
+		verifyCookies:        map[string]*ui.Signal[string]{},
+		workFetchBusy:        map[identity.MediaID]bool{},
+		workFetchNeedsVerify: map[identity.MediaID]bool{},
+		importCovers:         ui.NewSignal(true),
+		importEntities:       ui.NewSignal(true),
+		importWatchLater:     ui.NewSignal("Watch Later"),
+		importJFMeta:         ui.NewSignal(false),
+		importJFCovers:       ui.NewSignal(false),
+		importJFEntities:     ui.NewSignal(false),
+		importJFFavs:         ui.NewSignal(true),
+		importJFProg:         ui.NewSignal(true),
+		importJFPass:         ui.NewSignal(""),
 	}
 	manageOpsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -404,11 +424,18 @@ func reviewSourceLabel(source string) string {
 			return L.HistoryImportedFrom("Peach")
 		}
 		return L.ImportTitle()
+	case low == "peach":
+		return L.HistoryImportedFrom("Peach")
+	case low == "jellyfin":
+		return L.HistoryImportedFrom("Jellyfin")
 	case strings.HasPrefix(low, "sync"):
 		return L.NavSync()
 	case isBuiltinProviderID(low):
 		return localizedProviderName(low, "")
 	default:
+		if sp, ok := fetch.SiteSpecByID(low); ok {
+			return localizedSiteLabel(sp)
+		}
 		return raw
 	}
 }
@@ -428,12 +455,190 @@ func reviewFieldLabel(field string) (label string, ok bool) {
 	}
 }
 
-// reviewSummaryText returns a redacted, localized summary for a review item.
+// reviewSummaryText returns a redacted, localized summary for a review item,
+// translating backend-generated English summary templates into the active locale.
 func reviewSummaryText(item storage.ReviewItem) string {
-	if strings.EqualFold(item.Kind, "encode_diff") {
+	kind := strings.ToLower(strings.TrimSpace(item.Kind))
+	raw := strings.TrimSpace(item.Summary)
+	switch {
+	case kind == "encode_diff":
 		return L.SyncReasonEncodeDiff()
+	case kind == "sync_path_conflict":
+		return L.ReviewSummarySyncPathConflict()
+	case kind == "edition_unknown":
+		return L.ReviewSummaryEditionUnknown()
+	case kind == "edition_mismatch":
+		for _, c := range item.Candidates {
+			if rc := strings.TrimSpace(c.Fields["reasonCode"]); rc != "" {
+				if _, lbl := importReasonMeta(rc, ""); lbl != "" {
+					return lbl
+				}
+			}
+		}
+		return L.ReviewSummaryEditionMismatch()
+	case kind == "fetch_conflict" || strings.HasPrefix(strings.ToLower(raw), "providers disagree on "):
+		const prefix = "providers disagree on "
+		var fields []string
+		if len(raw) > len(prefix) && strings.HasPrefix(strings.ToLower(raw), prefix) {
+			for _, part := range strings.Split(raw[len(prefix):], ",") {
+				if lbl, ok := reviewFieldLabel(part); ok {
+					fields = append(fields, lbl)
+				}
+			}
+		}
+		if len(fields) == 0 {
+			seen := map[string]bool{}
+			vals := map[string]string{}
+			for _, c := range item.Candidates {
+				if strings.EqualFold(strings.TrimSpace(c.Source), "current") {
+					continue
+				}
+				for k, v := range c.Fields {
+					tv := strings.TrimSpace(v)
+					if tv == "" {
+						continue
+					}
+					if prev, ok := vals[k]; ok && !strings.EqualFold(prev, tv) && !seen[k] {
+						if lbl, lok := reviewFieldLabel(k); lok {
+							seen[k] = true
+							fields = append(fields, lbl)
+						}
+					} else if !ok {
+						vals[k] = tv
+					}
+				}
+			}
+		}
+		if len(fields) > 0 {
+			return L.ReviewSummaryProvidersDisagree(strings.Join(fields, ", "))
+		}
 	}
-	return storage.RedactLog(item.Summary)
+	return storage.RedactLog(raw)
+}
+
+func reviewFieldOrder() []string {
+	return []string{"title", "translated_title", "studio", "publisher", "series", "release_date", "performers", "tags", "synopsis"}
+}
+
+func mergeCSVValues(a, b string) string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(raw string) {
+		for _, part := range strings.Split(raw, ",") {
+			t := strings.TrimSpace(part)
+			if t == "" {
+				continue
+			}
+			key := strings.ToLower(t)
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, t)
+			}
+		}
+	}
+	add(a)
+	add(b)
+	return strings.Join(out, ", ")
+}
+
+func splitReviewCandidates(item storage.ReviewItem, detail *core.WorkDetail) (current map[string]string, sources []storage.ReviewCandidate) {
+	current = map[string]string{}
+	for _, c := range item.Candidates {
+		if strings.EqualFold(strings.TrimSpace(c.Source), "current") {
+			for k, v := range c.Fields {
+				if tv := strings.TrimSpace(v); tv != "" {
+					current[strings.ToLower(strings.TrimSpace(k))] = tv
+				}
+			}
+			continue
+		}
+		sources = append(sources, c)
+	}
+	if detail != nil && detail.Work.MediaID == item.MediaID {
+		setIf := func(k, v string) {
+			if tv := strings.TrimSpace(v); tv != "" {
+				current[k] = tv
+			}
+		}
+		setIf("title", detail.Work.Title)
+		setIf("translated_title", detail.Work.TranslatedTitle)
+		setIf("studio", detail.Relations.StudioName)
+		setIf("series", detail.Relations.SeriesName)
+		setIf("release_date", detail.Work.ReleaseDate)
+		setIf("synopsis", detail.Work.Synopsis)
+		if len(detail.Relations.Performers) > 0 {
+			names := make([]string, 0, len(detail.Relations.Performers))
+			for _, pf := range detail.Relations.Performers {
+				names = append(names, pf.Name)
+			}
+			setIf("performers", strings.Join(names, ", "))
+		}
+		if len(detail.Relations.Tags) > 0 {
+			names := make([]string, 0, len(detail.Relations.Tags))
+			for _, tg := range detail.Relations.Tags {
+				names = append(names, tg.Name)
+			}
+			setIf("tags", strings.Join(names, ", "))
+		}
+	} else if _, ok := current["title"]; !ok && strings.TrimSpace(item.WorkTitle) != "" {
+		current["title"] = strings.TrimSpace(item.WorkTitle)
+	}
+	return current, sources
+}
+
+func bestCandidateValueForField(field, curVal string, sources []storage.ReviewCandidate) string {
+	ranked := make([]storage.ReviewCandidate, len(sources))
+	copy(ranked, sources)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return ranked[i].Confidence > ranked[j].Confidence
+	})
+	firstAny := ""
+	for _, c := range ranked {
+		v := strings.TrimSpace(c.Fields[field])
+		if v == "" {
+			continue
+		}
+		if firstAny == "" {
+			firstAny = v
+		}
+		if !strings.EqualFold(v, strings.TrimSpace(curVal)) {
+			return v
+		}
+	}
+	return firstAny
+}
+
+func bestCandidateFieldsForItem(item storage.ReviewItem) map[string]string {
+	cur, sources := splitReviewCandidates(item, nil)
+	if len(sources) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, f := range reviewFieldOrder() {
+		if v := bestCandidateValueForField(f, cur[f], sources); v != "" && !strings.EqualFold(v, cur[f]) {
+			out[f] = v
+		}
+	}
+	return out
+}
+
+func renderCheckBoxGlyph(p *palette, key, label string, checked, disabled bool, onClick func()) {
+	bg, fg, brd := p.pane, p.muted, p.borderStrong
+	if checked {
+		bg, fg, brd = p.accent, p.onAccent, p.accent
+	}
+	el := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).Style(
+		s.Width(18), s.Height(18), s.Radius(4), s.NoShrink(true),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(brd),
+		s.Align(s.Center), s.Justify(s.Center),
+	).Children(func() {
+		if checked {
+			ui.Icon(icCheck).Style(s.Width(11), s.Height(11), s.TextColor(fg))
+		}
+	})
+	if onClick != nil && !disabled {
+		el.OnClick(onClick)
+	}
 }
 
 // reviewPage renders the v0.2 Review Queue matching design/Review.html, with
@@ -625,58 +830,209 @@ func (a *App) reviewPage() {
 			return
 		}
 
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(16)).Children(func() {
-			// Left queue list.
-			a.scrollView("rev-list-scroll").Style(s.Width(276), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
-				rows := make([]func(), 0, len(filtered))
-				for i, item := range filtered {
-					it := item
-					idx := i
-					rows = append(rows, func() {
-						id := it.ReviewID
-						bg := s.Transparent
-						if id == active.ReviewID {
-							bg = p.tint
+		if active != nil && active.MediaID != "" && st.reviewDetailID != active.MediaID && a.node != nil {
+			a.loadReviewWorkDetail(active.MediaID)
+		}
+
+		// Count currently visible checked items and batch-mergeable items.
+		if st.reviewChecked == nil {
+			st.reviewChecked = map[string]bool{}
+		}
+		var checkedItems []storage.ReviewItem
+		var checkedMergeable []storage.ReviewItem
+		for _, it := range filtered {
+			if st.reviewChecked[it.ReviewID] {
+				checkedItems = append(checkedItems, it)
+				if len(bestCandidateFieldsForItem(it)) > 0 {
+					checkedMergeable = append(checkedMergeable, it)
+				}
+			}
+		}
+		checkedCount := len(checkedItems)
+		allChecked := len(filtered) > 0 && checkedCount == len(filtered)
+
+		runBatchReview := func(acceptBest bool) {
+			if a.node == nil || st.reviewBatchBusy || checkedCount == 0 {
+				return
+			}
+			targets := append([]storage.ReviewItem(nil), checkedItems...)
+			st.reviewBatchBusy = true
+			st.reviewErr = ""
+			a.changed()
+			a.async(func() {
+				var firstErr error
+				for _, it := range targets {
+					var err error
+					if acceptBest {
+						picks := bestCandidateFieldsForItem(it)
+						if len(picks) > 0 {
+							err = a.node.ResolveReviewItem(a.ctx, it.ReviewID, picks, true)
+						} else {
+							continue
 						}
-						primary := displayTitle(it.WorkCode, a.displayTitle(it.WorkTitle), L.WorkTitle())
-						tone, kindLbl, _ := reviewKindMeta(it.Kind)
-						ui.ButtonBase().Key("rev-it-"+strconv.Itoa(idx)+"-"+id).Label(primary).Style(
-							s.Width(s.Fill), s.Padding(11, 12), s.Background(bg),
-							s.Hover(s.Background(p.hover)), s.Align(s.Start),
-						).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Start)).Children(func() {
-								a.deskMiniThumbWithTitle(it.MediaID, it.WorkCode, a.displayTitle(it.WorkTitle), "", 34, 48)
-								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-										ui.Text(primary).Style(
-											s.FontSize(13), s.FontWeight(600), s.TextColor(p.text),
-											s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
-										)
-										statusPill(p, tone, kindLbl)
-									})
-									if sum := reviewSummaryText(it); sum != "" {
-										ui.Text(sum).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-									}
-								})
+					} else {
+						err = a.node.DismissReviewItem(a.ctx, it.ReviewID)
+					}
+					if err != nil && firstErr == nil {
+						firstErr = err
+					}
+				}
+				a.later(func() {
+					st.reviewBatchBusy = false
+					if firstErr != nil {
+						st.reviewErr = uiErr(firstErr)
+					} else {
+						st.reviewErr = ""
+					}
+					for _, it := range targets {
+						if !acceptBest || len(bestCandidateFieldsForItem(it)) > 0 {
+							delete(st.reviewChecked, it.ReviewID)
+						}
+					}
+					a.reviewPicks = map[string]string{}
+					if st.reviewLibID != "" {
+						a.loadReviewItemsByLibrary(st.reviewLibID)
+					}
+					a.Refresh()
+				})
+			})
+		}
+
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(16)).Children(func() {
+			// Left queue column with Select all / Deselect all and batch actions.
+			ui.Column().Style(s.Width(296), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+					btn(p, btnOpts{
+						key:      "rev-list-sel-all",
+						label:    L.ReviewSelectAll(),
+						variant:  btnGhost,
+						small:    true,
+						disabled: allChecked || st.reviewBatchBusy,
+						onClick: a.act(func() {
+							for _, it := range filtered {
+								st.reviewChecked[it.ReviewID] = true
+							}
+						}),
+					})
+					btn(p, btnOpts{
+						key:      "rev-list-sel-none",
+						label:    L.ReviewDeselectAll(),
+						variant:  btnGhost,
+						small:    true,
+						disabled: checkedCount == 0 || st.reviewBatchBusy,
+						onClick: a.act(func() {
+							for _, it := range filtered {
+								delete(st.reviewChecked, it.ReviewID)
+							}
+						}),
+					})
+					ui.Box().Style(s.Grow(1))
+					if checkedCount > 0 {
+						statusPill(p, "accent", L.ReviewSelectedItemsCount(checkedCount))
+					}
+				})
+				if checkedCount > 0 {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+						btn(p, btnOpts{
+							key:      "rev-batch-keep",
+							label:    L.ReviewBatchKeepCurrent(checkedCount),
+							variant:  btnDefault,
+							small:    true,
+							disabled: st.reviewBatchBusy || a.node == nil,
+							onClick:  func() { runBatchReview(false) },
+						})
+						if len(checkedMergeable) > 0 {
+							btn(p, btnOpts{
+								key:      "rev-batch-best",
+								icon:     icCheck,
+								label:    L.ReviewBatchAcceptBest(len(checkedMergeable)),
+								variant:  btnPrimary,
+								small:    true,
+								disabled: st.reviewBatchBusy || a.node == nil,
+								onClick:  func() { runBatchReview(true) },
 							})
-						}).OnClick(a.act(func() {
-							a.selectedReview = id
-							a.reviewPicks = map[string]string{}
-						}))
+						}
 					})
 				}
-				insetList(p, false, rows...)
+
+				a.scrollView("rev-list-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+					rows := make([]func(), 0, len(filtered))
+					for i, item := range filtered {
+						it := item
+						idx := i
+						rows = append(rows, func() {
+							id := it.ReviewID
+							bg := s.Transparent
+							if id == active.ReviewID {
+								bg = p.tint
+							}
+							primary := displayTitle(it.WorkCode, a.displayTitle(it.WorkTitle), L.WorkTitle())
+							tone, kindLbl, _ := reviewKindMeta(it.Kind)
+							isChecked := st.reviewChecked[id]
+							ui.Row().Style(
+								s.Width(s.Fill), s.Background(bg), s.Align(s.Center),
+								s.Padding(0, 0, 0, 10), s.Gap(6),
+							).Children(func() {
+								renderCheckBoxGlyph(p, "rev-chk-"+id, L.ActionSelectItem(primary), isChecked, st.reviewBatchBusy, a.act(func() {
+									if st.reviewChecked[id] {
+										delete(st.reviewChecked, id)
+									} else {
+										st.reviewChecked[id] = true
+									}
+								}))
+								ui.ButtonBase().Key("rev-it-"+strconv.Itoa(idx)+"-"+id).Label(primary).Style(
+									s.Grow(1), s.MinWidth(0), s.Padding(11, 12, 11, 6),
+									s.Background(s.Transparent), s.Hover(s.Background(p.hover)), s.Align(s.Start),
+								).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Start)).Children(func() {
+										a.deskMiniThumbWithTitle(it.MediaID, it.WorkCode, a.displayTitle(it.WorkTitle), "", 34, 48)
+										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+											ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+												ui.Text(primary).Style(
+													s.FontSize(13), s.FontWeight(600), s.TextColor(p.text),
+													s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
+												)
+												statusPill(p, tone, kindLbl)
+											})
+											if sum := reviewSummaryText(it); sum != "" {
+												ui.Text(sum).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+											}
+										})
+									})
+								}).OnClick(a.act(func() {
+									a.selectedReview = id
+									a.reviewPicks = map[string]string{}
+								}))
+							})
+						})
+					}
+					insetList(p, false, rows...)
+				})
 			})
 
-			// Right comparison pane.
-			a.scrollViewScoped("rev-detail-scroll", a.selectedReview).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+			// Right side-by-side comparison pane matching design/Review.html.
+			a.scrollViewScoped("rev-detail-scroll", active.ReviewID).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-					rid := active.ReviewID
 					tone, kindLbl, cat := reviewKindMeta(active.Kind)
 					heading := displayTitle(active.WorkCode, a.displayTitle(active.WorkTitle), L.WorkTitle())
 					if active.WorkCode != "" && strings.TrimSpace(active.WorkTitle) != "" {
 						heading = active.WorkCode + " · " + a.displayTitle(active.WorkTitle)
 					}
+
+					var activeDetail *core.WorkDetail
+					if st.reviewDetail != nil && st.reviewDetail.Work.MediaID == active.MediaID {
+						activeDetail = st.reviewDetail
+					}
+					lockedSet := map[string]bool{}
+					if activeDetail != nil {
+						for _, lf := range activeDetail.LockedFields {
+							lockedSet[strings.ToLower(strings.TrimSpace(lf))] = true
+							if cf := storage.CanonicalFieldLockName(lf); cf != "" {
+								lockedSet[cf] = true
+							}
+						}
+					}
+					currentFields, sources := splitReviewCandidates(*active, activeDetail)
 
 					// Item header card.
 					ui.Row().Style(
@@ -698,26 +1054,26 @@ func (a *App) reviewPage() {
 								ui.Text(sum).Style(s.FontSize(fontSmall), s.TextColor(p.text))
 							}
 						})
-					})
-
-					// Current local summary row.
-					insetList(p, false, func() {
-						curVal := a.displayTitle(active.WorkTitle)
-						if curVal == "" {
-							curVal = "—"
+						if active.MediaID != "" {
+							mid := active.MediaID
+							btn(p, btnOpts{
+								key:     "rev-open-work",
+								label:   L.ReviewOpenWork(),
+								variant: btnDefault,
+								small:   true,
+								onClick: func() { a.openWork(mid) },
+							})
 						}
-						insetRow(p, nil, L.ReviewCurrent(), curVal, nil)
 					})
 
 					// Sync-specific conflict card (encode_diff / sync_path_conflict).
-					if cat == "sync" && len(active.Candidates) == 0 {
+					if cat == "sync" && len(sources) == 0 {
 						insetList(p, false, func() {
 							ic := icSwitch
 							if strings.EqualFold(active.Kind, "sync_path_conflict") {
 								ic = icAlertTriangle
 							}
-							sub := reviewSummaryText(*active)
-							insetRow(p, func() { iconTile(p, ic, 34, tone) }, kindLbl, sub, func() {
+							insetRow(p, func() { iconTile(p, ic, 34, tone) }, kindLbl, reviewSummaryText(*active), func() {
 								btn(p, btnOpts{
 									key:     "rev-open-sync",
 									icon:    icSync,
@@ -730,104 +1086,297 @@ func (a *App) reviewPage() {
 						})
 					}
 
-					// Candidate field comparison cards.
-					fieldOrder := []string{"title", "translated_title", "studio", "publisher", "series", "release_date", "performers", "tags", "synopsis"}
-					for i, cand := range active.Candidates {
-						idx := i
-						cFields := cand.Fields
-						srcLbl := reviewSourceLabel(cand.Source)
-						isCurrent := strings.EqualFold(strings.TrimSpace(cand.Source), "current")
-
-						ui.Column().Key("rev-cand-"+strconv.Itoa(idx)).Style(
-							s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
-						).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-								ui.Text(srcLbl).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-								if cand.Confidence > 0 {
-									statusPill(p, "ok", fmt.Sprintf("%d%%", int(cand.Confidence*100)))
+					// Edition mismatch / held-progress details (read-only localized comparison).
+					if strings.EqualFold(active.Kind, "edition_mismatch") && len(sources) > 0 {
+						for i, src := range sources {
+							dur := strings.TrimSpace(src.Fields["duration"])
+							pos := strings.TrimSpace(src.Fields["position"])
+							rc := strings.TrimSpace(src.Fields["reasonCode"])
+							if dur == "" && pos == "" && rc == "" {
+								continue
+							}
+							ui.Column().Key("rev-edinfo-"+strconv.Itoa(i)).Style(
+								s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCard),
+								s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+							).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+									ui.Text(reviewSourceLabel(src.Source)).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+									if rc != "" {
+										rTone, rLbl := importReasonMeta(rc, "")
+										statusPill(p, rTone, rLbl)
+									}
+								})
+								if dur != "" {
+									ui.Text(L.ReviewFieldDuration()+": "+dur).Style(s.FontSize(12.5), s.TextColor(p.muted))
 								}
-								if !isCurrent && len(cFields) > 0 {
-									btn(p, btnOpts{
-										key:     "rev-apply-" + strconv.Itoa(idx),
-										icon:    icCheck,
-										label:   L.ReviewApply(),
-										variant: btnPrimary,
-										small:   true,
-										onClick: func() {
-											if a.node == nil {
-												return
+								if pos != "" {
+									ui.Text(L.ReviewFieldPosition()+": "+pos).Style(s.FontSize(12.5), s.TextColor(p.muted))
+								}
+							})
+						}
+					}
+
+					// Collect mergeable fields present in at least one candidate.
+					var mergeableFields []string
+					var selectableFields []string
+					for _, f := range reviewFieldOrder() {
+						hasVal := false
+						for _, src := range sources {
+							if strings.TrimSpace(src.Fields[f]) != "" {
+								hasVal = true
+								break
+							}
+						}
+						if hasVal {
+							mergeableFields = append(mergeableFields, f)
+							if !lockedSet[f] {
+								selectableFields = append(selectableFields, f)
+							}
+						}
+					}
+
+					if len(mergeableFields) > 0 {
+						pickedCount := 0
+						for _, f := range selectableFields {
+							if _, ok := a.reviewPicks[f]; ok {
+								pickedCount++
+							}
+						}
+
+						// Per-field selection toolbar (Select all / Deselect all + count).
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(L.ReviewSelectedFieldsCount(pickedCount, len(selectableFields))).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
+							ui.Text(L.ReviewEmptyHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1))
+							btn(p, btnOpts{
+								key:      "rev-fields-sel-all",
+								label:    L.ReviewSelectAllFields(),
+								variant:  btnDefault,
+								small:    true,
+								disabled: len(selectableFields) == 0 || pickedCount == len(selectableFields),
+								onClick: a.act(func() {
+									if a.reviewPicks == nil {
+										a.reviewPicks = map[string]string{}
+									}
+									for _, f := range selectableFields {
+										if v := bestCandidateValueForField(f, currentFields[f], sources); v != "" {
+											a.reviewPicks[f] = v
+										}
+									}
+								}),
+							})
+							btn(p, btnOpts{
+								key:      "rev-fields-sel-none",
+								label:    L.ReviewDeselectAllFields(),
+								variant:  btnGhost,
+								small:    true,
+								disabled: pickedCount == 0,
+								onClick: a.act(func() {
+									a.reviewPicks = map[string]string{}
+								}),
+							})
+						})
+
+						// Side-by-side before/after comparison table.
+						ui.Column().Key("rev-cmp-table").Style(
+							s.Width(s.Fill), s.Radius(radiusCard), s.Overflow(s.Clip),
+							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+						).Children(func() {
+							// Column header row.
+							ui.Row().Style(
+								s.Width(s.Fill), s.Padding(10, 14), s.Gap(10),
+								s.Background(p.surface2), s.Align(s.Center),
+							).Children(func() {
+								ui.Text(L.ReviewColField()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(148), s.NoShrink(true))
+								ui.Text(L.ReviewColCurrent()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Grow(1), s.MinWidth(130))
+								for si, src := range sources {
+									idx := si
+									cand := src
+									srcLbl := reviewSourceLabel(cand.Source)
+									ui.Column().Style(s.Grow(1), s.MinWidth(140), s.Align(s.Start), s.Gap(4)).Children(func() {
+										ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+											ui.Text(srcLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text))
+											if cand.Confidence > 0 {
+												statusPill(p, "ok", fmt.Sprintf("%d%%", int(cand.Confidence*100)))
 											}
-											filteredFields := make(map[string]string, len(cFields))
-											for k, v := range cFields {
-												if _, ok := reviewFieldLabel(k); ok && strings.TrimSpace(v) != "" {
-													filteredFields[k] = v
-												}
-											}
-											a.async(func() {
-												err := a.node.ResolveReviewItem(a.ctx, rid, filteredFields, true)
-												a.later(func() {
-													if err != nil {
-														st.reviewErr = uiErr(err)
-														return
-													}
-													st.reviewErr = ""
+										})
+										btn(p, btnOpts{
+											key:     "rev-use-src-" + strconv.Itoa(idx),
+											label:   L.ReviewUseSource(),
+											variant: btnGhost,
+											small:   true,
+											onClick: a.act(func() {
+												if a.reviewPicks == nil {
 													a.reviewPicks = map[string]string{}
-													a.selectedReview = nextReviewID
-													if st.reviewLibID != "" {
-														a.loadReviewItemsByLibrary(st.reviewLibID)
+												}
+												for _, f := range selectableFields {
+													if v := strings.TrimSpace(cand.Fields[f]); v != "" && !strings.EqualFold(v, currentFields[f]) {
+														a.reviewPicks[f] = v
 													}
-												})
-											})
-										},
+												}
+											}),
+										})
 									})
 								}
 							})
 
-							if rc := strings.TrimSpace(cFields["reasonCode"]); rc != "" {
-								rTone, rLbl := importReasonMeta(rc, "")
-								ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-									statusPill(p, rTone, rLbl)
-								})
-							}
-
-							for _, field := range fieldOrder {
-								v := strings.TrimSpace(cFields[field])
-								if v == "" {
-									continue
-								}
-								fieldLbl, ok := reviewFieldLabel(field)
+							// One row per mergeable field.
+							for _, field := range mergeableFields {
+								fName := field
+								fieldLbl, ok := reviewFieldLabel(fName)
 								if !ok {
 									continue
 								}
-								fName, fVal := field, v
-								picked := a.reviewPicks[fName] == fVal
-								rowBg, rowBorder := p.pane, p.border
-								if picked {
-									rowBg, rowBorder = p.tint, p.tintBorder
+								curVal := strings.TrimSpace(currentFields[fName])
+								isLocked := lockedSet[fName]
+								pickedVal, isPicked := a.reviewPicks[fName]
+								if isLocked {
+									isPicked = false
 								}
-								ui.ButtonBase().Key(fmt.Sprintf("rev-pick-%d-%s", idx, fName)).Label(fieldLbl+": "+fVal).Style(
-									s.Width(s.Fill), s.Padding(7, 10), s.Radius(radiusCtl),
-									s.Background(rowBg), s.BorderWidth(1), s.BorderColor(rowBorder),
-									s.Hover(s.BorderColor(p.borderStrong)),
+								hasDiff := false
+								for _, src := range sources {
+									if cv := strings.TrimSpace(src.Fields[fName]); cv != "" && !strings.EqualFold(cv, curVal) {
+										hasDiff = true
+										break
+									}
+								}
+								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+								ui.Row().Key("rev-frow-"+fName).Style(
+									s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Stretch),
 								).Children(func() {
-									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-										ui.Text(fieldLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(116), s.NoShrink(true))
-										ui.Text(fVal).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
-										if picked {
-											ui.Icon(icCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.accentText), s.NoShrink(true))
+									// Field selector + label + badge.
+									ui.Column().Style(s.Width(148), s.NoShrink(true), s.Align(s.Start), s.Justify(s.Center), s.Gap(4)).Children(func() {
+										ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+											if isLocked {
+												ui.Icon(icLock).Style(s.Width(13), s.Height(13), s.TextColor(p.accentText), s.NoShrink(true))
+											} else {
+												renderCheckBoxGlyph(p, "rev-fchk-"+fName, fieldLbl, isPicked, false, a.act(func() {
+													if a.reviewPicks == nil {
+														a.reviewPicks = map[string]string{}
+													}
+													if _, was := a.reviewPicks[fName]; was {
+														delete(a.reviewPicks, fName)
+													} else if v := bestCandidateValueForField(fName, curVal, sources); v != "" {
+														a.reviewPicks[fName] = v
+													}
+												}))
+											}
+											ui.Text(fieldLbl).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+										})
+										if isLocked {
+											specChip(p, L.ReviewLockedBadge())
+										} else if hasDiff {
+											specChip(p, L.ReviewChangedBadge())
 										}
 									})
-								}).OnClick(a.act(func() {
-									if a.reviewPicks == nil {
-										a.reviewPicks = map[string]string{}
+
+									// Current (before) cell.
+									curSelected := !isPicked
+									curBg, curBrd := p.pane, p.border
+									if curSelected {
+										curBg, curBrd = p.tint, p.tintBorder
 									}
-									if a.reviewPicks[fName] == fVal {
+									curText := curVal
+									curCol := p.text
+									if curText == "" {
+										curText = "—"
+										curCol = p.faint
+									}
+									ui.ButtonBase().Key("rev-cur-"+fName).Label(L.ReviewColCurrent()+": "+curText).Disabled(isLocked).Style(
+										s.Grow(1), s.MinWidth(130), s.Padding(8, 10), s.Radius(radiusCtl),
+										s.Background(curBg), s.BorderWidth(1), s.BorderColor(curBrd),
+										s.Align(s.Start), s.Hover(s.BorderColor(p.borderStrong)),
+									).Children(func() {
+										ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(6)).Children(func() {
+											if curSelected {
+												ui.Icon(icCheck).Style(s.Width(13), s.Height(13), s.TextColor(p.accentText), s.NoShrink(true))
+											}
+											ui.Text(curText).Style(s.FontSize(12.5), s.TextColor(curCol), s.Grow(1))
+										})
+									}).OnClick(a.act(func() {
 										delete(a.reviewPicks, fName)
-									} else {
-										a.reviewPicks[fName] = fVal
+									}))
+
+									// Candidate (after) cells.
+									isListField := fName == "performers" || fName == "tags"
+									for si, src := range sources {
+										idx := si
+										cVal := strings.TrimSpace(src.Fields[fName])
+										if cVal == "" {
+											ui.Box().Style(
+												s.Grow(1), s.MinWidth(140), s.Padding(8, 10), s.Radius(radiusCtl),
+												s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.hairline),
+											).Children(func() {
+												ui.Text("—").Style(s.FontSize(12.5), s.TextColor(p.faint))
+											})
+											continue
+										}
+										differs := !strings.EqualFold(cVal, curVal)
+										selected := isPicked && pickedVal == cVal
+										combinedVal := ""
+										combinedSelected := false
+										if isListField && curVal != "" && differs && !isLocked {
+											combinedVal = mergeCSVValues(curVal, cVal)
+											if combinedVal != "" && !strings.EqualFold(combinedVal, curVal) && !strings.EqualFold(combinedVal, cVal) {
+												combinedSelected = isPicked && pickedVal == combinedVal
+											} else {
+												combinedVal = ""
+											}
+										}
+										cBg, cBrd := p.pane, p.border
+										if selected || combinedSelected {
+											cBg, cBrd = p.tint, p.tintBorder
+										} else if differs && !isLocked {
+											cBg, cBrd = p.warnBg, p.warnBorder
+										}
+										ui.Column().Style(s.Grow(1), s.MinWidth(140), s.Gap(4)).Children(func() {
+											ui.ButtonBase().Key(fmt.Sprintf("rev-cell-%d-%s", idx, fName)).Label(fieldLbl+": "+cVal).Disabled(isLocked).Style(
+												s.Width(s.Fill), s.Grow(1), s.Padding(8, 10), s.Radius(radiusCtl),
+												s.Background(cBg), s.BorderWidth(1), s.BorderColor(cBrd),
+												s.Align(s.Start), s.Hover(s.BorderColor(p.borderStrong)),
+											).Children(func() {
+												ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(6)).Children(func() {
+													if selected {
+														ui.Icon(icCheck).Style(s.Width(13), s.Height(13), s.TextColor(p.accentText), s.NoShrink(true))
+													}
+													ui.Text(cVal).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+												})
+											}).OnClick(a.act(func() {
+												if a.reviewPicks == nil {
+													a.reviewPicks = map[string]string{}
+												}
+												if a.reviewPicks[fName] == cVal {
+													delete(a.reviewPicks, fName)
+												} else {
+													a.reviewPicks[fName] = cVal
+												}
+											}))
+											if combinedVal != "" {
+												cv := combinedVal
+												combVar := btnGhost
+												if combinedSelected {
+													combVar = btnDefault
+												}
+												btn(p, btnOpts{
+													key:     fmt.Sprintf("rev-comb-%d-%s", idx, fName),
+													icon:    icPlus,
+													label:   L.ReviewCombineBoth(),
+													variant: combVar,
+													small:   true,
+													onClick: a.act(func() {
+														if a.reviewPicks == nil {
+															a.reviewPicks = map[string]string{}
+														}
+														if a.reviewPicks[fName] == cv {
+															delete(a.reviewPicks, fName)
+														} else {
+															a.reviewPicks[fName] = cv
+														}
+													}),
+												})
+											}
+										})
 									}
-								}))
+								})
 							}
 						})
 					}
@@ -873,7 +1422,7 @@ func (a *App) loadReviewItemsByLibrary(libraryID identity.LibraryID) {
 	st.reviewSeq++
 	seq := st.reviewSeq
 	a.async(func() {
-		items, err := a.node.ListReviewItemsByLibrary(a.ctx, libraryID, "pending", 100)
+		items, err := a.node.ListReviewItemsByLibrary(a.ctx, libraryID, "pending", 200)
 		a.later(func() {
 			if st.reviewSeq != seq || st.reviewLibID != libraryID {
 				return
@@ -885,6 +1434,33 @@ func (a *App) loadReviewItemsByLibrary(libraryID identity.LibraryID) {
 			st.reviewErr = ""
 			st.reviewScoped = true
 			st.reviewItems = items
+		})
+	})
+}
+
+// loadReviewWorkDetail loads the live WorkDetail (current field values and lock
+// flags) for mediaID off the UI thread so the Review comparison table displays
+// up-to-date before values and honours locked fields.
+func (a *App) loadReviewWorkDetail(mediaID identity.MediaID) {
+	if a.node == nil || mediaID == "" {
+		return
+	}
+	st := a.getManageState()
+	st.reviewDetailID = mediaID
+	st.reviewDetailSeq++
+	seq := st.reviewDetailSeq
+	a.async(func() {
+		det, err := a.node.GetWorkDetail(a.ctx, mediaID)
+		if err != nil {
+			return
+		}
+		a.laterQuiet(func() {
+			if st.reviewDetailSeq != seq || st.reviewDetailID != mediaID {
+				return
+			}
+			cp := det
+			st.reviewDetail = &cp
+			a.changed()
 		})
 	})
 }
@@ -1591,6 +2167,9 @@ func siteStatusMeta(st fetch.SiteStatus, hasStatus bool, authMode string, hasKey
 		}
 		return "muted", L.SourceStatusUnverified()
 	}
+	if st.NeedsVerify {
+		return "warn", L.SourceStatusNeedsVerify()
+	}
 	switch st.Status {
 	case "ready":
 		if st.LatencyMs > 0 {
@@ -1741,7 +2320,9 @@ func (a *App) sourcesPage() {
 			err := a.node.ReplaceLibraryFetchProviders(a.ctx, lid, rows)
 			a.later(func() {
 				if err != nil {
-					a.fetchCredNotice = uiErr(err)
+					a.fetchCredNotice = ""
+					st.srcNotice = uiErr(err)
+					st.srcNoticeTone = "warn"
 					return
 				}
 				st.srcOverrideLib = lid
@@ -1899,6 +2480,47 @@ func (a *App) sourcesPage() {
 					},
 				)
 			}
+
+			// Device-local Fetch settings (background auto-fetch + speed level).
+			if a.node != nil {
+				cfg := a.node.Config()
+				bgOn := cfg.EffectiveFetchBackgroundEnabled()
+				curSpeed := cfg.EffectiveFetchSpeed()
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.SourcesDeviceTitle(), L.ScopeThisDevice(), "", nil)
+					insetList(p, false,
+						func() {
+							insetRow(p, nil, L.SourcesBgFetchTitle(), L.SourcesBgFetchDesc(), func() {
+								toggleSwitch("src-bg-fetch-tog", bgOn, false, func(nextVal bool) {
+									v := nextVal
+									a.updateDeviceFetchSettings(core.DeviceFetchSettings{BackgroundEnabled: &v})
+								}).Label(L.SourcesBgFetchTitle())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.SourcesSpeedTitle(), L.SourcesSpeedDesc(), func() {
+								setSpeed := func(sp string) func() {
+									return func() {
+										if curSpeed == sp {
+											return
+										}
+										v := sp
+										a.updateDeviceFetchSettings(core.DeviceFetchSettings{Speed: &v})
+									}
+								}
+								segControl(p, "src-speed-seg", []segOpt{
+									{key: "src-spd-gentle", label: L.SourcesSpeedGentle(), active: curSpeed == config.FetchSpeedGentle, onClick: setSpeed(config.FetchSpeedGentle)},
+									{key: "src-spd-balanced", label: L.SourcesSpeedBalanced(), active: curSpeed == config.FetchSpeedBalanced, onClick: setSpeed(config.FetchSpeedBalanced)},
+									{key: "src-spd-fast", label: L.SourcesSpeedFast(), active: curSpeed == config.FetchSpeedFast, onClick: setSpeed(config.FetchSpeedFast)},
+								})
+							})
+						},
+					)
+				})
+			}
+
+			// Pending human-verification banners (user opens browser, completes check, resumes).
+			a.renderVerifyChallengeBanners(p, st, "src", true)
 
 			// Filter bar.
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
@@ -2102,7 +2724,7 @@ func (a *App) sourcesPage() {
 								}
 								// Multi-site groups never use a single shared API key; clicking
 								// expands the drawer so each site gets its own independent key.
-								if len(sites) > 0 && hasRequiredSiteKey {
+								if len(sites) > 0 && hasRequiredSiteKey && !expanded {
 									pid := pr.ProviderID
 									btn(p, btnOpts{
 										key:     "src-key-grp-" + pid,
@@ -2257,6 +2879,23 @@ func (a *App) sourcesPage() {
 											}
 										})
 										statusPill(p, sTone, sStatLbl)
+										if sStat.Status == "blocked" || sStat.NeedsVerify {
+											sid := sp.ID
+											btn(p, btnOpts{
+												key:     "src-verify-" + sid,
+												icon:    icShieldAlert,
+												label:   L.SourcesVerifyBtn(),
+												variant: btnDefault,
+												small:   true,
+												onClick: a.act(func() {
+													if st.verifySiteID == sid {
+														st.verifySiteID = ""
+													} else {
+														st.verifySiteID = sid
+													}
+												}),
+											})
+										}
 										if sp.AuthMode != fetch.SiteAuthNone {
 											sid := sp.ID
 											btn(p, btnOpts{
@@ -2632,8 +3271,11 @@ func (a *App) runSourcesFetch(libID identity.LibraryID, mode string) {
 				if len(res.PausedSources) > 0 {
 					msg += " · " + L.SourcesFetchIssueHint(len(res.PausedSources))
 				}
+				if len(res.Challenges) > 0 {
+					msg += " · " + L.SourcesVerifyNeededHint()
+				}
 				st.srcNotice = msg
-				if res.UpdatedWorks > 0 && len(res.PausedSources) == 0 && res.ConflictsFound == 0 {
+				if res.UpdatedWorks > 0 && len(res.PausedSources) == 0 && len(res.Challenges) == 0 && res.ConflictsFound == 0 {
 					st.srcNoticeTone = "ok"
 				} else {
 					st.srcNoticeTone = "warn"
@@ -2650,11 +3292,14 @@ func (a *App) saveSourcesLibrarySettings(lib storage.Library, onDone func()) {
 	if a.node == nil || lib.LibraryID == "" {
 		return
 	}
+	st := a.getManageState()
 	a.async(func() {
 		out, err := a.node.UpdateLibrarySettings(a.ctx, lib)
 		a.later(func() {
 			if err != nil {
-				a.fetchCredNotice = uiErr(err)
+				a.fetchCredNotice = ""
+				st.srcNotice = uiErr(err)
+				st.srcNoticeTone = "warn"
 				return
 			}
 			a.fetchCredNotice = ""
@@ -2689,6 +3334,176 @@ func (a *App) loadLibraryFetchProviders(libraryID identity.LibraryID) {
 			a.changed()
 		})
 	})
+}
+
+// updateDeviceFetchSettings persists device-local Fetch speed and background
+// auto-fetch toggles via core.Node.UpdateDeviceFetchSettings.
+func (a *App) updateDeviceFetchSettings(in core.DeviceFetchSettings) {
+	if a.node == nil {
+		return
+	}
+	st := a.getManageState()
+	if _, err := a.node.UpdateDeviceFetchSettings(in); err != nil {
+		a.fetchCredNotice = ""
+		st.srcNotice = uiErr(err)
+		st.srcNoticeTone = "warn"
+	}
+	a.changed()
+}
+
+func (a *App) openExternalHTTP(rawURL string) {
+	trimmed := strings.TrimSpace(rawURL)
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return
+	}
+	st := a.getManageState()
+	fn := st.openExternalFn
+	if fn == nil {
+		fn = mygo.Shell.OpenExternal
+	}
+	_ = fn(trimmed)
+}
+
+func (a *App) verifyCookieSignal(st *manageOpsState, siteID string) *ui.Signal[string] {
+	if st.verifyCookies == nil {
+		st.verifyCookies = map[string]*ui.Signal[string]{}
+	}
+	sig, ok := st.verifyCookies[siteID]
+	if !ok {
+		sig = ui.NewSignal("")
+		st.verifyCookies[siteID] = sig
+	}
+	return sig
+}
+
+// renderVerifyChallengeBanners renders amber user-assisted verification cards
+// for each upstream site awaiting a manual human check in the user's browser
+// (plus an optional manually selected blocked site when includeManual is true).
+func (a *App) renderVerifyChallengeBanners(p *palette, st *manageOpsState, keyPrefix string, includeManual bool) {
+	if a.node == nil {
+		return
+	}
+	list := a.node.ListFetchChallenges()
+	seen := make(map[string]bool, len(list))
+	for _, ch := range list {
+		seen[ch.SiteID] = true
+	}
+	if includeManual && st.verifySiteID != "" && !seen[st.verifySiteID] {
+		if sp, ok := fetch.SiteSpecByID(st.verifySiteID); ok {
+			list = append(list, fetch.PendingChallenge{
+				SiteID:  sp.ID,
+				GroupID: sp.GroupID,
+				Label:   localizedSiteLabel(sp),
+				URL:     sp.ProbeURL,
+			})
+		}
+	}
+	if len(list) == 0 {
+		return
+	}
+	for _, item := range list {
+		ch := item
+		sid := ch.SiteID
+		siteLbl := ch.Label
+		if sp, ok := fetch.SiteSpecByID(sid); ok {
+			siteLbl = localizedSiteLabel(sp)
+		}
+		if siteLbl == "" {
+			siteLbl = sid
+		}
+		targetURL := ch.URL
+		if targetURL == "" {
+			if sp, ok := fetch.SiteSpecByID(sid); ok {
+				targetURL = sp.ProbeURL
+			}
+		}
+		cookieSig := a.verifyCookieSignal(st, sid)
+		ui.Column().Key(keyPrefix+"-verify-card-"+sid).Style(
+			s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+			s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder), s.Gap(10),
+		).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+				iconTile(p, icShieldAlert, 30, "warn")
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(L.SourcesVerifyBannerTitle()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+						statusPill(p, "warn", siteLbl)
+					})
+					ui.Text(L.SourcesVerifyBannerBody(siteLbl)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				})
+				if targetURL != "" {
+					u := targetURL
+					btn(p, btnOpts{
+						key:     keyPrefix + "-verify-open-" + sid,
+						icon:    icExternal,
+						label:   L.SourcesVerifyOpenBrowser(),
+						variant: btnDefault,
+						small:   true,
+						onClick: func() { a.openExternalHTTP(u) },
+					})
+				}
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				ui.TextInput(cookieSig).Placeholder(L.SourcesVerifyCookiePlaceholder()).Password(true).Key(keyPrefix+"-verify-ck-"+sid).Style(s.Grow(1), s.MinWidth(220))
+				btn(p, btnOpts{
+					key:     keyPrefix + "-verify-resume-" + sid,
+					icon:    icCheck,
+					label:   L.SourcesVerifyResume(),
+					variant: btnPrimary,
+					small:   true,
+					onClick: func() {
+						if a.node == nil {
+							return
+						}
+						ck := strings.TrimSpace(cookieSig.Peek())
+						cookieSig.Set("")
+						if st.verifySiteID == sid {
+							st.verifySiteID = ""
+						}
+						a.async(func() {
+							err := a.node.ResolveFetchChallenge(a.ctx, sid, ck)
+							a.later(func() {
+								if err != nil {
+									st.srcNotice = uiErr(err)
+									st.srcNoticeTone = "warn"
+								} else {
+									a.fetchCredNotice = ""
+									st.srcNotice = L.SourcesVerifyResumed(siteLbl)
+									st.srcNoticeTone = "ok"
+								}
+								a.Refresh()
+							})
+						})
+					},
+				})
+				btn(p, btnOpts{
+					key:     keyPrefix + "-verify-skip-" + sid,
+					label:   L.SourcesVerifySkip(),
+					variant: btnGhost,
+					small:   true,
+					onClick: func() {
+						if a.node == nil {
+							return
+						}
+						cookieSig.Set("")
+						if st.verifySiteID == sid {
+							st.verifySiteID = ""
+						}
+						a.async(func() {
+							_ = a.node.SkipFetchChallenge(a.ctx, sid)
+							a.later(func() {
+								a.fetchCredNotice = ""
+								st.srcNotice = L.SourcesVerifySkipped(siteLbl)
+								st.srcNoticeTone = "warn"
+								a.Refresh()
+							})
+						})
+					},
+				})
+			})
+		})
+	}
 }
 
 // taskStatusMeta maps a TaskRecord.Status token to its semantic statusPill tone
@@ -2825,6 +3640,8 @@ func (a *App) tasksPage() {
 				ui.Text(L.TasksRedactedHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			})
 
+			a.renderVerifyChallengeBanners(p, st, "tasks", false)
+
 			if visibleCount == 0 {
 				emptyBox(p, icActivity, L.TasksEmpty(), L.TasksRedactedHint(), nil)
 				return
@@ -2875,6 +3692,9 @@ func (a *App) tasksPage() {
 										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 											ui.Text(t.Title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 											if d := storage.RedactLog(t.Detail); d != "" {
+												if strings.EqualFold(strings.TrimSpace(t.Detail), "verification_required") {
+													d = L.TaskDetailVerifyRequired()
+												}
 												ui.Text(d).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 											}
 										})

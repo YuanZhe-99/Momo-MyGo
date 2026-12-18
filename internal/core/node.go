@@ -54,44 +54,50 @@ type TaskNotifier func(kind, title, status string, count int)
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu              sync.RWMutex
-	dir             string
-	cfg             config.NodeConfig
-	store           *storage.Store
-	fetchEng        *fetch.Engine
-	peerID          peer.Identity
-	peerSrv         *peer.Server
-	peersync        *peersync.Engine
-	discovery       *peer.Discovery
-	streams         *streaming.Manager
-	secrets         *platform.SecretStore
-	taskNotifier    TaskNotifier
-	resourceProbe   func() ResourceSnapshot
-	playbackActive  bool
-	clock           func() time.Time
-	bgCtx           context.Context
-	bgCancel        context.CancelFunc
-	watcher         *watcher.Watcher
-	syncWakeMu      sync.Mutex
-	syncWakeClosed  bool
-	syncWakePending map[identity.LibraryID]bool
-	syncWakeWg      sync.WaitGroup
-	syncOpMu        sync.Mutex
-	scanMu          sync.Mutex
-	scanLocks       map[identity.LibraryID]*sync.Mutex
-	peerRTTMu       sync.Mutex
-	peerRTTAt       map[identity.NodeID]time.Time
-	probeMu         sync.Mutex
-	probeCached     bool
-	probeReport     optimizer.ProbeReport
-	optAutoMu       sync.Mutex
-	optAutoRunning  map[identity.LibraryID]bool
-	taskMu          sync.Mutex
-	taskCancels     map[string]context.CancelFunc
-	taskPaused      map[string]bool
-	taskLibs        map[string]identity.LibraryID
-	subSeq          uint64
-	subs            map[uint64]func()
+	mu               sync.RWMutex
+	dir              string
+	cfg              config.NodeConfig
+	store            *storage.Store
+	fetchEng         *fetch.Engine
+	peerID           peer.Identity
+	peerSrv          *peer.Server
+	peersync         *peersync.Engine
+	discovery        *peer.Discovery
+	streams          *streaming.Manager
+	secrets          *platform.SecretStore
+	taskNotifier     TaskNotifier
+	resourceProbe    func() ResourceSnapshot
+	playbackActive   bool
+	clock            func() time.Time
+	bgCtx            context.Context
+	bgCancel         context.CancelFunc
+	watcher          *watcher.Watcher
+	syncWakeMu       sync.Mutex
+	syncWakeClosed   bool
+	syncWakePending  map[identity.LibraryID]bool
+	syncWakeWg       sync.WaitGroup
+	syncOpMu         sync.Mutex
+	scanMu           sync.Mutex
+	scanLocks        map[identity.LibraryID]*sync.Mutex
+	peerRTTMu        sync.Mutex
+	peerRTTAt        map[identity.NodeID]time.Time
+	probeMu          sync.Mutex
+	probeCached      bool
+	probeReport      optimizer.ProbeReport
+	optAutoMu        sync.Mutex
+	optAutoRunning   map[identity.LibraryID]bool
+	fetchAutoMu      sync.Mutex
+	fetchAutoClosed  bool
+	fetchAutoRunning map[identity.LibraryID]bool
+	fetchAutoLastRun map[identity.LibraryID]time.Time
+	fetchAutoWg      sync.WaitGroup
+	taskMu           sync.Mutex
+	taskCancels      map[string]context.CancelFunc
+	taskPaused       map[string]bool
+	taskVerifyPaused map[string]bool
+	taskLibs         map[string]identity.LibraryID
+	subSeq           uint64
+	subs             map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -225,6 +231,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		_ = st.Close()
 		return nil, err
 	}
+	fe.SetSpeedProfile(cfg.EffectiveFetchSpeed())
 	pid, err := peer.LoadOrCreateIdentity(dir, cfg.NodeID)
 	if err != nil {
 		_ = st.Close()
@@ -232,23 +239,26 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	n := &Node{
-		dir:             dir,
-		cfg:             cfg,
-		store:           st,
-		fetchEng:        fe,
-		peerID:          pid,
-		streams:         streaming.NewManager(pid),
-		clock:           clock,
-		bgCtx:           bgCtx,
-		bgCancel:        bgCancel,
-		syncWakePending: map[identity.LibraryID]bool{},
-		scanLocks:       map[identity.LibraryID]*sync.Mutex{},
-		peerRTTAt:       map[identity.NodeID]time.Time{},
-		optAutoRunning:  map[identity.LibraryID]bool{},
-		taskCancels:     map[string]context.CancelFunc{},
-		taskPaused:      map[string]bool{},
-		taskLibs:        map[string]identity.LibraryID{},
-		subs:            map[uint64]func(){},
+		dir:              dir,
+		cfg:              cfg,
+		store:            st,
+		fetchEng:         fe,
+		peerID:           pid,
+		streams:          streaming.NewManager(pid),
+		clock:            clock,
+		bgCtx:            bgCtx,
+		bgCancel:         bgCancel,
+		syncWakePending:  map[identity.LibraryID]bool{},
+		scanLocks:        map[identity.LibraryID]*sync.Mutex{},
+		peerRTTAt:        map[identity.NodeID]time.Time{},
+		optAutoRunning:   map[identity.LibraryID]bool{},
+		fetchAutoRunning: map[identity.LibraryID]bool{},
+		fetchAutoLastRun: map[identity.LibraryID]time.Time{},
+		taskCancels:      map[string]context.CancelFunc{},
+		taskPaused:       map[string]bool{},
+		taskVerifyPaused: map[string]bool{},
+		taskLibs:         map[string]identity.LibraryID{},
+		subs:             map[uint64]func(){},
 	}
 	n.backfillAV1DeviceConfig(ctx)
 	cfg = n.Config()
@@ -258,7 +268,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		}
 		if lib, err := n.findLibrary(wctx, libID); err == nil {
 			if lib.AutoFetch {
-				_, _ = n.RunFetchMissing(wctx, libID, fetch.ModeFillMissing)
+				n.triggerAutoFetch(libID, true)
 			}
 			if lib.Mode == storage.ModeOrganize {
 				_, _ = n.autoOrganizeHighConfidence(wctx, libID)
@@ -323,6 +333,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	}
 	go n.watcher.Run(bgCtx)
 	go n.runBackgroundSyncLoop(bgCtx)
+	go n.runBackgroundFetchLoop(bgCtx)
 	return n, nil
 }
 
@@ -332,6 +343,9 @@ func (n *Node) Close() error {
 	n.syncWakeMu.Lock()
 	n.syncWakeClosed = true
 	n.syncWakeMu.Unlock()
+	n.fetchAutoMu.Lock()
+	n.fetchAutoClosed = true
+	n.fetchAutoMu.Unlock()
 	if n.bgCancel != nil {
 		n.bgCancel()
 	}
@@ -344,6 +358,7 @@ func (n *Node) Close() error {
 	}
 	n.taskCancels = map[string]context.CancelFunc{}
 	n.taskPaused = map[string]bool{}
+	n.taskVerifyPaused = map[string]bool{}
 	n.taskLibs = map[string]identity.LibraryID{}
 	n.taskMu.Unlock()
 	for _, fn := range cancels {
@@ -361,6 +376,7 @@ func (n *Node) Close() error {
 		cancel()
 	}
 	n.syncWakeWg.Wait()
+	n.fetchAutoWg.Wait()
 	return n.store.Close()
 }
 
@@ -1059,6 +1075,9 @@ func (n *Node) scanLibraryWithHash(ctx context.Context, libraryID identity.Libra
 	n.notify()
 	if rep.AddedWorks > 0 || rep.UpdatedWorks > 0 || rep.TombstonesEmitted > 0 {
 		n.notifyPeersIfReady(ctx, libraryID, "files")
+	}
+	if rep.AddedWorks > 0 && lib.AutoFetch {
+		n.triggerAutoFetch(libraryID, true)
 	}
 	return rep, nil
 }

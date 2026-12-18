@@ -237,6 +237,15 @@ type CutProfile struct {
 	Projection string
 }
 
+// ReleaseTraits captures supplementary non-timeline release markers parsed from
+// a filename, folder name, or edition label (such as an uncensored leak release
+// or embedded Chinese subtitles) for edition labeling and UI badges without
+// altering CutProfile timeline equality.
+type ReleaseTraits struct {
+	UncensoredLeak bool
+	ChineseSub     bool
+}
+
 // FileIdentity carries the normalized identity fields used by SameReencode to
 // decide whether two media files represent different encodes of the same cut.
 type FileIdentity struct {
@@ -369,31 +378,57 @@ func ExtractCutProfile(nameOrLabel string) CutProfile {
 	}
 	folded := foldFullWidthASCII(s)
 
-	var attachedU bool
+	var attachedSuffix string
 	if span, ok := findCatalogCodeInFolded(folded); ok {
-		if strings.EqualFold(span.suffix, "U") {
-			attachedU = true
-		}
+		attachedSuffix = normalizeAttachedSuffix(span.suffix)
 		folded = maskRange(folded, span.start, span.end)
 	}
 	lower := strings.ToLower(folded)
 
+	var attachedCensor, attachedCut, attachedProj string
+	switch attachedSuffix {
+	case "U", "UC", "CU", "UNCENSORED", "UNCEN", "LEAK", "LEAKED", "UNCENSOREDLEAK", "UNCENSOREDLEAKED":
+		attachedCensor = "uncensored"
+	case "DECENSORED", "DECEN":
+		attachedCensor = "decensored"
+	case "RM":
+		attachedCensor = "reduced_mosaic"
+	case "UNCUT":
+		attachedCut = "uncut"
+	case "VR":
+		attachedProj = "vr"
+	}
+
 	var p CutProfile
 	switch {
-	case attachedU ||
+	case attachedCensor == "uncensored" ||
 		hasBoundedRegex(reCutUncensored, lower) ||
 		strings.Contains(folded, "無修正") ||
 		strings.Contains(folded, "无修正") ||
 		strings.Contains(folded, "无码") ||
-		strings.Contains(folded, "破解"):
+		strings.Contains(folded, "無碼") ||
+		strings.Contains(folded, "流出") ||
+		strings.Contains(folded, "無修") ||
+		strings.Contains(folded, "无修") ||
+		strings.Contains(folded, "破解") ||
+		strings.Contains(folded, "破坏") ||
+		strings.Contains(folded, "破壞") ||
+		strings.Contains(folded, "破壊") ||
+		strings.Contains(folded, "去码") ||
+		strings.Contains(folded, "去碼") ||
+		strings.Contains(folded, "歩兵") ||
+		strings.Contains(folded, "步兵"):
 		p.Censor = "uncensored"
-	case hasBoundedRegex(reCutDecensored, lower):
+	case attachedCensor == "decensored" || hasBoundedRegex(reCutDecensored, lower):
 		p.Censor = "decensored"
-	case hasBoundedRegex(reCutReducedMosaic, lower):
+	case attachedCensor == "reduced_mosaic" || hasBoundedRegex(reCutReducedMosaic, lower):
 		p.Censor = "reduced_mosaic"
 	case hasBoundedRegex(reCutCensored, lower) ||
 		strings.Contains(folded, "有码") ||
-		strings.Contains(folded, "有修正"):
+		strings.Contains(folded, "有碼") ||
+		strings.Contains(folded, "有修正") ||
+		strings.Contains(folded, "骑兵") ||
+		strings.Contains(folded, "騎兵"):
 		p.Censor = "censored"
 	}
 
@@ -404,7 +439,7 @@ func ExtractCutProfile(nameOrLabel string) CutProfile {
 		p.Cut = "extended"
 	case hasBoundedRegex(reCutTheatrical, lower):
 		p.Cut = "theatrical"
-	case hasBoundedRegex(reCutUncut, lower):
+	case attachedCut == "uncut" || hasBoundedRegex(reCutUncut, lower):
 		p.Cut = "uncut"
 	case hasBoundedRegex(reCutSpecial, lower):
 		p.Cut = "special"
@@ -413,12 +448,80 @@ func ExtractCutProfile(nameOrLabel string) CutProfile {
 	}
 
 	switch {
-	case hasBoundedRegex(reProjVR, lower):
+	case attachedProj == "vr" || hasBoundedRegex(reProjVR, lower):
 		p.Projection = "vr"
 	case hasBoundedRegex(reProj3D, lower):
 		p.Projection = "3d"
 	}
 	return p
+}
+
+// ExtractReleaseTraits extracts supplementary release traits (uncensored leak
+// and Chinese subtitles) from a filename, folder name, or edition label after
+// masking any matched catalog code so prefixes such as C-1234 never false-trigger.
+// Inputs: nameOrLabel, a raw path, filename, folder name, or edition label.
+// Returns: ReleaseTraits with boolean flags set when matching tokens appear.
+func ExtractReleaseTraits(nameOrLabel string) ReleaseTraits {
+	s := strings.TrimSpace(nameOrLabel)
+	if s == "" {
+		return ReleaseTraits{}
+	}
+	if isMediaExt(filepath.Ext(s)) {
+		s = baseNameAnySlash(s)
+		s = strings.TrimSuffix(s, filepath.Ext(s))
+	} else if strings.ContainsAny(s, `/\`) && !strings.Contains(s, " / ") {
+		s = baseNameAnySlash(s)
+	}
+	folded := foldFullWidthASCII(s)
+	var attachedSuffix string
+	if span, ok := findCatalogCodeInFolded(folded); ok {
+		attachedSuffix = normalizeAttachedSuffix(span.suffix)
+		folded = maskRange(folded, span.start, span.end)
+	}
+	lower := strings.ToLower(folded)
+	var tr ReleaseTraits
+	switch attachedSuffix {
+	case "LEAK", "LEAKED", "UNCENSOREDLEAK", "UNCENSOREDLEAKED":
+		tr.UncensoredLeak = true
+	case "C", "CH", "CHS", "CHT", "CN", "CS", "UC", "CU":
+		tr.ChineseSub = true
+	}
+	if !tr.UncensoredLeak && (hasBoundedRegex(reTraitLeak, lower) ||
+		strings.Contains(folded, "流出") ||
+		strings.Contains(folded, "洩漏") ||
+		strings.Contains(folded, "泄漏")) {
+		tr.UncensoredLeak = true
+	}
+	if !tr.ChineseSub && (hasBoundedRegex(reTraitChineseSub, lower) ||
+		strings.Contains(folded, "中文字幕") ||
+		strings.Contains(folded, "中字") ||
+		strings.Contains(folded, "中文") ||
+		strings.Contains(folded, "繁中") ||
+		strings.Contains(folded, "简中") ||
+		strings.Contains(folded, "簡中") ||
+		strings.Contains(folded, "中英") ||
+		strings.Contains(folded, "国语") ||
+		strings.Contains(folded, "國語")) {
+		tr.ChineseSub = true
+	}
+	return tr
+}
+
+func normalizeAttachedSuffix(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			if c >= 'a' && c <= 'z' {
+				c -= 'a' - 'A'
+			}
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // CutKindForProfile maps a CutProfile to its canonical Edition CutKind constant.
@@ -483,24 +586,34 @@ func NormalizeLocalStem(fileName string) string {
 	return out
 }
 
+const (
+	attachedSuffixPat = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|FHD|UHD|UC|CU|CH|CHS|CHT|CN|CS|RM|VR|HD|[A-Z]`
+	compactSuffixPat  = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|UC|CU|CH|CHS|CHT|CN|CS|RM|VR|[CUZ]`
+)
+
 var (
 	reBracketed         = regexp.MustCompile(`[\[\(【（][^\]\)】）]*[\]\)】）]`)
 	rePart              = regexp.MustCompile(`(?i)(?:[-_\s\.]|^)(?:cd|disc|part|pt)[-_\s]*0*([1-9]\d?)`)
-	reFC2               = regexp.MustCompile(`(?i)FC2(?:[-_\s\.]*PPV)?[-_\s\.]*0*(\d{4,8})([A-Z])?`)
-	reHeyzo             = regexp.MustCompile(`(?i)HEYZO[-_\s\.]*(\d{3,5})([CUZ])?`)
-	reTokyoHot          = regexp.MustCompile(`(?i)TOKYO[-_\s\.]*HOT[-_\s\.]*([NK]\d{3,5})([CUZ])?`)
-	reTokyoHotShort     = regexp.MustCompile(`(?i)([NK]\d{4})([CUZ])?`)
-	reDateCode          = regexp.MustCompile(`(?i)(\d{6})[-_](\d{2,4})([CUZ])?`)
-	reDMM               = regexp.MustCompile(`(?i)h_\d{1,4}([A-Z]{2,8})(\d{2,6})([CUZ])?`)
-	reStdDash           = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8}|[A-Z]{1,4}[0-9][A-Z0-9]{0,4}|[A-Z])[-_]+(\d{2,8})([A-Z])?`)
-	reStdLoose          = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8}|[A-Z]{1,4}[0-9][A-Z0-9]{0,4})[\s\.]+(\d{2,8})([A-Z])?`)
-	reStdCompact        = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8})(\d{3,6})([CUZ])?`)
+	reFC2               = regexp.MustCompile(`(?i)FC2(?:[-_\s\.]*PPV)?[-_\s\.]*0*(\d{4,8})(` + attachedSuffixPat + `)?`)
+	reXXXAV             = regexp.MustCompile(`(?i)XXX[-_\s]*AV[-_\s]*(\d{3,6})(` + compactSuffixPat + `)?`)
+	reUncenLetterNum    = regexp.MustCompile(`(?i)(MKBD|MKD|CWPBD|CWP|LAFBD|LAF|SMBD|MCBD|DRGBD|CW3D2BD|S2MBD|S2M)[-_]+([A-Z]\d{2,4})(` + compactSuffixPat + `)?`)
+	reHCode             = regexp.MustCompile(`(?i)(H4610|H0930|C0930)[-_]+([A-Z]{2,4}\d{2,5})(` + compactSuffixPat + `)?`)
+	reSCute             = regexp.MustCompile(`(?i)S[-_]CUTE[-_]+(\d{2,5})(` + attachedSuffixPat + `)?`)
+	reKin8              = regexp.MustCompile(`(?i)KIN8TENGOKU[-_\s]*(\d{3,5})(` + compactSuffixPat + `)?`)
+	reHeyzo             = regexp.MustCompile(`(?i)HEYZO[-_\s\.]*(\d{3,5})(` + compactSuffixPat + `)?`)
+	reTokyoHot          = regexp.MustCompile(`(?i)TOKYO[-_\s\.]*HOT[-_\s\.]*([NK]\d{3,5})(` + compactSuffixPat + `)?`)
+	reTokyoHotShort     = regexp.MustCompile(`(?i)([NK]\d{4})(` + compactSuffixPat + `)?`)
+	reDateCode          = regexp.MustCompile(`(?i)(\d{6})[-_](\d{2,4})(` + compactSuffixPat + `)?`)
+	reDMM               = regexp.MustCompile(`(?i)h_\d{1,4}([A-Z]{2,8})(\d{2,6})(` + compactSuffixPat + `)?`)
+	reStdDash           = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8}|[A-Z]{1,4}[0-9][A-Z0-9]{0,8}|[A-Z])[-_]+(\d{2,8})(` + attachedSuffixPat + `)?`)
+	reStdLoose          = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8}|[A-Z]{1,4}[0-9][A-Z0-9]{0,8})[\s\.]+(\d{2,8})(` + attachedSuffixPat + `)?`)
+	reStdCompact        = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8})(\d{3,6})(` + compactSuffixPat + `)?`)
 	reSeasonEp          = regexp.MustCompile(`^S[0-9]{1,2}E([0-9]{1,2})?$`)
 	reTrailingPartWord  = regexp.MustCompile(`(?i)^(?:cd|disc|part|pt)[-_\s]*0*([1-9]\d?)`)
 	reTrailingPartParen = regexp.MustCompile(`^\(\s*0*([1-9]\d?)\s*\)`)
 	reTrailingPartNum   = regexp.MustCompile(`^0*([1-9]\d?)`)
 	reTrailingTagToken  = regexp.MustCompile(`(?i)^(?:h\.264|h\.265|web-dl|[a-z0-9]+)`)
-	reCutUncensored     = regexp.MustCompile(`uncensored|uncen|leaked|leak|uc|u`)
+	reCutUncensored     = regexp.MustCompile(`uncensored[-_ ]?leak(?:ed)?|uncensoredleak(?:ed)?|uncensored|uncen|leaked|leak|no[-_ ]?mosaic|nomosaic|unmosaic|cracked|uc|cu|u`)
 	reCutDecensored     = regexp.MustCompile(`decensored|decen`)
 	reCutReducedMosaic  = regexp.MustCompile(`reducing[-_ ]?mosaic|reduced[-_ ]?mosaic|rm`)
 	reCutCensored       = regexp.MustCompile(`censored|mosaic`)
@@ -512,6 +625,8 @@ var (
 	reCutSample         = regexp.MustCompile(`trailer|preview|sample|pv`)
 	reProjVR            = regexp.MustCompile(`vr180|vr360|180x180|fisheye|mkx200|vr`)
 	reProj3D            = regexp.MustCompile(`hsbs|sbs|hou|ou|3d|tb`)
+	reTraitLeak         = regexp.MustCompile(`uncensored[-_ ]?leak(?:ed)?|uncensoredleak(?:ed)?|leaked|leak`)
+	reTraitChineseSub   = regexp.MustCompile(`uc|cu|chs|cht|ch|c|zh[-_ ]?cn|zh[-_ ]?tw|cn|cs`)
 	reCompoundTechToken = regexp.MustCompile(`(?i)h\.264|h\.265|web-dl`)
 	reLocalStemCRF      = regexp.MustCompile(`^crf\d+$`)
 	reLocalStemRate     = regexp.MustCompile(`^\d+(?:fps|kbps|mbps)$`)
@@ -543,6 +658,16 @@ var deniedCodePrefixes = map[string]bool{
 	"SHA": true, "MD5": true, "CRC": true,
 	"IMG": true, "DSC": true, "DCIM": true, "GOPR": true, "PXL": true,
 	"DJI": true, "MVI": true,
+	"WWW": true, "HTTP": true, "HTTPS": true,
+}
+
+// tldCodePrefixes skips domain TLD labels immediately preceded by '.' (such as
+// "site.com-01" or "site.org-01") without rejecting standalone studio prefixes
+// like ORG-101.
+var tldCodePrefixes = map[string]bool{
+	"COM": true, "NET": true, "ORG": true, "XYZ": true, "TOP": true,
+	"VIP": true, "INFO": true, "CC": true, "CN": true, "JP": true,
+	"ME": true, "IO": true, "GG": true, "LA": true, "CO": true,
 }
 
 var localStemTechTokens = map[string]bool{
@@ -573,9 +698,12 @@ var genericLocalStems = map[string]bool{
 
 var trailingCodeMetaTags = map[string]bool{
 	"h.264": true, "h.265": true, "web-dl": true,
-	"u": true, "uc": true, "z": true, "rm": true, "leak": true, "leaked": true,
-	"uncensored": true, "uncen": true, "decensored": true, "decen": true,
-	"censored": true, "dc": true, "ext": true, "extended": true,
+	"u": true, "uc": true, "cu": true, "c": true, "ch": true, "chs": true, "cht": true, "cn": true, "cs": true,
+	"z": true, "rm": true, "leak": true, "leaked": true,
+	"uncensored": true, "uncen": true, "uncensoredleak": true, "uncensoredleaked": true,
+	"decensored": true, "decen": true, "censored": true, "mosaic": true,
+	"reducing": true, "reduced": true, "nomosaic": true, "unmosaic": true, "cracked": true,
+	"dc": true, "ext": true, "extended": true,
 	"uncut": true, "unrated": true, "vr": true, "vr180": true, "vr360": true,
 	"mkx200": true, "3d": true, "sbs": true, "hsbs": true,
 }
@@ -656,6 +784,33 @@ func matchCatalogCodeSpan(s string) (codeSpan, bool) {
 		}
 		return codeSpan{NamespaceFC2, "FC2-PPV-" + m.groups[1], m.start, m.end, m.groups[2]}, true
 	}
+	for _, m := range findBoundedSpanMatches(reXXXAV, s) {
+		if strings.TrimLeft(m.groups[1], "0") == "" {
+			continue
+		}
+		return codeSpan{NamespaceUncensored, "XXX-AV-" + m.groups[1], m.start, m.end, m.groups[2]}, true
+	}
+	for _, m := range findBoundedSpanMatches(reUncenLetterNum, s) {
+		if strings.TrimLeft(m.groups[2][1:], "0") == "" {
+			continue
+		}
+		return codeSpan{NamespaceUncensored, strings.ToUpper(m.groups[1]) + "-" + strings.ToUpper(m.groups[2]), m.start, m.end, m.groups[3]}, true
+	}
+	for _, m := range findBoundedSpanMatches(reHCode, s) {
+		return codeSpan{NamespaceUncensored, strings.ToUpper(m.groups[1]) + "-" + strings.ToUpper(m.groups[2]), m.start, m.end, m.groups[3]}, true
+	}
+	for _, m := range findBoundedSpanMatches(reSCute, s) {
+		if strings.TrimLeft(m.groups[1], "0") == "" {
+			continue
+		}
+		return codeSpan{NamespaceStandard, "S-CUTE-" + padCodeDigits(m.groups[1]), m.start, m.end, m.groups[2]}, true
+	}
+	for _, m := range findBoundedSpanMatches(reKin8, s) {
+		if strings.TrimLeft(m.groups[1], "0") == "" {
+			continue
+		}
+		return codeSpan{NamespaceUncensored, "KIN8TENGOKU-" + m.groups[1], m.start, m.end, m.groups[2]}, true
+	}
 	for _, m := range findBoundedSpanMatches(reHeyzo, s) {
 		if strings.TrimLeft(m.groups[1], "0") == "" {
 			continue
@@ -677,11 +832,17 @@ func matchCatalogCodeSpan(s string) (codeSpan, bool) {
 		}
 	}
 	for _, m := range findBoundedSpanMatches(reStdDash, s) {
+		if m.start > 0 && s[m.start-1] == '.' && tldCodePrefixes[strings.ToUpper(m.groups[1])] {
+			continue
+		}
 		if code, ok := normalizeStdCode(m.groups[1], m.groups[2], m.groups[3], true); ok {
 			return codeSpan{NamespaceStandard, code, m.start, m.end, m.groups[3]}, true
 		}
 	}
 	for _, m := range findBoundedSpanMatches(reStdLoose, s) {
+		if m.start > 0 && s[m.start-1] == '.' && tldCodePrefixes[strings.ToUpper(m.groups[1])] {
+			continue
+		}
 		if code, ok := normalizeStdCode(m.groups[1], m.groups[2], m.groups[3], false); ok {
 			return codeSpan{NamespaceStandard, code, m.start, m.end, m.groups[3]}, true
 		}
@@ -693,6 +854,9 @@ func matchCatalogCodeSpan(s string) (codeSpan, bool) {
 		return codeSpan{NamespaceUncensored, "TOKYOHOT-" + strings.ToUpper(m.groups[1]), m.start, m.end, m.groups[2]}, true
 	}
 	for _, m := range findBoundedSpanMatches(reStdCompact, s) {
+		if m.start > 0 && s[m.start-1] == '.' && tldCodePrefixes[strings.ToUpper(m.groups[1])] {
+			continue
+		}
 		switch strings.ToUpper(m.groups[0]) {
 		case "VR180", "VR360", "MKX200":
 			continue
@@ -962,7 +1126,7 @@ func foldFullWidthASCII(s string) string {
 // isMediaExt reports whether ext looks like a common video or sidecar extension.
 func isMediaExt(ext string) bool {
 	switch strings.ToLower(ext) {
-	case ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".m2ts", ".iso", ".nfo":
+	case ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".m2ts", ".iso", ".flv", ".rmvb", ".vob", ".mpg", ".mpeg", ".3gp", ".nfo":
 		return true
 	default:
 		return false

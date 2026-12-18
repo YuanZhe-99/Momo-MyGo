@@ -35,7 +35,12 @@ and then updates availability in `catalog.db`:
   64 KiB head/tail + little-endian size, verified with full SHA-256 when a candidate is already
   hashed). Recognizes extended video extensions (`.flv`, `.rmvb`, `.vob`, `.mpg`, `.mpeg`, `.3gp`,
   `.iso`), falls back to the parent folder name for code parsing (stopping at `cleanRoot`), caps
-  `cacheAsset` at 20 MiB, unifies alternate encodes via `CutKindForProfile` and `SameReencode`
+  `cacheAsset` at 20 MiB, merges missing `CutProfile` and `ReleaseTraits` hints from the immediate
+  parent folder (labeling `uncensored` + `UncensoredLeak` editions as `Uncensored Leak`), sets
+  `LibraryID` on `edition_unknown` review items, performs an O(1) in-memory check on unchanged
+  fast-path files so previously unmatched `local` works (with empty `Code` and not `reviewed`)
+  automatically re-identify when a parser update now recognizes a catalog code, unifies alternate
+  encodes via `CutKindForProfile` and `SameReencode`
   (keeping multi-part `PartNumber` slots and `-UC`/`-DC`/`-VR`/distinct durations separate), and
   preserves AV1 lineage across metadata/mtime rescans (clearing it on external in-place byte
   replacement).

@@ -58,6 +58,50 @@ func NewHostRateLimiter(minGap time.Duration) *HostRateLimiter {
 	return &HostRateLimiter{minGap: minGap, lastSeen: map[string]time.Time{}}
 }
 
+// SetMinGap updates the minimum per-host interval applied to subsequent requests.
+// Inputs: d, minimum interval (> 0; non-positive values keep the existing gap).
+func (l *HostRateLimiter) SetMinGap(d time.Duration) {
+	if l == nil || d <= 0 {
+		return
+	}
+	l.mu.Lock()
+	l.minGap = d
+	l.mu.Unlock()
+}
+
+// MinGap returns the current minimum per-host request interval.
+func (l *HostRateLimiter) MinGap() time.Duration {
+	if l == nil {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.minGap
+}
+
+// ChallengeError wraps ErrAccessBlocked with the blocked site identifier,
+// target URL, HTTP status, and whether the response presented an interactive
+// human-verification or CAPTCHA challenge that the user may choose to complete
+// in their own browser.
+type ChallengeError struct {
+	SiteID      string
+	URL         string
+	Status      int
+	IsChallenge bool
+}
+
+func (e *ChallengeError) Error() string {
+	if e == nil {
+		return ErrAccessBlocked.Error()
+	}
+	if e.IsChallenge {
+		return ErrAccessBlocked.Error() + " (challenge)"
+	}
+	return ErrAccessBlocked.Error()
+}
+
+func (e *ChallengeError) Unwrap() error { return ErrAccessBlocked }
+
 // Wait blocks until host may be contacted again or ctx is cancelled.
 func (l *HostRateLimiter) Wait(ctx context.Context, host string) error {
 	if l == nil || host == "" {
@@ -132,12 +176,19 @@ func doMetadataGETWithLimit(ctx context.Context, cli *http.Client, lim *HostRate
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		return nil, ErrUnauthorized
-	case http.StatusForbidden, http.StatusUnavailableForLegalReasons:
-		return nil, ErrAccessBlocked
+	case http.StatusForbidden:
+		peek, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		isChal := strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") || isChallengePage(string(peek))
+		return nil, &ChallengeError{URL: rawURL, Status: resp.StatusCode, IsChallenge: isChal}
+	case http.StatusUnavailableForLegalReasons:
+		return nil, &ChallengeError{URL: rawURL, Status: resp.StatusCode, IsChallenge: false}
 	case http.StatusNotFound:
 		return nil, ErrNotFound
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return nil, ErrRateLimited
+	}
+	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") {
+		return nil, &ChallengeError{URL: rawURL, Status: resp.StatusCode, IsChallenge: true}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("fetch: http %d", resp.StatusCode)
@@ -150,6 +201,12 @@ func isChallengePage(body string) bool {
 	return strings.Contains(low, "cf-browser-verification") ||
 		strings.Contains(low, "challenge-platform") ||
 		strings.Contains(low, "just a moment...") ||
+		strings.Contains(low, "attention required! | cloudflare") ||
+		strings.Contains(low, "checking your browser") ||
+		strings.Contains(low, "verify you are human") ||
+		strings.Contains(low, "please verify you are a human") ||
+		strings.Contains(low, "cf-turnstile") ||
+		strings.Contains(low, "captcha-delivery") ||
 		strings.Contains(low, "g-recaptcha") ||
 		strings.Contains(low, "h-captcha") ||
 		strings.Contains(low, "turnstile")
@@ -163,6 +220,7 @@ type ChainProvider struct {
 	Namespaces map[string]bool
 	Members    []Provider
 	OnMember   func(memberID string, latencyMs int, err error)
+	ShouldSkip func(memberID string) bool
 }
 
 func (c *ChainProvider) ID() string      { return c.ProviderID }
@@ -194,10 +252,21 @@ func (c *ChainProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, e
 		if !m.SupportsNamespace(q.Namespace) {
 			continue
 		}
+		if c.ShouldSkip != nil && c.ShouldSkip(m.ID()) {
+			continue
+		}
 		matchedAny = true
 		start := time.Now()
 		cand, err := m.Lookup(ctx, q)
 		latMs := int(time.Since(start).Milliseconds())
+		if err != nil {
+			var ce *ChallengeError
+			if errors.As(err, &ce) && ce.SiteID == "" {
+				cp := *ce
+				cp.SiteID = m.ID()
+				err = &cp
+			}
+		}
 		if c.OnMember != nil {
 			c.OnMember(m.ID(), latMs, err)
 		}
@@ -279,9 +348,10 @@ func normFetchNS(ns string) string {
 // R18DevProvider parses the public structured JSON schema served by r18.dev
 // (matching Peach sources/r18dev.py at commit 945ae9b).
 type R18DevProvider struct {
-	BaseURL string
-	Client  *http.Client
-	Limiter *HostRateLimiter
+	BaseURL  string
+	Client   *http.Client
+	Limiter  *HostRateLimiter
+	HeaderFn func() map[string]string
 }
 
 func (p *R18DevProvider) ID() string      { return "r18dev" }
@@ -300,7 +370,11 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 	if base == "" {
 		base = "https://r18.dev"
 	}
-	body, err := doMetadataGET(ctx, p.Client, p.Limiter, base+"/videos/vod/movies/detail/-/dvd_id="+url.PathEscape(strings.ToLower(code))+"/json", nil)
+	var hdrs map[string]string
+	if p.HeaderFn != nil {
+		hdrs = p.HeaderFn()
+	}
+	body, err := doMetadataGET(ctx, p.Client, p.Limiter, base+"/videos/vod/movies/detail/-/dvd_id="+url.PathEscape(strings.ToLower(code))+"/json", hdrs)
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -362,9 +436,10 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 // OnePondoProvider parses the 1pondo movie_details JSON contract (matching
 // Peach sources/onepondo.py at commit 945ae9b) strictly for uncensored codes.
 type OnePondoProvider struct {
-	BaseURL string
-	Client  *http.Client
-	Limiter *HostRateLimiter
+	BaseURL  string
+	Client   *http.Client
+	Limiter  *HostRateLimiter
+	HeaderFn func() map[string]string
 }
 
 var reOnePondo = regexp.MustCompile(`^\d{6}[_-]\d{3}$`)
@@ -384,7 +459,11 @@ func (p *OnePondoProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	if base == "" {
 		base = "https://www.1pondo.tv"
 	}
-	body, err := doMetadataGET(ctx, p.Client, p.Limiter, base+"/dyn/phpauto/movie_details/movie_id/"+url.PathEscape(code)+".json", nil)
+	var hdrs map[string]string
+	if p.HeaderFn != nil {
+		hdrs = p.HeaderFn()
+	}
+	body, err := doMetadataGET(ctx, p.Client, p.Limiter, base+"/dyn/phpauto/movie_details/movie_id/"+url.PathEscape(code)+".json", hdrs)
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -674,11 +753,20 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 	rawURL := formatTemplateURL(p.URLTemplate, lookupCode)
 	body, err := doMetadataGET(ctx, p.Client, p.Limiter, rawURL, hdrs)
 	if err != nil {
+		var ce *ChallengeError
+		if errors.As(err, &ce) && ce.SiteID == "" {
+			cp := *ce
+			cp.SiteID = p.ProviderID
+			if cp.URL == "" {
+				cp.URL = rawURL
+			}
+			return Candidate{}, &cp
+		}
 		return Candidate{}, err
 	}
 	page := decodeHTMLBytes(body, p.DecodeEUCJP)
 	if isChallengePage(page) {
-		return Candidate{}, ErrAccessBlocked
+		return Candidate{}, &ChallengeError{SiteID: p.ProviderID, URL: rawURL, Status: http.StatusOK, IsChallenge: true}
 	}
 	parsePage := func(doc string) (Candidate, error) {
 		cand, hadParseErr := parseStructuredHTMLWithStatus(doc)
@@ -738,6 +826,15 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 			}
 			dBody, derr := doMetadataGET(ctx, p.Client, p.Limiter, target, hdrs)
 			if derr != nil {
+				var ce *ChallengeError
+				if errors.As(derr, &ce) && ce.SiteID == "" {
+					cp := *ce
+					cp.SiteID = p.ProviderID
+					if cp.URL == "" {
+						cp.URL = target
+					}
+					derr = &cp
+				}
 				if !errors.Is(derr, ErrNotFound) {
 					lastErr = derr
 				}
@@ -748,7 +845,7 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 			}
 			dPage := decodeHTMLBytes(dBody, p.DecodeEUCJP)
 			if isChallengePage(dPage) {
-				return Candidate{}, ErrAccessBlocked
+				return Candidate{}, &ChallengeError{SiteID: p.ProviderID, URL: target, Status: http.StatusOK, IsChallenge: true}
 			}
 			cand, perr := parsePage(dPage)
 			if perr != nil {

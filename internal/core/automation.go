@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
@@ -25,12 +26,122 @@ func (n *Node) FetchEngine() *fetch.Engine { return n.fetchEng }
 // UpdateLibraryPolicy updates a library's organization mode, path template,
 // and AutoFetch flag.
 func (n *Node) UpdateLibraryPolicy(ctx context.Context, libraryID identity.LibraryID, mode, pathTemplate string, autoFetch bool) (storage.Library, error) {
+	prevAuto := false
+	if cur, err := n.store.GetLibrary(ctx, libraryID); err == nil {
+		prevAuto = cur.AutoFetch
+	}
 	lib, err := n.store.UpdateLibraryPolicy(ctx, libraryID, mode, pathTemplate, autoFetch)
 	if err != nil {
 		return storage.Library{}, err
 	}
+	if !prevAuto && lib.AutoFetch {
+		n.triggerAutoFetch(lib.LibraryID, true)
+	}
 	n.notify()
 	return lib, nil
+}
+
+// DeviceFetchSettings carries partial updates to device-local metadata Fetch
+// settings persisted in node.json (never synced to peers).
+type DeviceFetchSettings struct {
+	Speed             *string `json:"speed,omitempty"`
+	BackgroundEnabled *bool   `json:"backgroundEnabled,omitempty"`
+}
+
+// UpdateDeviceFetchSettings updates device-local Fetch speed and background
+// auto-fetch knobs in node.json, applies the new rate profile immediately, and
+// kicks off a background cycle when background auto-fetch is newly enabled.
+// Inputs: in, partial DeviceFetchSettings where non-nil fields are applied.
+// Returns: the saved normalized NodeConfig or an error.
+func (n *Node) UpdateDeviceFetchSettings(in DeviceFetchSettings) (config.NodeConfig, error) {
+	n.mu.Lock()
+	cfg := n.cfg
+	wasBG := cfg.EffectiveFetchBackgroundEnabled()
+	if in.Speed != nil {
+		cfg.FetchSpeed = config.NormalizeFetchSpeed(*in.Speed)
+	}
+	if in.BackgroundEnabled != nil {
+		v := *in.BackgroundEnabled
+		cfg.FetchBackgroundEnabled = &v
+	}
+	if err := config.Save(n.dir, cfg); err != nil {
+		n.mu.Unlock()
+		return config.NodeConfig{}, err
+	}
+	n.cfg = cfg
+	n.mu.Unlock()
+	if n.fetchEng != nil {
+		n.fetchEng.SetSpeedProfile(cfg.EffectiveFetchSpeed())
+	}
+	if !wasBG && cfg.EffectiveFetchBackgroundEnabled() && n.bgCtx != nil {
+		n.fetchAutoMu.Lock()
+		if !n.fetchAutoClosed {
+			n.fetchAutoWg.Add(1)
+			go func() {
+				defer n.fetchAutoWg.Done()
+				n.RunBackgroundFetchCycle(n.bgCtx)
+			}()
+		}
+		n.fetchAutoMu.Unlock()
+	}
+	n.notify()
+	return cfg, nil
+}
+
+// ListFetchChallenges returns active upstream human-verification challenges
+// waiting for the user to complete in their browser or skip.
+func (n *Node) ListFetchChallenges() []fetch.PendingChallenge {
+	if n.fetchEng == nil {
+		return nil
+	}
+	return n.fetchEng.PendingChallenges()
+}
+
+// ResolveFetchChallenge saves an optional user-supplied session cookie for
+// siteID, clears its pending verification challenge, resets its blocked status,
+// and resumes any fetch task that auto-paused waiting for verification.
+// Inputs: ctx, siteID, and optional cookie string (empty if verified by IP/session).
+// Returns: an error if siteID is empty or saving the cookie fails.
+func (n *Node) ResolveFetchChallenge(ctx context.Context, siteID, cookie string) error {
+	sid := strings.TrimSpace(siteID)
+	if sid == "" {
+		return errors.New("core: site ID is required")
+	}
+	if clean := strings.TrimSpace(cookie); clean != "" {
+		if err := n.SetFetchCredential(ctx, sid, clean); err != nil {
+			return err
+		}
+	}
+	n.fetchEng.ResolveChallenge(ctx, sid)
+	n.resumeVerifyPausedTasks(ctx)
+	n.notify()
+	return nil
+}
+
+// SkipFetchChallenge dismisses a pending verification prompt for siteID,
+// keeping that site skipped until the user resolves it or checks connections,
+// and resumes any fetch task waiting on verification.
+func (n *Node) SkipFetchChallenge(ctx context.Context, siteID string) error {
+	sid := strings.TrimSpace(siteID)
+	if sid == "" {
+		return errors.New("core: site ID is required")
+	}
+	n.fetchEng.SkipChallenge(sid)
+	n.resumeVerifyPausedTasks(ctx)
+	n.notify()
+	return nil
+}
+
+func (n *Node) resumeVerifyPausedTasks(ctx context.Context) {
+	n.taskMu.Lock()
+	var ids []string
+	for tid := range n.taskVerifyPaused {
+		ids = append(ids, tid)
+	}
+	n.taskMu.Unlock()
+	for _, tid := range ids {
+		_ = n.ResumeTask(ctx, tid)
+	}
 }
 
 // ListFetchProviders returns the 8-category Peach-compatible metadata source
@@ -116,6 +227,9 @@ func (n *Node) SetFetchCredential(ctx context.Context, providerID, secret string
 			}
 		}
 	}
+	if clean != "" {
+		n.fetchEng.ResolveChallenge(ctx, pid)
+	}
 	n.notify()
 	return nil
 }
@@ -156,6 +270,11 @@ func (n *Node) LoadSavedFetchCredentials(ctx context.Context) {
 	}
 	for _, k := range knownSubProvKeys {
 		loadKey(k)
+	}
+	for _, specs := range fetch.SiteSpecsByGroup() {
+		for _, sp := range specs {
+			loadKey(sp.ID)
+		}
 	}
 }
 
@@ -392,6 +511,124 @@ func (n *Node) RetryFetchProvider(ctx context.Context, libraryID identity.Librar
 	})
 }
 
+const (
+	backgroundFetchInitialDelay = 5 * time.Second
+	backgroundFetchInterval     = 15 * time.Minute
+	backgroundFetchCooldown     = 10 * time.Minute
+	backgroundFetchBatchLimit   = 100
+)
+
+func (n *Node) runBackgroundFetchLoop(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	initial := time.NewTimer(backgroundFetchInitialDelay)
+	defer initial.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-initial.C:
+		n.RunBackgroundFetchCycle(ctx)
+	}
+	ticker := time.NewTicker(backgroundFetchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			n.RunBackgroundFetchCycle(ctx)
+		}
+	}
+}
+
+// RunBackgroundFetchCycle checks every non-offline library opted into AutoFetch
+// and schedules a bounded missing-metadata Fetch for each library that has
+// uncached incomplete works and at least one enabled online source.
+// Notes: respects the device-local FetchBackgroundEnabled setting and per-library
+// cooldown; never creates empty tasks or makes network calls when disabled.
+func (n *Node) RunBackgroundFetchCycle(ctx context.Context) {
+	if ctx == nil || ctx.Err() != nil || !n.Config().EffectiveFetchBackgroundEnabled() {
+		return
+	}
+	libs, err := n.store.ListLibraries(ctx)
+	if err != nil {
+		return
+	}
+	for _, lib := range libs {
+		if ctx.Err() != nil {
+			return
+		}
+		if !lib.AutoFetch || n.isOfflineCacheLibrary(lib) {
+			continue
+		}
+		n.triggerAutoFetch(lib.LibraryID, false)
+	}
+}
+
+func (n *Node) triggerAutoFetch(libraryID identity.LibraryID, force bool) {
+	if libraryID == "" || !n.Config().EffectiveFetchBackgroundEnabled() || n.bgCtx == nil || n.bgCtx.Err() != nil {
+		return
+	}
+	now := n.clock()
+	n.fetchAutoMu.Lock()
+	if n.fetchAutoClosed || n.fetchAutoRunning[libraryID] {
+		n.fetchAutoMu.Unlock()
+		return
+	}
+	if !force {
+		if last, ok := n.fetchAutoLastRun[libraryID]; ok && now.Sub(last) < backgroundFetchCooldown {
+			n.fetchAutoMu.Unlock()
+			return
+		}
+	}
+	n.fetchAutoRunning[libraryID] = true
+	n.fetchAutoLastRun[libraryID] = now
+	n.fetchAutoWg.Add(1)
+	n.fetchAutoMu.Unlock()
+
+	go func() {
+		defer n.fetchAutoWg.Done()
+		defer func() {
+			n.fetchAutoMu.Lock()
+			delete(n.fetchAutoRunning, libraryID)
+			n.fetchAutoMu.Unlock()
+		}()
+		ctx := n.bgCtx
+		if ctx.Err() != nil || !n.Config().EffectiveFetchBackgroundEnabled() {
+			return
+		}
+		lib, err := n.store.GetLibrary(ctx, libraryID)
+		if err != nil || !lib.AutoFetch || n.isOfflineCacheLibrary(lib) {
+			return
+		}
+		hasOnline, err := n.fetchEng.HasEnabledOnlineProvider(ctx, libraryID)
+		if err != nil || !hasOnline {
+			return
+		}
+		// Skip if a fetch task is already active for this library.
+		if tasks, terr := n.store.ListTasks(ctx, 50); terr == nil {
+			for _, t := range tasks {
+				if t.Kind == "fetch" && (t.Status == "running" || t.Status == "paused") && t.LibraryID == string(libraryID) {
+					return
+				}
+			}
+		}
+		missingIDs, err := n.store.ListLibraryMissingMetadataMediaIDs(ctx, libraryID, backgroundFetchBatchLimit)
+		if err != nil || len(missingIDs) == 0 {
+			return
+		}
+		pending := n.fetchEng.FilterUncachedMediaIDs(ctx, libraryID, missingIDs)
+		if len(pending) == 0 {
+			return
+		}
+		_, _ = n.runFetchIDsWithOptions(ctx, libraryID, pending, fetch.FetchOptions{
+			Mode:          fetch.ModeFillMissing,
+			DownloadMedia: true,
+		})
+	}()
+}
+
 func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.LibraryID, ids []identity.MediaID, opts fetch.FetchOptions) (fetch.BatchResult, error) {
 	task, _ := n.store.CreateTask(ctx, storage.TaskRecord{
 		Kind:      "fetch",
@@ -413,32 +650,131 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 	if opts.LibraryID == "" && libraryID != "" {
 		opts.LibraryID = libraryID
 	}
-	var lastNotify time.Time
-	for i, mid := range ids {
+
+	var (
+		resMu          sync.Mutex
+		lastNotify     time.Time
+		cancelledErr   error
+		knownChallenge = map[string]bool{}
+	)
+	for _, ch := range n.fetchEng.PendingChallenges() {
+		knownChallenge[ch.SiteID] = true
+	}
+
+	processOne := func(mid identity.MediaID) bool {
 		if err := n.waitIfTaskPaused(taskCtx, task.TaskID); err != nil {
-			_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", (i*100)/max(len(ids), 1), "")
-			n.notify()
-			return res, err
+			resMu.Lock()
+			if cancelledErr == nil {
+				cancelledErr = err
+			}
+			resMu.Unlock()
+			return false
 		}
 		upd, conf, logs, ferr := n.fetchEng.FetchWorkWithOptions(taskCtx, mid, opts)
+		if upd {
+			_ = n.store.PublishWorkCatalogRevision(ctx, mid)
+		}
+		resMu.Lock()
 		res.ProcessedWorks++
 		if upd {
 			res.UpdatedWorks++
-			_ = n.store.PublishWorkCatalogRevision(ctx, mid)
 		}
 		if conf {
 			res.ConflictsFound++
 		}
 		res.LogLines = append(res.LogLines, logs...)
 		if ferr != nil {
+			if errors.Is(ferr, context.Canceled) && taskCtx.Err() != nil && cancelledErr == nil {
+				cancelledErr = ferr
+			}
 			res.LogLines = append(res.LogLines, ferr.Error())
 		}
-		pct := ((i + 1) * 100) / max(len(ids), 1)
-		_ = n.store.UpdateTask(ctx, task.TaskID, "running", fmt.Sprintf("%d / %d works", i+1, len(ids)), pct, "")
-		if now := time.Now(); i+1 == len(ids) || now.Sub(lastNotify) >= 200*time.Millisecond {
-			lastNotify = now
+		done := res.ProcessedWorks
+		pct := (done * 100) / max(len(ids), 1)
+		newChal := false
+		for _, ch := range n.fetchEng.PendingChallenges() {
+			if !knownChallenge[ch.SiteID] {
+				knownChallenge[ch.SiteID] = true
+				newChal = true
+			}
+		}
+		shouldNotify := done == len(ids) || time.Since(lastNotify) >= 200*time.Millisecond || newChal
+		if shouldNotify {
+			lastNotify = time.Now()
+		}
+		resMu.Unlock()
+
+		if newChal && done < len(ids) && taskCtx.Err() == nil && task.TaskID != "" {
+			if hasOnline, herr := n.fetchEng.HasEnabledOnlineProvider(taskCtx, libraryID); herr == nil && !hasOnline {
+				n.taskMu.Lock()
+				if n.taskPaused == nil {
+					n.taskPaused = map[string]bool{}
+				}
+				if n.taskVerifyPaused == nil {
+					n.taskVerifyPaused = map[string]bool{}
+				}
+				n.taskPaused[task.TaskID] = true
+				n.taskVerifyPaused[task.TaskID] = true
+				n.taskMu.Unlock()
+				_ = n.store.UpdateTask(context.Background(), task.TaskID, "paused", "verification_required", pct, "")
+				n.notify()
+				return true
+			}
+		}
+
+		if !n.isTaskPaused(task.TaskID) && taskCtx.Err() == nil {
+			_ = n.store.UpdateTask(ctx, task.TaskID, "running", fmt.Sprintf("%d / %d works", done, len(ids)), pct, "")
+		}
+		if shouldNotify {
 			n.notify()
 		}
+		return taskCtx.Err() == nil
+	}
+
+	workers := n.fetchEng.Concurrency()
+	if workers <= 1 || len(ids) <= 1 {
+		for _, mid := range ids {
+			if !processOne(mid) {
+				break
+			}
+		}
+	} else {
+		if workers > len(ids) {
+			workers = len(ids)
+		}
+		workCh := make(chan identity.MediaID)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for mid := range workCh {
+					if !processOne(mid) {
+						return
+					}
+				}
+			}()
+		}
+	feedLoop:
+		for _, mid := range ids {
+			select {
+			case <-taskCtx.Done():
+				break feedLoop
+			case workCh <- mid:
+			}
+		}
+		close(workCh)
+		wg.Wait()
+	}
+
+	res.Challenges = n.fetchEng.PendingChallenges()
+	if cancelledErr != nil || taskCtx.Err() != nil {
+		if cancelledErr == nil {
+			cancelledErr = taskCtx.Err()
+		}
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", (res.ProcessedWorks*100)/max(len(ids), 1), "")
+		n.notify()
+		return res, cancelledErr
 	}
 
 	if provs, perr := n.store.ListFetchProviders(ctx); perr == nil {
@@ -500,12 +836,13 @@ func (n *Node) ResolveReviewItem(ctx context.Context, reviewID string, chosen ma
 	}
 	if len(chosen) > 0 {
 		in := EditWorkInput{
-			Title:       chosen["title"],
-			StudioName:  chosen["studio"],
-			SeriesName:  chosen["series"],
-			ReleaseDate: chosen["release_date"],
-			Synopsis:    chosen["synopsis"],
-			LockEdited:  lockChosen,
+			Title:           chosen["title"],
+			TranslatedTitle: chosen["translated_title"],
+			StudioName:      chosen["studio"],
+			SeriesName:      chosen["series"],
+			ReleaseDate:     chosen["release_date"],
+			Synopsis:        chosen["synopsis"],
+			LockEdited:      lockChosen,
 		}
 		if v := strings.TrimSpace(chosen["performers"]); v != "" {
 			for _, p := range strings.Split(v, ",") {
@@ -752,6 +1089,7 @@ func (n *Node) registerTaskForLibrary(parent context.Context, taskID string, lib
 		n.taskMu.Lock()
 		delete(n.taskCancels, taskID)
 		delete(n.taskPaused, taskID)
+		delete(n.taskVerifyPaused, taskID)
 		delete(n.taskLibs, taskID)
 		n.taskMu.Unlock()
 	}
@@ -769,6 +1107,7 @@ func (n *Node) cancelLibraryTasks(libraryID identity.LibraryID) {
 				cancels = append(cancels, fn)
 			}
 			delete(n.taskPaused, tid)
+			delete(n.taskVerifyPaused, tid)
 		}
 	}
 	n.taskMu.Unlock()
@@ -824,6 +1163,7 @@ func (n *Node) PauseTask(ctx context.Context, taskID string) error {
 func (n *Node) ResumeTask(ctx context.Context, taskID string) error {
 	n.taskMu.Lock()
 	delete(n.taskPaused, taskID)
+	delete(n.taskVerifyPaused, taskID)
 	n.taskMu.Unlock()
 	if err := n.store.UpdateTask(ctx, taskID, "running", "Resumed", -1, ""); err != nil {
 		return err
@@ -838,6 +1178,7 @@ func (n *Node) CancelTask(ctx context.Context, taskID string) error {
 	n.taskMu.Lock()
 	cancel := n.taskCancels[taskID]
 	delete(n.taskPaused, taskID)
+	delete(n.taskVerifyPaused, taskID)
 	n.taskMu.Unlock()
 	if cancel != nil {
 		cancel()

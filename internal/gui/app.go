@@ -1023,7 +1023,7 @@ func (a *App) Refresh() {
 		}
 		labels := a.node.ResolveWorkLabels(ctx, labelIDs)
 		provs, _ := a.node.ListFetchProviders(ctx)
-		revs, _ := a.node.ListReviewItems(ctx, "pending", 50)
+		revs, _ := a.node.ListReviewItems(ctx, "pending", 200)
 		batches, _ := a.node.ListOrganizeBatches(ctx, "", 20)
 		tasks, _ := a.node.ListTasks(ctx, 50)
 		impBatches, _ := a.node.ListImportBatches(ctx, 20)

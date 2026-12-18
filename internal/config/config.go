@@ -24,6 +24,12 @@ const (
 	DefaultAV1MinFreeGB           = 2
 	DefaultSyncDeleteRecoveryDays = 14
 	DefaultSyncPauseWhilePlaying  = true
+
+	FetchSpeedGentle              = "gentle"
+	FetchSpeedBalanced            = "balanced"
+	FetchSpeedFast                = "fast"
+	DefaultFetchSpeed             = FetchSpeedBalanced
+	DefaultFetchBackgroundEnabled = true
 )
 
 // NodeConfig holds persistent per-node settings stored in node.json.
@@ -47,6 +53,8 @@ type NodeConfig struct {
 	SyncDeleteRecoveryDays *int            `json:"syncDeleteRecoveryDays,omitempty"`
 	SyncPauseWhilePlaying  *bool           `json:"syncPauseWhilePlaying,omitempty"`
 	SyncRateLimitBps       int64           `json:"syncRateLimitBps,omitempty"`
+	FetchSpeed             string          `json:"fetchSpeed,omitempty"`
+	FetchBackgroundEnabled *bool           `json:"fetchBackgroundEnabled,omitempty"`
 }
 
 // NormalizeSyncDeleteRecoveryDays clamps a recovery retention window to the
@@ -101,6 +109,35 @@ func (c NodeConfig) EffectiveSyncPauseWhilePlaying() bool {
 		return DefaultSyncPauseWhilePlaying
 	}
 	return *c.SyncPauseWhilePlaying
+}
+
+// NormalizeFetchSpeed maps an arbitrary speed string to one of "gentle",
+// "balanced", or "fast", defaulting to DefaultFetchSpeed ("balanced").
+func NormalizeFetchSpeed(speed string) string {
+	switch strings.ToLower(strings.TrimSpace(speed)) {
+	case FetchSpeedGentle:
+		return FetchSpeedGentle
+	case FetchSpeedFast:
+		return FetchSpeedFast
+	default:
+		return DefaultFetchSpeed
+	}
+}
+
+// EffectiveFetchSpeed returns the normalized device-local metadata Fetch speed
+// profile ("gentle", "balanced", or "fast").
+func (c NodeConfig) EffectiveFetchSpeed() string {
+	return NormalizeFetchSpeed(c.FetchSpeed)
+}
+
+// EffectiveFetchBackgroundEnabled reports whether periodic background metadata
+// auto-fetch is permitted on this device for libraries that opt into AutoFetch.
+// Defaults to true when unset (nil); libraries themselves still default to off.
+func (c NodeConfig) EffectiveFetchBackgroundEnabled() bool {
+	if c.FetchBackgroundEnabled == nil {
+		return DefaultFetchBackgroundEnabled
+	}
+	return *c.FetchBackgroundEnabled
 }
 
 // EffectiveSyncRateLimitBps returns the sync transfer bandwidth limit in bytes
@@ -231,6 +268,9 @@ func normalizeDeviceFields(cfg *NodeConfig) {
 	}
 	if cfg.SyncRateLimitBps < 0 {
 		cfg.SyncRateLimitBps = 0
+	}
+	if strings.TrimSpace(cfg.FetchSpeed) != "" {
+		cfg.FetchSpeed = NormalizeFetchSpeed(cfg.FetchSpeed)
 	}
 }
 

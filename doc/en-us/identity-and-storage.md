@@ -12,8 +12,16 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
   boundaries (not `\b`, so `_` separates tokens cleanly), prioritizes separated codes before compact
   codes, masks brackets with fallback to the full folded string, and classifies codes into canonical
   namespaces (`std`, `fc2`, `uncensored`, `local`). Separated standard codes accept **2–8 digits**
-  (for example `XX-1234565`); compact codes stay 3–6 digits (skipping `VR180`/`VR360`/`MKX200`).
-  After matching a canonical code, `ParseCode` extracts trailing multi-part numbers across repeated
+  (for example `XX-1234565`, plus uncensored/multi-segment forms such as `XXX-AV-12345`, `MKBD-S123`,
+  `H4610-KI1234`, `S-CUTE-123`, and `KIN8TENGOKU-1234`); compact codes stay 3–6 digits (skipping
+  `VR180`/`VR360`/`MKX200`). `WWW`/`HTTP`/`HTTPS` are denied unconditionally, and dot-preceded
+  domain TLD labels (`COM`, `NET`, `ORG`, `XYZ`, `TOP`, `VIP`, `INFO`, `CC`, `CN`, `JP`, `ME`,
+  `IO`, `GG`, `LA`, `CO`, such as `site.com-01` or `site.org-01`) are skipped so site prefixes
+  never hijack parsing while standalone studio prefixes such as `ORG-101` remain valid.
+  Multi-letter attached trailing suffixes directly after digits (such as `UC`, `CU`, `CH`, `RM`,
+  `VR`, `FHD`, `Uncensored`, `UncensoredLeak`, `Leak`, `Leaked`, `Decensored`, `Uncut`) are
+  recognized alongside single-letter suffixes, and `isMediaExt` covers `.flv`, `.rmvb`, `.vob`,
+  `.mpg`, `.mpeg`, and `.3gp`. After matching a canonical code, `ParseCode` extracts trailing multi-part numbers across repeated
   separators (`-`, `--`, `_`, `__`, `_-`, `.`, whitespace): explicit `(?:cd|disc|part|pt)` and bare
   numeric suffixes `1..99` or `(2)` (including around trailing tags such as `_C`/`-C`/`_UC`/`_4K`),
   without misreading date-code second segments (`010123-001`), years (`-2024`), resolutions, frame
@@ -25,10 +33,14 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
   - `TimelineToleranceMs(aMs, bMs)` returns `clamp(min(aMs, bMs)/200, 5000, 30000)` (0.5% of the
     shorter duration, bounded to `[5 s, 30 s]`).
   - `ExtractCutProfile` inspects `CutProfile{Censor, Cut, Projection}` (stripping the matched code
-    first so `VR-001`/`DC-001`/`SP-042` never false-trigger; leaving Chinese-subtitle markers like
-    `-C`/`-CH`/`-SUB` blank while keeping `uncensored`/`decensored`/`reduced_mosaic`/`directors_cut`/
-    `vr`/`3d` strict). `CutKindForProfile` maps profiles to `CutDirectorsCut`, `CutUncut`, `CutOther`,
-    or `CutStandard`.
+    first while honoring attached suffixes such as `UC`/`UncensoredLeak`/`RM`/`VR` so `VR-001`/
+    `DC-001`/`SP-042` never false-trigger; leaving Chinese-subtitle markers like `-C`/`-CH`/`-SUB`
+    blank while recognizing compound and CJK markers such as `UncensoredLeak`, `無碼`, `流出`,
+    `無修`, `破壞`, `破壊`, `去碼`, `歩兵`, and keeping `uncensored`/
+    `decensored`/`reduced_mosaic`/`directors_cut`/`vr`/`3d` strict). `ExtractReleaseTraits` extracts
+    supplementary non-timeline flags (`ReleaseTraits{UncensoredLeak, ChineseSub}`) for edition
+    labeling (`Uncensored Leak`) and UI chips without altering `CutProfile` timeline equality.
+    `CutKindForProfile` maps profiles to `CutDirectorsCut`, `CutUncut`, `CutOther`, or `CutStandard`.
   - `NormalizeLocalStem` normalizes codeless `NamespaceLocal` filenames by stripping bracketed tags
     and delimited codec/resolution/audio/subtitle/container tokens, rejecting stems shorter than 3
     runes or generic names (`video`, `movie`, `clip`, `sample`, etc.).

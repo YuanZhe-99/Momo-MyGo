@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
@@ -59,6 +60,57 @@ func (s *Server) handleCheckSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (s *Server) handleFetchDeviceSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		cfg := s.node.Config()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"speed":             cfg.EffectiveFetchSpeed(),
+			"backgroundEnabled": cfg.EffectiveFetchBackgroundEnabled(),
+		})
+		return
+	}
+	var body core.DeviceFetchSettings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid fetch device settings payload")
+		return
+	}
+	cfg, err := s.node.UpdateDeviceFetchSettings(body)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"speed":             cfg.EffectiveFetchSpeed(),
+		"backgroundEnabled": cfg.EffectiveFetchBackgroundEnabled(),
+	})
+}
+
+func (s *Server) handleListFetchChallenges(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"challenges": s.node.ListFetchChallenges()})
+}
+
+func (s *Server) handleResolveFetchChallenge(w http.ResponseWriter, r *http.Request) {
+	sid := strings.TrimSpace(r.PathValue("siteID"))
+	var body struct {
+		Cookie string `json:"cookie"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body)
+	if err := s.node.ResolveFetchChallenge(r.Context(), sid, body.Cookie); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSkipFetchChallenge(w http.ResponseWriter, r *http.Request) {
+	sid := strings.TrimSpace(r.PathValue("siteID"))
+	if err := s.node.SkipFetchChallenge(r.Context(), sid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleUpdateSource(w http.ResponseWriter, r *http.Request) {

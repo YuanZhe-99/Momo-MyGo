@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -963,4 +964,229 @@ func TestTasksFinishedLogCollapsedByDefaultAndScrollable(t *testing.T) {
 		t.Fatalf("expected finished task log to be height-capped and scrollable, MaxY=%.1f", finSS.MaxY())
 	}
 	shoot(t, tt, "tasks-log-expanded")
+}
+
+func TestReviewSideBySideSelectAllLocalizationAndCombine(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	defer i18n.SetLocaleFunc(nil)
+	zh := L.In("zh-Hans")
+
+	ctx := context.Background()
+	a, node := newTestApp(t, true)
+	w, _, _, err := node.RegisterWork(ctx, core.RegisterWorkInput{
+		LibraryID: a.libraries[0].LibraryID, RawCode: "HARU-501.mp4",
+		RelPath: "HARU-501.mp4", RootPath: a.libraries[0].Roots[0], Title: "旧标题",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = node.EditWorkMetadata(ctx, w.MediaID, core.EditWorkInput{
+		Title: "旧标题", Tags: []string{"标签A"}, ReplaceTags: true,
+	})
+	_ = node.SetFieldLock(ctx, w.MediaID, "title", true)
+
+	det, _ := node.GetWorkDetail(ctx, w.MediaID)
+	st := a.getManageState()
+	st.reviewDetailID = w.MediaID
+	st.reviewDetail = &det
+
+	a.reviewItems = []storage.ReviewItem{
+		{
+			ReviewID:  "rv-1",
+			MediaID:   w.MediaID,
+			LibraryID: a.libraries[0].LibraryID,
+			WorkCode:  "HARU-501",
+			WorkTitle: "旧标题",
+			Kind:      "fetch_conflict",
+			Summary:   "Providers disagree on title, studio, tags",
+			Candidates: []storage.ReviewCandidate{
+				{Source: "Current", Confidence: 1.0, Fields: map[string]string{"title": "旧标题", "tags": "标签A"}},
+				{Source: "official", Confidence: 0.96, Fields: map[string]string{"title": "官方标题", "studio": "风之影业", "tags": "标签A, 标签B"}},
+				{Source: "general", Confidence: 0.88, Fields: map[string]string{"title": "综合标题", "studio": "综合影业", "tags": "标签C"}},
+			},
+		},
+		{
+			ReviewID:  "rv-2",
+			MediaID:   identity.NewLocalMediaID(),
+			LibraryID: a.libraries[0].LibraryID,
+			WorkCode:  "SORA-502",
+			Kind:      "edition_unknown",
+			Summary:   "File raw.mp4 has unknown or distinct timeline duration; assigned a separate edition",
+		},
+	}
+	a.selectedReview = "rv-1"
+	a.page = pageReview
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1280, 860)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+
+	for _, want := range []string{
+		zh.ReviewColField(),
+		zh.ReviewColCurrent(),
+		zh.ReviewSelectAllFields(),
+		zh.ReviewSelectAll(),
+		zh.ReviewLockedBadge(),
+		zh.ReviewSummaryEditionUnknown(),
+		zh.ReviewCombineBoth(),
+		"旧标题", "官方标题", "风之影业", "标签A, 标签B",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Review page missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"Providers disagree on", "has unknown or distinct timeline duration"} {
+		if tt.HasText(forbidden) {
+			t.Fatalf("Review page leaked untranslated English summary %q", forbidden)
+		}
+	}
+	shoot(t, tt, "review-compare-zh")
+
+	// Select all fields selects unlocked fields (studio, tags) and skips locked title.
+	if err := tt.Click(zh.ReviewSelectAllFields()); err != nil {
+		t.Fatalf("click SelectAllFields: %v", err)
+	}
+	tt.Frame()
+	if _, lockedPicked := a.reviewPicks["title"]; lockedPicked {
+		t.Fatal("Select all fields must not select locked title")
+	}
+	if a.reviewPicks["studio"] != "风之影业" || a.reviewPicks["tags"] != "标签A, 标签B" {
+		t.Fatalf("unexpected reviewPicks after select all: %+v", a.reviewPicks)
+	}
+	shoot(t, tt, "review-selected-zh")
+
+	// Combine both merges tags deduplicated.
+	if err := tt.Click(zh.ReviewCombineBoth()); err != nil {
+		t.Fatalf("click Combine: %v", err)
+	}
+	tt.Frame()
+	if got := a.reviewPicks["tags"]; got != "标签A, 标签B" && got != "标签A, 标签C" {
+		t.Fatalf("unexpected combined tags: %q", got)
+	}
+
+	// Queue-level Select all enables batch actions.
+	if err := tt.Click(zh.ReviewSelectAll()); err != nil {
+		t.Fatalf("click queue SelectAll: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(zh.ReviewBatchKeepCurrent(2)) || !tt.HasText(zh.ReviewBatchAcceptBest(1)) {
+		t.Fatalf("expected batch action buttons after queue SelectAll")
+	}
+}
+
+func TestSourcesDeviceSettingsVerifyBannerAndSingleWorkFetch(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	defer i18n.SetLocaleFunc(nil)
+	zh := L.In("zh-Hans")
+
+	ctx := context.Background()
+	a, node := newTestApp(t, true)
+	st := a.getManageState()
+	var opened []string
+	st.openExternalFn = func(u string) error {
+		opened = append(opened, u)
+		return nil
+	}
+
+	// Open external rejects non-http(s) URLs.
+	a.openExternalHTTP("javascript:alert(1)")
+	if len(opened) != 0 {
+		t.Fatalf("openExternalHTTP must reject javascript: URLs, got %v", opened)
+	}
+
+	// Record a pending challenge and render Sources.
+	node.FetchEngine().RecordChallenge("javbus", "https://example.invalid/check")
+	a.fetchProviders = fetch.DefaultProviders()
+	a.page = pageSources
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1280, 960)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+
+	for _, want := range []string{
+		zh.SourcesDeviceTitle(),
+		zh.SourcesBgFetchTitle(),
+		zh.SourcesSpeedTitle(),
+		zh.SourcesSpeedGentle(),
+		zh.SourcesSpeedBalanced(),
+		zh.SourcesSpeedFast(),
+		zh.SourcesVerifyBannerTitle(),
+		zh.SourcesVerifyOpenBrowser(),
+		zh.SourcesVerifyResume(),
+		zh.SourcesVerifySkip(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Sources page missing %q", want)
+		}
+	}
+	shoot(t, tt, "sources-verify-zh")
+
+	// Switching speed to Fast persists to node.Config().
+	if err := tt.Click(zh.SourcesSpeedFast()); err != nil {
+		t.Fatalf("click Fast speed: %v", err)
+	}
+	tt.Frame()
+	if node.Config().EffectiveFetchSpeed() != config.FetchSpeedFast {
+		t.Fatalf("expected Fast speed persisted, got %q", node.Config().EffectiveFetchSpeed())
+	}
+
+	// Clicking Open in browser invokes openExternalFn with validated URL.
+	if err := tt.Click(zh.SourcesVerifyOpenBrowser()); err != nil {
+		t.Fatalf("click Open in browser: %v", err)
+	}
+	if len(opened) != 1 || opened[0] != "https://example.invalid/check" {
+		t.Fatalf("unexpected opened URLs: %v", opened)
+	}
+
+	// Challenge banner also appears on Tasks page with localized paused detail.
+	a.tasks = []storage.TaskRecord{{TaskID: "tv1", Kind: "fetch", Title: "Fetch metadata", Status: "paused", Detail: "verification_required"}}
+	a.page = pageTasks
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(zh.SourcesVerifyBannerTitle()) || !tt.HasText(zh.TaskDetailVerifyRequired()) {
+		t.Fatalf("Tasks page missing verification banner or localized paused detail")
+	}
+
+	// WorkDetail shows localized Uncensored Leak + Chinese sub badges and single-work Fetch button.
+	w, _, _, err := node.RegisterWork(ctx, core.RegisterWorkInput{
+		LibraryID: a.libraries[0].LibraryID, RawCode: "ABC-777-Uncensored Leak-C.mp4",
+		RelPath: "ABC-777-Uncensored Leak-C.mp4", RootPath: a.libraries[0].Roots[0],
+		Title: "Synthetic Demo", EditionLabel: "Uncensored Leak", CutKind: identity.CutUncut,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	det, _ := node.GetWorkDetail(ctx, w.MediaID)
+	a.selectedWork = w.MediaID
+	a.workDetail = &det
+	a.page = pageWorkDetail
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{zh.EditionUncensoredLeak(), zh.TraitChineseSub(), zh.WorkFetchSingle()} {
+		if !tt.HasText(want) {
+			t.Fatalf("WorkDetail missing %q", want)
+		}
+	}
+	shoot(t, tt, "workdetail-badges-zh")
+
+	// Library list and grid both expose per-item Fetch button.
+	a.catalogPage = core.CatalogSummaryPage{
+		Items: []core.CatalogSummary{{MediaID: w.MediaID, Code: "ABC-777", Title: "Synthetic Demo", LocalAvailable: true, EditionCount: 1}},
+		Total: 1, Page: 1, Size: 48,
+	}
+	a.libraryGrid = false
+	a.page = pageLibrary
+	a.changed()
+	tt.Frame()
+	if _, ok := tt.AccessNamed(zh.WorkFetchSingle()); !ok {
+		t.Fatal("Library list row missing per-item Fetch info button")
+	}
+	a.libraryGrid = true
+	a.changed()
+	tt.Frame()
+	if _, ok := tt.AccessNamed(zh.WorkFetchSingle()); !ok {
+		t.Fatal("Library grid card missing per-item Fetch info button")
+	}
 }

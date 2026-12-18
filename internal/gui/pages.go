@@ -736,6 +736,7 @@ func (a *App) libraryPage() {
 						ui.Text(L.WorkStudio()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(140), s.NoShrink(true))
 						ui.Text(L.LibColFormat()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(180), s.NoShrink(true))
 						ui.Text(L.WorkRating()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(90), s.NoShrink(true))
+						ui.Box().Style(s.Width(28), s.NoShrink(true))
 					})
 					for _, it := range a.catalogPage.Items {
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
@@ -1184,42 +1185,65 @@ func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
 	}
 	offline := !it.LocalAvailable && it.OnlinePeerCount == 0
 	bmp := a.coverBitmapForWork(it.MediaID, it.CoverAsset)
+	mid := it.MediaID
+	fetching := a.isWorkFetching(mid)
 
-	ui.ButtonBase().Key(key).Label(primary).Style(
-		s.Width(158), s.Padding(0), s.Radius(10),
-		s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
-	).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-			a.renderPosterBox(p, bmp, tone, code, 158, 232, 10, it.HasAV1, it.Favored, offline, 0)
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 2, 2), s.Gap(2)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-					ui.Text(primary).Style(
-						s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"),
-						s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-					)
-					ui.Row().Style(s.Align(s.Center), s.Gap(3), s.NoShrink(true)).Children(func() {
-						if it.LocalAvailable {
-							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
-						}
-						if it.OnlinePeerCount > 0 {
-							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
-						}
-						if offline {
-							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(p.faint))
-						}
+	ui.Column().Style(s.Width(158), s.Gap(4)).Children(func() {
+		ui.ButtonBase().Key(key).Label(primary).Style(
+			s.Width(s.Fill), s.Padding(0), s.Radius(10),
+			s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
+		).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				a.renderPosterBox(p, bmp, tone, code, 158, 232, 10, it.HasAV1, it.Favored, offline, 0)
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 0, 2), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(primary).Style(
+							s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"),
+							s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+						)
+						ui.Row().Style(s.Align(s.Center), s.Gap(3), s.NoShrink(true)).Children(func() {
+							if it.LocalAvailable {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
+							}
+							if it.OnlinePeerCount > 0 {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
+							}
+							if offline {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(p.faint))
+							}
+						})
 					})
+					if secondary != "" {
+						ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+					}
 				})
-				if secondary != "" {
-					ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-				}
-				sub := L.EditionsCount(it.EditionCount)
-				if it.StudioName != "" && !a.prefs.PrivacyBlur {
-					sub = it.StudioName + " · " + sub
-				}
-				ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
 			})
+		}).OnClick(func() { a.openWork(mid) })
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 2, 2, 2), s.Align(s.Center), s.Gap(4)).Children(func() {
+			sub := L.EditionsCount(it.EditionCount)
+			if it.StudioName != "" && !a.prefs.PrivacyBlur {
+				sub = it.StudioName + " · " + sub
+			}
+			ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			if it.LocalAvailable && a.node != nil && len(a.libraries) > 0 {
+				tip := L.WorkFetchSingle()
+				if fetching {
+					tip = L.WorkFetching()
+				}
+				fb := ui.ButtonBase().Key(key+"-fetch").Label(tip).Tooltip(tip).Disabled(fetching).Style(
+					s.Width(20), s.Height(20), s.Radius(5), s.NoShrink(true),
+					s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.hover)),
+				).Children(func() {
+					if fetching {
+						ui.Spinner().Style(s.Width(11), s.Height(11), s.TextColor(p.accent))
+					} else {
+						ui.Icon(icGlobe).Style(s.Width(12), s.Height(12), s.TextColor(p.faint))
+					}
+				})
+				fb.OnClick(func() { a.runQuickWorkFetch(it) })
+			}
 		})
-	}).OnClick(func() { a.openWork(it.MediaID) })
+	})
 }
 
 func (a *App) workListRow(key string, it core.CatalogSummary) {
@@ -1315,6 +1339,16 @@ func (a *App) workListRow(key string, it core.CatalogSummary) {
 				})
 			})
 		}).OnClick(func() { a.openWork(it.MediaID) })
+		if it.LocalAvailable && a.node != nil && len(a.libraries) > 0 {
+			fetching := a.isWorkFetching(it.MediaID)
+			tip := L.WorkFetchSingle()
+			if fetching {
+				tip = L.WorkFetching()
+			}
+			a.iconBtn(key+"-fetch", icGlobe, tip, fetching, func() { a.runQuickWorkFetch(it) })
+		} else {
+			ui.Box().Style(s.Width(28), s.NoShrink(true))
+		}
 	})
 }
 
@@ -1444,20 +1478,25 @@ func (a *App) workDetailPage() {
 		sub:   sub,
 		badge: func() {
 			if d != nil {
-				ns := strings.ToLower(strings.TrimSpace(d.Work.Namespace))
-				if ns != "" && ns != "std" && ns != "unknown" && ns != "local" {
-					statusPill(p, "muted", strings.ToUpper(ns))
+				if nsLbl := localizedNamespaceLabel(d.Work.Namespace); nsLbl != "" {
+					statusPill(p, "muted", nsLbl)
 				}
 			}
 		},
 		actions: func() {
 			if d != nil {
+				fetching := a.isWorkFetching(d.Work.MediaID)
+				refLbl := L.WorkRefreshMeta()
+				if fetching {
+					refLbl = L.WorkFetching()
+				}
 				btn(p, btnOpts{
-					key:     "wd-refresh-meta",
-					icon:    icRefresh,
-					label:   L.WorkRefreshMeta(),
-					variant: btnDefault,
-					small:   true,
+					key:      "wd-refresh-meta",
+					icon:     icRefresh,
+					label:    refLbl,
+					variant:  btnDefault,
+					small:    true,
+					disabled: fetching || a.node == nil,
 					onClick: func() {
 						a.runWorkFetch(d, L.WorkRefreshMeta(), fetch.FetchOptions{
 							Mode:          fetch.ModeFillMissing,
@@ -1542,7 +1581,7 @@ func (a *App) workDetailPage() {
 		if selectedEdDetail.Progress.PositionMs > 0 && !selectedEdDetail.Progress.Completed {
 			playLabel = L.HistResume() + " · " + fmtDurationMs(selectedEdDetail.Progress.PositionMs)
 		} else if selectedEdDetail.Edition.Label != "" {
-			playLabel = L.ActionPlay() + " " + selectedEdDetail.Edition.Label
+			playLabel = L.ActionPlay() + " " + localizedEditionLabel(selectedEdDetail.Edition.Label)
 		}
 	}
 
@@ -1578,6 +1617,12 @@ func (a *App) workDetailPage() {
 								}
 								if code != "" {
 									ui.Text(code).Style(s.FontSize(fontSmall), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.muted))
+								}
+								if edBadge := workEditionTypeBadge(selectedEdDetail, edFiles); edBadge != "" {
+									specChip(p, edBadge)
+								}
+								if workHasChineseSub(edFiles) {
+									specChip(p, L.TraitChineseSub())
 								}
 								if !playable {
 									statusPill(p, "warn", L.BadgeOffline())
@@ -1709,6 +1754,24 @@ func (a *App) workDetailPage() {
 										a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "optimizer_keep_original", next) })
 									},
 								})
+								wdFetching := a.isWorkFetching(d.Work.MediaID)
+								wdFetchLbl := L.WorkFetchSingle()
+								if wdFetching {
+									wdFetchLbl = L.WorkFetching()
+								}
+								btn(p, btnOpts{
+									key:      "wd-hero-fetch",
+									icon:     icGlobe,
+									label:    wdFetchLbl,
+									variant:  btnDefault,
+									disabled: wdFetching || a.node == nil,
+									onClick: func() {
+										a.runWorkFetch(d, L.WorkFetchSingle(), fetch.FetchOptions{
+											Mode:          fetch.ModeFillMissing,
+											DownloadMedia: true,
+										})
+									},
+								})
 								btn(p, btnOpts{
 									key:     "wd-edit-toggle",
 									icon:    icPencil,
@@ -1735,7 +1798,28 @@ func (a *App) workDetailPage() {
 				})
 
 				if a.workDetailNotice != "" {
-					ui.Text(a.workDetailNotice).Style(s.FontSize(12.5), s.TextColor(p.accentText))
+					st := a.getManageState()
+					needsVerify := st.workFetchNeedsVerify[d.Work.MediaID]
+					if !needsVerify && a.node != nil && len(a.node.ListFetchChallenges()) > 0 {
+						needsVerify = true
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+						fg := p.accentText
+						if needsVerify {
+							fg = p.warn
+						}
+						ui.Text(a.workDetailNotice).Style(s.FontSize(12.5), s.TextColor(fg), s.Grow(1))
+						if needsVerify {
+							btn(p, btnOpts{
+								key:     "wd-verify-src",
+								icon:    icShieldAlert,
+								label:   L.SourcesVerifyBtn(),
+								variant: btnDefault,
+								small:   true,
+								onClick: func() { a.navigateTo(pageSources) },
+							})
+						}
+					})
 				}
 
 				// Targeted metadata Fetch & single-provider retry drawer.
@@ -1795,17 +1879,22 @@ func (a *App) workDetailPage() {
 }
 
 func (a *App) renderWorkFetchDrawer(p *palette, d *core.WorkDetail, lockedSet map[string]bool) {
+	fetching := a.isWorkFetching(d.Work.MediaID)
 	ui.Column().Key("wd-fetch-drawer").Style(
 		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
 		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.tintBorder), s.Gap(10),
 	).Children(func() {
+		if strings.TrimSpace(d.Work.Code) == "" {
+			ui.Text(L.WorkFetchNoCode()).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
+		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 			ui.Text(L.WorkFetchOptions()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
 			btn(p, btnOpts{
-				key:     "wd-ft-missing",
-				label:   L.SourcesFetchMissing(),
-				variant: btnDefault,
-				small:   true,
+				key:      "wd-ft-missing",
+				label:    L.SourcesFetchMissing(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: fetching || a.node == nil,
 				onClick: func() {
 					a.runWorkFetch(d, L.SourcesFetchMissing(), fetch.FetchOptions{
 						Mode:          fetch.ModeFillMissing,
@@ -1814,10 +1903,11 @@ func (a *App) renderWorkFetchDrawer(p *palette, d *core.WorkDetail, lockedSet ma
 				},
 			})
 			btn(p, btnOpts{
-				key:     "wd-ft-full",
-				label:   L.SourcesFullRefresh(),
-				variant: btnDefault,
-				small:   true,
+				key:      "wd-ft-full",
+				label:    L.SourcesFullRefresh(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: fetching || a.node == nil,
 				onClick: func() {
 					a.runWorkFetch(d, L.SourcesFullRefresh(), fetch.FetchOptions{
 						Mode:          fetch.ModeFullRefresh,
@@ -1836,7 +1926,7 @@ func (a *App) renderWorkFetchDrawer(p *palette, d *core.WorkDetail, lockedSet ma
 				if isLocked {
 					ic, fg = icLock, p.muted
 				}
-				b := btnDis("wd-ftf-"+fName, ic, fLbl, p.pane, fg, p.border, isLocked, func() {
+				b := btnDis("wd-ftf-"+fName, ic, fLbl, p.pane, fg, p.border, isLocked || fetching || a.node == nil, func() {
 					a.runWorkFetch(d, fLbl, fetch.FetchOptions{
 						Mode:          fetch.ModeFields,
 						Fields:        []string{fName},
@@ -1859,10 +1949,11 @@ func (a *App) renderWorkFetchDrawer(p *palette, d *core.WorkDetail, lockedSet ma
 				pid := prov.ProviderID
 				pname := localizedProviderName(prov.ProviderID, prov.Name)
 				btn(p, btnOpts{
-					key:     "wd-ftp-" + pid,
-					label:   pname,
-					variant: btnDefault,
-					small:   true,
+					key:      "wd-ftp-" + pid,
+					label:    pname,
+					variant:  btnDefault,
+					small:    true,
+					disabled: fetching || a.node == nil,
 					onClick: func() {
 						a.runWorkFetch(d, pname, fetch.FetchOptions{
 							Mode:           fetch.ModeFillMissing,
@@ -1960,10 +2051,7 @@ func (a *App) renderWorkEditionsAndSources(
 			opts := make([]segOpt, 0, len(d.Editions))
 			for _, ed := range d.Editions {
 				edID := ed.Edition.EditionID
-				edLbl := ed.Edition.Label
-				if edLbl == "" {
-					edLbl = L.PlayerOriginal()
-				}
+				edLbl := localizedEditionLabel(ed.Edition.Label)
 				var countParts []string
 				if ed.Edition.DurationMs > 0 {
 					countParts = append(countParts, fmtDurationMs(ed.Edition.DurationMs))
@@ -2526,6 +2614,163 @@ func workFieldLabel(field string) string {
 	}
 }
 
+// localizedNamespaceLabel converts a non-standard catalog namespace token into
+// user-facing localized copy (returning "" for std/local/unknown).
+func localizedNamespaceLabel(ns string) string {
+	switch strings.ToLower(strings.TrimSpace(ns)) {
+	case identity.NamespaceUncensored:
+		return L.NamespaceUncensoredLabel()
+	case identity.NamespaceFC2:
+		return L.NamespaceFC2Label()
+	case identity.NamespaceWestern:
+		return L.NamespaceWesternLabel()
+	default:
+		return ""
+	}
+}
+
+// localizedEditionLabel converts canonical stored edition labels into localized
+// UI copy while preserving custom user-defined labels unchanged.
+func localizedEditionLabel(label string) string {
+	raw := strings.TrimSpace(label)
+	if raw == "" || strings.EqualFold(raw, "Original") {
+		return L.PlayerOriginal()
+	}
+	suffix := ""
+	if strings.HasSuffix(raw, " (Multi-part)") {
+		raw = strings.TrimSpace(strings.TrimSuffix(raw, " (Multi-part)"))
+		suffix = " (" + L.EditionMultiPart() + ")"
+	}
+	var base string
+	switch strings.ToLower(raw) {
+	case "uncensored":
+		base = L.EditionUncensored()
+	case "uncensored leak":
+		base = L.EditionUncensoredLeak()
+	case "decensored":
+		base = L.EditionDecensored()
+	case "reduced mosaic":
+		base = L.EditionReducedMosaic()
+	case "director's cut":
+		base = L.EditionDirectorsCut()
+	case "extended":
+		base = L.EditionExtended()
+	case "uncut":
+		base = L.EditionUncut()
+	case "theatrical":
+		base = L.EditionTheatrical()
+	case "special":
+		base = L.EditionSpecial()
+	case "sample":
+		base = L.EditionSample()
+	case "multi-part":
+		base = L.EditionMultiPart()
+	default:
+		base = raw
+	}
+	return base + suffix
+}
+
+func workEditionTypeBadge(ed *core.EditionDetail, files []identity.MediaFile) string {
+	if ed != nil {
+		raw := strings.TrimSpace(ed.Edition.Label)
+		if raw != "" && !strings.EqualFold(raw, "Original") {
+			if strings.EqualFold(raw, "Uncensored") {
+				for _, f := range files {
+					if identity.ExtractReleaseTraits(f.RelPath).UncensoredLeak {
+						return L.EditionUncensoredLeak()
+					}
+				}
+			}
+			return localizedEditionLabel(raw)
+		}
+	}
+	for _, f := range files {
+		prof := identity.ExtractCutProfile(f.RelPath)
+		tr := identity.ExtractReleaseTraits(f.RelPath)
+		switch {
+		case prof.Censor == "uncensored" && tr.UncensoredLeak:
+			return L.EditionUncensoredLeak()
+		case prof.Censor == "uncensored":
+			return L.EditionUncensored()
+		case prof.Censor == "decensored":
+			return L.EditionDecensored()
+		case prof.Censor == "reduced_mosaic":
+			return L.EditionReducedMosaic()
+		case prof.Cut == "directors_cut":
+			return L.EditionDirectorsCut()
+		case prof.Cut == "extended":
+			return L.EditionExtended()
+		case prof.Cut == "uncut":
+			return L.EditionUncut()
+		case prof.Projection == "vr":
+			return "VR"
+		case prof.Projection == "3d":
+			return "3D"
+		}
+	}
+	return ""
+}
+
+func workHasChineseSub(files []identity.MediaFile) bool {
+	for _, f := range files {
+		if identity.ExtractReleaseTraits(f.RelPath).ChineseSub {
+			return true
+		}
+	}
+	return false
+}
+
+// isWorkFetching reports whether a single-work metadata Fetch is currently running for mid.
+func (a *App) isWorkFetching(mid identity.MediaID) bool {
+	if mid == "" {
+		return false
+	}
+	return a.getManageState().workFetchBusy[mid]
+}
+
+// runQuickWorkFetch triggers a single-work fill-missing metadata Fetch directly
+// from a Library grid card or list row and reports the outcome in libraryBulkNotice.
+func (a *App) runQuickWorkFetch(it core.CatalogSummary) {
+	if a.node == nil || it.MediaID == "" || a.isWorkFetching(it.MediaID) {
+		return
+	}
+	mid := it.MediaID
+	libID := a.selectedLibraryID
+	var fallbackLibID identity.LibraryID
+	if len(a.libraries) > 0 {
+		fallbackLibID = a.libraries[0].LibraryID
+	}
+	st := a.getManageState()
+	st.workFetchBusy[mid] = true
+	a.libraryBulkNotice = L.WorkFetching()
+	a.changed()
+	a.async(func() {
+		if libID == "" {
+			if det, derr := a.node.GetWorkDetail(a.ctx, mid); derr == nil && len(det.Files) > 0 {
+				libID = det.Files[0].LibraryID
+			} else {
+				libID = fallbackLibID
+			}
+		}
+		rep, err := a.node.RunFetchWork(a.ctx, libID, mid, fetch.ModeFillMissing)
+		a.later(func() {
+			delete(st.workFetchBusy, mid)
+			if err != nil {
+				a.libraryBulkNotice = uiErr(err)
+			} else {
+				name := displayTitle(it.Code, a.displayTitle(it.Title), L.WorkFetchSingle())
+				msg := L.WorkRefreshDone(name, strconv.Itoa(rep.UpdatedWorks), strconv.Itoa(rep.ConflictsFound))
+				if len(rep.Challenges) > 0 {
+					msg += " · " + L.SourcesVerifyNeededHint()
+				}
+				a.libraryBulkNotice = msg
+			}
+			a.Refresh()
+		})
+	})
+}
+
 // runWorkFetch runs a single-work metadata Fetch (fill missing, full refresh,
 // targeted field subset, or single-provider retry) and reports the localized
 // outcome in workDetailNotice.
@@ -2534,6 +2779,10 @@ func (a *App) runWorkFetch(d *core.WorkDetail, label string, opts fetch.FetchOpt
 		return
 	}
 	mid := d.Work.MediaID
+	st := a.getManageState()
+	if st.workFetchBusy[mid] {
+		return
+	}
 	var libID identity.LibraryID
 	if len(d.Files) > 0 {
 		libID = d.Files[0].LibraryID
@@ -2542,15 +2791,23 @@ func (a *App) runWorkFetch(d *core.WorkDetail, label string, opts fetch.FetchOpt
 	} else if len(a.libraries) > 0 {
 		libID = a.libraries[0].LibraryID
 	}
+	st.workFetchBusy[mid] = true
+	delete(st.workFetchNeedsVerify, mid)
 	a.workDetailNotice = label + "…"
 	a.changed()
 	a.async(func() {
 		rep, err := a.node.RunFetchWorkWithOptions(a.ctx, libID, mid, opts)
 		a.later(func() {
+			delete(st.workFetchBusy, mid)
 			if err != nil {
 				a.workDetailNotice = uiErr(err)
 			} else {
-				a.workDetailNotice = L.WorkRefreshDone(label, strconv.Itoa(rep.UpdatedWorks), strconv.Itoa(rep.ConflictsFound))
+				msg := L.WorkRefreshDone(label, strconv.Itoa(rep.UpdatedWorks), strconv.Itoa(rep.ConflictsFound))
+				if len(rep.Challenges) > 0 {
+					st.workFetchNeedsVerify[mid] = true
+					msg += " · " + L.SourcesVerifyNeededHint()
+				}
+				a.workDetailNotice = msg
 			}
 			a.Refresh()
 		})

@@ -13692,3 +13692,723 @@ func ImportJellyfinUserNameOnly() string {
 func (msgs Messages) ImportJellyfinUserNameOnly() string {
 	return Catalog.Format(msgs.locale, "ImportJellyfinUserNameOnly", nil)
 }
+
+// ReviewSelectAll says "Select all"
+// in the language the app shows.
+func ReviewSelectAll() string {
+	return Catalog.Say("ReviewSelectAll", nil)
+}
+
+// ReviewSelectAll says "Select all"
+// in the language of msgs.
+func (msgs Messages) ReviewSelectAll() string {
+	return Catalog.Format(msgs.locale, "ReviewSelectAll", nil)
+}
+
+// ReviewDeselectAll says "Deselect all"
+// in the language the app shows.
+func ReviewDeselectAll() string {
+	return Catalog.Say("ReviewDeselectAll", nil)
+}
+
+// ReviewDeselectAll says "Deselect all"
+// in the language of msgs.
+func (msgs Messages) ReviewDeselectAll() string {
+	return Catalog.Format(msgs.locale, "ReviewDeselectAll", nil)
+}
+
+// ReviewSelectAllFields says "Select all fields"
+// in the language the app shows.
+func ReviewSelectAllFields() string {
+	return Catalog.Say("ReviewSelectAllFields", nil)
+}
+
+// ReviewSelectAllFields says "Select all fields"
+// in the language of msgs.
+func (msgs Messages) ReviewSelectAllFields() string {
+	return Catalog.Format(msgs.locale, "ReviewSelectAllFields", nil)
+}
+
+// ReviewDeselectAllFields says "Deselect all"
+// in the language the app shows.
+func ReviewDeselectAllFields() string {
+	return Catalog.Say("ReviewDeselectAllFields", nil)
+}
+
+// ReviewDeselectAllFields says "Deselect all"
+// in the language of msgs.
+func (msgs Messages) ReviewDeselectAllFields() string {
+	return Catalog.Format(msgs.locale, "ReviewDeselectAllFields", nil)
+}
+
+// ReviewSelectedFieldsCount says "{selected} of {total} selected"
+// in the language the app shows.
+func ReviewSelectedFieldsCount(selected int, total int) string {
+	return Catalog.Say("ReviewSelectedFieldsCount", map[string]any{"selected": selected, "total": total})
+}
+
+// ReviewSelectedFieldsCount says "{selected} of {total} selected"
+// in the language of msgs.
+func (msgs Messages) ReviewSelectedFieldsCount(selected int, total int) string {
+	return Catalog.Format(msgs.locale, "ReviewSelectedFieldsCount", map[string]any{"selected": selected, "total": total})
+}
+
+// ReviewSelectedItemsCount says "{count} selected"
+// in the language the app shows.
+func ReviewSelectedItemsCount(count int) string {
+	return Catalog.Say("ReviewSelectedItemsCount", map[string]any{"count": count})
+}
+
+// ReviewSelectedItemsCount says "{count} selected"
+// in the language of msgs.
+func (msgs Messages) ReviewSelectedItemsCount(count int) string {
+	return Catalog.Format(msgs.locale, "ReviewSelectedItemsCount", map[string]any{"count": count})
+}
+
+// ReviewBatchKeepCurrent says "Keep current ({count})"
+// in the language the app shows.
+func ReviewBatchKeepCurrent(count int) string {
+	return Catalog.Say("ReviewBatchKeepCurrent", map[string]any{"count": count})
+}
+
+// ReviewBatchKeepCurrent says "Keep current ({count})"
+// in the language of msgs.
+func (msgs Messages) ReviewBatchKeepCurrent(count int) string {
+	return Catalog.Format(msgs.locale, "ReviewBatchKeepCurrent", map[string]any{"count": count})
+}
+
+// ReviewBatchAcceptBest says "Accept best ({count})"
+// in the language the app shows.
+func ReviewBatchAcceptBest(count int) string {
+	return Catalog.Say("ReviewBatchAcceptBest", map[string]any{"count": count})
+}
+
+// ReviewBatchAcceptBest says "Accept best ({count})"
+// in the language of msgs.
+func (msgs Messages) ReviewBatchAcceptBest(count int) string {
+	return Catalog.Format(msgs.locale, "ReviewBatchAcceptBest", map[string]any{"count": count})
+}
+
+// ReviewColCurrent says "Current (before)"
+// in the language the app shows.
+func ReviewColCurrent() string {
+	return Catalog.Say("ReviewColCurrent", nil)
+}
+
+// ReviewColCurrent says "Current (before)"
+// in the language of msgs.
+func (msgs Messages) ReviewColCurrent() string {
+	return Catalog.Format(msgs.locale, "ReviewColCurrent", nil)
+}
+
+// ReviewUseSource says "Use all"
+// in the language the app shows.
+func ReviewUseSource() string {
+	return Catalog.Say("ReviewUseSource", nil)
+}
+
+// ReviewUseSource says "Use all"
+// in the language of msgs.
+func (msgs Messages) ReviewUseSource() string {
+	return Catalog.Format(msgs.locale, "ReviewUseSource", nil)
+}
+
+// ReviewChangedBadge says "Changed"
+// in the language the app shows.
+func ReviewChangedBadge() string {
+	return Catalog.Say("ReviewChangedBadge", nil)
+}
+
+// ReviewChangedBadge says "Changed"
+// in the language of msgs.
+func (msgs Messages) ReviewChangedBadge() string {
+	return Catalog.Format(msgs.locale, "ReviewChangedBadge", nil)
+}
+
+// ReviewLockedBadge says "Locked"
+// in the language the app shows.
+func ReviewLockedBadge() string {
+	return Catalog.Say("ReviewLockedBadge", nil)
+}
+
+// ReviewLockedBadge says "Locked"
+// in the language of msgs.
+func (msgs Messages) ReviewLockedBadge() string {
+	return Catalog.Format(msgs.locale, "ReviewLockedBadge", nil)
+}
+
+// ReviewCombineBoth says "Combine"
+// in the language the app shows.
+func ReviewCombineBoth() string {
+	return Catalog.Say("ReviewCombineBoth", nil)
+}
+
+// ReviewCombineBoth says "Combine"
+// in the language of msgs.
+func (msgs Messages) ReviewCombineBoth() string {
+	return Catalog.Format(msgs.locale, "ReviewCombineBoth", nil)
+}
+
+// ReviewFieldDuration says "Duration"
+// in the language the app shows.
+func ReviewFieldDuration() string {
+	return Catalog.Say("ReviewFieldDuration", nil)
+}
+
+// ReviewFieldDuration says "Duration"
+// in the language of msgs.
+func (msgs Messages) ReviewFieldDuration() string {
+	return Catalog.Format(msgs.locale, "ReviewFieldDuration", nil)
+}
+
+// ReviewFieldPosition says "Position"
+// in the language the app shows.
+func ReviewFieldPosition() string {
+	return Catalog.Say("ReviewFieldPosition", nil)
+}
+
+// ReviewFieldPosition says "Position"
+// in the language of msgs.
+func (msgs Messages) ReviewFieldPosition() string {
+	return Catalog.Format(msgs.locale, "ReviewFieldPosition", nil)
+}
+
+// ReviewSummaryProvidersDisagree says "Sources disagree on {fields}"
+// in the language the app shows.
+func ReviewSummaryProvidersDisagree(fields string) string {
+	return Catalog.Say("ReviewSummaryProvidersDisagree", map[string]any{"fields": fields})
+}
+
+// ReviewSummaryProvidersDisagree says "Sources disagree on {fields}"
+// in the language of msgs.
+func (msgs Messages) ReviewSummaryProvidersDisagree(fields string) string {
+	return Catalog.Format(msgs.locale, "ReviewSummaryProvidersDisagree", map[string]any{"fields": fields})
+}
+
+// ReviewSummaryEditionMismatch says "Playback progress held because the duration differs from the local file."
+// in the language the app shows.
+func ReviewSummaryEditionMismatch() string {
+	return Catalog.Say("ReviewSummaryEditionMismatch", nil)
+}
+
+// ReviewSummaryEditionMismatch says "Playback progress held because the duration differs from the local file."
+// in the language of msgs.
+func (msgs Messages) ReviewSummaryEditionMismatch() string {
+	return Catalog.Format(msgs.locale, "ReviewSummaryEditionMismatch", nil)
+}
+
+// ReviewSummaryEditionUnknown says "Assigned a separate edition because the duration could not be verified."
+// in the language the app shows.
+func ReviewSummaryEditionUnknown() string {
+	return Catalog.Say("ReviewSummaryEditionUnknown", nil)
+}
+
+// ReviewSummaryEditionUnknown says "Assigned a separate edition because the duration could not be verified."
+// in the language of msgs.
+func (msgs Messages) ReviewSummaryEditionUnknown() string {
+	return Catalog.Format(msgs.locale, "ReviewSummaryEditionUnknown", nil)
+}
+
+// ReviewSummarySyncPathConflict says "A file with the same path already exists on another device."
+// in the language the app shows.
+func ReviewSummarySyncPathConflict() string {
+	return Catalog.Say("ReviewSummarySyncPathConflict", nil)
+}
+
+// ReviewSummarySyncPathConflict says "A file with the same path already exists on another device."
+// in the language of msgs.
+func (msgs Messages) ReviewSummarySyncPathConflict() string {
+	return Catalog.Format(msgs.locale, "ReviewSummarySyncPathConflict", nil)
+}
+
+// ReviewEmptyHint says "Pick which changes to merge below. Unchecked fields stay unchanged."
+// in the language the app shows.
+func ReviewEmptyHint() string {
+	return Catalog.Say("ReviewEmptyHint", nil)
+}
+
+// ReviewEmptyHint says "Pick which changes to merge below. Unchecked fields stay unchanged."
+// in the language of msgs.
+func (msgs Messages) ReviewEmptyHint() string {
+	return Catalog.Format(msgs.locale, "ReviewEmptyHint", nil)
+}
+
+// ReviewKeepingCurrent says "Keeping current"
+// in the language the app shows.
+func ReviewKeepingCurrent() string {
+	return Catalog.Say("ReviewKeepingCurrent", nil)
+}
+
+// ReviewKeepingCurrent says "Keeping current"
+// in the language of msgs.
+func (msgs Messages) ReviewKeepingCurrent() string {
+	return Catalog.Format(msgs.locale, "ReviewKeepingCurrent", nil)
+}
+
+// ReviewOpenWork says "Open work"
+// in the language the app shows.
+func ReviewOpenWork() string {
+	return Catalog.Say("ReviewOpenWork", nil)
+}
+
+// ReviewOpenWork says "Open work"
+// in the language of msgs.
+func (msgs Messages) ReviewOpenWork() string {
+	return Catalog.Format(msgs.locale, "ReviewOpenWork", nil)
+}
+
+// SourcesDeviceTitle says "This device"
+// in the language the app shows.
+func SourcesDeviceTitle() string {
+	return Catalog.Say("SourcesDeviceTitle", nil)
+}
+
+// SourcesDeviceTitle says "This device"
+// in the language of msgs.
+func (msgs Messages) SourcesDeviceTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesDeviceTitle", nil)
+}
+
+// SourcesBgFetchTitle says "Background auto-fetch"
+// in the language the app shows.
+func SourcesBgFetchTitle() string {
+	return Catalog.Say("SourcesBgFetchTitle", nil)
+}
+
+// SourcesBgFetchTitle says "Background auto-fetch"
+// in the language of msgs.
+func (msgs Messages) SourcesBgFetchTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesBgFetchTitle", nil)
+}
+
+// SourcesBgFetchDesc says "Periodically fetch missing info for libraries with auto-fetch turned on, including after scans and startup."
+// in the language the app shows.
+func SourcesBgFetchDesc() string {
+	return Catalog.Say("SourcesBgFetchDesc", nil)
+}
+
+// SourcesBgFetchDesc says "Periodically fetch missing info for libraries with auto-fetch turned on, including after scans and startup."
+// in the language of msgs.
+func (msgs Messages) SourcesBgFetchDesc() string {
+	return Catalog.Format(msgs.locale, "SourcesBgFetchDesc", nil)
+}
+
+// SourcesSpeedTitle says "Fetch speed"
+// in the language the app shows.
+func SourcesSpeedTitle() string {
+	return Catalog.Say("SourcesSpeedTitle", nil)
+}
+
+// SourcesSpeedTitle says "Fetch speed"
+// in the language of msgs.
+func (msgs Messages) SourcesSpeedTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesSpeedTitle", nil)
+}
+
+// SourcesSpeedDesc says "Controls how fast sources are queried. Faster speeds may trigger rate limits or verification more often."
+// in the language the app shows.
+func SourcesSpeedDesc() string {
+	return Catalog.Say("SourcesSpeedDesc", nil)
+}
+
+// SourcesSpeedDesc says "Controls how fast sources are queried. Faster speeds may trigger rate limits or verification more often."
+// in the language of msgs.
+func (msgs Messages) SourcesSpeedDesc() string {
+	return Catalog.Format(msgs.locale, "SourcesSpeedDesc", nil)
+}
+
+// SourcesSpeedGentle says "Gentle"
+// in the language the app shows.
+func SourcesSpeedGentle() string {
+	return Catalog.Say("SourcesSpeedGentle", nil)
+}
+
+// SourcesSpeedGentle says "Gentle"
+// in the language of msgs.
+func (msgs Messages) SourcesSpeedGentle() string {
+	return Catalog.Format(msgs.locale, "SourcesSpeedGentle", nil)
+}
+
+// SourcesSpeedBalanced says "Balanced"
+// in the language the app shows.
+func SourcesSpeedBalanced() string {
+	return Catalog.Say("SourcesSpeedBalanced", nil)
+}
+
+// SourcesSpeedBalanced says "Balanced"
+// in the language of msgs.
+func (msgs Messages) SourcesSpeedBalanced() string {
+	return Catalog.Format(msgs.locale, "SourcesSpeedBalanced", nil)
+}
+
+// SourcesSpeedFast says "Fast"
+// in the language the app shows.
+func SourcesSpeedFast() string {
+	return Catalog.Say("SourcesSpeedFast", nil)
+}
+
+// SourcesSpeedFast says "Fast"
+// in the language of msgs.
+func (msgs Messages) SourcesSpeedFast() string {
+	return Catalog.Format(msgs.locale, "SourcesSpeedFast", nil)
+}
+
+// SourcesVerifyBannerTitle says "Verification required"
+// in the language the app shows.
+func SourcesVerifyBannerTitle() string {
+	return Catalog.Say("SourcesVerifyBannerTitle", nil)
+}
+
+// SourcesVerifyBannerTitle says "Verification required"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyBannerTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyBannerTitle", nil)
+}
+
+// SourcesVerifyBannerBody says "{site} asked for human verification. Open it in your browser, finish the check yourself, then click Resume. Paste a s…"
+// in the language the app shows.
+func SourcesVerifyBannerBody(site string) string {
+	return Catalog.Say("SourcesVerifyBannerBody", map[string]any{"site": site})
+}
+
+// SourcesVerifyBannerBody says "{site} asked for human verification. Open it in your browser, finish the check yourself, then click Resume. Paste a s…"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyBannerBody(site string) string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyBannerBody", map[string]any{"site": site})
+}
+
+// SourcesVerifyOpenBrowser says "Open in browser"
+// in the language the app shows.
+func SourcesVerifyOpenBrowser() string {
+	return Catalog.Say("SourcesVerifyOpenBrowser", nil)
+}
+
+// SourcesVerifyOpenBrowser says "Open in browser"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyOpenBrowser() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyOpenBrowser", nil)
+}
+
+// SourcesVerifyCookiePlaceholder says "Optional session cookie (saved in OS keychain)"
+// in the language the app shows.
+func SourcesVerifyCookiePlaceholder() string {
+	return Catalog.Say("SourcesVerifyCookiePlaceholder", nil)
+}
+
+// SourcesVerifyCookiePlaceholder says "Optional session cookie (saved in OS keychain)"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyCookiePlaceholder() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyCookiePlaceholder", nil)
+}
+
+// SourcesVerifyResume says "I've verified · Resume"
+// in the language the app shows.
+func SourcesVerifyResume() string {
+	return Catalog.Say("SourcesVerifyResume", nil)
+}
+
+// SourcesVerifyResume says "I've verified · Resume"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyResume() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyResume", nil)
+}
+
+// SourcesVerifySkip says "Skip source"
+// in the language the app shows.
+func SourcesVerifySkip() string {
+	return Catalog.Say("SourcesVerifySkip", nil)
+}
+
+// SourcesVerifySkip says "Skip source"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifySkip() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifySkip", nil)
+}
+
+// SourcesVerifyBtn says "Verify"
+// in the language the app shows.
+func SourcesVerifyBtn() string {
+	return Catalog.Say("SourcesVerifyBtn", nil)
+}
+
+// SourcesVerifyBtn says "Verify"
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyBtn() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyBtn", nil)
+}
+
+// SourcesVerifyResumed says "{site} verification cleared. Ready to resume."
+// in the language the app shows.
+func SourcesVerifyResumed(site string) string {
+	return Catalog.Say("SourcesVerifyResumed", map[string]any{"site": site})
+}
+
+// SourcesVerifyResumed says "{site} verification cleared. Ready to resume."
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyResumed(site string) string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyResumed", map[string]any{"site": site})
+}
+
+// SourcesVerifySkipped says "{site} skipped for now."
+// in the language the app shows.
+func SourcesVerifySkipped(site string) string {
+	return Catalog.Say("SourcesVerifySkipped", map[string]any{"site": site})
+}
+
+// SourcesVerifySkipped says "{site} skipped for now."
+// in the language of msgs.
+func (msgs Messages) SourcesVerifySkipped(site string) string {
+	return Catalog.Format(msgs.locale, "SourcesVerifySkipped", map[string]any{"site": site})
+}
+
+// SourcesVerifyNeededHint says "Waiting for verification. Open Sources or Tasks to verify and continue."
+// in the language the app shows.
+func SourcesVerifyNeededHint() string {
+	return Catalog.Say("SourcesVerifyNeededHint", nil)
+}
+
+// SourcesVerifyNeededHint says "Waiting for verification. Open Sources or Tasks to verify and continue."
+// in the language of msgs.
+func (msgs Messages) SourcesVerifyNeededHint() string {
+	return Catalog.Format(msgs.locale, "SourcesVerifyNeededHint", nil)
+}
+
+// TaskDetailVerifyRequired says "Paused — waiting for human verification"
+// in the language the app shows.
+func TaskDetailVerifyRequired() string {
+	return Catalog.Say("TaskDetailVerifyRequired", nil)
+}
+
+// TaskDetailVerifyRequired says "Paused — waiting for human verification"
+// in the language of msgs.
+func (msgs Messages) TaskDetailVerifyRequired() string {
+	return Catalog.Format(msgs.locale, "TaskDetailVerifyRequired", nil)
+}
+
+// SourceStatusNeedsVerify says "Needs verification"
+// in the language the app shows.
+func SourceStatusNeedsVerify() string {
+	return Catalog.Say("SourceStatusNeedsVerify", nil)
+}
+
+// SourceStatusNeedsVerify says "Needs verification"
+// in the language of msgs.
+func (msgs Messages) SourceStatusNeedsVerify() string {
+	return Catalog.Format(msgs.locale, "SourceStatusNeedsVerify", nil)
+}
+
+// WorkFetchSingle says "Fetch info"
+// in the language the app shows.
+func WorkFetchSingle() string {
+	return Catalog.Say("WorkFetchSingle", nil)
+}
+
+// WorkFetchSingle says "Fetch info"
+// in the language of msgs.
+func (msgs Messages) WorkFetchSingle() string {
+	return Catalog.Format(msgs.locale, "WorkFetchSingle", nil)
+}
+
+// WorkFetching says "Fetching…"
+// in the language the app shows.
+func WorkFetching() string {
+	return Catalog.Say("WorkFetching", nil)
+}
+
+// WorkFetching says "Fetching…"
+// in the language of msgs.
+func (msgs Messages) WorkFetching() string {
+	return Catalog.Format(msgs.locale, "WorkFetching", nil)
+}
+
+// WorkFetchNoCode says "No catalog code recognized for this item yet."
+// in the language the app shows.
+func WorkFetchNoCode() string {
+	return Catalog.Say("WorkFetchNoCode", nil)
+}
+
+// WorkFetchNoCode says "No catalog code recognized for this item yet."
+// in the language of msgs.
+func (msgs Messages) WorkFetchNoCode() string {
+	return Catalog.Format(msgs.locale, "WorkFetchNoCode", nil)
+}
+
+// EditionUncensored says "Uncensored"
+// in the language the app shows.
+func EditionUncensored() string {
+	return Catalog.Say("EditionUncensored", nil)
+}
+
+// EditionUncensored says "Uncensored"
+// in the language of msgs.
+func (msgs Messages) EditionUncensored() string {
+	return Catalog.Format(msgs.locale, "EditionUncensored", nil)
+}
+
+// EditionUncensoredLeak says "Uncensored Leak"
+// in the language the app shows.
+func EditionUncensoredLeak() string {
+	return Catalog.Say("EditionUncensoredLeak", nil)
+}
+
+// EditionUncensoredLeak says "Uncensored Leak"
+// in the language of msgs.
+func (msgs Messages) EditionUncensoredLeak() string {
+	return Catalog.Format(msgs.locale, "EditionUncensoredLeak", nil)
+}
+
+// EditionDecensored says "Decensored"
+// in the language the app shows.
+func EditionDecensored() string {
+	return Catalog.Say("EditionDecensored", nil)
+}
+
+// EditionDecensored says "Decensored"
+// in the language of msgs.
+func (msgs Messages) EditionDecensored() string {
+	return Catalog.Format(msgs.locale, "EditionDecensored", nil)
+}
+
+// EditionReducedMosaic says "Reduced Mosaic"
+// in the language the app shows.
+func EditionReducedMosaic() string {
+	return Catalog.Say("EditionReducedMosaic", nil)
+}
+
+// EditionReducedMosaic says "Reduced Mosaic"
+// in the language of msgs.
+func (msgs Messages) EditionReducedMosaic() string {
+	return Catalog.Format(msgs.locale, "EditionReducedMosaic", nil)
+}
+
+// EditionDirectorsCut says "Director's Cut"
+// in the language the app shows.
+func EditionDirectorsCut() string {
+	return Catalog.Say("EditionDirectorsCut", nil)
+}
+
+// EditionDirectorsCut says "Director's Cut"
+// in the language of msgs.
+func (msgs Messages) EditionDirectorsCut() string {
+	return Catalog.Format(msgs.locale, "EditionDirectorsCut", nil)
+}
+
+// EditionExtended says "Extended"
+// in the language the app shows.
+func EditionExtended() string {
+	return Catalog.Say("EditionExtended", nil)
+}
+
+// EditionExtended says "Extended"
+// in the language of msgs.
+func (msgs Messages) EditionExtended() string {
+	return Catalog.Format(msgs.locale, "EditionExtended", nil)
+}
+
+// EditionUncut says "Uncut"
+// in the language the app shows.
+func EditionUncut() string {
+	return Catalog.Say("EditionUncut", nil)
+}
+
+// EditionUncut says "Uncut"
+// in the language of msgs.
+func (msgs Messages) EditionUncut() string {
+	return Catalog.Format(msgs.locale, "EditionUncut", nil)
+}
+
+// EditionTheatrical says "Theatrical"
+// in the language the app shows.
+func EditionTheatrical() string {
+	return Catalog.Say("EditionTheatrical", nil)
+}
+
+// EditionTheatrical says "Theatrical"
+// in the language of msgs.
+func (msgs Messages) EditionTheatrical() string {
+	return Catalog.Format(msgs.locale, "EditionTheatrical", nil)
+}
+
+// EditionSpecial says "Special"
+// in the language the app shows.
+func EditionSpecial() string {
+	return Catalog.Say("EditionSpecial", nil)
+}
+
+// EditionSpecial says "Special"
+// in the language of msgs.
+func (msgs Messages) EditionSpecial() string {
+	return Catalog.Format(msgs.locale, "EditionSpecial", nil)
+}
+
+// EditionSample says "Sample"
+// in the language the app shows.
+func EditionSample() string {
+	return Catalog.Say("EditionSample", nil)
+}
+
+// EditionSample says "Sample"
+// in the language of msgs.
+func (msgs Messages) EditionSample() string {
+	return Catalog.Format(msgs.locale, "EditionSample", nil)
+}
+
+// EditionMultiPart says "Multi-part"
+// in the language the app shows.
+func EditionMultiPart() string {
+	return Catalog.Say("EditionMultiPart", nil)
+}
+
+// EditionMultiPart says "Multi-part"
+// in the language of msgs.
+func (msgs Messages) EditionMultiPart() string {
+	return Catalog.Format(msgs.locale, "EditionMultiPart", nil)
+}
+
+// TraitChineseSub says "Chinese sub"
+// in the language the app shows.
+func TraitChineseSub() string {
+	return Catalog.Say("TraitChineseSub", nil)
+}
+
+// TraitChineseSub says "Chinese sub"
+// in the language of msgs.
+func (msgs Messages) TraitChineseSub() string {
+	return Catalog.Format(msgs.locale, "TraitChineseSub", nil)
+}
+
+// NamespaceUncensoredLabel says "Uncensored"
+// in the language the app shows.
+func NamespaceUncensoredLabel() string {
+	return Catalog.Say("NamespaceUncensoredLabel", nil)
+}
+
+// NamespaceUncensoredLabel says "Uncensored"
+// in the language of msgs.
+func (msgs Messages) NamespaceUncensoredLabel() string {
+	return Catalog.Format(msgs.locale, "NamespaceUncensoredLabel", nil)
+}
+
+// NamespaceFC2Label says "FC2"
+// in the language the app shows.
+func NamespaceFC2Label() string {
+	return Catalog.Say("NamespaceFC2Label", nil)
+}
+
+// NamespaceFC2Label says "FC2"
+// in the language of msgs.
+func (msgs Messages) NamespaceFC2Label() string {
+	return Catalog.Format(msgs.locale, "NamespaceFC2Label", nil)
+}
+
+// NamespaceWesternLabel says "International"
+// in the language the app shows.
+func NamespaceWesternLabel() string {
+	return Catalog.Say("NamespaceWesternLabel", nil)
+}
+
+// NamespaceWesternLabel says "International"
+// in the language of msgs.
+func (msgs Messages) NamespaceWesternLabel() string {
+	return Catalog.Format(msgs.locale, "NamespaceWesternLabel", nil)
+}

@@ -618,6 +618,59 @@ func (s *Store) ListLibraryMediaIDs(ctx context.Context, libraryID identity.Libr
 	return out, rows.Err()
 }
 
+// ListLibraryMissingMetadataMediaIDs returns up to limit distinct MediaIDs that
+// have an available local MediaFile in libraryID (or any library when empty),
+// carry a recognized non-local catalog code, are not pending review, and still
+// lack at least one core metadata field (title, cover, release date, studio, or
+// performers).
+// Inputs: ctx, optional libraryID, and limit (defaults to 100, capped at 500).
+// Returns: ordered slice of MediaIDs (oldest updated first) or a query error.
+func (s *Store) ListLibraryMissingMetadataMediaIDs(ctx context.Context, libraryID identity.LibraryID, limit int) ([]identity.MediaID, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	const baseQuery = `
+		SELECT DISTINCT w.media_id
+		FROM works w
+		JOIN media_files mf ON mf.media_id = w.media_id
+		WHERE mf.available = 1
+		  AND w.namespace != 'local'
+		  AND TRIM(w.code) != ''
+		  AND w.review_state != 'pending'
+		  AND (
+			TRIM(w.title) = ''
+			OR TRIM(w.cover_asset) = ''
+			OR TRIM(w.release_date) = ''
+			OR TRIM(w.studio_id) = ''
+			OR NOT EXISTS (SELECT 1 FROM work_performers wp WHERE wp.media_id = w.media_id)
+		  )`
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if libraryID == "" {
+		rows, err = s.mediaDB.QueryContext(ctx, baseQuery+` ORDER BY w.updated_at ASC, w.media_id ASC LIMIT ?`, limit)
+	} else {
+		rows, err = s.mediaDB.QueryContext(ctx, baseQuery+` AND mf.library_id = ? ORDER BY w.updated_at ASC, w.media_id ASC LIMIT ?`, string(libraryID), limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, identity.MediaID(id))
+	}
+	return out, rows.Err()
+}
+
 // SetMediaFileAvailable updates one file's availability and recalculates the
 // work's local catalog availability without deleting the work.
 func (s *Store) SetMediaFileAvailable(ctx context.Context, fileID identity.FileID, available bool) error {

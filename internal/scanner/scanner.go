@@ -606,7 +606,22 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		}
 
 		// Incremental fast-path: unchanged size/mtime and unchanged sidecars.
-		if existsAtPath && ef.SizeBytes == df.size && ef.MtimeNs == df.mtimeNs && !sidecarNewer {
+		// Bypass only when a previously-unmatched local file now parses a real
+		// catalog code after a parser improvement.
+		stem := stripVideoExt(df.name)
+		parentBase := ""
+		if parentDir := filepath.Dir(df.path); filepath.Clean(parentDir) != rs.cleanRoot {
+			parentBase = filepath.Base(parentDir)
+		}
+		reidentifyLocal := false
+		if existsAtPath {
+			if ce, ok := catalogByMedia[ef.MediaID]; ok && ce.Namespace == identity.NamespaceLocal && ce.Code == "" {
+				if identity.ParseCode(stem).Matched || (parentBase != "" && identity.ParseCode(parentBase).Matched) {
+					reidentifyLocal = true
+				}
+			}
+		}
+		if existsAtPath && !reidentifyLocal && ef.SizeBytes == df.size && ef.MtimeNs == df.mtimeNs && !sidecarNewer {
 			seenFileID[ef.FileID] = true
 			report.ScannedFiles++
 
@@ -740,20 +755,16 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		}
 
 		// Resolve catalog code with parent-folder fallback when basename has none.
-		stem := stripVideoExt(df.name)
 		fileParsed := identity.ParseCode(stem)
-		if !fileParsed.Matched {
-			parentDir := filepath.Dir(df.path)
-			if filepath.Clean(parentDir) != rs.cleanRoot {
-				parentParsed := identity.ParseCode(filepath.Base(parentDir))
-				if parentParsed.Matched {
-					keptPart := fileParsed.Part
-					if keptPart == 0 {
-						keptPart = parentParsed.Part
-					}
-					fileParsed = parentParsed
-					fileParsed.Part = keptPart
+		if !fileParsed.Matched && parentBase != "" {
+			parentParsed := identity.ParseCode(parentBase)
+			if parentParsed.Matched {
+				keptPart := fileParsed.Part
+				if keptPart == 0 {
+					keptPart = parentParsed.Part
 				}
+				fileParsed = parentParsed
+				fileParsed.Part = keptPart
 			}
 		}
 		ns, code, part := fileParsed.Namespace, fileParsed.Code, fileParsed.Part
@@ -773,14 +784,40 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		}
 
 		cutProfile := identity.ExtractCutProfile(stem)
+		releaseTraits := identity.ExtractReleaseTraits(stem)
+		if parentBase != "" {
+			pp := identity.ExtractCutProfile(parentBase)
+			if cutProfile.Censor == "" {
+				cutProfile.Censor = pp.Censor
+			}
+			if cutProfile.Cut == "" {
+				cutProfile.Cut = pp.Cut
+			}
+			if cutProfile.Projection == "" {
+				cutProfile.Projection = pp.Projection
+			}
+			pt := identity.ExtractReleaseTraits(parentBase)
+			releaseTraits.UncensoredLeak = releaseTraits.UncensoredLeak || pt.UncensoredLeak
+			releaseTraits.ChineseSub = releaseTraits.ChineseSub || pt.ChineseSub
+		}
 		cutKind := identity.CutKindForProfile(cutProfile)
 		if part > 0 {
 			cutKind = identity.CutSegmented
 		}
 
 		var mid identity.MediaID
+		reidentifiedFromLocal := false
 		if existsAtPath && !contentChanged {
 			mid = ef.MediaID
+			if reidentifyLocal && !hasNFO && ns != "" && ns != identity.NamespaceLocal && code != "" {
+				if prevW, perr := store.GetWork(ctx, ef.MediaID); perr == nil &&
+					prevW.Namespace == identity.NamespaceLocal && prevW.Code == "" && prevW.ReviewState != "reviewed" {
+					if newMID, merr := identity.MediaIDForCode(ns, code); merr == nil && newMID != ef.MediaID {
+						mid = newMID
+						reidentifiedFromLocal = true
+					}
+				}
+			}
 		} else if ns != "" && ns != identity.NamespaceLocal && code != "" {
 			mid, err = identity.MediaIDForCode(ns, code)
 			if err != nil {
@@ -905,21 +942,28 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 			}
 		} else {
 			var needsReview bool
-			edID, needsReview, err = selectOrCreateEdition(ctx, store, mid, ns, code, stem, cutProfile, pinfo.DurationMs, pinfo.ContentHash, part)
+			edID, needsReview, err = selectOrCreateEdition(ctx, store, mid, ns, code, stem, cutProfile, releaseTraits, pinfo.DurationMs, pinfo.ContentHash, part)
 			if err != nil {
 				return report, err
 			}
 			if needsReview {
 				report.ReviewPending++
 				_, _ = store.UpsertReviewItem(ctx, storage.ReviewItem{
-					ReviewID: "edunk-" + string(mid) + "-" + string(edID),
-					MediaID:  mid,
-					Kind:     "edition_unknown",
-					Summary:  fmt.Sprintf("File %s has unknown or distinct timeline duration; assigned a separate edition", df.name),
-					Status:   "pending",
+					ReviewID:  "edunk-" + string(mid) + "-" + string(edID),
+					MediaID:   mid,
+					LibraryID: lib.LibraryID,
+					Kind:      "edition_unknown",
+					Summary:   fmt.Sprintf("File %s has unknown or distinct timeline duration; assigned a separate edition", df.name),
+					Status:    "pending",
 				})
 			}
-			if existsAtPath && contentChanged {
+			if reidentifiedFromLocal {
+				if err := store.DeleteMediaFile(ctx, ef.FileID); err != nil {
+					return report, err
+				}
+				delete(catalogByMedia, ef.MediaID)
+				fileID = identity.NewFileID()
+			} else if existsAtPath && contentChanged {
 				// Content at relSlash was replaced in place. Retire the old FileID if
 				// timeline/work/edition changed so peers never stream the new cut under
 				// the old FileID and the old edition's progress stays isolated.
@@ -971,7 +1015,7 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		seenFileID[saved.FileID] = true
 
 		// Persist fast hash, lineage invariants, and sync revision metadata.
-		if !existsAtPath || contentChanged {
+		if !existsAtPath || contentChanged || reidentifiedFromLocal {
 			contentRev := int64(1)
 			pathRev := int64(0)
 			var pathNode identity.NodeID
@@ -1304,6 +1348,7 @@ func selectOrCreateEdition(
 	mid identity.MediaID,
 	ns, code, stem string,
 	cutProfile identity.CutProfile,
+	traits identity.ReleaseTraits,
 	durationMs int64,
 	contentHash string,
 	part int,
@@ -1436,7 +1481,7 @@ func selectOrCreateEdition(
 		}
 	}
 
-	label := editionProfileLabel(cutProfile)
+	label := editionProfileLabelWithTraits(cutProfile, traits)
 	if part > 0 {
 		if label != "" {
 			label = label + " (Multi-part)"
@@ -1470,6 +1515,13 @@ func selectOrCreateEdition(
 	}
 	needsReview := durationMs == 0 && len(existing) > 0
 	return ed.EditionID, needsReview, nil
+}
+
+func editionProfileLabelWithTraits(p identity.CutProfile, tr identity.ReleaseTraits) string {
+	if p.Censor == "uncensored" && tr.UncensoredLeak {
+		return "Uncensored Leak"
+	}
+	return editionProfileLabel(p)
 }
 
 func editionProfileLabel(p identity.CutProfile) string {

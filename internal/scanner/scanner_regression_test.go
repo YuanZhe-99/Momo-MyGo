@@ -560,3 +560,62 @@ func TestSameEncodeUnificationVsMultiPartAndCutSplitsAndLineage(t *testing.T) {
 		t.Fatalf("derived lineage not cleared on external byte replacement: (%q, %q) err=%v", gotSHA, gotSyncID, err)
 	}
 }
+
+func TestScannerUncensoredLeakParentFolderAndReidentify(t *testing.T) {
+	ctx := context.Background()
+	now := func() time.Time { return time.Unix(1700000000, 0).UTC() }
+	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	root := t.TempDir()
+	lib, err := st.CreateLibrary(ctx, storage.Library{Name: "Main", Roots: []string{root}, Mode: storage.ModeIndexOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Parent folder carries code + Uncensored Leak while basename is generic.
+	subDir := filepath.Join(root, "MOMO-321-Uncensored Leak")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "video.mp4"), syntheticMP4("avc1", 1920, 1080, 600, 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Previously-unmatched local work for a file whose code is now recognized (MKBD-S123.mp4).
+	mkbdPath := filepath.Join(root, "MKBD-S123.mp4")
+	if err := os.WriteFile(mkbdPath, syntheticMP4("avc1", 1920, 1080, 600, 2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fi, _ := os.Stat(mkbdPath)
+	oldLocalID := identity.NewLocalMediaID()
+	_, _ = st.UpsertWork(ctx, storage.WorkMetadataUpdate{MediaID: oldLocalID, Namespace: identity.NamespaceLocal, Title: "MKBD-S123", Source: storage.SourceImport})
+	oldEd, _ := st.AddEdition(ctx, identity.Edition{MediaID: oldLocalID, Label: "Original", CutKind: identity.CutStandard})
+	_, _ = st.AddMediaFile(ctx, identity.MediaFile{
+		MediaID: oldLocalID, EditionID: oldEd.EditionID, LibraryID: lib.LibraryID,
+		RootPath: root, RelPath: "MKBD-S123.mp4", SizeBytes: fi.Size(), MtimeNs: fi.ModTime().UnixNano(), Available: true,
+	})
+	_, _ = st.UpsertLocalCatalogEntry(ctx, oldLocalID, lib.LibraryID, identity.NamespaceLocal, "", storage.AvailabilityAvailable, 1)
+
+	if _, err := ScanLibraryWithOptions(ctx, st, lib, ScanOptions{ComputeFullHash: false}); err != nil {
+		t.Fatalf("ScanLibraryWithOptions: %v", err)
+	}
+
+	momoID, _ := identity.MediaIDForCode(identity.NamespaceStandard, "MOMO-321")
+	eds, err := st.ListEditions(ctx, momoID)
+	if err != nil || len(eds) != 1 || eds[0].Label != "Uncensored Leak" || eds[0].CutKind != identity.CutUncut {
+		t.Fatalf("MOMO-321 editions = %+v err=%v, want 1 Uncensored Leak/uncut edition", eds, err)
+	}
+
+	mkbdID, _ := identity.MediaIDForCode(identity.NamespaceUncensored, "MKBD-S123")
+	mkbdFiles, err := st.ListMediaFiles(ctx, mkbdID)
+	if err != nil || len(mkbdFiles) != 1 || !mkbdFiles[0].Available {
+		t.Fatalf("expected MKBD-S123 re-identified under deterministic MediaID, got files=%+v err=%v", mkbdFiles, err)
+	}
+	if oldFiles, _ := st.ListMediaFiles(ctx, oldLocalID); len(oldFiles) != 0 {
+		t.Fatalf("expected old local MediaID files retired, got %+v", oldFiles)
+	}
+}

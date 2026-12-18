@@ -349,3 +349,66 @@ func TestSameReencode(t *testing.T) {
 		t.Fatalf("unexpected FormatPartTag outputs: %q %q %q", FormatPartTag(0), FormatPartTag(1), FormatPartTag(2))
 	}
 }
+
+func TestParseCodeUncensoredLeakAndAttachedSuffixes(t *testing.T) {
+	cases := []struct {
+		raw        string
+		wantNS     string
+		wantCode   string
+		wantPart   int
+		wantOK     bool
+		wantCensor string
+		wantLeak   bool
+		wantZHSub  bool
+	}{
+		{"XXX-123-Uncensored Leak.mp4", NamespaceStandard, "XXX-123", 0, true, "uncensored", true, false},
+		{"ABC-123-Uncensored Leak-C.mkv", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, true},
+		{"ABC-123-UncensoredLeak.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
+		{"ABC-123UncensoredLeak.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
+		{"ABC-123UC.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", false, true},
+		{"ABC-123CU.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", false, true},
+		{"ABC-123CH.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, true},
+		{"ABC-123RM.mp4", NamespaceStandard, "ABC-123", 0, true, "reduced_mosaic", false, false},
+		{"ABC-123VR.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"ABC123UC.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", false, true},
+		{"FC2-PPV-1234567UC.mp4", NamespaceFC2, "FC2-PPV-1234567", 0, true, "uncensored", false, true},
+		{"010123-001UC.mp4", NamespaceUncensored, "010123-001", 0, true, "uncensored", false, true},
+		{"XXX-AV-12345.mp4", NamespaceUncensored, "XXX-AV-12345", 0, true, "", false, false},
+		{"XXX-AV-12345-Uncensored Leak.mp4", NamespaceUncensored, "XXX-AV-12345", 0, true, "uncensored", true, false},
+		{"MKBD-S123.mp4", NamespaceUncensored, "MKBD-S123", 0, true, "", false, false},
+		{"H4610-KI1234.mp4", NamespaceUncensored, "H4610-KI1234", 0, true, "", false, false},
+		{"S-CUTE-123.mp4", NamespaceStandard, "S-CUTE-123", 0, true, "", false, false},
+		{"KIN8TENGOKU-1234.mp4", NamespaceUncensored, "KIN8TENGOKU-1234", 0, true, "", false, false},
+		{"site.com-01-ABC-123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"site.org-01-ABC-123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"site.com123-ABC-123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"ORG-101.mp4", NamespaceStandard, "ORG-101", 0, true, "", false, false},
+		{"ABC-123-UncensoredLeak-2.mp4", NamespaceStandard, "ABC-123", 2, true, "uncensored", true, false},
+		{"ABC-123-無碼流出.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
+		{"ABC-123-无码流出.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
+		{"ABC-123-破壊版.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", false, false},
+		{"ABC-123.flv", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"C-1234.mp4", NamespaceStandard, "C-1234", 0, true, "", false, false},
+		{"DC-001.mp4", NamespaceStandard, "DC-001", 0, true, "", false, false},
+		{"ABC-1080p.mp4", NamespaceLocal, "", 0, false, "", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.raw, func(t *testing.T) {
+			got := ParseCode(tc.raw)
+			if got.Matched != tc.wantOK || got.Namespace != tc.wantNS || got.Code != tc.wantCode || got.Part != tc.wantPart {
+				t.Fatalf("ParseCode(%q) = %+v, want ns=%q code=%q part=%d ok=%v", tc.raw, got, tc.wantNS, tc.wantCode, tc.wantPart, tc.wantOK)
+			}
+			prof := ExtractCutProfile(tc.raw)
+			if prof.Censor != tc.wantCensor {
+				t.Fatalf("ExtractCutProfile(%q).Censor = %q, want %q", tc.raw, prof.Censor, tc.wantCensor)
+			}
+			tr := ExtractReleaseTraits(tc.raw)
+			if tr.UncensoredLeak != tc.wantLeak || tr.ChineseSub != tc.wantZHSub {
+				t.Fatalf("ExtractReleaseTraits(%q) = %+v, want leak=%v zh=%v", tc.raw, tr, tc.wantLeak, tc.wantZHSub)
+			}
+		})
+	}
+	if prof := ExtractCutProfile("ABC-123VR.mp4"); prof.Projection != "vr" {
+		t.Fatalf("expected vr projection for ABC-123VR.mp4, got %+v", prof)
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/gui"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/server"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/updater"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	_ "github.com/YuanZhe-99/Momo-MyGo/locales"
@@ -83,7 +84,9 @@ func main() {
 		if mygo.Updater.RolledBack() != "" {
 			snapDir := filepath.Join(dir, "upgrade-backup-"+version.Version)
 			if st, serr := os.Stat(snapDir); serr == nil && st.IsDir() {
-				_ = updater.RollbackUpgrade(snapDir, dir)
+				if rerr := updater.RollbackUpgrade(snapDir, dir); rerr != nil {
+					log.Printf("momo: upgrade rollback failed: %s", storage.RedactLog(rerr.Error()))
+				}
 			}
 		}
 	}
@@ -111,8 +114,10 @@ func main() {
 		svc += "." + filepath.Base(dir)
 	}
 	ss := platform.NewSecretStore(svc)
-	node.SetSecretStore(&ss)
-	node.LoadSavedFetchCredentials(ctx)
+	if ss.IsAvailable() {
+		node.SetSecretStore(&ss)
+		node.LoadSavedFetchCredentials(ctx)
+	}
 
 	addr := node.Config().ListenAddr
 	if *listen != "" {
@@ -171,6 +176,7 @@ func main() {
 	if lang := app.Prefs().Language; lang != "" {
 		mygo.App.SetLocale(lang)
 	}
+	app.OnLocaleChanged()
 	forwardDeepLinkArgs := func(args []string) bool {
 		for _, raw := range args {
 			a := strings.TrimSpace(raw)
@@ -195,6 +201,7 @@ func main() {
 		app.OpenDeepLink(uri)
 	})
 	mygo.App.WhenReady(func() {
+		app.OnLocaleChanged()
 		if runtime.GOOS != "android" {
 			mygo.Updater.ConfirmStart()
 			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
@@ -226,7 +233,7 @@ func main() {
 		}
 		mygo.App.OnWindowAllClosed(func() {})
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { app.BeforeQuit() })
-		mygo.App.OnLocaleChanged(func(string) { app.RefreshTray() })
+		mygo.App.OnLocaleChanged(func(string) { app.OnLocaleChanged() })
 		app.Start()
 	})
 	if err := mygo.App.Run(); err != nil {

@@ -98,3 +98,49 @@ func TestUIErrRedactionAndLocalizedPINErrors(t *testing.T) {
 		t.Fatal("expected SetDesktopRuntime(true) to mark desktop runtime active")
 	}
 }
+
+func TestLockVerifyPINPersistsLockoutState(t *testing.T) {
+	dir := t.TempDir()
+	a := New(nil, "", dir)
+	defer a.Stop()
+
+	a.lockSetupMode = "enable"
+	a.lockSetupFirst.Set("246810")
+	a.lockSetupConfirm.Set("246810")
+	a.submitLockSetup()
+	a.LockNow()
+
+	for i := 1; i <= 5; i++ {
+		a.lockPINBuf = "111111"
+		a.attemptUnlock()
+		reloaded := loadPrefs(dir)
+		if reloaded.Lock.FailedAttempts != i {
+			t.Fatalf("after attempt %d: persisted FailedAttempts = %d, want %d", i, reloaded.Lock.FailedAttempts, i)
+		}
+		if i == 5 && reloaded.Lock.CooldownUntil.IsZero() {
+			t.Fatal("expected non-zero CooldownUntil persisted to gui.json after 5th failed attempt")
+		}
+	}
+
+	// Clear cooldown and verify successful unlock persists reset lockout counters.
+	pr := a.prefs
+	pr.Lock.CooldownUntil = time.Time{}
+	a.savePrefs(pr)
+	a.lockPINBuf = "246810"
+	a.attemptUnlock()
+	if a.locked {
+		t.Fatal("expected unlock with valid PIN after cooldown")
+	}
+	reloaded := loadPrefs(dir)
+	if reloaded.Lock.FailedAttempts != 0 || !reloaded.Lock.CooldownUntil.IsZero() {
+		t.Fatalf("expected lockout counters cleared on unlock, got %+v", reloaded.Lock)
+	}
+
+	// Failed VerifyPIN inside submitLockSetup("disable") also persists FailedAttempts.
+	a.lockSetupMode = "disable"
+	a.lockSetupFirst.Set("999999")
+	a.submitLockSetup()
+	if got := loadPrefs(dir).Lock.FailedAttempts; got != 1 {
+		t.Fatalf("persisted FailedAttempts after failed disable PIN = %d, want 1", got)
+	}
+}

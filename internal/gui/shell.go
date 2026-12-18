@@ -1,11 +1,15 @@
 package gui
 
 import (
+	"hash/fnv"
+	"runtime"
 	"strconv"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
@@ -19,11 +23,65 @@ type navShape struct {
 	remoteOn     bool
 	onlinePeers  int
 	totalPeers   int
+	peerSig      uint64
+	libNodeID    identity.NodeID
 	pending      int
+	runningTasks int
+	runningOpt   int
+	scanning     bool
 	globalWorks  int
+	localWorks   int
 	favCount     int
 	blur         bool
 	settingsOpen bool
+	overlayOpen  bool
+}
+
+// peerNavFingerprint hashes per-peer sidebar fields so changes to online state,
+// display name, or synced work counts rebuild the sidebar even when the paired
+// count stays unchanged.
+func peerNavFingerprint(peers []storage.PairedPeer) uint64 {
+	h := fnv.New64a()
+	for _, pr := range peers {
+		_, _ = h.Write([]byte(pr.NodeID))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(pr.DisplayName))
+		_, _ = h.Write([]byte{0})
+		if pr.Online {
+			_, _ = h.Write([]byte{1})
+		} else {
+			_, _ = h.Write([]byte{0})
+		}
+		_, _ = h.Write([]byte(strconv.Itoa(pr.SyncedWorks)))
+		_, _ = h.Write([]byte{0xff})
+	}
+	return h.Sum64()
+}
+
+func (a *App) runningCounts() (tasks, opt int) {
+	for _, tk := range a.tasks {
+		if tk.Status == "running" {
+			tasks++
+		}
+	}
+	for _, j := range a.optJobs {
+		switch j.Stage {
+		case "running", "analyzing", "trial", "trial_encode", "quality_eval", "encoding", "full_encode", "verifying", "committing":
+			opt++
+		}
+	}
+	return tasks, opt
+}
+
+func (a *App) hasOverlayOpen() bool {
+	return a.settingsOpen || a.pairOpen || a.paletteOpen
+}
+
+func (a *App) remoteAccessEnabled() bool {
+	if a.peerOverview.RemoteAccessEnabled || a.status.RemoteAccessEnabled {
+		return true
+	}
+	return a.node != nil && a.node.Config().RemoteAccessEnabled
 }
 
 type paneHead struct {
@@ -38,14 +96,24 @@ type paneHead struct {
 // navigation chrome + floating rounded pane, with Settings sheet layered above.
 func (a *App) view() {
 	c := ui.Current()
+	ui.Watch(func() string {
+		a.rev.Get()
+		return a.prefs.Accent
+	}, func(acc, _ string) {
+		applyDesktopThemes(c, acc)
+	})
 	c.Root().Style(
 		s.Background(func() s.Color {
 			if c.Vibrancy().Get() {
 				return s.Transparent
 			}
+			a.rev.Get()
 			return a.pal().base
 		}),
-		s.TextColor(a.pal().text),
+		s.TextColor(func() s.Color {
+			a.rev.Get()
+			return a.pal().text
+		}),
 		s.FontSize(fontBody),
 	)
 
@@ -83,27 +151,57 @@ func (a *App) view() {
 			a.lockWall()
 			return
 		}
-		a.region(func() any { return a.showSetup() }, func() {
+		type setupKey struct {
+			show          bool
+			lang          string
+			setupStep     int
+			setupOrganize bool
+			addingLibrary bool
+			theme         string
+			accent        string
+		}
+		a.region(func() any {
+			if !a.showSetup() {
+				return setupKey{show: false}
+			}
+			return setupKey{
+				show:          true,
+				lang:          a.effectiveLanguage(c),
+				setupStep:     a.setupStep,
+				setupOrganize: a.setupOrganize,
+				addingLibrary: a.addingLibrary,
+				theme:         a.prefs.Theme,
+				accent:        a.prefs.Accent,
+			}
+		}, func() {
 			if a.showSetup() {
 				a.setupView()
 				return
 			}
 			show(a, func() navShape {
+				runningTasks, runningOpt := a.runningCounts()
 				return navShape{
 					layout:       a.prefs.NavLayout,
 					rail:         a.prefs.SidebarRail,
 					accent:       a.prefs.Accent,
 					theme:        a.prefs.Theme,
-					lang:         a.prefs.Language,
+					lang:         a.effectiveLanguage(c),
 					pg:           a.page,
-					remoteOn:     a.peerOverview.RemoteAccessEnabled,
+					remoteOn:     a.remoteAccessEnabled(),
 					onlinePeers:  a.status.OnlinePeers,
 					totalPeers:   len(a.peerOverview.Paired),
+					peerSig:      peerNavFingerprint(a.peerOverview.Paired),
+					libNodeID:    a.libraryNodeID,
 					pending:      a.status.ReviewPending,
+					runningTasks: runningTasks,
+					runningOpt:   runningOpt,
+					scanning:     a.scanning,
 					globalWorks:  a.status.GlobalWorks,
+					localWorks:   a.status.LocalWorks,
 					favCount:     len(a.favorites),
 					blur:         a.prefs.PrivacyBlur,
 					settingsOpen: a.settingsOpen,
+					overlayOpen:  a.hasOverlayOpen(),
 				}
 			}, func(n navShape) {
 				if n.layout == navTabs {
@@ -237,7 +335,7 @@ func (a *App) paneHeader(h paneHead) {
 		if isTB {
 			ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
 				a.rev.Get()
-				if a.settingsOpen {
+				if a.hasOverlayOpen() {
 					return 0
 				}
 				return 1
@@ -246,7 +344,7 @@ func (a *App) paneHeader(h paneHead) {
 			})
 		}
 	})
-	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(p.border))
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(p.hairline))
 }
 
 func (a *App) sidebar() {
@@ -285,6 +383,7 @@ func (a *App) sidebar() {
 			})
 		})
 
+		runningTasks, runningOpt := a.runningCounts()
 		ui.ScrollView().Key("sb-list").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				a.sbItem("nav-home", pageHome, nil, true, L.NavHome(), "")
@@ -294,29 +393,37 @@ func (a *App) sidebar() {
 				a.sbItem("nav-hist", pageHistory, icHistory, false, L.NavHistory(), "")
 
 				a.sbSection(L.NavSectionManage(), "")
-				// All 6 Manage entries shown directly in the sidebar per confirmed UI Decision 2.
+				// All 6 Manage entries shown directly in the sidebar per confirmed user decision.
 				a.sbItem("nav-review", pageReview, icInbox, false, L.NavReview(), countBadge(a.status.ReviewPending))
 				a.sbItem("nav-organize", pageOrganize, icFolderTree, false, L.NavOrganize(), "")
 				a.sbItem("nav-sources", pageSources, icGlobe, false, L.NavSources(), "")
 				a.sbItem("nav-import", pageImport, icDownload, false, L.NavImport(), "")
-				a.sbItem("nav-backup", pageBackup, icArchive, false, L.NavBackup(), "")
-				a.sbItem("nav-opt", pageOptimizer, icZap, false, L.NavOptimizer(), "")
+				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), "")
+				a.sbItem("nav-opt", pageOptimizer, icZap, false, L.NavOptimizer(), countBadge(runningOpt))
 
 				netLabel, _ := a.networkStatusSummary(p)
-				a.sbSection(L.NavSectionNodes(), netLabel)
-				a.sbItem("nav-nodes", pageNodes, icMonitor, false, a.machineName(), countBadge(a.status.LocalWorks))
+				a.sbSection(L.NavSectionDevices(), netLabel)
+				localIcon := icMonitor
+				if runtime.GOOS == "darwin" {
+					localIcon = icLaptop
+				}
+				a.sbItem("nav-nodes", pageNodes, localIcon, false, a.machineName(), countBadge(a.status.LocalWorks))
 				for i, pr := range a.peerOverview.Paired {
 					peerRec := pr
-					dotCol := p.muted
+					dotCol := p.faint
 					if peerRec.Online {
-						dotCol = p.success
+						dotCol = p.successDot
 					}
 					activePeer := a.page == pageLibrary && a.libraryNodeID == peerRec.NodeID
 					bg, fg := s.Transparent, p.text
 					if activePeer {
-						bg, fg = p.tint, p.accentText
+						bg, fg = p.selected, p.text
 					}
-					ui.ButtonBase().Key("nav-peer-"+strconv.Itoa(i)).Label(peerRec.DisplayName).Style(
+					peerKey := string(peerRec.NodeID)
+					if peerKey == "" {
+						peerKey = strconv.Itoa(i)
+					}
+					ui.ButtonBase().Key("nav-peer-"+peerKey).Label(peerRec.DisplayName).Style(
 						s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusCtl),
 						s.Background(bg), s.Hover(s.Background(p.hover)),
 						s.Align(s.Center), s.Gap(8),
@@ -337,12 +444,16 @@ func (a *App) sidebar() {
 			})
 		})
 
-		// Footer: Tasks, Privacy blur, Appearance, Settings.
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+		// Footer: Tasks, Privacy blur, Appearance, Settings, and remote/sync status chip.
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
 		ui.Row().Key("sb-foot").Style(
 			s.Width(s.Fill), s.PaddingTop(8), s.Gap(4), s.Align(s.Center),
 		).Children(func() {
-			a.iconBtn("ft-tasks", icActivity, L.NavTasks(), a.page == pageTasks, func() { a.navigateTo(pageTasks) })
+			tasksTip := L.NavTasks()
+			if runningTasks > 0 {
+				tasksTip = L.TasksRunningCount(runningTasks)
+			}
+			a.iconBtn("ft-tasks", icActivity, tasksTip, a.page == pageTasks || runningTasks > 0, func() { a.navigateTo(pageTasks) })
 			privIcon, privTip := icEye, L.NavPrivacyBlur()
 			if a.prefs.PrivacyBlur {
 				privIcon, privTip = icEyeOff, L.NavPrivacyShow()
@@ -356,10 +467,15 @@ func (a *App) sidebar() {
 			a.iconBtn("ft-settings", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
 			ui.Box().Style(s.Grow(1))
 			netLabel, netCol := a.networkStatusSummary(p)
-			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(netCol), s.NoShrink(true))
-				ui.Text(netLabel).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-			})
+			ui.ButtonBase().Key("ft-status").Label(netLabel).Style(
+				s.Padding(4, 6), s.Radius(6), s.Hover(s.Background(p.hover)),
+				s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
+			).Children(func() {
+				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(netCol), s.NoShrink(true))
+					ui.Text(netLabel).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				})
+			}).OnClick(func() { a.navigateTo(pageNodes) })
 		})
 	})
 }
@@ -384,23 +500,40 @@ func (a *App) sbItem(key string, target page, ic *ui.SVG, isMark bool, label, ba
 	active := a.isNavActive(target)
 	bg := s.Transparent
 	fg := p.text
+	iconCol := p.muted
+	weight := s.Weight(400)
 	if active {
-		bg = p.tint
-		fg = p.accentText
+		bg = p.selected
+		fg = p.text
+		iconCol = p.text
+		weight = 600
 	}
-	ui.ButtonBase().Key(key).Label(label).Style(
+	el := ui.ButtonBase().Key(key).Label(label).Style(
 		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(radiusCtl),
 		s.Background(bg), s.Hover(s.Background(p.hover)),
 		s.Align(s.Center), s.Gap(9),
-	).Children(func() {
+	)
+	if active {
+		el.Style(s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.06)}))
+	}
+	el.Children(func() {
 		if isMark {
 			brandMark(18)
 		} else if ic != nil {
-			ui.Icon(ic).Style(s.Width(navIcon), s.Height(navIcon), s.TextColor(fg), s.NoShrink(true))
+			ui.Icon(ic).Style(s.Width(navIcon), s.Height(navIcon), s.TextColor(iconCol), s.NoShrink(true))
 		}
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg), s.Grow(1))
+		ui.Text(label).Style(s.FontSize(13.5), s.FontWeight(weight), s.TextColor(fg), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
 		if badge != "" {
-			ui.Text(badge).Style(s.FontSize(11), s.TextColor(p.muted))
+			if target == pageReview {
+				ui.Box().Style(
+					s.Height(18), s.MinWidth(18), s.Padding(0, 6), s.Radius(9),
+					s.Background(p.warnDot), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				).Children(func() {
+					ui.Text(badge).Style(s.FontSize(11), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(s.LightDark(s.Hex("#FFFFFF"), s.Hex("#18181B"))))
+				})
+			} else {
+				ui.Text(badge).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoShrink(true))
+			}
 		}
 	}).OnClick(func() { a.navigateTo(target) })
 }
@@ -437,9 +570,9 @@ func (a *App) rail() {
 		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, func() { a.navigateTo(pageOrganize) })
 		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
 		a.iconBtn("rl-imp", icDownload, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
-		a.iconBtn("rl-bak", icArchive, L.NavBackup(), a.page == pageBackup, func() { a.navigateTo(pageBackup) })
+		a.iconBtn("rl-bak", icRefresh, L.NavSync(), a.page == pageBackup, func() { a.navigateTo(pageBackup) })
 		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, func() { a.navigateTo(pageOptimizer) })
-		a.iconBtn("rl-nodes", icServer, L.NavNodes(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
+		a.iconBtn("rl-nodes", icServer, L.NavDevices(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
 		ui.Box().Style(s.Grow(1))
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
@@ -455,7 +588,7 @@ func (a *App) topBar() {
 	ui.Row().Key("topbar").Style(
 		s.Width(s.Fill),
 		s.Height(func() float32 {
-			h, _, _ := titleBarMetrics(titleRoom(), topBarH, paneButton)
+			h, _, _ := titleBarMetrics(titleRoom(), topBarHeight(), paneButton)
 			return h
 		}),
 		s.NoShrink(true),
@@ -487,9 +620,10 @@ func (a *App) topBar() {
 		tab("tb-fav", pageFavorites, L.NavFavorites())
 		tab("tb-rev", pageReview, L.NavReview())
 		tab("tb-org", pageOrganize, L.NavOrganize())
-		tab("tb-nodes", pageNodes, L.NavNodes())
+		tab("tb-sync", pageBackup, L.NavSync())
+		tab("tb-nodes", pageNodes, L.NavDevices())
 		tab("tb-opt", pageOptimizer, L.NavOptimizer())
-		ui.Box().Style(s.Grow(1), s.Height(topBarH)).DragWindow()
+		ui.Box().Style(s.Grow(1), s.Height(topBarHeight())).DragWindow()
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
 			privIcon = icEyeOff
@@ -498,7 +632,7 @@ func (a *App) topBar() {
 		a.iconBtn("tb-set", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
 		ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
 			a.rev.Get()
-			if a.settingsOpen {
+			if a.hasOverlayOpen() {
 				return 0
 			}
 			return 1
@@ -527,16 +661,16 @@ func (a *App) networkStatusSummary(p *palette) (string, s.Color) {
 	total := len(a.peerOverview.Paired)
 	online := a.status.OnlinePeers
 	if total > 0 {
-		col := p.warn
+		col := p.warnDot
 		if online > 0 {
-			col = p.success
+			col = p.successDot
 		}
 		return L.NodesPeersOnline(strconv.Itoa(online), strconv.Itoa(total)), col
 	}
-	if a.peerOverview.RemoteAccessEnabled {
-		return L.StatusRemoteOn(), p.accent
+	if a.remoteAccessEnabled() {
+		return L.StatusRemoteOn(), p.successDot
 	}
-	return L.StatusLocalOnly(), p.success
+	return L.StatusLocalOnly(), p.faint
 }
 
 func countBadge(n int) string {

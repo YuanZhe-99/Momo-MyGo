@@ -14,14 +14,16 @@ import (
 // lockWall renders the full-window App Lock PIN overlay matching
 // design/AppLock.html while keeping background sync and scheduled backups active.
 func (a *App) lockWall() {
+	c := ui.Current()
 	a.region(func() any {
 		type lk struct {
-			buf  string
-			err  string
-			lang string
-			acc  string
+			buf   string
+			err   string
+			lang  string
+			acc   string
+			theme string
 		}
-		return lk{a.lockPINBuf, a.lockErr, a.prefs.Language, a.prefs.Accent}
+		return lk{a.lockPINBuf, a.lockErr, a.effectiveLanguage(c), a.prefs.Accent, a.prefs.Theme}
 	}, func() {
 		a.lockWallBody()
 	})
@@ -115,12 +117,14 @@ func (a *App) lockWallBody() {
 						host := a.mobile.host
 						a.async(func() {
 							ok, _ := host.AuthenticateDevice(a.ctx, L.LockTitle(), L.LockSubtitle())
-							a.later(func() {
+							a.laterQuiet(func() {
 								if ok {
 									a.locked = false
 									a.lockPINBuf = ""
 									a.lockErr = ""
 									a.touchActivity()
+									a.changed()
+									a.tray.refresh()
 								}
 							})
 						})
@@ -162,24 +166,25 @@ func (a *App) pressLockKey(key string) {
 }
 
 func (a *App) attemptUnlock() {
-	ok, err := a.prefs.Lock.VerifyPIN(a.lockPINBuf, time.Now().UTC())
+	pr := a.prefs
+	ok, err := pr.Lock.VerifyPIN(a.lockPINBuf, time.Now().UTC())
 	if errors.Is(err, privacy.ErrLockCooldown) {
 		a.lockErr = L.LockCooldown()
 		a.lockPINBuf = ""
-		a.changed()
+		a.savePrefs(pr)
 		return
 	}
 	if !ok {
 		a.lockErr = L.LockWrongPIN()
 		a.lockPINBuf = ""
-		a.changed()
+		a.savePrefs(pr)
 		return
 	}
 	a.locked = false
 	a.lockPINBuf = ""
 	a.lockErr = ""
 	a.touchActivity()
-	a.changed()
+	a.savePrefs(pr)
 }
 
 // lockSetupForm renders the inline PIN creation (enable) or verification
@@ -249,12 +254,12 @@ func (a *App) submitLockSetup() {
 		ok, err := pr.Lock.VerifyPIN(first, time.Now().UTC())
 		if errors.Is(err, privacy.ErrLockCooldown) {
 			a.lockSetupErr = L.LockCooldown()
-			a.changed()
+			a.savePrefs(pr)
 			return
 		}
 		if !ok {
 			a.lockSetupErr = L.LockWrongPIN()
-			a.changed()
+			a.savePrefs(pr)
 			return
 		}
 		pr.Lock.ClearPIN()

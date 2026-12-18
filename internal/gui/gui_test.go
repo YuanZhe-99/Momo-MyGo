@@ -242,6 +242,7 @@ func TestWorkflow02ScanExploreEditNFOAndOfflinePlayGuard(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 	tt.Frame()
 
@@ -378,6 +379,7 @@ func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 
 	// 1. Review page
@@ -427,6 +429,7 @@ func TestWorkflow04UnifiedMigrationPreviewApplyAndTimelineGuard(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 
 	a.page = pageImport
@@ -485,6 +488,7 @@ func TestWorkflow05NodesPairingAndPermissions(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 	a.page = pageNodes
 	a.changed()
@@ -531,6 +535,7 @@ func TestWorkflow08BackupPageAndRestoreDrill(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 	a.page = pageBackup
 	a.changed()
@@ -589,6 +594,7 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 	a.page = pageOptimizer
 	a.changed()
@@ -609,6 +615,7 @@ func TestWorkflow10AppLockAndPrivacySettings(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 
 	// 1. Settings -> Privacy & Security view.
@@ -652,6 +659,7 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
 	tt.SetLocale("en")
 	a.settingsOpen = true
 
@@ -716,11 +724,11 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 	shoot(t, tt, "settings-updates-en")
 
 	// 6. Live search inside Settings filters across sections.
-	a.settingsSearch.Set("redacted")
+	a.settingsSearch.Set("hide titles")
 	a.changed()
 	tt.Frame()
 	if !tt.HasText(L.In("en").SettingsNotifRedacted()) {
-		t.Fatal("Settings search for 'redacted' did not surface Notifications section")
+		t.Fatal("Settings search for 'hide titles' did not surface Notifications section")
 	}
 	a.settingsSearch.Set("")
 }
@@ -774,5 +782,299 @@ func TestPhase6MacOSDesktopPolishRegressions(t *testing.T) {
 	}
 	if !tt.HasText(L.In("en").WorkTitle()) {
 		t.Fatal("Work Detail missing Title field lock label")
+	}
+}
+
+func TestSetupLanguageResolutionAndSwitch(t *testing.T) {
+	cases := []struct {
+		pref, live, want string
+	}{
+		{"", "en-US", "en"},
+		{"", "zh-CN", "zh-Hans"},
+		{"", "zh-Hans-SG", "zh-Hans"},
+		{"", "zh-TW", "zh-Hant"},
+		{"", "zh-HK", "zh-Hant"},
+		{"", "ja-JP", "ja"},
+		{"", "fr-FR", "en"},
+		{"", "", "en"},
+		{"ja", "zh-CN", "ja"},
+		{"zh-Hant", "en", "zh-Hant"},
+	}
+	for _, tc := range cases {
+		if got := resolveAppLanguage(tc.pref, tc.live); got != tc.want {
+			t.Errorf("resolveAppLanguage(%q, %q) = %q, want %q", tc.pref, tc.live, got, tc.want)
+		}
+	}
+
+	dir := t.TempDir()
+	a := New(nil, "", dir)
+	a.later = a.runOnMain
+	a.async = func(fn func()) { fn() }
+	defer a.Stop()
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
+	tt.SetLocale("ja")
+	a.OnLocaleChanged()
+	tt.Frame()
+
+	if got := a.effectiveLanguage(nil); got != "ja" {
+		t.Fatalf("effectiveLanguage with prefs.Language=\"\" and locale ja = %q, want ja", got)
+	}
+	if got, want := a.setupName.Peek(), L.In("ja").SetupLibNameDefault(); got != want {
+		t.Fatalf("unedited setupName = %q, want %q", got, want)
+	}
+	if !tt.HasText(L.In("ja").SetupTitle()) {
+		t.Fatalf("setup view missing Japanese title %q", L.In("ja").SetupTitle())
+	}
+	if tt.HasText(`D:\Media`) || tt.HasText("/Users/you") {
+		t.Fatal("setup view must not display synthetic path placeholders")
+	}
+
+	// Switching language persists prefs, bumps rev, and redraws setup copy.
+	revBefore := a.rev.Peek()
+	tt.SetLocale("zh-Hans")
+	a.chooseLanguage("zh-Hans")
+	tt.Frame()
+	if a.prefs.Language != "zh-Hans" {
+		t.Fatalf("prefs.Language = %q, want zh-Hans", a.prefs.Language)
+	}
+	if a.rev.Peek() <= revBefore {
+		t.Fatal("chooseLanguage did not bump rev to trigger view update")
+	}
+	if got, want := a.setupName.Peek(), L.In("zh-Hans").SetupLibNameDefault(); got != want {
+		t.Fatalf("setupName after switch = %q, want %q", got, want)
+	}
+	if !tt.HasText(L.In("zh-Hans").SetupTitle()) {
+		t.Fatalf("setup view did not redraw to zh-Hans title %q", L.In("zh-Hans").SetupTitle())
+	}
+	if reloaded := loadPrefs(dir); reloaded.Language != "zh-Hans" {
+		t.Fatalf("reloaded prefs.Language = %q, want zh-Hans", reloaded.Language)
+	}
+
+	// User-customized setup library name must not be overwritten on locale change.
+	a.setupName.Set("Custom Vault")
+	tt.SetLocale("en")
+	a.chooseLanguage("en")
+	tt.Frame()
+	if got := a.setupName.Peek(); got != "Custom Vault" {
+		t.Fatalf("custom setupName overwritten: got %q, want Custom Vault", got)
+	}
+
+	// Step 2 (SetupMore) rebuilds inside setup region and renders the single Import row.
+	a.setupStep = 1
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SetupMoreImport()) || !tt.HasText(L.In("en").SetupMoreImportBtn()) {
+		t.Fatal("SetupMore missing expected Import row after advancing setupStep")
+	}
+
+	// machineNameForOS covers darwin, linux, and windows/default.
+	if machineNameForOS("darwin") != L.In("en").ThisMac() ||
+		machineNameForOS("linux") != L.In("en").ThisLinux() ||
+		machineNameForOS("windows") != L.In("en").ThisPC() {
+		t.Fatal("machineNameForOS returned unexpected platform caption")
+	}
+}
+
+func TestDisplayTitleAndPosterToneKey(t *testing.T) {
+	titleCases := []struct {
+		title, code, fallback, want string
+	}{
+		{"Summer Walk", "MOMO-104", "Fallback", "Summer Walk"},
+		{"  ", "MOMO-104", "Fallback", "MOMO-104"},
+		{"", "", "Fallback", "Fallback"},
+		{"", "", "", ""},
+	}
+	for _, tc := range titleCases {
+		if got := displayTitle(tc.title, tc.code, tc.fallback); got != tc.want {
+			t.Errorf("displayTitle(%q, %q, %q) = %q, want %q", tc.title, tc.code, tc.fallback, got, tc.want)
+		}
+	}
+
+	toneCases := []struct {
+		mediaID, title, code, want string
+	}{
+		{"mid-1", "Summer", "MOMO-104", "mid-1"},
+		{"", "Summer", "", "Summer"},
+		{"", "", "MOMO-104", "MOMO-104"},
+		{"", "", "LOCAL", "momo-work"},
+		{"LOCAL", "local", "LOCAL", "momo-work"},
+		{"", "", "", "momo-work"},
+		{"LOCAL", "Distinct", "LOCAL", "Distinct"},
+	}
+	for _, tc := range toneCases {
+		got := posterToneKey(tc.mediaID, tc.title, tc.code)
+		if got == "" || got == "LOCAL" || got == "local" {
+			t.Errorf("posterToneKey(%q, %q, %q) returned forbidden key %q", tc.mediaID, tc.title, tc.code, got)
+		}
+		if got != tc.want {
+			t.Errorf("posterToneKey(%q, %q, %q) = %q, want %q", tc.mediaID, tc.title, tc.code, got, tc.want)
+		}
+	}
+}
+
+func TestV02IconsTokensAndWidgets(t *testing.T) {
+	icons := map[string]*ui.SVG{
+		"icMark": icMark, "icRewind10": icRewind10, "icForward10": icForward10,
+		"icRefreshCw": icRefreshCw, "icSync": icSync, "icLaptop": icLaptop,
+		"icSmartphone": icSmartphone, "icAlertTriangle": icAlertTriangle,
+		"icShieldAlert": icShieldAlert, "icShieldCheck": icShieldCheck,
+		"icArrowRight": icArrowRight, "icArrowUp": icArrowUp, "icArrowDown": icArrowDown,
+		"icChevronDown": icChevronDown, "icCircleCheck": icCircleCheck, "icClock": icClock,
+		"icFolderOpen": icFolderOpen, "icGrid": icGrid, "icGrip": icGrip,
+		"icLayers": icLayers, "icLayout": icLayout, "icFileText": icFileText,
+		"icLog": icLog, "icLanguage": icLanguage, "icMaximize": icMaximize,
+		"icPip": icPip, "icMore": icMore, "icPencil": icPencil, "icTag": icTag,
+		"icUndo": icUndo, "icUpload": icUpload, "icVolume": icVolume, "icVolumeX": icVolumeX,
+		"icWifi": icWifi, "icBookmark": icBookmark, "icBuilding": icBuilding,
+		"icContrast": icContrast, "icDatabase": icDatabase, "icDock": icDock,
+		"icMerge": icMerge, "icSwitch": icSwitch, "icWindow": icWindow,
+	}
+	for name, ic := range icons {
+		if ic == nil {
+			t.Fatalf("%s is nil", name)
+		}
+		if bad := ic.Unsupported(); len(bad) > 0 {
+			t.Errorf("%s has unsupported SVG elements: %v", name, bad)
+		}
+	}
+
+	// Verify dark-mode high-contrast accentText tokens match design/momo.css v0.2.
+	darkTh := ui.DarkTheme()
+	if got := darkTh.Resolve(systemPal.accentText); got.R != 0x93 || got.G != 0xC5 || got.B != 0xFD {
+		t.Fatalf("systemPal dark accentText = #%02X%02X%02X, want #93C5FD", got.R, got.G, got.B)
+	}
+	if got := darkTh.Resolve(peachPal.accentText); got.R != 0xFB || got.G != 0xCF || got.B != 0xE0 {
+		t.Fatalf("peachPal dark accentText = #%02X%02X%02X, want #FBCFE0", got.R, got.G, got.B)
+	}
+	if len(posterPalettes) != 10 {
+		t.Fatalf("posterPalettes len = %d, want 10", len(posterPalettes))
+	}
+
+	if lightPeach := desktopUITheme(ui.LightTheme(), false, accentPeach).Accent; lightPeach.R != 0xE2 || lightPeach.G != 0x46 || lightPeach.B != 0x6D {
+		t.Fatalf("light desktop theme peach accent = #%02X%02X%02X, want #E2466D", lightPeach.R, lightPeach.G, lightPeach.B)
+	}
+	if darkPeach := desktopUITheme(ui.DarkTheme(), true, accentPeach).Accent; darkPeach.R != 0xF0 || darkPeach.G != 0x62 || darkPeach.B != 0x7E {
+		t.Fatalf("dark desktop theme peach accent = #%02X%02X%02X, want #F0627E", darkPeach.R, darkPeach.G, darkPeach.B)
+	}
+
+	// Render shared v0.2 widgets and verify applyDesktopThemes updates context theme.
+	var gotAccentDark uint32
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		applyDesktopThemes(c, accentPeach)
+		p := palFor(accentPeach)
+		th := c.Theme()
+		if th.Dark {
+			gotAccentDark = uint32(th.Accent.R)<<16 | uint32(th.Accent.G)<<8 | uint32(th.Accent.B)
+		}
+		ui.Column().Children(func() {
+			brandMark(48)
+			statusPill(p, "ok", "Synced")
+			statusPill(p, "warn", "Paused")
+			scopeBar(p, "Library", func() {
+				segControl(p, "w-seg", []segOpt{
+					{key: "w-s1", label: "Off", active: true},
+					{key: "w-s2", label: "Sync", count: "2"},
+				})
+			})
+			scanBar(p, "w-scan", "Scanning Main", "Reading info", "12 / 40", 30, func() {}, func() {})
+			insetList(p, false,
+				func() {
+					insetRow(p, func() { iconTile(p, icFolder, 28, "accent") }, "Auto-fetch", "On scan", func() {
+						toggleSwitch("w-sw", true, false, func(bool) {})
+					})
+				},
+				func() {
+					insetRowBtn(p, "w-rowbtn", nil, "Import", "Peach Data", nil, func() {})
+				},
+			)
+			modeOptionCard(p, "w-opt", true, false, "Index only", "No moves", func() {})
+			emptyBox(p, icInbox, "Nothing here", "All caught up", func() {
+				btn(p, btnOpts{key: "w-btn", label: "Scan", variant: btnPrimary, disabled: true})
+				btnDis("w-btndis", icRefresh, "Retry", p.surface, p.text, p.border, true, nil)
+			})
+			stepsDots(p, 0, 2)
+		})
+	}, 900, 700)
+	tt.SetDark(true)
+	tt.Frame()
+	if !tt.HasText("Scanning Main") || !tt.HasText("Auto-fetch") || !tt.HasText("Nothing here") {
+		t.Fatal("shared v0.2 widgets did not render expected text")
+	}
+	if gotAccentDark != 0 && gotAccentDark != 0xF0627E {
+		t.Fatalf("dark desktop theme peach accent = #%06X, want #F0627E", gotAccentDark)
+	}
+}
+
+func TestChromeStatusPaletteIdleChurnAndCleanup(t *testing.T) {
+	a, node := newTestApp(t, true)
+	a.later = a.runOnMain
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	// 1. laterQuiet + checkIdleLock must not bump rev when idle lock does not trigger.
+	rev0 := a.rev.Peek()
+	a.laterQuiet(func() {
+		if a.checkIdleLock(time.Now().UTC()) {
+			a.changed()
+		}
+	})
+	if a.rev.Peek() != rev0 {
+		t.Fatalf("no-op idle lock tick bumped rev from %d to %d", rev0, a.rev.Peek())
+	}
+
+	// 2. Sidebar uses v0.2 Sync/Devices labels and shows StatusRemoteOn when enabled.
+	if err := node.SetRemoteAccess(context.Background(), true, "127.0.0.1:0"); err != nil {
+		t.Fatalf("SetRemoteAccess: %v", err)
+	}
+	a.Refresh()
+	tt := ui.NewTester(a.view, 1240, 800)
+	defer tt.SetLocale("")
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText(L.In("en").NavSync()) || !tt.HasText(L.In("en").NavSectionDevices()) {
+		t.Fatal("sidebar missing v0.2 Sync or Devices label")
+	}
+	if !tt.HasText(L.In("en").StatusRemoteOn()) {
+		t.Fatalf("sidebar missing %q when RemoteAccessEnabled=true", L.In("en").StatusRemoteOn())
+	}
+
+	// 3. Command palette renders displayTitle fallback when Code == "".
+	a.paletteOpen = true
+	a.paletteWorks = []core.CatalogSummary{{MediaID: "mid-nocode", Code: "", Title: "Uncoded Home Clip"}}
+	a.changed()
+	tt.Frame()
+	if !tt.HasText("Uncoded Home Clip") {
+		t.Fatal("command palette did not render title fallback when Code is empty")
+	}
+	a.paletteOpen = false
+
+	// 4. Deleting a library clears stale selected*Lib IDs on Refresh.
+	a.selectedLibraryID = "lib-deleted"
+	a.importTargetLibID = "lib-deleted"
+	a.syncSelectedLibID = "lib-deleted"
+	a.selectedFetchLib = "lib-deleted"
+	a.selectedDeviceID = "peer-deleted"
+	a.syncInitPeerID = "peer-deleted"
+	a.peerOverview.Paired = []storage.PairedPeer{{NodeID: "peer-deleted", DisplayName: "Old"}}
+	a.coverBitmaps["cached"] = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	a.Refresh()
+	if a.selectedLibraryID != "" || a.importTargetLibID != "" || a.syncSelectedLibID != "" || a.selectedFetchLib != "" {
+		t.Fatal("Refresh did not clear stale library selection IDs")
+	}
+	if a.selectedDeviceID != "" || a.syncInitPeerID != "" {
+		t.Fatal("Refresh did not clear stale peer selection IDs")
+	}
+	if len(a.coverBitmaps) != 0 {
+		t.Fatal("Refresh did not clear coverBitmaps after peer revocation")
+	}
+
+	// 5. activeScanTask / scanProgress reflects running scan tasks.
+	a.tasks = []storage.TaskRecord{{TaskID: "t1", Kind: "scan", Status: "running", LibraryID: "lib1", ProgressPct: 45}}
+	sp := a.scanProgress()
+	if !sp.Active || sp.TaskID != "t1" || sp.ProgressPct != 45 {
+		t.Fatalf("unexpected scanProgress: %+v", sp)
 	}
 }

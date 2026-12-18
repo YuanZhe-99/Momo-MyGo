@@ -4,9 +4,12 @@ import (
 	_ "embed"
 	"fmt"
 	"runtime"
+	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
@@ -52,76 +55,159 @@ func (t *Tray) refresh() {
 		return
 	}
 	a := t.app
-	runningTasks := 0
+	var activeTasks []storage.TaskRecord
+	syncRunning := false
 	for _, tk := range a.tasks {
 		if tk.Status == "running" {
-			runningTasks++
+			activeTasks = append(activeTasks, tk)
+			if tk.Kind == "sync" || tk.Kind == "backup" {
+				syncRunning = true
+			}
 		}
 	}
-	netLabel := L.StatusLocalOnly()
-	if a.peerOverview.RemoteAccessEnabled {
-		netLabel = L.StatPeersSummary(a.status.OnlinePeers, len(a.peerOverview.Paired))
+	remoteOn := a.remoteAccessEnabled() || len(a.peerOverview.Paired) > 0
+	statusLabel := L.TrayStatusLocalOnly()
+	switch {
+	case len(a.syncWarnings) > 0:
+		statusLabel = L.TrayStatusPausedWarning()
+	case syncRunning:
+		statusLabel = L.TrayStatusSyncing()
+	case remoteOn:
+		statusLabel = L.TrayStatusSynced()
 	}
-	key := fmt.Sprintf("%s|%s|%s|%s|%v|%v|%d|%d",
-		L.TrayOpen(), L.TrayPrivacy(), L.TrayQuit(), netLabel,
-		a.prefs.PrivacyBlur, a.prefs.Lock.Enabled, a.status.ReviewPending, runningTasks)
+	devicesLabel := ""
+	if remoteOn {
+		devicesLabel = L.TrayDevicesOnline(a.status.OnlinePeers)
+	}
+
+	var keyBuf strings.Builder
+	fmt.Fprintf(&keyBuf, "%s|%s|%s|%s|%s|%s|%s|%v|%v|%v|%d|%d",
+		L.TrayOpen(), L.TrayPrivacy(), L.TraySettings(), L.ActionLock(), L.ActionQuit(),
+		statusLabel, devicesLabel, a.prefs.PrivacyBlur, a.prefs.Lock.Enabled, a.scanning,
+		a.status.ReviewPending, len(a.syncWarnings))
+	for i := 0; i < len(activeTasks) && i < 3; i++ {
+		fmt.Fprintf(&keyBuf, "|%s:%s:%d", activeTasks[i].TaskID, activeTasks[i].Kind, activeTasks[i].ProgressPct)
+	}
+	key := keyBuf.String()
 	if key == t.last {
 		return
 	}
 	t.last = key
-	t.tray.SetToolTip(L.AppTitle() + " · " + netLabel)
+	t.tray.SetToolTip(L.AppTitle() + " · " + statusLabel)
 
 	items := []*mygo.MenuItem{
-		{Label: L.AppTitle() + " · " + netLabel, Disabled: true},
-		mygo.Separator(),
-		{Label: L.TrayOpen(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Focus() }},
+		{Label: L.AppTitle() + " · " + statusLabel, Disabled: true},
+	}
+	if devicesLabel != "" {
+		items = append(items, &mygo.MenuItem{
+			Label: L.NavDevices() + " · " + devicesLabel,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.navigateTo(pageNodes)
+				a.Focus()
+			},
+		})
 	}
 	if a.status.ReviewPending > 0 {
-		items = append(items, &mygo.MenuItem{
-			Label: L.TrayReviewPending(fmt.Sprintf("%d", a.status.ReviewPending)),
+		items = append(items, mygo.Separator(), &mygo.MenuItem{
+			Label: L.TrayReviewPending(strconv.Itoa(a.status.ReviewPending)),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.navigateTo(pageReview)
 				a.Focus()
 			},
 		})
 	}
-	if runningTasks > 0 {
-		items = append(items, &mygo.MenuItem{
-			Label: fmt.Sprintf("%s (%d)", L.NavTasks(), runningTasks),
+	if len(activeTasks) > 0 || a.scanning {
+		items = append(items, mygo.Separator(), &mygo.MenuItem{
+			Label:    L.TrayActiveSection(),
+			Disabled: true,
+		})
+		shown := 0
+		for _, tk := range activeTasks {
+			if shown >= 3 {
+				break
+			}
+			lbl, target := trayTaskLabel(tk)
+			items = append(items, &mygo.MenuItem{
+				Label: lbl,
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					a.navigateTo(target)
+					a.Focus()
+				},
+			})
+			shown++
+		}
+		if shown == 0 && a.scanning {
+			items = append(items, &mygo.MenuItem{
+				Label: L.ActionScanning(),
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					a.navigateTo(pageTasks)
+					a.Focus()
+				},
+			})
+		}
+	}
+	items = append(items,
+		mygo.Separator(),
+		&mygo.MenuItem{Label: L.TrayOpen(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Focus() }},
+		&mygo.MenuItem{
+			Label: L.NavSync(),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.navigateTo(pageTasks)
+				a.navigateTo(pageBackup)
 				a.Focus()
 			},
+		},
+		&mygo.MenuItem{
+			Label: L.NavDevices(),
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.navigateTo(pageNodes)
+				a.Focus()
+			},
+		},
+	)
+	if a.prefs.Lock.Enabled {
+		items = append(items, &mygo.MenuItem{
+			Label: L.ActionLock(),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.LockNow() },
 		})
 	}
 	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label:   L.TrayPrivacy(),
-			Type:    mygo.MenuItemCheckbox,
-			Checked: a.prefs.PrivacyBlur,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.togglePrivacy() },
-		},
-	)
-	if a.prefs.Lock.Enabled {
-		items = append(items, &mygo.MenuItem{
-			Label: L.TrayLockApp(),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.LockNow() },
-		})
-	}
-	items = append(items,
-		&mygo.MenuItem{
-			Label: L.NavSettings(),
+			Label: L.TraySettings(),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.settingsOpen = true
 				a.Focus()
 				a.changed()
 			},
 		},
+		&mygo.MenuItem{
+			Label:   L.TrayPrivacy(),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: a.prefs.PrivacyBlur,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.togglePrivacy() },
+		},
 		mygo.Separator(),
-		&mygo.MenuItem{Label: L.TrayQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Quit() }},
+		&mygo.MenuItem{Label: L.ActionQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Quit() }},
 	)
 	t.tray.SetMenu(mygo.NewMenu(items))
+}
+
+// trayTaskLabel returns a localized, privacy-safe label (never raw media titles
+// or paths) and destination page for a running background task in the tray.
+func trayTaskLabel(tk storage.TaskRecord) (string, page) {
+	label, target := L.NavTasks(), pageTasks
+	switch tk.Kind {
+	case "scan":
+		label, target = L.ActionScanning(), pageTasks
+	case "sync", "backup":
+		label, target = L.NavSync(), pageBackup
+	case "optimizer", "av1":
+		label, target = L.NavOptimizer(), pageOptimizer
+	}
+	if tk.ProgressPct > 0 && tk.ProgressPct <= 100 {
+		return fmt.Sprintf("%s · %d%%", label, tk.ProgressPct), target
+	}
+	return label, target
 }
 
 // trayIconPNG returns the embedded monochrome peach template PNG for the

@@ -51,9 +51,16 @@ func titleBarMetrics(tb ui.TitleBar, baseH, controlH float32) (height, topPad, b
 
 func railWidth(tb ui.TitleBar) float32 {
 	if tb.Left > 0 {
-		return max(railW, tb.Left+4)
+		return max(railWMac, tb.Left+4)
 	}
 	return railW
+}
+
+func topBarHeight() float32 {
+	if runtime.GOOS == "darwin" {
+		return topBarHMac
+	}
+	return topBarH
 }
 
 func paneTop(tb ui.TitleBar) float32 {
@@ -78,13 +85,14 @@ func (a *App) windowButtons(key string, onScrim bool) {
 	}
 	p := a.pal()
 	win := a.window
-	maximized := ui.NewSignal(win != nil && win.IsMaximized())
+	var maximized *ui.Signal[bool]
 	if win != nil {
-		ui.Watch(ui.Current().Size().Get, func(_, _ ui.Size) {
-			if m := win.IsMaximized(); maximized.Peek() != m {
-				maximized.Set(m)
-			}
+		maximized = syncedSignal(func() bool {
+			ui.Current().Size().Get()
+			return win.IsMaximized()
 		})
+	} else {
+		maximized = ui.NewSignal(false)
 	}
 	btn := func(name string, glyph *ui.SVG, label string, onClick func()) ui.Element {
 		fg, hover, hoverFg := p.text, p.hover, p.text

@@ -16,6 +16,7 @@ import (
 // commandPaletteOverlay renders the Ctrl+K / Cmd+K global search & quick-action
 // palette matching design/Search.html.
 func (a *App) commandPaletteOverlay() {
+	c := ui.Current()
 	a.region(func() any {
 		type key struct {
 			open   bool
@@ -23,12 +24,18 @@ func (a *App) commandPaletteOverlay() {
 			worksN int
 			entsN  int
 			accent string
+			theme  string
+			lang   string
 			rev    uint64
 		}
+		if !a.paletteOpen {
+			return key{open: false}
+		}
 		return key{
-			open: a.paletteOpen, q: strings.TrimSpace(a.paletteQuery.Get()),
+			open: true, q: strings.TrimSpace(a.paletteQuery.Get()),
 			worksN: len(a.paletteWorks), entsN: len(a.paletteEntities),
-			accent: a.prefs.Accent, rev: a.rev.Get(),
+			accent: a.prefs.Accent, theme: a.prefs.Theme,
+			lang: a.effectiveLanguage(c), rev: a.rev.Get(),
 		}
 	}, func() {
 		if !a.paletteOpen {
@@ -72,13 +79,27 @@ func (a *App) commandPaletteOverlay() {
 								ui.Text(L.PaletteWorks()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
 								for i, w := range a.paletteWorks {
 									item := w
-									ui.ButtonBase().Key("pal-w-"+strconv.Itoa(i)).Label(item.Code).Style(
+									code := strings.TrimSpace(item.Code)
+									wKey := string(item.MediaID)
+									if wKey == "" {
+										wKey = strconv.Itoa(i)
+									}
+									btnLabel := code
+									if btnLabel == "" {
+										btnLabel = a.displayTitle(displayTitle(item.Title, "", L.NavLibrary()))
+									}
+									ui.ButtonBase().Key("pal-w-"+wKey).Label(btnLabel).Style(
 										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
 										s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
 									).Children(func() {
 										ui.Icon(icFilm).Style(s.Width(15), s.Height(15), s.TextColor(p.accentText), s.NoShrink(true))
-										ui.Text(item.Code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.accentText), s.NoShrink(true))
-										ui.Text(a.displayTitle(item.Title)).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
+										if code != "" {
+											ui.Text(code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.accentText), s.NoShrink(true))
+											ui.Text(a.displayTitle(item.Title)).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
+										} else {
+											primary := a.displayTitle(displayTitle(item.Title, "", L.NavLibrary()))
+											ui.Text(primary).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
+										}
 										if item.StudioName != "" && !a.prefs.PrivacyBlur {
 											ui.Text(item.StudioName).Style(s.FontSize(11.5), s.TextColor(p.muted), s.NoShrink(true))
 										}
@@ -96,7 +117,11 @@ func (a *App) commandPaletteOverlay() {
 								ui.Text(L.PaletteEntities()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
 								for i, ent := range a.paletteEntities {
 									e := ent
-									ui.ButtonBase().Key("pal-e-"+strconv.Itoa(i)).Label(e.Name).Style(
+									eKey := e.Kind + "-" + e.ID
+									if e.ID == "" {
+										eKey = strconv.Itoa(i)
+									}
+									ui.ButtonBase().Key("pal-e-"+eKey).Label(e.Name).Style(
 										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
 										s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
 									).Children(func() {
@@ -209,12 +234,13 @@ func (a *App) runPaletteSearch() {
 			list, _, _ := a.node.ListEntities(a.ctx, kind, q, 3, 0)
 			ents = append(ents, list...)
 		}
-		a.later(func() {
+		a.laterQuiet(func() {
 			if strings.TrimSpace(a.paletteQuery.Peek()) != q {
 				return
 			}
 			a.paletteWorks = page.Items
 			a.paletteEntities = ents
+			a.changed()
 		})
 	})
 }

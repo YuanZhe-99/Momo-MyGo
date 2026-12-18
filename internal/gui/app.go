@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
@@ -17,7 +18,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/webp"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -109,23 +112,45 @@ func (p Prefs) effectiveSourcePolicy() string {
 	}
 }
 
+// syncWarningItem describes an active library-sync warning rendered in Sync,
+// Devices, and the tray status indicator (populated by core/Sync callers).
+type syncWarningItem struct {
+	ID        string
+	LibraryID string
+	PeerID    string
+	Kind      string
+	Message   string
+}
+
+// scanProgress summarizes the currently active library scan task for inline
+// scan bars and first-scan empty states.
+type scanProgress struct {
+	Active      bool
+	TaskID      string
+	LibraryID   string
+	Title       string
+	Detail      string
+	ProgressPct int
+}
+
 // App owns the desktop GUI state and connects views to core.Node.
 type App struct {
-	node         *core.Node
-	apiAddr      string
-	dir          string
-	ctx          context.Context
-	cancel       context.CancelFunc
-	unsub        func()
-	later        func(func())
-	async        func(func())
-	window       *mygo.Window
-	playerW      *mygo.Window
-	tray         *Tray
-	liveDesktop  bool
-	quitting     bool
-	keepRun      func()
-	shutdownHook func()
+	node           *core.Node
+	apiAddr        string
+	dir            string
+	ctx            context.Context
+	cancel         context.CancelFunc
+	unsub          func()
+	later          func(func())
+	async          func(func())
+	skipAutoChange bool
+	window         *mygo.Window
+	playerW        *mygo.Window
+	tray           *Tray
+	liveDesktop    bool
+	quitting       bool
+	keepRun        func()
+	shutdownHook   func()
 
 	rev   *ui.Signal[uint64]
 	prefs Prefs
@@ -150,6 +175,7 @@ type App struct {
 	activeFilterLabel string
 
 	scanning bool
+	scanErr  string
 	lastScan *scanner.ScanReport
 
 	exploreKind     string
@@ -247,9 +273,22 @@ type App struct {
 	latestDrill        *storage.RestoreDrillRecord
 	backupNotice       string
 
-	selectedOrgLib   identity.LibraryID
-	selectedFetchLib identity.LibraryID
-	selectedOptLib   identity.LibraryID
+	selectedOrgLib    identity.LibraryID
+	selectedFetchLib  identity.LibraryID
+	selectedOptLib    identity.LibraryID
+	selectedLibraryID identity.LibraryID
+	selectedDeviceID  identity.NodeID
+
+	// Wave 2B explicit multi-step import and symmetric sync UI state.
+	importStep           int
+	importTargetLibID    string
+	importPeachDir       string
+	syncSelectedLibID    string
+	syncInitModalOpen    bool
+	syncInitPeerID       string
+	syncInitMode         string
+	syncInitEncodePolicy string
+	syncWarnings         []syncWarningItem
 
 	optProbe         *optimizer.ProbeReport
 	optRemoteWorkers []core.RemoteWorkerCap
@@ -449,23 +488,39 @@ func (a *App) hasDesktopRuntime() bool {
 	return runtime.GOOS != "android" && (a.window != nil || a.tray != nil || a.liveDesktop)
 }
 
+func redactedNotificationLabel(kind, status string) string {
+	switch privacy.NormalizeNotificationKind(kind) {
+	case "scan":
+		return L.NotifScanComplete()
+	case "sync", "backup":
+		switch status {
+		case "needs_attention", "paused", "failed", "warning":
+			return L.NotifSyncWarning()
+		}
+		return L.NotifTaskComplete()
+	default:
+		return L.NotifTaskComplete()
+	}
+}
+
 func (a *App) sendTaskNotification(kind, title, status string, count int) {
 	if a.prefs.NotificationsDisabled || !a.hasDesktopRuntime() || !mygo.NotificationsSupported() {
 		return
 	}
+	k := kind
+	if k == "av1" {
+		k = "optimizer"
+	}
+	normKind := privacy.NormalizeNotificationKind(k)
 	body := title
 	if a.prefs.notificationsRedacted() {
-		k := kind
-		if k == "av1" {
-			k = "optimizer"
-		}
-		body = privacy.FormatRedactedNotification(k, count)
+		body = privacy.FormatRedactedNotificationWithLabel(redactedNotificationLabel(normKind, status), count)
 	}
 	_ = mygo.NewNotification(mygo.NotificationOptions{
-		ID:    "momo-task-" + kind,
+		ID:    "momo-task-" + normKind,
 		Title: L.AppTitle(),
 		Body:  body,
-		Group: kind,
+		Group: normKind,
 	}).Show()
 }
 
@@ -484,10 +539,132 @@ func ApplyTheme(theme string) {
 func (a *App) pal() *palette { return palFor(a.prefs.Accent) }
 
 func (a *App) machineName() string {
-	if runtime.GOOS == "darwin" {
+	return machineNameForOS(runtime.GOOS)
+}
+
+// machineNameForOS returns the localized display caption for this computer on
+// goos ("darwin" -> This Mac, "linux" -> This Linux PC, otherwise This PC).
+func machineNameForOS(goos string) string {
+	switch goos {
+	case "darwin":
 		return L.ThisMac()
+	case "linux":
+		return L.ThisLinux()
+	default:
+		return L.ThisPC()
 	}
-	return L.ThisPC()
+}
+
+var supportedLanguages = []string{"en", "zh-Hans", "zh-Hant", "ja"}
+
+// resolveAppLanguage maps an explicit saved preference or live locale tag to a
+// supported catalog language ("en", "zh-Hans", "zh-Hant", or "ja").
+func resolveAppLanguage(pref, live string) string {
+	for _, raw := range []string{pref, live} {
+		tag := i18n.Normalize(raw)
+		if tag == "" {
+			continue
+		}
+		if matched := i18n.Match([]string{tag}, supportedLanguages); matched != "" {
+			return matched
+		}
+	}
+	return "en"
+}
+
+// effectiveLanguage returns the active UI catalog tag, resolving c.Locale(),
+// i18n.Locale(), or mygo.App.Locale() when a.prefs.Language is "" ("follow
+// system"). Pass c (may be nil outside a view) to read window locale reactively.
+func (a *App) effectiveLanguage(c *ui.Context) string {
+	live := i18n.Locale()
+	if c != nil {
+		if cl := c.Locale(); cl != "" {
+			live = cl
+		}
+	}
+	if live == "" {
+		live = mygo.App.Locale()
+	}
+	return resolveAppLanguage(a.prefs.Language, live)
+}
+
+// syncDefaultSetupName updates a.setupName to the localized default for lang
+// (or the current locale when lang == "") only when it is still empty or equal
+// to an unedited built-in default from any supported locale.
+func (a *App) syncDefaultSetupName(lang string) {
+	if a.setupName == nil {
+		return
+	}
+	cur := strings.TrimSpace(a.setupName.Peek())
+	isDefault := cur == ""
+	if !isDefault {
+		for _, code := range supportedLanguages {
+			if cur == strings.TrimSpace(L.In(code).SetupLibNameDefault()) {
+				isDefault = true
+				break
+			}
+		}
+	}
+	if !isDefault {
+		return
+	}
+	next := L.SetupLibNameDefault()
+	if lang != "" {
+		next = L.In(lang).SetupLibNameDefault()
+	}
+	if a.setupName.Peek() != next {
+		a.setupName.Set(next)
+	}
+}
+
+// chooseLanguage switches the UI language, keeps an unedited default setup
+// library name synchronized, applies the locale to MyGo, and persists prefs.
+func (a *App) chooseLanguage(lang string) {
+	pr := a.prefs
+	pr.Language = lang
+	mygo.App.SetLocale(lang)
+	a.syncDefaultSetupName(lang)
+	a.savePrefs(pr)
+}
+
+// OnLocaleChanged updates locale-dependent defaults, triggers a UI redraw, and
+// rebuilds the tray menu after a startup or OS-level locale change.
+// Side effects: mutates a.setupName if unedited, bumps a.rev, refreshes tray.
+func (a *App) OnLocaleChanged() {
+	a.syncDefaultSetupName("")
+	a.changed()
+	a.tray.refresh()
+}
+
+// activeScanTask returns a copy of the currently running "scan" task from
+// a.tasks, or nil when no scan task is active.
+func (a *App) activeScanTask() *storage.TaskRecord {
+	for i := range a.tasks {
+		if a.tasks[i].Kind == "scan" && a.tasks[i].Status == "running" {
+			cp := a.tasks[i]
+			return &cp
+		}
+	}
+	return nil
+}
+
+// scanProgress returns the live scan summary derived from a.tasks and
+// a.scanning for display in inline scan bars and first-scan empty states.
+func (a *App) scanProgress() scanProgress {
+	if tk := a.activeScanTask(); tk != nil {
+		return scanProgress{
+			Active:      true,
+			TaskID:      tk.TaskID,
+			LibraryID:   tk.LibraryID,
+			Title:       tk.Title,
+			Detail:      tk.Detail,
+			ProgressPct: tk.ProgressPct,
+		}
+	}
+	if a.scanning {
+		return scanProgress{Active: true, ProgressPct: -1}
+	}
+	return scanProgress{ProgressPct: -1}
 }
 
 func loadPrefs(dir string) Prefs {
@@ -516,9 +693,31 @@ func (a *App) savePrefs(p Prefs) {
 
 func (a *App) onMain(fn func()) {
 	mygo.RunOnMain(func() {
-		fn()
+		a.runOnMain(fn)
+	})
+}
+
+func (a *App) runOnMain(fn func()) {
+	prev := a.skipAutoChange
+	a.skipAutoChange = false
+	defer func() { a.skipAutoChange = prev }()
+	fn()
+	if !a.skipAutoChange {
 		a.changed()
 		a.tray.refresh()
+	}
+}
+
+// laterQuiet marshals fn to the main thread without triggering an automatic
+// a.changed() or tray refresh; callers invoke a.changed() only when state
+// actually mutated. Keeps test overrides of a.later working without blocking.
+func (a *App) laterQuiet(fn func()) {
+	if a.later == nil {
+		return
+	}
+	a.later(func() {
+		a.skipAutoChange = true
+		fn()
 	})
 }
 
@@ -558,7 +757,7 @@ func (a *App) Start() {
 	}
 	a.unsub = a.node.Subscribe(func() {
 		if a.later != nil {
-			a.later(func() { a.Refresh() })
+			a.laterQuiet(func() { a.Refresh() })
 			return
 		}
 		a.Refresh()
@@ -582,7 +781,7 @@ func (a *App) syncKeepRunning() {
 	}
 	want := a.node.Config().RemoteAccessEnabled
 	if want && a.keepRun == nil {
-		a.keepRun = mygo.Power.KeepRunning("Serving paired Momo MyGo nodes")
+		a.keepRun = mygo.Power.KeepRunning(L.AppTitle() + " — " + L.StatusRemoteOn())
 	} else if !want && a.keepRun != nil {
 		a.keepRun()
 		a.keepRun = nil
@@ -601,19 +800,26 @@ func (a *App) runIdleLockLoop() {
 				continue
 			}
 			ts := now.UTC()
-			a.later(func() {
-				a.checkIdleLock(ts)
+			a.laterQuiet(func() {
+				if a.checkIdleLock(ts) {
+					a.changed()
+					a.tray.refresh()
+				}
 			})
 		}
 	}
 }
 
-func (a *App) checkIdleLock(now time.Time) {
+// checkIdleLock transitions the app into the locked state when the idle
+// threshold has elapsed and reports whether a.locked changed.
+func (a *App) checkIdleLock(now time.Time) bool {
 	if !a.locked && a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" && a.prefs.Lock.ShouldIdleLock(a.lastActivity, now) {
 		a.locked = true
 		a.lockPINBuf = ""
 		a.lockErr = ""
+		return true
 	}
+	return false
 }
 
 // Stop unsubscribes from node events, closes any active video player, and
@@ -829,6 +1035,18 @@ func (a *App) Refresh() {
 		lSnaps, _ := a.node.ListLocalDBSnapshots()
 		fPrios, _ := a.node.ListFetchFieldPriorities(ctx)
 		var oPol storage.OptimizerPolicy
+		if optLib != "" {
+			exists := false
+			for _, l := range libs {
+				if l.LibraryID == optLib {
+					exists = true
+					break
+				}
+			}
+			if !exists {
+				optLib = ""
+			}
+		}
 		if optLib == "" && len(libs) > 0 {
 			optLib = libs[0].LibraryID
 		}
@@ -871,13 +1089,39 @@ func (a *App) Refresh() {
 				}
 			}
 		}
-		a.later(func() {
+		a.laterQuiet(func() {
 			// Discard stale async refresh responses so older reads cannot overwrite newer UI state.
 			if reqSeq < a.refreshSeq {
 				return
 			}
 			a.status = st
 			a.libraries = libs
+			libSet := make(map[identity.LibraryID]bool, len(libs))
+			for _, l := range libs {
+				libSet[l.LibraryID] = true
+			}
+			if a.selectedOrgLib != "" && !libSet[a.selectedOrgLib] {
+				a.selectedOrgLib = ""
+			}
+			if a.selectedFetchLib != "" && !libSet[a.selectedFetchLib] {
+				a.selectedFetchLib = ""
+			}
+			if a.selectedOptLib != "" && !libSet[a.selectedOptLib] {
+				a.selectedOptLib = ""
+				a.optPolicy = storage.OptimizerPolicy{}
+			}
+			if a.bkLibID != "" && !libSet[a.bkLibID] {
+				a.bkLibID = ""
+			}
+			if a.selectedLibraryID != "" && !libSet[a.selectedLibraryID] {
+				a.selectedLibraryID = ""
+			}
+			if a.importTargetLibID != "" && !libSet[identity.LibraryID(a.importTargetLibID)] {
+				a.importTargetLibID = ""
+			}
+			if a.syncSelectedLibID != "" && !libSet[identity.LibraryID(a.syncSelectedLibID)] {
+				a.syncSelectedLibID = ""
+			}
 			a.catalogPage = cat
 			a.exploreItems = entItems
 			a.exploreTotal = entTotal
@@ -899,12 +1143,19 @@ func (a *App) Refresh() {
 			a.organizeBatches = batches
 			a.tasks = tasks
 			a.importBatches = impBatches
-			if len(peerOv.Paired) < len(a.peerOverview.Paired) {
-				a.coverBitmaps = map[string]*ui.Bitmap{}
-				pairedSet := make(map[identity.NodeID]bool, len(peerOv.Paired))
-				for _, pr := range peerOv.Paired {
-					pairedSet[pr.NodeID] = true
+			pairedSet := make(map[identity.NodeID]bool, len(peerOv.Paired))
+			for _, pr := range peerOv.Paired {
+				pairedSet[pr.NodeID] = true
+			}
+			peerRemoved := false
+			for _, prev := range a.peerOverview.Paired {
+				if !pairedSet[prev.NodeID] {
+					peerRemoved = true
+					break
 				}
+			}
+			if peerRemoved {
+				a.coverBitmaps = map[string]*ui.Bitmap{}
 				if a.mobile != nil {
 					for pid := range a.mobile.peerPerms {
 						if !pairedSet[pid] {
@@ -916,16 +1167,24 @@ func (a *App) Refresh() {
 					}
 					a.mobile.permRev++
 				}
-				if a.selectedPeer != "" && !pairedSet[a.selectedPeer] {
-					a.selectedPeer = ""
-				}
-				if a.bkPeerID != "" && !pairedSet[a.bkPeerID] {
-					a.bkPeerID = ""
-				}
+			}
+			if a.selectedPeer != "" && !pairedSet[a.selectedPeer] {
+				a.selectedPeer = ""
+			}
+			if a.bkPeerID != "" && !pairedSet[a.bkPeerID] {
+				a.bkPeerID = ""
+			}
+			if a.selectedDeviceID != "" && !pairedSet[a.selectedDeviceID] {
+				a.selectedDeviceID = ""
+			}
+			if a.syncInitPeerID != "" && !pairedSet[identity.NodeID(a.syncInitPeerID)] {
+				a.syncInitPeerID = ""
+			}
+			if a.libraryNodeID != "" && !pairedSet[a.libraryNodeID] {
+				a.libraryNodeID = ""
 			}
 			a.peerOverview = peerOv
 			a.syncKeepRunning()
-			a.tray.refresh()
 			a.backupRules = bRules
 			a.backupCopies = bCopies
 			a.latestDrill = bDrill
@@ -954,11 +1213,23 @@ func (a *App) Refresh() {
 			if a.bkPeerID == "" && len(peerOv.Paired) > 0 {
 				a.bkPeerID = peerOv.Paired[0].NodeID
 			}
-			if oPol.LibraryID != "" {
+			if oPol.LibraryID != "" && libSet[oPol.LibraryID] {
 				a.optPolicy = oPol
 			}
 			if a.selectedPeer == "" && len(peerOv.Paired) > 0 {
 				a.selectedPeer = peerOv.Paired[0].NodeID
+			}
+			if a.selectedReview != "" {
+				foundRev := false
+				for _, rv := range revs {
+					if rv.ReviewID == a.selectedReview {
+						foundRev = true
+						break
+					}
+				}
+				if !foundRev {
+					a.selectedReview = ""
+				}
 			}
 			if a.selectedReview == "" && len(revs) > 0 {
 				a.selectedReview = revs[0].ReviewID
@@ -984,26 +1255,33 @@ func (a *App) Refresh() {
 					}
 				}
 			}
+			a.changed()
+			a.tray.refresh()
 		})
 	})
 }
 
 // triggerScanAll runs an incremental scan of all registered local libraries in
-// the background and refreshes the UI on completion.
+// the background and refreshes the UI (including tasks) on completion.
 func (a *App) triggerScanAll() {
 	if a.node == nil || a.scanning {
 		return
 	}
 	a.scanning = true
+	a.scanErr = ""
 	a.changed()
+	a.tray.refresh()
 	a.async(func() {
 		rep, err := a.node.ScanAllLibraries(a.ctx)
-		a.later(func() {
+		a.laterQuiet(func() {
 			a.scanning = false
-			if err == nil {
+			if err != nil {
+				a.scanErr = uiErr(err)
+			} else {
 				r := rep
 				a.lastScan = &r
 			}
+			a.changed()
 			a.Refresh()
 		})
 	})
@@ -1032,7 +1310,7 @@ func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui
 	a.async(func() {
 		abs, err := a.node.CoverOrRemoteCachePath(a.ctx, mediaID, assetName)
 		if err != nil {
-			a.later(func() {
+			a.laterQuiet(func() {
 				delete(a.coverLoading, key)
 				a.coverBitmaps[key] = nil
 			})
@@ -1040,7 +1318,7 @@ func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui
 		}
 		f, err := os.Open(abs)
 		if err != nil {
-			a.later(func() {
+			a.laterQuiet(func() {
 				delete(a.coverLoading, key)
 				a.coverBitmaps[key] = nil
 			})
@@ -1048,10 +1326,11 @@ func (a *App) coverBitmapForWork(mediaID identity.MediaID, assetName string) *ui
 		}
 		img, _, err := image.Decode(f)
 		_ = f.Close()
-		a.later(func() {
+		a.laterQuiet(func() {
 			delete(a.coverLoading, key)
 			if err == nil && img != nil {
 				a.coverBitmaps[key] = ui.NewBitmap(img)
+				a.changed()
 			} else {
 				a.coverBitmaps[key] = nil
 			}

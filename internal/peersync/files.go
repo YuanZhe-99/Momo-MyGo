@@ -1125,6 +1125,16 @@ func (e *Engine) MoveFileToRecovery(ctx context.Context, libraryID identity.Libr
 // deletes if retention is 0), writes a sync_file_tombstone immediately, and
 // wakes sync peers.
 func (e *Engine) DeleteLocalFile(ctx context.Context, fileID identity.FileID) (*storage.SyncRecoveryRecord, error) {
+	return e.DeleteLocalFileWithReason(ctx, fileID, RecoveryReasonLocalDelete)
+}
+
+// DeleteLocalFileWithReason deletes fileID using the same recovery-area,
+// tombstone, and peer-notification guarantees as DeleteLocalFile while
+// recording an explicit recovery reason (for example duplicate cleanup).
+func (e *Engine) DeleteLocalFileWithReason(ctx context.Context, fileID identity.FileID, reason string) (*storage.SyncRecoveryRecord, error) {
+	if reason == "" {
+		reason = RecoveryReasonLocalDelete
+	}
 	mf, err := e.store.GetSyncMediaFile(ctx, fileID)
 	if err != nil {
 		return nil, err
@@ -1137,7 +1147,7 @@ func (e *Engine) DeleteLocalFile(ctx context.Context, fileID identity.FileID) (*
 	if err != nil {
 		return nil, err
 	}
-	rec, err := e.MoveFileToRecovery(ctx, mf.LibraryID, mf, RecoveryReasonLocalDelete, e.localNode)
+	rec, err := e.MoveFileToRecovery(ctx, mf.LibraryID, mf, reason, e.localNode)
 	if err != nil {
 		return nil, err
 	}

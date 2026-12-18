@@ -161,6 +161,7 @@ type CatalogSummary struct {
 	OnlinePeerCount  int              `json:"onlinePeerCount"`
 	OfflinePeerCount int              `json:"offlinePeerCount"`
 	EditionCount     int              `json:"editionCount"`
+	PartCount        int              `json:"partCount,omitempty"`
 	Favored          bool             `json:"favored"`
 	Rating           int              `json:"rating"`
 	MetadataRevision int64            `json:"metadataRevision"`
@@ -278,7 +279,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 			if lib.AutoFetch {
 				n.triggerAutoFetch(libID, true)
 			}
-			if lib.Mode == storage.ModeOrganize {
+			if lib.SidecarsInLibrary() {
 				_, _ = n.autoOrganizeHighConfidence(wctx, libID)
 			}
 		}
@@ -332,6 +333,8 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	_ = n.peersync.Startup(ctx)
 	n.ReconcileOfflineCache(ctx)
 	_, _ = st.ReidentifyUncodedWorks(ctx)
+	_, _ = st.CanonicalizeCodedWorks(ctx)
+	_, _ = st.ConsolidateAllMultiPartWorks(ctx)
 	_, _ = st.ReconcileCatalog(ctx)
 	_, _ = st.PurgeExpiredCaches(ctx)
 	_, _, _ = optimizer.PurgeExpiredRecoveries(ctx, st)
@@ -679,6 +682,7 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 		title := w.Title
 		studio := rel.StudioName
 		edCount := len(eds)
+		partCount := maxPartCount(eds, localFiles)
 		var codec string
 		var hasAV1 bool
 		for _, lf := range localFiles {
@@ -733,6 +737,7 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 			OnlinePeerCount:  it.OnlinePeerCount,
 			OfflinePeerCount: it.OfflinePeerCount,
 			EditionCount:     edCount,
+			PartCount:        partCount,
 			Favored:          fav.Favored,
 			Rating:           fav.Rating,
 			MetadataRevision: it.MetadataRevision,
@@ -1173,6 +1178,7 @@ func (n *Node) SearchWorks(ctx context.Context, f storage.WorkFilter) (CatalogSu
 			CoverAsset:       w.CoverAsset,
 			LocalAvailable:   localAvail,
 			EditionCount:     len(eds),
+			PartCount:        maxPartCount(eds, files),
 			Favored:          fav.Favored,
 			Rating:           fav.Rating,
 			MetadataRevision: w.MetadataRevision,
@@ -1187,6 +1193,46 @@ func (n *Node) SearchWorks(ctx context.Context, f storage.WorkFilter) (CatalogSu
 		Page:  page,
 		Size:  size,
 	}, nil
+}
+
+// MergeWorks merges sourceIDs into targetID (preserving all files, metadata,
+// locks, external identities, and user data without deleting files on disk),
+// consolidates compatible multi-part editions, and notifies subscribers.
+// Inputs: ctx, targetID (surviving work), and sourceIDs to fold into it.
+// Returns: the surviving canonical MediaID and any error.
+func (n *Node) MergeWorks(ctx context.Context, targetID identity.MediaID, sourceIDs []identity.MediaID) (identity.MediaID, error) {
+	finalID, err := n.store.MergeWorks(ctx, targetID, sourceIDs)
+	if err != nil {
+		return finalID, err
+	}
+	_, _ = n.store.ReconcileCatalog(ctx)
+	n.notify()
+	return finalID, nil
+}
+
+func maxPartCount(eds []identity.Edition, files []identity.MediaFile) int {
+	best := 0
+	for _, ed := range eds {
+		if ed.PartCount > best {
+			best = ed.PartCount
+		}
+	}
+	distinct := map[int]bool{}
+	for _, f := range files {
+		if f.PartNumber > 0 {
+			distinct[f.PartNumber] = true
+			if f.PartNumber > best {
+				best = f.PartNumber
+			}
+		}
+	}
+	if len(distinct) > best {
+		best = len(distinct)
+	}
+	if best <= 1 {
+		return 0
+	}
+	return best
 }
 
 // EditWorkMetadata applies user-authored metadata edits to mediaID, optionally
@@ -1295,6 +1341,7 @@ func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, i
 	}
 	// Publish updated MetadataRevision to catalog.db so paired peers refresh cached summaries.
 	_ = n.store.PublishWorkCatalogRevision(ctx, mediaID)
+	_, _ = n.SyncWorkSidecars(ctx, mediaID)
 	n.notifyPeersForMedia(ctx, mediaID, "metadata")
 	detail, err := n.GetWorkDetail(ctx, mediaID)
 	if err != nil {
@@ -1332,30 +1379,12 @@ func (n *Node) ExportWorkNFO(ctx context.Context, mediaID identity.MediaID, over
 	ext := filepath.Ext(videoAbs)
 	nfoPath := strings.TrimSuffix(videoAbs, ext) + ".nfo"
 
-	perfs := make([]nfo.Performer, 0, len(detail.Relations.Performers))
-	for _, p := range detail.Relations.Performers {
-		perfs = append(perfs, nfo.Performer{Name: p.Name})
-	}
-	tags := make([]string, 0, len(detail.Relations.Tags))
-	for _, t := range detail.Relations.Tags {
-		tags = append(tags, t.Name)
-	}
-	runtimeMin := int(primary.DurationMs / 60000)
-	meta := nfo.Metadata{
-		Namespace:      detail.Work.Namespace,
-		Code:           detail.Work.Code,
-		Title:          detail.Work.Title,
-		Studio:         detail.Relations.StudioName,
-		Series:         detail.Relations.SeriesName,
-		ReleaseDate:    detail.Work.ReleaseDate,
-		Synopsis:       detail.Work.Synopsis,
-		RuntimeMinutes: runtimeMin,
-		Rating:         float64(detail.Favorite.Rating),
-		Performers:     perfs,
-		Tags:           tags,
-	}
+	meta := buildWorkNFO(detail, *primary)
 	if err := nfo.WriteFileAtomic(nfoPath, meta, overwrite); err != nil {
 		return "", err
+	}
+	if n.watcher != nil {
+		n.watcher.RecordKnown(nfoPath)
 	}
 	return nfoPath, nil
 }
@@ -1432,32 +1461,19 @@ func (n *Node) MergeEntities(ctx context.Context, kind, targetID, sourceID strin
 	return nil
 }
 
-// CoverAssetPath resolves a cached cover asset filename strictly inside the
-// node's assets/ directory, rejecting any path separators, traversal segments,
-// or symlink escapes.
+// CoverAssetPath resolves a cached cover asset filename first inside the
+// node's assets/ directory and, if absent (for example after migration into a
+// formally-organized library), falls back to the root-bounded companion cover
+// next to the referencing work's video file.
 // Inputs: asset filename name.
 // Returns: safe absolute file path or ErrAccessDenied / os.ErrNotExist.
 func (n *Node) CoverAssetPath(name string) (string, error) {
-	clean := strings.TrimSpace(name)
-	if clean == "" || clean == "." || clean == ".." || strings.ContainsAny(clean, `/\`) || filepath.Base(clean) != clean {
-		return "", fmt.Errorf("%w: invalid asset name", ErrAccessDenied)
-	}
-	assetsDir, err := filepath.EvalSymlinks(n.store.AssetsDir())
+	p, err := n.store.ResolveAssetPath(context.Background(), name)
 	if err != nil {
-		assetsDir = filepath.Clean(n.store.AssetsDir())
-	}
-	candidate := filepath.Join(assetsDir, clean)
-	realFile, err := filepath.EvalSymlinks(candidate)
-	if err != nil {
+		if errors.Is(err, storage.ErrInvalidAssetName) {
+			return "", fmt.Errorf("%w: invalid asset name", ErrAccessDenied)
+		}
 		return "", err
 	}
-	rel, err := filepath.Rel(assetsDir, realFile)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("%w: asset escape blocked", ErrAccessDenied)
-	}
-	info, err := os.Stat(realFile)
-	if err != nil || info.IsDir() {
-		return "", os.ErrNotExist
-	}
-	return realFile, nil
+	return p, nil
 }

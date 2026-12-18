@@ -60,6 +60,7 @@ const (
 	RecoveryReasonBaselinePrune      = "baseline_prune"
 	RecoveryReasonSupersededByEncode = "superseded_by_encode"
 	RecoveryReasonEncodeDiffPrune    = "encode_diff_prune"
+	RecoveryReasonDuplicateCleanup   = "duplicate_cleanup"
 )
 
 // sync_deferred_ops reason values (encode_diff_keep_local is excluded from conflicts).

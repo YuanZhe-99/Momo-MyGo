@@ -1570,8 +1570,8 @@ func buildMetadataBundle(ctx context.Context, store *storage.Store, libraryID id
 		}
 	}
 	for _, relAsset := range exportSum.AssetFiles {
-		srcAsset := filepath.Join(store.AssetsDir(), filepath.FromSlash(relAsset))
-		if _, perr := safefs.PathWithinRoot(store.AssetsDir(), srcAsset); perr != nil {
+		srcAsset, perr := store.ResolveAssetPath(ctx, relAsset)
+		if perr != nil {
 			continue
 		}
 		if err := addFile(srcAsset, "assets/"+filepath.ToSlash(relAsset)); err != nil {

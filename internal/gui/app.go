@@ -47,6 +47,7 @@ const (
 	pageHistory
 	pageReview
 	pageOrganize
+	pageDuplicates
 	pageSources
 	pageImport
 	pageBackup
@@ -864,6 +865,9 @@ func (a *App) BeforeQuit() {
 // LockNow activates the App Lock overlay immediately if App Lock is configured.
 func (a *App) LockNow() {
 	if a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" {
+		if a.isPlayerFullscreen() || a.isDetachedPlayerFullscreen() {
+			a.setPlayerFullscreen(false, a.playerPopped)
+		}
 		a.locked = true
 		a.lockPINBuf = ""
 		a.lockErr = ""
@@ -1413,6 +1417,9 @@ func (a *App) Focus() {
 				MinHeight: 620,
 				Content:   ui.View(a.view),
 			}))
+			a.window.OnLeaveFullScreen(func() {
+				a.later(func() { a.onWindowLeaveFullScreen(false) })
+			})
 		}
 		a.window.OnClose(func(e *mygo.CloseEvent) {
 			a.flushDockedPlayer()
@@ -1459,6 +1466,9 @@ func (a *App) handleClose() {
 
 func (a *App) flushDockedPlayer() {
 	if a.page == pagePlayer && !a.playerPopped {
+		if a.isPlayerFullscreen() {
+			a.setPlayerFullscreen(false, false)
+		}
 		a.savePlayerProgress()
 		a.closeVideoPlayer()
 	}
@@ -1523,11 +1533,19 @@ func (a *App) toggleTheme() {
 // video player if leaving pagePlayer while docked, and triggers a view update.
 func (a *App) navigateTo(target page) {
 	if a.page == pagePlayer && target != pagePlayer && !a.playerPopped {
+		if a.isPlayerFullscreen() {
+			a.setPlayerFullscreen(false, false)
+		}
 		a.savePlayerProgress()
 		a.closeVideoPlayer()
 	}
 	a.page = target
 	a.changed()
+	if target == pageDuplicates && a.node != nil {
+		if st := a.getManageState(); !st.dupLoaded && !st.dupScanning {
+			a.scanDuplicates()
+		}
+	}
 }
 
 func (a *App) openWork(mid identity.MediaID) {

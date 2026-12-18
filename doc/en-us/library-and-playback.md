@@ -35,13 +35,16 @@ and then updates availability in `catalog.db`:
   64 KiB head/tail + little-endian size, verified with full SHA-256 when a candidate is already
   hashed). Recognizes extended video extensions (`.flv`, `.rmvb`, `.vob`, `.mpg`, `.mpeg`, `.3gp`,
   `.iso`), falls back to the parent folder name for code parsing (stopping at `cleanRoot`), caps
-  `cacheAsset` at 20 MiB, merges missing `CutProfile` and `ReleaseTraits` hints from the immediate
+  `hashOrCacheAsset` at 20 MiB (skipping `<dataDir>/assets/` writes when `lib.SidecarsInLibrary()` is true), merges missing `CutProfile` and `ReleaseTraits` hints from the immediate
   parent folder (labeling `uncensored` + `UncensoredLeak` editions as `Uncensored Leak`), sets
   `LibraryID` on `edition_unknown` review items, performs an O(1) fast-path check on unchanged
   files (as well as immediately after relinking a renamed file) so uncoded works without a `"code"`
   lock automatically re-identify via `Store.ReassignWorkIdentity` (preserving metadata, covers,
   locks, user data, `FileID`, and `EditionID`, even when a companion NFO without a conflicting code
-  exists or the work is already `reviewed`), unifies alternate
+  exists or the work is already `reviewed`), also healing non-canonical coded `MediaID` rows and
+  missing `part_number` values without ever stamping a canonical code onto a non-canonical `MediaID`
+  when reassignment is skipped or fails, deleting emptied local catalog rows on multi-file splits,
+  and calling `Store.ConsolidateMultiPartEditions` for touched multi-part works; unifies alternate
   encodes via `CutKindForProfile` and `SameReencode`
   (keeping multi-part `PartNumber` slots and `-UC`/`-DC`/`-VR`/distinct durations separate), and
   preserves AV1 lineage across metadata/mtime rescans (clearing it on external in-place byte
@@ -69,7 +72,33 @@ and then updates availability in `catalog.db`:
   `.zh.srt`) strictly to their own part, supports case-only renames via two-hop
   `safefs.LinkOrMoveNoOverwrite`, replaces the `"LOCAL"` fallback with sanitized `Title`/stem/
   `"Untitled"`, honors `MoveSidecars` and `SanitizeFilenames`, and bumps `path_rev` + `sync_seq`
-  (`SaveTemplate` bumps `organize_template_rev` via Lamport clock).
+  (`SaveTemplate` bumps `organize_template_rev` via Lamport clock). On the first explicit successful
+  `ApplyLibraryOrganizePlan` for a `ModeOrganize` library (not merely toggling the mode to preview,
+  and cleared again if switched back to `ModeIndexOnly`), `libraries.organize_confirmed` is set to
+  `1` and `Node.SyncLibrarySidecars` / `Node.SyncWorkSidecars` write `<stem>.nfo` and SHA-256-verified
+  `<stem>-poster.<ext>` sidecars beside each work's primary video file, remove stale
+  `<stem>-poster.<otherExt>` siblings on cover replacement, suppress watcher feedback via
+  `RecordKnown`, and delete `<dataDir>/assets/` cover copies once verified across all referencing
+  works and unreferenced by entities or index-only/unconfirmed libraries; subsequent edits, review
+  resolutions, Fetch updates, imports, and organize moves auto-write sidecars, and the watcher gates
+  `autoOrganizeHighConfidence` behind `lib.SidecarsInLibrary()`.
+- **Recoverable duplicate video cleanup (`internal/core`, `internal/gui`):**
+  `Node.ScanDuplicatesWithPreference` scans one library or all user libraries (excluding the managed
+  offline cache library and unavailable files), grouping same-work files by `(CutProfile, PartNumber)`
+  so multi-part slots (`#1`, `#2`, …) never collide, lazily checking candidate directories once for
+  companion subtitles (`.srt`/`.ass`/`.ssa`/`.vtt`/`.sub`/`.sup`), and classifying groups into
+  `exact` (including cross-work byte-identical copies preferring coded works), `quality` (same cut
+  with different resolution, codec, subtitle, or size), and `different_cuts` (distinct cuts kept by
+  default with `RecommendedKeep = true` and `ReclaimableBytes = 0`). `ApplyDuplicatePreference`
+  re-scores groups in memory across `subtitle`, `quality`, `size`, and `keep_all` presets.
+  `Node.CleanDuplicates` refuses to delete the last remaining file of a work unless a surviving
+  byte-identical copy exists elsewhere, delegates removal to `peersync.DeleteLocalFileWithReason`
+  using `RecoveryReasonDuplicateCleanup` (`<root>/.momo-recovery/sync/` and `sync_recovery`, or
+  verified deletion when `SyncDeleteRecoveryDays == 0`), soft-deletes emptied editions, and leaves
+  companion sidecars untouched. The desktop **Duplicates** view (`pageDuplicates`) pairs a summary
+  KPI strip, library/category filters, and preset controls with a master-detail per-code comparison
+  panel (inline preview, keep/remove toggles, two-click confirmation) and a filtered **Recovery**
+  tab for one-click restoration.
 - **`internal/watcher`:** Releases `w.mu` before filesystem walks and `onReady` callbacks (using
   generation counters to stay race-free), aborts promptly on `ctx.Err()`, exposes `RecordKnown` and
   `Forget` to suppress sync/organize feedback loops, skips `.`/`@`/`$RECYCLE.BIN`/
@@ -84,8 +113,12 @@ and then updates availability in `catalog.db`:
   aliases.
 - The built-in player uses MyGo's native `ui/video` backend (Media Foundation on Windows,
   AVFoundation on macOS, GStreamer on Linux) in either the main pane or a popped-out window, with a
-  compact icon-only HUD, unified source/quality/edition popover, keyboard shortcuts, external player
-  launch (`mygo.Shell.OpenPath`), and coalesced per-edition progress resume/completion.
+  compact icon-only HUD, true edge-to-edge video fullscreen (hiding navigation chrome, pane header,
+  and borders with auto-hiding floating HUD, `F` / `Esc` / double-click toggles, and OS
+  `OnLeaveFullScreen` sync), unified source/quality/edition popover, part-aware `FileID`-deduplicated
+  Work Detail source rows (including `PartNumber` and `SizeBytes` on `resolver.Candidate` and
+  `peer.RemoteFileSpec`), keyboard shortcuts, external player launch (`mygo.Shell.OpenPath`), and
+  coalesced per-edition progress resume/completion.
 
 ## Multi-source routing, remote Direct Play, and live streaming
 

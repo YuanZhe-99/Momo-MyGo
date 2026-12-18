@@ -24,7 +24,13 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/nfo"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 )
+
+// ErrInvalidAssetName indicates an asset filename containing path separators,
+// traversal segments, or a symlink escaping its root directory.
+var ErrInvalidAssetName = errors.New("storage: invalid asset name")
 
 // Store manages the node's three SQLite databases and assets directory.
 type Store struct {
@@ -113,6 +119,69 @@ func (s *Store) Dir() string { return s.dir }
 
 // AssetsDir returns the local filesystem directory for cached covers and assets.
 func (s *Store) AssetsDir() string { return s.assetsDir }
+
+// ResolveAssetPath resolves a single-segment asset filename first inside
+// <dataDir>/assets/ and, if absent (e.g. a cover moved into a formally-organized
+// library directory), falls back to the root-bounded companion cover of any work
+// referencing name as cover_asset. Peer-scoped cache filenames ("peer-*") never
+// fall back to library roots.
+// Inputs: ctx and bare asset filename name.
+// Returns: verified absolute file path or ErrInvalidAssetName / os.ErrNotExist.
+func (s *Store) ResolveAssetPath(ctx context.Context, name string) (string, error) {
+	clean := strings.TrimSpace(name)
+	if clean == "" || clean == "." || clean == ".." || strings.ContainsAny(clean, `/\`) || filepath.Base(clean) != clean {
+		return "", ErrInvalidAssetName
+	}
+	assetsDir, err := filepath.EvalSymlinks(s.assetsDir)
+	if err != nil {
+		assetsDir = filepath.Clean(s.assetsDir)
+	}
+	candidate := filepath.Join(assetsDir, clean)
+	if realFile, rerr := filepath.EvalSymlinks(candidate); rerr == nil {
+		rel, relErr := filepath.Rel(assetsDir, realFile)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			return "", ErrInvalidAssetName
+		}
+		if info, serr := os.Stat(realFile); serr == nil && !info.IsDir() {
+			return realFile, nil
+		}
+		return "", os.ErrNotExist
+	} else if !errors.Is(rerr, os.ErrNotExist) {
+		return "", rerr
+	}
+
+	if strings.HasPrefix(strings.ToLower(clean), "peer-") || s.mediaDB == nil {
+		return "", os.ErrNotExist
+	}
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT mf.root_path, mf.rel_path
+		FROM works w
+		JOIN media_files mf ON mf.media_id = w.media_id AND mf.available = 1 AND mf.file_role != 'offline_cache'
+		JOIN libraries l ON l.library_id = mf.library_id
+		WHERE w.cover_asset = ?
+		ORDER BY CASE WHEN l.mode = 'organize' AND l.organize_confirmed = 1 THEN 0 ELSE 1 END ASC,
+		         CASE WHEN mf.part_number > 0 THEN 0 ELSE 1 END ASC,
+		         mf.part_number ASC, mf.file_id ASC
+		LIMIT 32`, clean)
+	if err != nil {
+		return "", os.ErrNotExist
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rootPath, relPath string
+		if rows.Scan(&rootPath, &relPath) != nil || rootPath == "" || relPath == "" {
+			continue
+		}
+		videoAbs, perr := safefs.PathWithinRoot(rootPath, filepath.Join(rootPath, filepath.FromSlash(relPath)))
+		if perr != nil {
+			continue
+		}
+		if coverPath := nfo.FindCompanionCover(videoAbs, rootPath); coverPath != "" {
+			return coverPath, nil
+		}
+	}
+	return "", os.ErrNotExist
+}
 
 // LocalNode returns the NodeID that owns local records in this store.
 func (s *Store) LocalNode() identity.NodeID { return s.localNode }

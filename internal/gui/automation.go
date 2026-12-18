@@ -121,6 +121,21 @@ type manageOpsState struct {
 	optPolicySeq uint64
 	optProbing   bool
 	optScanning  bool
+
+	// Duplicate video cleanup scan & selection state.
+	dupLibID         identity.LibraryID
+	dupPref          string
+	dupFilter        string
+	dupReport        core.DuplicateScanReport
+	dupLoaded        bool
+	dupScanning      bool
+	dupCleaning      bool
+	dupScanSeq       uint64
+	dupSelectedGroup string
+	dupRemove        map[identity.FileID]bool
+	dupConfirmTarget string
+	dupNotice        string
+	dupNoticeTone    string // "ok", "warn", "danger"
 }
 
 var (
@@ -147,6 +162,7 @@ func (a *App) getManageState() *manageOpsState {
 		verifyCookies:        map[string]*ui.Signal[string]{},
 		workFetchBusy:        map[identity.MediaID]bool{},
 		workFetchNeedsVerify: map[identity.MediaID]bool{},
+		dupRemove:            map[identity.FileID]bool{},
 		importCovers:         ui.NewSignal(true),
 		importEntities:       ui.NewSignal(true),
 		importWatchLater:     ui.NewSignal("Watch Later"),

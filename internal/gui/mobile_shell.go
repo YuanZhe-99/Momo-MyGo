@@ -2220,7 +2220,11 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 									}
 									ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotCol), s.NoShrink(true))
 									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-										ui.Text(c.NodeName+" · "+modeLbl).Style(
+										srcTitle := c.NodeName + " · " + modeLbl
+										if c.PartNumber > 0 {
+											srcTitle = fmt.Sprintf("#%d · %s", c.PartNumber, srcTitle)
+										}
+										ui.Text(srcTitle).Style(
 											s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface),
 											s.SingleLine(true), s.Ellipsis("…"),
 										)

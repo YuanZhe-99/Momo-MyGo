@@ -40,6 +40,7 @@ type RemoteFileSpec struct {
 	NodeID      identity.NodeID    `json:"nodeId"`
 	LibraryID   identity.LibraryID `json:"libraryId,omitempty"`
 	EditionID   identity.EditionID `json:"editionId"`
+	PartNumber  int                `json:"partNumber,omitempty"`
 	DurationMs  int64              `json:"durationMs"`
 	VideoCodec  string             `json:"videoCodec"`
 	AudioCodec  string             `json:"audioCodec"`
@@ -344,6 +345,7 @@ func (s *Server) handleRemoteWorkDetail(w http.ResponseWriter, r *http.Request) 
 			NodeID:      s.id.NodeID,
 			LibraryID:   f.LibraryID,
 			EditionID:   f.EditionID,
+			PartNumber:  f.PartNumber,
 			DurationMs:  f.DurationMs,
 			VideoCodec:  f.VideoCodec,
 			AudioCodec:  f.AudioCodec,

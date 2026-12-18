@@ -24,6 +24,10 @@ const playerSaveDebounceDefault = 350 * time.Millisecond
 // seek position so scrubbing emits one write instead of one per pointer frame.
 var playerSaveDebounce = playerSaveDebounceDefault
 
+// playerHUDHideDelay controls how long the floating fullscreen HUD remains
+// visible after the last pointer movement while video is playing.
+var playerHUDHideDelay = 2500 * time.Millisecond
+
 // playerSaveState holds per-App player HUD signals and progress-save
 // deduplication state without extending App's exported struct layout.
 type playerSaveState struct {
@@ -33,6 +37,12 @@ type playerSaveState struct {
 	lastPosMs           int64
 	lastCompleted       bool
 	debounceTimer       *time.Timer
+	hudTimer            *time.Timer
+	fullscreen          bool
+	fullscreenDetached  bool
+	prevWindowFS        bool
+	hudVisible          *ui.Signal[bool]
+	hudHover            *ui.Signal[bool]
 	srcMenuOpen         *ui.Signal[bool]
 	detachedSrcMenuOpen *ui.Signal[bool]
 }
@@ -52,6 +62,8 @@ func (a *App) getPlayerState() *playerSaveState {
 		return st
 	}
 	st := &playerSaveState{
+		hudVisible:          ui.NewSignal(true),
+		hudHover:            ui.NewSignal(false),
 		srcMenuOpen:         ui.NewSignal(false),
 		detachedSrcMenuOpen: ui.NewSignal(false),
 	}
@@ -63,6 +75,10 @@ func (a *App) getPlayerState() *playerSaveState {
 			if cur.debounceTimer != nil {
 				cur.debounceTimer.Stop()
 				cur.debounceTimer = nil
+			}
+			if cur.hudTimer != nil {
+				cur.hudTimer.Stop()
+				cur.hudTimer = nil
 			}
 			cur.mu.Unlock()
 			delete(playerStates, k)
@@ -138,8 +154,14 @@ func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.Editio
 			a.later(func() { a.playerErr = L.PlayerNoMedia() })
 			return
 		}
+		chosen := sources[0]
+		for _, src := range sources {
+			if src.PartNumber > 0 && (chosen.PartNumber == 0 || src.PartNumber < chosen.PartNumber) {
+				chosen = src
+			}
+		}
 		a.later(func() { a.playerSources = sources })
-		a.startCandidateSession(sources[0])
+		a.startCandidateSession(chosen)
 	})
 }
 
@@ -258,6 +280,10 @@ func (a *App) closeVideoPlayer() {
 		st.debounceTimer.Stop()
 		st.debounceTimer = nil
 	}
+	if st.hudTimer != nil {
+		st.hudTimer.Stop()
+		st.hudTimer = nil
+	}
 	st.mu.Unlock()
 	if st.srcMenuOpen != nil {
 		st.srcMenuOpen.Set(false)
@@ -368,10 +394,181 @@ func (a *App) schedulePlayerProgressSave(mid identity.MediaID, edID identity.Edi
 	st.mu.Unlock()
 }
 
+// isPlayerFullscreen reports whether the docked desktop player is currently in
+// edge-to-edge video fullscreen mode (hiding navigation chrome and header).
+func (a *App) isPlayerFullscreen() bool {
+	if a.page != pagePlayer || a.playerPopped || a.playerMediaID == "" {
+		return false
+	}
+	st := a.getPlayerState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.fullscreen && !st.fullscreenDetached
+}
+
+// isDetachedPlayerFullscreen reports whether the popped-out player window is in
+// edge-to-edge video fullscreen mode.
+func (a *App) isDetachedPlayerFullscreen() bool {
+	if !a.playerPopped || a.playerMediaID == "" {
+		return false
+	}
+	st := a.getPlayerState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.fullscreen && st.fullscreenDetached
+}
+
+func (a *App) stopPlayerHUDTimer() {
+	st := a.getPlayerState()
+	st.mu.Lock()
+	if st.hudTimer != nil {
+		st.hudTimer.Stop()
+		st.hudTimer = nil
+	}
+	st.mu.Unlock()
+}
+
+func (a *App) revealPlayerHUD() {
+	st := a.getPlayerState()
+	if st.hudVisible != nil && !st.hudVisible.Peek() {
+		st.hudVisible.Set(true)
+	}
+	st.mu.Lock()
+	fs := st.fullscreen
+	if st.hudTimer != nil {
+		st.hudTimer.Stop()
+		st.hudTimer = nil
+	}
+	if fs && playerHUDHideDelay > 0 && a.videoPlayer != nil && a.videoPlayer.IsPlaying() {
+		st.hudTimer = time.AfterFunc(playerHUDHideDelay, func() {
+			if a.ctx != nil && a.ctx.Err() != nil {
+				return
+			}
+			a.laterQuiet(func() {
+				cur := a.getPlayerState()
+				cur.mu.Lock()
+				stillFS := cur.fullscreen
+				cur.hudTimer = nil
+				cur.mu.Unlock()
+				if !stillFS || a.videoPlayer == nil || !a.videoPlayer.IsPlaying() {
+					return
+				}
+				if (cur.hudHover != nil && cur.hudHover.Peek()) ||
+					(cur.srcMenuOpen != nil && cur.srcMenuOpen.Peek()) ||
+					(cur.detachedSrcMenuOpen != nil && cur.detachedSrcMenuOpen.Peek()) {
+					return
+				}
+				if cur.hudVisible != nil {
+					cur.hudVisible.Set(false)
+				}
+			})
+		})
+	}
+	st.mu.Unlock()
+}
+
+// setPlayerFullscreen enters or exits true edge-to-edge video fullscreen for
+// either the docked player or the detached player window, toggling OS window
+// fullscreen only when the window was not already fullscreen prior to entry.
+func (a *App) setPlayerFullscreen(on bool, detached bool) {
+	st := a.getPlayerState()
+	st.mu.Lock()
+	wasFS := st.fullscreen
+	wasDetached := st.fullscreenDetached
+	prevWinFS := st.prevWindowFS
+	if on {
+		if a.playerMediaID == "" {
+			st.mu.Unlock()
+			return
+		}
+		st.fullscreen = true
+		st.fullscreenDetached = detached
+	} else {
+		st.fullscreen = false
+		st.fullscreenDetached = false
+		st.prevWindowFS = false
+		if st.hudTimer != nil {
+			st.hudTimer.Stop()
+			st.hudTimer = nil
+		}
+	}
+	st.mu.Unlock()
+
+	if st.hudVisible != nil {
+		st.hudVisible.Set(true)
+	}
+	if !on && st.hudHover != nil {
+		st.hudHover.Set(false)
+	}
+
+	targetDetached := detached
+	if !on {
+		targetDetached = wasDetached
+	}
+	w := a.window
+	if targetDetached && a.playerW != nil {
+		w = a.playerW
+	}
+	if w != nil {
+		if on {
+			if !wasFS {
+				already := w.IsFullScreen()
+				st.mu.Lock()
+				st.prevWindowFS = already
+				st.mu.Unlock()
+				if !already {
+					w.SetFullScreen(true)
+				}
+			}
+		} else if wasFS && !prevWinFS && w.IsFullScreen() {
+			w.SetFullScreen(false)
+		}
+	}
+	if on {
+		a.revealPlayerHUD()
+	}
+	a.changed()
+}
+
+func (a *App) togglePlayerFullscreen(detached bool) {
+	st := a.getPlayerState()
+	st.mu.Lock()
+	cur := st.fullscreen
+	st.mu.Unlock()
+	a.setPlayerFullscreen(!cur, detached)
+}
+
+func (a *App) onWindowLeaveFullScreen(detached bool) {
+	st := a.getPlayerState()
+	st.mu.Lock()
+	if !st.fullscreen || st.fullscreenDetached != detached {
+		st.mu.Unlock()
+		return
+	}
+	st.fullscreen = false
+	st.fullscreenDetached = false
+	st.prevWindowFS = false
+	if st.hudTimer != nil {
+		st.hudTimer.Stop()
+		st.hudTimer = nil
+	}
+	st.mu.Unlock()
+	if st.hudVisible != nil {
+		st.hudVisible.Set(true)
+	}
+	if st.hudHover != nil {
+		st.hudHover.Set(false)
+	}
+	a.changed()
+}
+
 // popOutPlayer opens or focuses the detached secondary player window.
 func (a *App) popOutPlayer() {
 	if a.playerMediaID == "" {
 		return
+	}
+	if a.isPlayerFullscreen() {
+		a.setPlayerFullscreen(false, false)
 	}
 	a.playerPopped = true
 	if a.window != nil {
@@ -384,7 +581,18 @@ func (a *App) popOutPlayer() {
 				MinHeight: 400,
 				Content:   ui.View(a.detachedPlayerView),
 			})
+			a.playerW.OnLeaveFullScreen(func() {
+				a.later(func() { a.onWindowLeaveFullScreen(true) })
+			})
 			a.playerW.OnClose(func(e *mygo.CloseEvent) {
+				st := a.getPlayerState()
+				st.mu.Lock()
+				if st.fullscreenDetached {
+					st.fullscreen = false
+					st.fullscreenDetached = false
+					st.prevWindowFS = false
+				}
+				st.mu.Unlock()
 				a.savePlayerProgress()
 				a.closeVideoPlayer()
 				a.playerW = nil
@@ -400,6 +608,9 @@ func (a *App) popOutPlayer() {
 
 // dockPlayer closes the detached player window and returns playback to the main pane.
 func (a *App) dockPlayer() {
+	if a.isDetachedPlayerFullscreen() {
+		a.setPlayerFullscreen(false, true)
+	}
 	if a.playerW != nil {
 		a.playerW.Close()
 		a.playerW = nil
@@ -430,6 +641,13 @@ func (a *App) playerHeaderMeta() (title, sub, edition string) {
 			if ed.Edition.EditionID == a.playerEdID {
 				edition = localizedEditionLabel(ed.Edition.Label)
 				break
+			}
+		}
+		if a.playerActive != nil && a.playerActive.PartNumber > 0 {
+			if edition != "" {
+				edition += fmt.Sprintf(" · #%d", a.playerActive.PartNumber)
+			} else {
+				edition = fmt.Sprintf("#%d", a.playerActive.PartNumber)
 			}
 		}
 		return title, sub, edition
@@ -507,42 +725,50 @@ func (a *App) detachedPlayerView() {
 	type detachedKey struct {
 		rev  uint64
 		lang string
+		fs   bool
 	}
 	show(a, func() detachedKey {
 		return detachedKey{
 			rev:  a.rev.Get(),
 			lang: a.effectiveLanguage(c),
+			fs:   a.isDetachedPlayerFullscreen(),
 		}
-	}, func(detachedKey) {
+	}, func(k detachedKey) {
 		p := a.pal()
 		st := a.getPlayerState()
 		title, sub, edLabel := a.playerHeaderMeta()
-		ui.Column().Key("pl-detached-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.pane)).Children(func() {
-			ui.Row().Style(
-				s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Align(s.Center), s.Gap(8),
-			).Children(func() {
-				ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true))
-				if sub != "" {
-					ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-				} else {
-					ui.Box().Style(s.Grow(1))
-				}
-				if edLabel != "" {
-					statusPill(p, "accent", edLabel)
-				}
-				a.playerQualityChip("pl-det-src-menu-btn", st.detachedSrcMenuOpen, true)
-				a.playerExternalHeaderBtn(p, "pl-det-ext")
-				dockBtn := btn(p, btnOpts{
-					key:     "pl-dock",
-					icon:    icDock,
-					label:   L.ActionDockPlayer(),
-					variant: btnDefault,
-					small:   true,
-					onClick: func() { a.dockPlayer() },
+		rootBg := p.pane
+		if k.fs {
+			rootBg = s.Hex("#09090B")
+		}
+		ui.Column().Key("pl-detached-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(rootBg)).Children(func() {
+			if !k.fs {
+				ui.Row().Style(
+					s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Align(s.Center), s.Gap(8),
+				).Children(func() {
+					ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true))
+					if sub != "" {
+						ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+					} else {
+						ui.Box().Style(s.Grow(1))
+					}
+					if edLabel != "" {
+						statusPill(p, "accent", edLabel)
+					}
+					a.playerQualityChip("pl-det-src-menu-btn", st.detachedSrcMenuOpen, true)
+					a.playerExternalHeaderBtn(p, "pl-det-ext")
+					dockBtn := btn(p, btnOpts{
+						key:     "pl-dock",
+						icon:    icDock,
+						label:   L.ActionDockPlayer(),
+						variant: btnDefault,
+						small:   true,
+						onClick: func() { a.dockPlayer() },
+					})
+					dockBtn.Tooltip(L.ActionDockPlayer())
 				})
-				dockBtn.Tooltip(L.ActionDockPlayer())
-			})
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+			}
 			a.playerSurface(true)
 		})
 	})
@@ -670,6 +896,9 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 			if cand.IsLocal && cand.Mode == resolver.ModeDirectPlay {
 				title = L.PlayerOriginalQuality()
 			}
+			if cand.PartNumber > 0 {
+				title = fmt.Sprintf("#%d · %s", cand.PartNumber, title)
+			}
 			var subParts []string
 			if cand.IsLocal {
 				subParts = append(subParts, a.machineName())
@@ -707,6 +936,10 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 			}).OnClick(func() {
 				openSig.Set(false)
 				a.savePlayerProgress()
+				if a.playerActive != nil && cand.PartNumber != a.playerActive.PartNumber {
+					a.startCandidateSessionAt(cand, 0)
+					return
+				}
 				a.startCandidateSession(cand)
 			})
 		}
@@ -821,6 +1054,8 @@ func (a *App) playerSurface(detached bool) {
 		return
 	}
 
+	st := a.getPlayerState()
+	fs := (detached && a.isDetachedPlayerFullscreen()) || (!detached && a.isPlayerFullscreen())
 	cinemaBg := s.Hex("#09090B")
 	hudFg := s.RGBA(255, 255, 255, 0.92)
 	hudMuted := s.RGBA(255, 255, 255, 0.62)
@@ -828,22 +1063,25 @@ func (a *App) playerSurface(detached bool) {
 	hudChip := s.RGBA(255, 255, 255, 0.14)
 	outerPad := float32(12)
 	frameRad := float32(radiusCard)
-	if detached {
+	outerGap := float32(8)
+	if detached || fs {
 		outerPad = 0
 		frameRad = 0
+		outerGap = 0
 	}
 
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(outerPad), s.Gap(8)).Children(func() {
-		if a.videoPlayer != nil && (detached || (!a.settingsOpen && !a.paletteOpen && !a.locked)) {
-			vp := a.videoPlayer
-			a.bindPlayerShortcuts(vp, detached)
-		}
-
-		// Unified dark cinema frame holding the video stage and icon-only HUD.
-		ui.Column().Style(
-			s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
-			s.Background(cinemaBg), s.Radius(frameRad), s.Overflow(s.Clip),
-		).Children(func() {
+	renderStage := func() {
+		stage := ui.Box().Key("pl-stage").Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
+		)
+		stage.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+				a.togglePlayerFullscreen(detached)
+			} else if fs && ev.Kind == ui.PointerPress {
+				a.revealPlayerHUD()
+			}
+		})
+		stage.Children(func() {
 			type stageKey struct {
 				hasVP  bool
 				hasErr bool
@@ -857,12 +1095,12 @@ func (a *App) playerSurface(detached bool) {
 			}, func(k stageKey) {
 				if k.hasVP && !k.hasErr && a.videoPlayer != nil {
 					ui.Video(a.videoPlayer).Fit(ui.Contain).Style(
-						s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
+						s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
 					)
 					return
 				}
 				ui.Column().Style(
-					s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
+					s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
 					s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(24),
 				).Children(func() {
 					if !k.hasVP && k.errMsg == "" {
@@ -877,173 +1115,274 @@ func (a *App) playerSurface(detached bool) {
 					ui.Text(msg).Style(s.FontSize(fontBody), s.TextColor(hudFg), s.TextAlign(s.Center), s.MaxWidth(420))
 				})
 			})
+		})
+	}
 
-			// Sleek bottom HUD: timeline slider + universal icon-only transport controls.
+	renderBottomHUD := func() {
+		hudBg := s.RGBA(12, 14, 20, 0.94)
+		if fs {
+			hudBg = s.RGBA(9, 9, 11, 0.78)
+		}
+		if !fs {
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.RGBA(255, 255, 255, 0.08)))
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(10, 18, 14, 18), s.Gap(8),
-				s.Background(s.RGBA(12, 14, 20, 0.94)),
-			).Children(func() {
+		}
+		hud := ui.Column().Style(
+			s.Width(s.Fill), s.Padding(10, 18, 14, 18), s.Gap(8),
+			s.Background(hudBg),
+		)
+		if fs {
+			hud.OnHover(func(in bool) {
+				if st.hudHover != nil {
+					st.hudHover.Set(in)
+				}
+				a.revealPlayerHUD()
+			})
+		}
+		hud.Children(func() {
+			if a.videoPlayer != nil {
+				vp := a.videoPlayer
+				ui.Watch(func() float64 {
+					dur := vp.Duration()
+					if dur <= 0 {
+						return 0
+					}
+					frac := float64(vp.Position()) / float64(dur)
+					if frac < 0 {
+						return 0
+					}
+					if frac > 1 {
+						return 1
+					}
+					return frac
+				}, func(next, _ float64) {
+					if a.playerSeekSig.Peek() != next {
+						a.playerSeekSig.Set(next)
+					}
+				})
+				ui.Slider(a.playerSeekSig, 0, 1).Key("pl-seek").Label(L.PlayerTitle()).Style(
+					s.Width(s.Fill),
+				).OnChange(func() {
+					if dur := vp.Duration(); dur > 0 {
+						target := time.Duration(a.playerSeekSig.Peek() * float64(dur))
+						vp.Seek(target)
+						a.savePlayerProgressAt(target.Milliseconds(), false)
+					}
+				})
+			}
+
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 				if a.videoPlayer != nil {
 					vp := a.videoPlayer
-					ui.Watch(func() float64 {
-						dur := vp.Duration()
-						if dur <= 0 {
-							return 0
+					playerHudIconBtn("pl-back10", icRewind10, L.PlayerRewind10(), 20, hudFg, hudHover, func() {
+						next := max(vp.Position()-10*time.Second, 0)
+						vp.Seek(next)
+						a.savePlayerProgressAt(next.Milliseconds(), true)
+						a.changed()
+					})
+
+					playBtn := ui.ButtonBase().Key("pl-toggle").Label(func() string {
+						if vp.IsPlaying() {
+							return L.PlayerPause()
 						}
-						frac := float64(vp.Position()) / float64(dur)
-						if frac < 0 {
-							return 0
+						return L.PlayerPlay()
+					}).Tooltip(func() string {
+						if vp.IsPlaying() {
+							return L.PlayerPause()
 						}
-						if frac > 1 {
-							return 1
+						return L.PlayerPlay()
+					}).Style(
+						s.Width(42), s.Height(42), s.Radius(21), s.NoShrink(true),
+						s.Background(hudChip), s.Hover(s.Background(s.RGBA(255, 255, 255, 0.26))),
+						s.Align(s.Center), s.Justify(s.Center),
+					).Children(func() {
+						ui.Icon(func() *ui.SVG {
+							if vp.IsPlaying() {
+								return icPause
+							}
+							return icPlayFilled
+						}).Style(s.Width(20), s.Height(20), s.TextColor(s.Hex("#FFFFFF")))
+					})
+					playBtn.OnClick(func() {
+						if vp.IsPlaying() {
+							vp.Pause()
+							a.savePlayerProgress()
+							if a.node != nil {
+								a.node.SetPlaybackActive(false)
+							}
+						} else {
+							vp.Play()
+							if a.node != nil {
+								a.node.SetPlaybackActive(true)
+							}
 						}
-						return frac
-					}, func(next, _ float64) {
-						if a.playerSeekSig.Peek() != next {
-							a.playerSeekSig.Set(next)
+						a.changed()
+					})
+
+					playerHudIconBtn("pl-fwd10", icForward10, L.PlayerForward10(), 20, hudFg, hudHover, func() {
+						next := vp.Position() + 10*time.Second
+						if dur := vp.Duration(); dur > 0 && next > dur {
+							next = dur
+						}
+						vp.Seek(next)
+						a.savePlayerProgressAt(next.Milliseconds(), true)
+						a.changed()
+					})
+
+					muteIc, muteLbl := icVolume, L.PlayerMute()
+					if vp.Muted() {
+						muteIc, muteLbl = icVolumeX, L.PlayerUnmute()
+					}
+					playerHudIconBtn("pl-mute", muteIc, muteLbl, 18, hudFg, hudHover, func() {
+						vp.SetMuted(!vp.Muted())
+						a.changed()
+					})
+
+					ui.Slider(a.playerVolSig, 0, 1).Key("pl-vol").Label(L.PlayerVolume()).Style(
+						s.Width(84), s.NoShrink(true),
+					).OnChange(func() {
+						v := a.playerVolSig.Peek()
+						vp.SetVolume(v)
+						if v > 0 && vp.Muted() {
+							vp.SetMuted(false)
+							a.changed()
 						}
 					})
-					ui.Slider(a.playerSeekSig, 0, 1).Key("pl-seek").Label(L.PlayerTitle()).Style(
-						s.Width(s.Fill),
-					).OnChange(func() {
-						if dur := vp.Duration(); dur > 0 {
-							target := time.Duration(a.playerSeekSig.Peek() * float64(dur))
-							vp.Seek(target)
-							a.savePlayerProgressAt(target.Milliseconds(), false)
-						}
+
+					ui.Text(func() string {
+						return formatClock(vp.Position()) + " / " + formatClock(vp.Duration())
+					}).Style(
+						s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(hudMuted),
+						s.PaddingLeft(10), s.NoWrap(true), s.NoShrink(true),
+					)
+				}
+
+				ui.Box().Style(s.Grow(1))
+
+				if a.videoPlayer != nil {
+					vp := a.videoPlayer
+					rate := a.playerRates[a.playerRateIdx%len(a.playerRates)]
+					ui.ButtonBase().Key("pl-speed").Label(L.PlayerSpeed()).Tooltip(L.PlayerSpeed()).Style(
+						s.Height(28), s.Padding(0, 10), s.Radius(999), s.NoShrink(true),
+						s.Background(hudChip), s.Hover(s.Background(hudHover)),
+						s.Align(s.Center), s.Justify(s.Center),
+					).Children(func() {
+						ui.Text(fmt.Sprintf("%.2g×", rate)).Style(
+							s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(hudFg), s.NoWrap(true),
+						)
+					}).OnClick(func() {
+						a.playerRateIdx = (a.playerRateIdx + 1) % len(a.playerRates)
+						vp.SetRate(a.playerRates[a.playerRateIdx])
+						a.changed()
+					})
+
+					subBtn := ui.ButtonBase().Key("pl-sub").Label(L.PlayerSubtitles()).Tooltip(L.PlayerExternalTracksHint()).Disabled(true).Style(
+						s.Width(34), s.Height(34), s.Radius(17), s.NoShrink(true),
+						s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center),
+					).Children(func() {
+						ui.Icon(icSubtitles).Style(s.Width(18), s.Height(18), s.TextColor(hudMuted))
+					})
+					_ = subBtn
+
+					playerHudIconBtn("pl-pip", icPip, L.PlayerPip(), 18, hudFg, hudHover, func() {
+						vp.TogglePictureInPicture()
 					})
 				}
 
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-					if a.videoPlayer != nil {
-						vp := a.videoPlayer
-						playerHudIconBtn("pl-back10", icRewind10, L.PlayerRewind10(), 20, hudFg, hudHover, func() {
-							next := max(vp.Position()-10*time.Second, 0)
-							vp.Seek(next)
-							a.savePlayerProgressAt(next.Milliseconds(), true)
-							a.changed()
-						})
-
-						playBtn := ui.ButtonBase().Key("pl-toggle").Label(func() string {
-							if vp.IsPlaying() {
-								return L.PlayerPause()
-							}
-							return L.PlayerPlay()
-						}).Tooltip(func() string {
-							if vp.IsPlaying() {
-								return L.PlayerPause()
-							}
-							return L.PlayerPlay()
-						}).Style(
-							s.Width(42), s.Height(42), s.Radius(21), s.NoShrink(true),
-							s.Background(hudChip), s.Hover(s.Background(s.RGBA(255, 255, 255, 0.26))),
-							s.Align(s.Center), s.Justify(s.Center),
-						).Children(func() {
-							ui.Icon(func() *ui.SVG {
-								if vp.IsPlaying() {
-									return icPause
-								}
-								return icPlayFilled
-							}).Style(s.Width(20), s.Height(20), s.TextColor(s.Hex("#FFFFFF")))
-						})
-						playBtn.OnClick(func() {
-							if vp.IsPlaying() {
-								vp.Pause()
-								a.savePlayerProgress()
-								if a.node != nil {
-									a.node.SetPlaybackActive(false)
-								}
-							} else {
-								vp.Play()
-								if a.node != nil {
-									a.node.SetPlaybackActive(true)
-								}
-							}
-							a.changed()
-						})
-
-						playerHudIconBtn("pl-fwd10", icForward10, L.PlayerForward10(), 20, hudFg, hudHover, func() {
-							next := vp.Position() + 10*time.Second
-							if dur := vp.Duration(); dur > 0 && next > dur {
-								next = dur
-							}
-							vp.Seek(next)
-							a.savePlayerProgressAt(next.Milliseconds(), true)
-							a.changed()
-						})
-
-						muteIc, muteLbl := icVolume, L.PlayerMute()
-						if vp.Muted() {
-							muteIc, muteLbl = icVolumeX, L.PlayerUnmute()
-						}
-						playerHudIconBtn("pl-mute", muteIc, muteLbl, 18, hudFg, hudHover, func() {
-							vp.SetMuted(!vp.Muted())
-							a.changed()
-						})
-
-						ui.Slider(a.playerVolSig, 0, 1).Key("pl-vol").Label(L.PlayerVolume()).Style(
-							s.Width(84), s.NoShrink(true),
-						).OnChange(func() {
-							v := a.playerVolSig.Peek()
-							vp.SetVolume(v)
-							if v > 0 && vp.Muted() {
-								vp.SetMuted(false)
-								a.changed()
-							}
-						})
-
-						ui.Text(func() string {
-							return formatClock(vp.Position()) + " / " + formatClock(vp.Duration())
-						}).Style(
-							s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(hudMuted),
-							s.PaddingLeft(10), s.NoWrap(true), s.NoShrink(true),
-						)
-					}
-
-					ui.Box().Style(s.Grow(1))
-
-					if a.videoPlayer != nil {
-						vp := a.videoPlayer
-						rate := a.playerRates[a.playerRateIdx%len(a.playerRates)]
-						ui.ButtonBase().Key("pl-speed").Label(L.PlayerSpeed()).Tooltip(L.PlayerSpeed()).Style(
-							s.Height(28), s.Padding(0, 10), s.Radius(999), s.NoShrink(true),
-							s.Background(hudChip), s.Hover(s.Background(hudHover)),
-							s.Align(s.Center), s.Justify(s.Center),
-						).Children(func() {
-							ui.Text(fmt.Sprintf("%.2g×", rate)).Style(
-								s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(hudFg), s.NoWrap(true),
-							)
-						}).OnClick(func() {
-							a.playerRateIdx = (a.playerRateIdx + 1) % len(a.playerRates)
-							vp.SetRate(a.playerRates[a.playerRateIdx])
-							a.changed()
-						})
-
-						subBtn := ui.ButtonBase().Key("pl-sub").Label(L.PlayerSubtitles()).Tooltip(L.PlayerExternalTracksHint()).Disabled(true).Style(
-							s.Width(34), s.Height(34), s.Radius(17), s.NoShrink(true),
-							s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center),
-						).Children(func() {
-							ui.Icon(icSubtitles).Style(s.Width(18), s.Height(18), s.TextColor(hudMuted))
-						})
-						_ = subBtn
-
-						playerHudIconBtn("pl-pip", icPip, L.PlayerPip(), 18, hudFg, hudHover, func() {
-							vp.TogglePictureInPicture()
-						})
-					}
-
-					playerHudIconBtn("pl-fs", icMaximize, L.PlayerFullscreen(), 18, hudFg, hudHover, func() {
-						w := a.window
-						if detached && a.playerW != nil {
-							w = a.playerW
-						}
-						if w != nil {
-							w.ToggleFullScreen()
-						}
-					})
+				fsIc, fsLbl := icMaximize, L.PlayerFullscreen()
+				if fs {
+					fsIc, fsLbl = icMinimize, L.PlayerExitFullscreen()
+				}
+				playerHudIconBtn("pl-fs", fsIc, fsLbl, 18, hudFg, hudHover, func() {
+					a.togglePlayerFullscreen(detached)
 				})
 			})
+		})
+	}
+
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(outerPad), s.Gap(outerGap)).Children(func() {
+		if detached || (!a.settingsOpen && !a.paletteOpen && !a.locked) {
+			ui.Shortcut(0, ui.KeyF, func() {
+				a.togglePlayerFullscreen(detached)
+			})
+			if fs {
+				ui.Shortcut(0, ui.KeyEscape, func() {
+					a.setPlayerFullscreen(false, detached)
+				})
+			}
+			if a.videoPlayer != nil {
+				a.bindPlayerShortcuts(a.videoPlayer, detached)
+			}
+		}
+
+		if fs {
+			fsBox := ui.Box().Key("pl-fs-frame").Style(
+				s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
+				s.Background(cinemaBg), s.Overflow(s.Clip),
+			)
+			fsBox.OnPointerMove(func(_, _ float32) {
+				a.revealPlayerHUD()
+			})
+			menuSig := st.srcMenuOpen
+			if detached {
+				menuSig = st.detachedSrcMenuOpen
+			}
+			showHUD := func() bool {
+				if st.hudVisible != nil && st.hudVisible.Get() {
+					return true
+				}
+				if st.hudHover != nil && st.hudHover.Get() {
+					return true
+				}
+				if menuSig != nil && menuSig.Get() {
+					return true
+				}
+				return a.videoPlayer != nil && !a.videoPlayer.IsPlaying()
+			}
+			fsBox.Children(func() {
+				renderStage()
+				ui.Show(showHUD, func() {
+					title, sub, edLabel := a.playerHeaderMeta()
+					topBar := ui.Row().Key("pl-fs-top").Style(
+						s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
+						s.Padding(14, 18), s.Align(s.Center), s.Gap(10),
+						s.Background(s.RGBA(9, 9, 11, 0.72)),
+					)
+					topBar.OnHover(func(in bool) {
+						if st.hudHover != nil {
+							st.hudHover.Set(in)
+						}
+						a.revealPlayerHUD()
+					})
+					topBar.Children(func() {
+						ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(hudFg), s.NoWrap(true), s.NoShrink(true))
+						if sub != "" {
+							ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(hudMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+						} else {
+							ui.Box().Style(s.Grow(1))
+						}
+						if edLabel != "" {
+							statusPill(p, "accent", edLabel)
+						}
+						a.playerQualityChip("pl-fs-src-menu-btn", menuSig, detached)
+						playerHudIconBtn("pl-fs-exit-top", icMinimize, L.PlayerExitFullscreen(), 18, hudFg, hudHover, func() {
+							a.setPlayerFullscreen(false, detached)
+						})
+					})
+					ui.Box().Key("pl-fs-bottom").Style(
+						s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0),
+					).Children(renderBottomHUD)
+				})
+			})
+			return
+		}
+
+		// Unified dark cinema frame holding the video stage and icon-only HUD.
+		ui.Column().Style(
+			s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+			s.Background(cinemaBg), s.Radius(frameRad), s.Overflow(s.Clip),
+		).Children(func() {
+			renderStage()
+			renderBottomHUD()
 		})
 
 		if !detached {
@@ -1101,15 +1440,6 @@ func (a *App) bindPlayerShortcuts(vp *ui.VideoPlayer, detached bool) {
 	ui.Shortcut(0, ui.KeyM, func() {
 		vp.SetMuted(!vp.Muted())
 		a.changed()
-	})
-	ui.Shortcut(0, ui.KeyF, func() {
-		w := a.window
-		if detached && a.playerW != nil {
-			w = a.playerW
-		}
-		if w != nil {
-			w.ToggleFullScreen()
-		}
 	})
 	ui.Shortcut(0, ui.KeyBracketLeft, func() {
 		if a.playerRateIdx > 0 {

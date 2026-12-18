@@ -673,6 +673,7 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 		upd, conf, logs, ferr := n.fetchEng.FetchWorkWithOptions(taskCtx, mid, opts)
 		if upd {
 			_ = n.store.PublishWorkCatalogRevision(ctx, mid)
+			_, _ = n.SyncWorkSidecars(ctx, mid)
 		}
 		resMu.Lock()
 		res.ProcessedWorks++
@@ -888,8 +889,15 @@ func (n *Node) PlanLibraryOrganize(ctx context.Context, libraryID identity.Libra
 
 // ApplyLibraryOrganizePlan executes the exact previewed Dry Run plan with
 // recovery journaling and logs the batch to Task Center (without silently
-// recomputing moves between preview and apply).
+// recomputing moves between preview and apply). On the first successful apply
+// of a ModeOrganize library, it marks organize_confirmed and migrates NFO and
+// cover sidecars into the library directory (removing verified <dataDir>/assets/
+// copies once unreferenced elsewhere).
 func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan) (storage.OrganizeBatch, error) {
+	return n.applyLibraryOrganizePlan(ctx, plan, true)
+}
+
+func (n *Node) applyLibraryOrganizePlan(ctx context.Context, plan organize.Plan, confirmOrganize bool) (storage.OrganizeBatch, error) {
 	lib, err := n.findLibrary(ctx, plan.LibraryID)
 	if err != nil {
 		return storage.OrganizeBatch{}, err
@@ -914,12 +922,34 @@ func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan)
 		n.recordOrganizeOpsWithWatcher(ctx, batch.BatchID, false)
 		n.notifyPeersIfReady(ctx, lib.LibraryID, "files")
 	}
+	sidecarsSynced := 0
+	if batch.FailedCount == 0 && lib.Mode == storage.ModeOrganize {
+		if confirmOrganize && !lib.OrganizeConfirmed && (batch.MovedCount > 0 || plan.ReadyCount == 0) {
+			if cerr := n.store.SetLibraryOrganizeConfirmed(ctx, lib.LibraryID, true); cerr == nil {
+				lib.OrganizeConfirmed = true
+				sidecarsSynced, _ = n.SyncLibrarySidecars(ctx, lib.LibraryID)
+			}
+		} else if lib.SidecarsInLibrary() && batch.MovedCount > 0 {
+			seen := map[identity.MediaID]bool{}
+			for _, it := range plan.Items {
+				if it.Status == "ready" && it.MediaID != "" && !seen[it.MediaID] {
+					seen[it.MediaID] = true
+					if ok, _ := n.SyncWorkSidecars(ctx, it.MediaID); ok {
+						sidecarsSynced++
+					}
+				}
+			}
+		}
+	}
 	tStatus := "completed"
 	if batch.FailedCount > 0 {
 		tStatus = "needs_attention"
 	}
-	_ = n.store.UpdateTask(ctx, task.TaskID, tStatus,
-		fmt.Sprintf("Moved %d files · %d conflicts skipped · %d failed", batch.MovedCount, batch.ConflictCount, batch.FailedCount), 100, "")
+	detail := fmt.Sprintf("Moved %d files · %d conflicts skipped · %d failed", batch.MovedCount, batch.ConflictCount, batch.FailedCount)
+	if sidecarsSynced > 0 {
+		detail += fmt.Sprintf(" · %d sidecars synced", sidecarsSynced)
+	}
+	_ = n.store.UpdateTask(ctx, task.TaskID, tStatus, detail, 100, "")
 	n.notify()
 	if batch.MovedCount > 0 || batch.FailedCount > 0 {
 		n.emitTaskNotification("organize", task.Title, tStatus, batch.MovedCount)
@@ -971,7 +1001,7 @@ func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identit
 	if filtered.ReadyCount == 0 {
 		return storage.OrganizeBatch{}, nil
 	}
-	return n.ApplyLibraryOrganizePlan(ctx, filtered)
+	return n.applyLibraryOrganizePlan(ctx, filtered, false)
 }
 
 // ApplyLibraryOrganize builds a Dry Run plan for libraryID and executes it via
@@ -1290,8 +1320,17 @@ func (n *Node) ApplyMigration(ctx context.Context, req migrate.Request) (migrate
 		detail := fmt.Sprintf("Matched %d · Conflicts %d · Unmatched %d", rep.MatchedCount, rep.ConflictCount, rep.UnmatchedCount)
 		_ = n.store.UpdateTask(context.Background(), task.TaskID, "completed", detail, 100, "")
 	}
-	if req.TargetLibraryID != "" && rep.MatchedCount > 0 {
-		n.notifyPeersIfReady(ctx, req.TargetLibraryID, "metadata")
+	if rep.MatchedCount > 0 {
+		if req.TargetLibraryID != "" {
+			_, _ = n.SyncLibrarySidecars(ctx, req.TargetLibraryID)
+			n.notifyPeersIfReady(ctx, req.TargetLibraryID, "metadata")
+		} else if libs, lerr := n.store.ListLibraries(ctx); lerr == nil {
+			for _, l := range libs {
+				if l.SidecarsInLibrary() {
+					_, _ = n.SyncLibrarySidecars(ctx, l.LibraryID)
+				}
+			}
+		}
 	}
 	n.notify()
 	return rep, batch, nil

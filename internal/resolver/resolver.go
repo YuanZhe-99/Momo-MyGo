@@ -68,6 +68,7 @@ type Candidate struct {
 	CutKind            string             `json:"cutKind"`
 	FileID             identity.FileID    `json:"fileId"`
 	FileRole           string             `json:"fileRole,omitempty"`
+	PartNumber         int                `json:"partNumber,omitempty"`
 	NodeID             identity.NodeID    `json:"nodeId"`
 	NodeName           string             `json:"nodeName"`
 	IsLocal            bool               `json:"isLocal"`
@@ -83,6 +84,7 @@ type Candidate struct {
 	Width              int                `json:"width"`
 	Height             int                `json:"height"`
 	DurationMs         int64              `json:"durationMs"`
+	SizeBytes          int64              `json:"sizeBytes,omitempty"`
 	RTTMs              int                `json:"rttMs"`
 	Score              int                `json:"score"`
 }

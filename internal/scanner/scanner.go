@@ -568,6 +568,7 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 
 	seenFileID := map[identity.FileID]bool{}
 	relinkedIDs := map[identity.FileID]bool{}
+	touchedMultiPart := map[identity.MediaID]bool{}
 
 	// Phase 2: index each discovered file; per-file read/probe errors are
 	// recorded and skipped without aborting the rest of the library.
@@ -617,13 +618,20 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		reidentifyLocal := false
 		if existsAtPath {
 			ce, inCat := catalogByMedia[ef.MediaID]
-			if (!inCat || strings.TrimSpace(ce.Code) == "") && !isCodeLocked(ctx, store, ef.MediaID, codeLockedCache) {
+			nonCanonical := inCat && isNonCanonicalCatalogEntry(ce)
+			if (!inCat || strings.TrimSpace(ce.Code) == "" || nonCanonical) && !isCodeLocked(ctx, store, ef.MediaID, codeLockedCache) {
 				if parsed, ok := identity.ParseCodeFromRelPath(df.relSlash); ok && parsed.Namespace != identity.NamespaceLocal && parsed.Code != "" {
+					reidentifyLocal = true
+				} else if nonCanonical {
 					reidentifyLocal = true
 				} else if nfoPath != "" && !sidecarNewer {
 					if parsedNFO, nerr := nfo.ReadFile(nfoPath); nerr == nil && parsedNFO.Code != "" {
 						reidentifyLocal = true
 					}
+				}
+			} else if ef.PartNumber == 0 {
+				if parsed, ok := identity.ParseCodeFromRelPath(df.relSlash); ok && parsed.Part > 0 {
+					reidentifyLocal = true
 				}
 			}
 		}
@@ -678,6 +686,9 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 				}
 				delete(catalogByMedia, ef.MediaID)
 			}
+			if ef.PartNumber > 0 {
+				touchedMultiPart[ef.MediaID] = true
+			}
 			if err := ensureCatalogEntry(ctx, store, lib, ef.MediaID, catalogByMedia, workCache); err != nil {
 				return report, err
 			}
@@ -730,7 +741,7 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 				if parsed, ok := identity.ParseCodeFromRelPath(df.relSlash); ok &&
 					parsed.Namespace != identity.NamespaceLocal && parsed.Code != "" &&
 					!isCodeLocked(ctx, store, relinkedCand.MediaID, codeLockedCache) {
-					if prevW, perr := store.GetWork(ctx, relinkedCand.MediaID); perr == nil && strings.TrimSpace(prevW.Code) == "" {
+					if prevW, perr := store.GetWork(ctx, relinkedCand.MediaID); perr == nil && shouldReassignWork(prevW, parsed.Namespace, parsed.Code) {
 						if siblings, _ := store.ListMediaFiles(ctx, relinkedCand.MediaID); len(siblings) <= 1 {
 							if newMID, merr := store.ReassignWorkIdentity(ctx, relinkedCand.MediaID, parsed.Namespace, parsed.Code, false); merr == nil {
 								delete(catalogByMedia, relinkedCand.MediaID)
@@ -738,6 +749,9 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 								delete(catalogByMedia, newMID)
 								delete(workCache, newMID)
 								_ = ensureCatalogEntry(ctx, store, lib, newMID, catalogByMedia, workCache)
+								if parsed.Part > 0 || relinkedCand.PartNumber > 0 {
+									touchedMultiPart[newMID] = true
+								}
 							}
 						}
 					}
@@ -758,7 +772,7 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		}
 		coverAsset := ""
 		if coverPath != "" {
-			if cached, cerr := cacheAsset(coverPath, store.AssetsDir()); cerr == nil {
+			if cached, cerr := hashOrCacheAsset(coverPath, store.AssetsDir(), !lib.SidecarsInLibrary()); cerr == nil {
 				coverAsset = cached
 			}
 		}
@@ -819,12 +833,16 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 		}
 
 		var mid identity.MediaID
+		var wantMID identity.MediaID
+		if ns != "" && ns != identity.NamespaceLocal && code != "" {
+			wantMID, _ = identity.MediaIDForCode(ns, code)
+		}
 		reidentifiedSplit := false
 		if existsAtPath && !contentChanged {
 			mid = ef.MediaID
 			nfoAmbiguous := hasNFO && len(nfoMeta.ConflictingCodes) > 0 && nfoMeta.Code == ""
-			if !nfoAmbiguous && ns != "" && ns != identity.NamespaceLocal && code != "" && !isCodeLocked(ctx, store, ef.MediaID, codeLockedCache) {
-				if prevW, perr := store.GetWork(ctx, ef.MediaID); perr == nil && strings.TrimSpace(prevW.Code) == "" {
+			if !nfoAmbiguous && wantMID != "" && ef.MediaID != wantMID && !isCodeLocked(ctx, store, ef.MediaID, codeLockedCache) {
+				if prevW, perr := store.GetWork(ctx, ef.MediaID); perr == nil && shouldReassignWork(prevW, ns, code) {
 					siblings, _ := store.ListMediaFiles(ctx, ef.MediaID)
 					if len(siblings) <= 1 {
 						if newMID, merr := store.ReassignWorkIdentity(ctx, ef.MediaID, ns, code, false); merr == nil {
@@ -848,17 +866,14 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 								}
 							}
 						}
-					} else if newMID, merr := identity.MediaIDForCode(ns, code); merr == nil && newMID != ef.MediaID {
-						mid = newMID
+					} else if wantMID != ef.MediaID {
+						mid = wantMID
 						reidentifiedSplit = true
 					}
 				}
 			}
-		} else if ns != "" && ns != identity.NamespaceLocal && code != "" {
-			mid, err = identity.MediaIDForCode(ns, code)
-			if err != nil {
-				return report, err
-			}
+		} else if wantMID != "" {
+			mid = wantMID
 		} else if existsAtPath && !fileParsed.Matched && !hasNFO {
 			mid = ef.MediaID
 			ns = identity.NamespaceLocal
@@ -906,10 +921,17 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 			tags = nfoMeta.Tags
 		}
 
+		// Never stamp a canonical catalog code onto a non-canonical MediaID when
+		// identity reassignment was skipped (locked/ambiguous) or failed; doing
+		// so would leave duplicate coded rows under separate MediaIDs.
+		upsertNS, upsertCode := ns, code
+		if existsAtPath && !contentChanged && mid == ef.MediaID && wantMID != "" && mid != wantMID {
+			upsertNS, upsertCode = "", ""
+		}
 		w, err := store.UpsertWork(ctx, storage.WorkMetadataUpdate{
 			MediaID:         mid,
-			Namespace:       ns,
-			Code:            code,
+			Namespace:       upsertNS,
+			Code:            upsertCode,
 			RawCodes:        []string{df.name},
 			Title:           title,
 			TranslatedTitle: nfoMeta.OriginalTitle,
@@ -999,7 +1021,19 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 					return report, err
 				}
 				_ = store.RemapUserdataIDs(ctx, "", "", oldEdID, edID)
-				_ = store.SyncLocalCatalogAvailability(ctx, oldMID, lib.LibraryID)
+				remainInLib := 0
+				if remFiles, rerr := store.ListMediaFiles(ctx, oldMID); rerr == nil {
+					for _, rf := range remFiles {
+						if rf.LibraryID == lib.LibraryID {
+							remainInLib++
+						}
+					}
+				}
+				if remainInLib == 0 {
+					_, _ = store.MarkLocalCatalogDeleted(ctx, oldMID, lib.LibraryID)
+				} else {
+					_ = store.SyncLocalCatalogAvailability(ctx, oldMID, lib.LibraryID)
+				}
 				delete(catalogByMedia, oldMID)
 				fileID = ef.FileID
 			} else if existsAtPath && contentChanged {
@@ -1109,9 +1143,21 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 			}
 		}
 
+		if part > 0 || (existsAtPath && ef.PartNumber > 0) {
+			touchedMultiPart[mid] = true
+		}
 		if err := ensureCatalogEntry(ctx, store, lib, mid, catalogByMedia, workCache); err != nil {
 			return report, err
 		}
+	}
+
+	// Consolidate split multi-part editions (e.g. after re-identifying legacy
+	// parts or backfilling part_number on existing files).
+	for mid := range touchedMultiPart {
+		if ctx.Err() != nil {
+			break
+		}
+		_, _ = store.ConsolidateMultiPartEditions(ctx, mid)
 	}
 
 	// Phase 3: reconcile vanished files on healthy roots after the full,
@@ -1271,6 +1317,31 @@ func ensureCatalogEntry(
 		Seq:              seq,
 	}
 	return nil
+}
+
+func isNonCanonicalCatalogEntry(ce storage.CatalogEntry) bool {
+	code := strings.TrimSpace(ce.Code)
+	if code == "" {
+		return false
+	}
+	ns := strings.ToLower(strings.TrimSpace(ce.Namespace))
+	if ns == "" || ns == identity.NamespaceLocal {
+		return true
+	}
+	want, err := identity.MediaIDForCode(ns, code)
+	return err == nil && want != ce.MediaID
+}
+
+func shouldReassignWork(prev identity.Work, ns, code string) bool {
+	prevCode := strings.TrimSpace(prev.Code)
+	if prevCode == "" {
+		return true
+	}
+	prevNS := strings.ToLower(strings.TrimSpace(prev.Namespace))
+	if prevNS == "" || prevNS == identity.NamespaceLocal {
+		return true
+	}
+	return strings.EqualFold(prevCode, strings.TrimSpace(code)) && strings.EqualFold(prevNS, strings.TrimSpace(ns))
 }
 
 func isCodeLocked(ctx context.Context, store *storage.Store, mid identity.MediaID, cache map[identity.MediaID]bool) bool {
@@ -1612,7 +1683,7 @@ func editionProfileLabel(p identity.CutProfile) string {
 	}
 }
 
-func cacheAsset(srcPath, assetsDir string) (string, error) {
+func hashOrCacheAsset(srcPath, assetsDir string, writeCache bool) (string, error) {
 	f, err := os.Open(srcPath)
 	if err != nil {
 		return "", err
@@ -1641,6 +1712,9 @@ func cacheAsset(srcPath, assetsDir string) (string, error) {
 		ext = ".img"
 	}
 	name := hex.EncodeToString(sum[:16]) + ext
+	if !writeCache {
+		return name, nil
+	}
 	dest := filepath.Join(assetsDir, name)
 	if _, err := os.Stat(dest); err == nil {
 		return name, nil

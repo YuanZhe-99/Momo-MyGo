@@ -147,6 +147,10 @@ func (a *App) commandPaletteOverlay() {
 								a.paletteOpen = false
 								a.navigateTo(pageOrganize)
 							})
+							a.paletteActionRow("pal-act-dup", icCopy, L.NavDuplicates(), "", func() {
+								a.paletteOpen = false
+								a.navigateTo(pageDuplicates)
+							})
 							a.paletteActionRow("pal-act-pair", icQrCode, L.NodesPairDevice(), "", func() {
 								a.paletteOpen = false
 								a.pairOpen = true

@@ -387,7 +387,7 @@ func TestParseCodeUncensoredLeakAndAttachedSuffixes(t *testing.T) {
 		{"HEYZO_HD_1234_full.mp4", NamespaceUncensored, "HEYZO-1234", 0, true, "", false, false},
 		{"C0930-HITOZUMA1234.mp4", NamespaceUncensored, "C0930-HITOZUMA1234", 0, true, "", false, false},
 		{"ABC-123SUB.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
-		{"ABC-123CD1.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"ABC-123CD1.mp4", NamespaceStandard, "ABC-123", 1, true, "", false, false},
 		{"ABC\u2212123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
 		{"ABC-123-UncensoredLeak-2.mp4", NamespaceStandard, "ABC-123", 2, true, "uncensored", true, false},
 		{"ABC-123-無碼流出.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
@@ -422,5 +422,32 @@ func TestParseCodeUncensoredLeakAndAttachedSuffixes(t *testing.T) {
 	}
 	if p, ok := ParseCodeFromRelPath("Studio/ABC-456/cd2.mp4"); !ok || p.Code != "ABC-456" || p.Part != 2 {
 		t.Fatalf("ParseCodeFromRelPath part = (%+v, %v), want ABC-456 part 2", p, ok)
+	}
+	partCases := []struct {
+		raw      string
+		wantCode string
+		wantPart int
+	}{
+		{"ABC-123CD1.mp4", "ABC-123", 1},
+		{"ABC-123CD02.mp4", "ABC-123", 2},
+		{"ABC-123PART1.mkv", "ABC-123", 1},
+		{"ABC-123PT2.mp4", "ABC-123", 2},
+		{"ABC-123-disk2.mp4", "ABC-123", 2},
+		{"ABC-123-ep1.mp4", "ABC-123", 1},
+		{"ABC-123_EP02.mp4", "ABC-123", 2},
+		{"ABC-123(1).mp4", "ABC-123", 1},
+		{"ABC-123(02).mp4", "ABC-123", 2},
+	}
+	for _, tc := range partCases {
+		got := ParseCode(tc.raw)
+		if !got.Matched || got.Code != tc.wantCode || got.Part != tc.wantPart {
+			t.Fatalf("ParseCode(%q) = %+v, want code=%q part=%d", tc.raw, got, tc.wantCode, tc.wantPart)
+		}
+	}
+	if p, ok := ParseCodeFromRelPath("ABC-456/1.mp4"); !ok || p.Code != "ABC-456" || p.Part != 1 {
+		t.Fatalf("ParseCodeFromRelPath bare numeric = (%+v, %v), want ABC-456 part 1", p, ok)
+	}
+	if p, ok := ParseCodeFromRelPath("ABC-456/02.mp4"); !ok || p.Code != "ABC-456" || p.Part != 2 {
+		t.Fatalf("ParseCodeFromRelPath bare numeric 02 = (%+v, %v), want ABC-456 part 2", p, ok)
 	}
 }

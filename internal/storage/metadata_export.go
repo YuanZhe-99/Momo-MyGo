@@ -480,11 +480,7 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			if clean == "" || clean == "." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || strings.HasPrefix(filepath.Base(clean), "peer-") {
 				continue
 			}
-			abs := filepath.Join(s.assetsDir, filepath.FromSlash(clean))
-			if _, perr := safefs.PathWithinRoot(s.assetsDir, abs); perr != nil {
-				continue
-			}
-			if st, serr := os.Stat(abs); serr == nil && !st.IsDir() {
+			if abs, rerr := s.ResolveAssetPath(ctx, clean); rerr == nil && abs != "" {
 				sum.AssetFiles = append(sum.AssetFiles, clean)
 			}
 		}

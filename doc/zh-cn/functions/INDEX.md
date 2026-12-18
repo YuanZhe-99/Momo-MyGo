@@ -25,10 +25,10 @@
 | `internal/safefs` | 防静默覆盖文件系统原语（原子不覆盖重命名、两步纯大小写重命名、`O_CREATE\|O_EXCL` 回退、符号链接根目录校验、SHA-256 暂存复制）、跨 OS 相对路径校验与共享根健康 / `.momo-root-id` / 批量删除保护 | `PathWithinRoot`, `LinkOrMoveNoOverwrite`, `MoveNoOverwrite`, `CheckRootHealth`, `EnsureRootMarker`, `ShouldTripMassDeleteGuard`, `ValidateRelPathForOS` |
 | `internal/scanner` | 两阶段增量媒体库遍历（节流进度与取消）、根健康与批量删除保护、`missing_streak >= 2`、NFC/大小写对账、快速哈希重关联、父目录番号回退与 `SameReencode` 统一 | `ScanLibrary`, `ScanLibraryWithOptions`, `ScanReport`, `ScanOptions` |
 | `internal/server` | 版本化回环 HTTP + SSE API（`/api/v1/...`）与会话或内存运维令牌鉴权 | `New`, `NewWithToken`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
-| `internal/storage` | 三库隔离 SQLite 存储（`catalog.db` v3、`media.db` v11、`userdata.db` v5；增量零清空迁移与修复后的迁移前 `VACUUM INTO`）、RFC 3986 只读 DSN 构造、同步/保护 CRUD、30 分钟观看历史合并与 3-PC 传递重放、`UserdataOpsSinceExcluding`、`RedactLog` 与单库作用域元数据导出/导入 | `Open`, `ReadOnlySQLiteDSN`, `Store.QueryGlobalCatalog`, `Store.RecordEditionProgressWithOpts`, `Store.UserdataOpsSinceExcluding`, `Store.DeleteLibraryWithGuard`, `Store.SetMediaFileDerivedLineage`, `Store.RedactLog`, `Store.SnapshotAll` |
+| `internal/storage` | 三库隔离 SQLite 存储（`catalog.db` v3、`media.db` v12、`userdata.db` v5；增量零清空迁移与修复后的迁移前 `VACUUM INTO`）、RFC 3986 只读 DSN 构造、同步/保护 CRUD、30 分钟观看历史合并与 3-PC 传递重放、`UserdataOpsSinceExcluding`、`RedactLog`、`ResolveAssetPath` 与单库作用域元数据导出/导入 | `Open`, `ReadOnlySQLiteDSN`, `Store.QueryGlobalCatalog`, `Store.RecordEditionProgressWithOpts`, `Store.UserdataOpsSinceExcluding`, `Store.DeleteLibraryWithGuard`, `Store.SetMediaFileDerivedLineage`, `Store.RedactLog`, `Store.SnapshotAll` |
 | `internal/streaming` | 临时 128 位回环串流票据（按对端复用固定证书双向 TLS 连接池，`Timeout = 0`、`ResponseHeaderTimeout`）、`RevokePeer` 活动串流取消、远程 Range 代理与临时 FFmpeg 换封装/实时转码 | `NewManager`, `CanLiveTranscode`, `Manager.Issue`, `Manager.RevokePeer`, `Manager.ServeHTTP`, `Manager.Close` |
 | `internal/updater` | Ed25519 签名发布清单校验、升级前 `VACUUM INTO` 三库快照及暂存 `PRAGMA integrity_check` 校验回滚 | `VerifyManifest`, `VerifyArtifactSHA256`, `PrepareSafeUpgrade`, `RollbackUpgrade` |
 | `internal/version` | 产品版本号 | `Version`, `Older` |
 | `internal/watcher` | 无锁回调的防抖文件稳定监听器（`RecordKnown`/`Forget` 抑制反馈环、根健康检查与消失文件检测） | `New`, `Watcher.Run`, `Watcher.Poll`, `Watcher.RecordKnown`, `Watcher.Forget` |
-| `locales` | 四语言 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`；1,198 条消息）与生成访问器 | `In`, `AppTitle` |
+| `locales` | 四语言 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`；1,265 条消息）与生成访问器 | `In`, `AppTitle` |
 | `tools/checkdocs` | 文档镜像检查工具 | `main` |

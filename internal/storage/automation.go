@@ -170,9 +170,12 @@ func (s *Store) UpdateLibraryPolicy(ctx context.Context, libraryID identity.Libr
 	}
 	now := s.nowUnix()
 	res, err := s.mediaDB.ExecContext(ctx, `
-		UPDATE libraries SET mode = ?, path_template = ?, auto_fetch = ?, updated_at = ?
+		UPDATE libraries
+		SET mode = ?,
+		    organize_confirmed = CASE WHEN ? = 'organize' THEN organize_confirmed ELSE 0 END,
+		    path_template = ?, auto_fetch = ?, updated_at = ?
 		WHERE library_id = ?`,
-		mode, tpl, boolInt(autoFetch), now, string(libraryID),
+		mode, mode, tpl, boolInt(autoFetch), now, string(libraryID),
 	)
 	if err != nil {
 		return Library{}, err

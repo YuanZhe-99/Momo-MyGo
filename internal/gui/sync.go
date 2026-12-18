@@ -1495,6 +1495,8 @@ func syncRecoveryReasonLabel(reason string) string {
 	switch strings.ToLower(strings.TrimSpace(reason)) {
 	case "encode_diff_prune", "superseded_by_encode":
 		return L.SyncReasonEncodeDiff()
+	case peersync.RecoveryReasonDuplicateCleanup:
+		return L.DupRecoveryReason()
 	default:
 		return humanizeToken(reason)
 	}
@@ -2042,6 +2044,18 @@ func (a *App) restoreSyncRecovery(recoveryID string) {
 				a.backupNotice = L.SyncRecoveryRestore() + ": " + filepath.Base(mf.RelPath)
 			}
 			a.Refresh()
+			if a.page == pageDuplicates {
+				mst := a.getManageState()
+				mst.dupNotice = a.backupNotice
+				if err != nil {
+					mst.dupNoticeTone = "danger"
+				} else {
+					mst.dupNoticeTone = "ok"
+				}
+				if mst.dupLoaded {
+					a.scanDuplicatesWithOpts(false)
+				}
+			}
 		})
 	})
 }
@@ -2060,6 +2074,15 @@ func (a *App) purgeExpiredSyncRecoveries() {
 				a.backupNotice = fmt.Sprintf("%s (%d)", L.SyncRecoveryClearExpired(), purged)
 			}
 			a.Refresh()
+			if a.page == pageDuplicates && (err != nil || purged > 0) {
+				mst := a.getManageState()
+				mst.dupNotice = a.backupNotice
+				if err != nil {
+					mst.dupNoticeTone = "danger"
+				} else {
+					mst.dupNoticeTone = "ok"
+				}
+			}
 		})
 	})
 }

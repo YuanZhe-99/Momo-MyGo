@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type Library struct {
 	LibraryID            identity.LibraryID
 	Name                 string
 	Mode                 string
+	OrganizeConfirmed    bool
 	PathTemplate         string
 	AutoFetch            bool
 	BackupMode           string
@@ -48,6 +50,13 @@ type Library struct {
 	Roots                []string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+}
+
+// SidecarsInLibrary reports whether the library has formally entered Organize
+// mode (via an explicit successful Apply), so NFO and cover sidecars live next
+// to video files rather than solely inside <dataDir>/assets/.
+func (l Library) SidecarsInLibrary() bool {
+	return l.Mode == ModeOrganize && l.OrganizeConfirmed
 }
 
 // WorkMetadataUpdate carries metadata fields proposed by a user, Fetch, or
@@ -910,22 +919,30 @@ ALTER TABLE optimizer_policies ADD COLUMN policy_node TEXT NOT NULL DEFAULT '';
 ALTER TABLE studios ADD COLUMN logo_asset TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 12,
+		sql: `
+ALTER TABLE libraries ADD COLUMN organize_confirmed INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_works_cover_asset ON works(cover_asset) WHERE cover_asset != '';
+`,
+	},
 }
 
-const libraryCols = `library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
+const libraryCols = `library_id, name, mode, organize_confirmed, path_template, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
 
 func scanLibrary(scan func(dest ...any) error) (Library, error) {
 	var l Library
-	var af, av1, moveSidecars, sanitize int
+	var orgConf, af, av1, moveSidecars, sanitize int
 	var orgNode, polNode string
 	var created, updated int64
 	if err := scan(
-		&l.LibraryID, &l.Name, &l.Mode, &l.PathTemplate, &af, &l.BackupMode, &av1,
+		&l.LibraryID, &l.Name, &l.Mode, &orgConf, &l.PathTemplate, &af, &l.BackupMode, &av1,
 		&l.SyncGroupID, &l.OrganizeTemplateRev, &orgNode, &moveSidecars, &sanitize,
 		&l.FetchSourceScope, &l.FetchMode, &l.PolicyRev, &polNode, &created, &updated,
 	); err != nil {
 		return Library{}, err
 	}
+	l.OrganizeConfirmed = orgConf != 0
 	l.AutoFetch = af != 0
 	l.AV1Enabled = av1 != 0
 	l.OrganizeTemplateNode = identity.NodeID(orgNode)
@@ -984,12 +1001,12 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO libraries (
-			library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled,
+			library_id, name, mode, organize_confirmed, path_template, auto_fetch, backup_mode, av1_enabled,
 			sync_group_id, organize_template_rev, organize_template_node,
 			move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
 			policy_rev, policy_node, created_at, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
 		string(lib.LibraryID), lib.Name, lib.Mode, lib.PathTemplate, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
 		lib.SyncGroupID, lib.OrganizeTemplateRev, string(lib.OrganizeTemplateNode),
 		lib.FetchSourceScope, lib.FetchMode, lib.PolicyRev, string(lib.PolicyNode), now, now,
@@ -1253,11 +1270,11 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 			MetadataRevision: 1,
 		}
 	}
-	if u.Namespace != "" && u.Namespace != next.Namespace {
+	if u.Namespace != "" && u.Namespace != next.Namespace && !locks["code"] {
 		next.Namespace = u.Namespace
 		changed = true
 	}
-	if u.Code != "" && u.Code != next.Code {
+	if u.Code != "" && u.Code != next.Code && !locks["code"] {
 		next.Code = u.Code
 		changed = true
 	}
@@ -2237,8 +2254,15 @@ func (s *Store) ListWorksByIDs(ctx context.Context, ids []identity.MediaID) (map
 // (marking old empty catalog entries deleted and publishing the target entry).
 // Never modifies or deletes source media files on disk.
 func (s *Store) ReassignWorkIdentity(ctx context.Context, oldMediaID identity.MediaID, newNamespace, newCode string, lockCode bool) (identity.MediaID, error) {
+	return s.reassignWorkToID(ctx, oldMediaID, "", newNamespace, newCode, lockCode)
+}
+
+func (s *Store) reassignWorkToID(ctx context.Context, oldMediaID, explicitTarget identity.MediaID, newNamespace, newCode string, lockCode bool) (identity.MediaID, error) {
 	if !identity.ValidID(string(oldMediaID)) {
 		return "", fmt.Errorf("storage: invalid mediaID %q", oldMediaID)
+	}
+	if explicitTarget != "" && !identity.ValidID(string(explicitTarget)) {
+		return "", fmt.Errorf("storage: invalid target mediaID %q", explicitTarget)
 	}
 	cleanCode := strings.ToUpper(strings.TrimSpace(newCode))
 	cleanNS := strings.ToLower(strings.TrimSpace(newNamespace))
@@ -2280,7 +2304,9 @@ func (s *Store) ReassignWorkIdentity(ctx context.Context, oldMediaID identity.Me
 	}
 
 	var targetMID identity.MediaID
-	if cleanCode == "" {
+	if explicitTarget != "" {
+		targetMID = explicitTarget
+	} else if cleanCode == "" {
 		if oldW.Namespace == identity.NamespaceLocal && oldW.Code == "" {
 			targetMID = oldMediaID
 		} else {
@@ -2460,24 +2486,29 @@ func (s *Store) ReassignWorkIdentity(ctx context.Context, oldMediaID identity.Me
 			string(targetMID), string(oldMediaID)); err != nil {
 			return "", err
 		}
+		// Update editions and media_files BEFORE external_identities so the
+		// BEFORE UPDATE trigger trg_ext_id_edition_upd (which is NOT deferred
+		// by PRAGMA defer_foreign_keys = ON) observes (edition_id, targetMID).
+		if _, err := tx.ExecContext(ctx, `UPDATE editions SET media_id = ?, updated_at = ? WHERE media_id = ?`, string(targetMID), now, string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE media_files SET media_id = ?, updated_at = ? WHERE media_id = ?`, string(targetMID), now, string(oldMediaID)); err != nil {
+			return "", err
+		}
 		for _, q := range []string{
 			`UPDATE external_identities SET media_id = ? WHERE media_id = ?`,
 			`UPDATE review_items SET media_id = ? WHERE media_id = ?`,
 			`UPDATE backup_copies SET media_id = ? WHERE media_id = ?`,
 			`UPDATE optimizer_jobs SET media_id = ? WHERE media_id = ?`,
 			`UPDATE optimizer_recovery SET media_id = ? WHERE media_id = ?`,
+			`UPDATE sync_file_tombstones SET media_id = ? WHERE media_id = ?`,
+			`UPDATE sync_recovery SET media_id = ? WHERE media_id = ?`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, string(targetMID), string(oldMediaID)); err != nil {
 				return "", err
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM fetch_cache WHERE media_id IN (?, ?)`, string(oldMediaID), string(targetMID)); err != nil {
-			return "", err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE editions SET media_id = ?, updated_at = ? WHERE media_id = ?`, string(targetMID), now, string(oldMediaID)); err != nil {
-			return "", err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE media_files SET media_id = ?, updated_at = ? WHERE media_id = ?`, string(targetMID), now, string(oldMediaID)); err != nil {
 			return "", err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM works_fts WHERE media_id = ?`, string(oldMediaID)); err != nil {
@@ -2511,16 +2542,20 @@ func (s *Store) ReassignWorkIdentity(ctx context.Context, oldMediaID identity.Me
 	if err := s.PublishWorkCatalogRevision(ctx, targetMID); err != nil {
 		return targetMID, err
 	}
-	// Ensure sync_group_id matches each affected library's current setting.
+	// Ensure sync_group_id and availability reflect all files now on targetMID.
 	if w, werr := s.GetWork(ctx, targetMID); werr == nil {
+		curFiles, _ := s.ListMediaFiles(ctx, targetMID)
+		availByLib := map[identity.LibraryID]bool{}
+		for _, f := range curFiles {
+			if f.LibraryID != "" && f.Available {
+				availByLib[f.LibraryID] = true
+			}
+		}
 		for lid := range affectedLibs {
 			if lib, lerr := s.GetLibrary(ctx, lid); lerr == nil && lib.SyncGroupID != "" {
 				avail := AvailabilityUnavailable
-				for _, f := range oldFiles {
-					if f.LibraryID == lid && f.Available {
-						avail = AvailabilityAvailable
-						break
-					}
+				if availByLib[lid] {
+					avail = AvailabilityAvailable
 				}
 				_, _ = s.UpsertLocalCatalogEntryWithGroup(ctx, targetMID, lid, lib.SyncGroupID, w.Namespace, w.Code, avail, w.MetadataRevision)
 			}
@@ -2588,16 +2623,516 @@ func (s *Store) ReidentifyUncodedWorks(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	reassigned := 0
+	targets := map[identity.MediaID]bool{}
 	for _, mid := range order {
 		c := byMedia[mid]
 		if !c.matched || c.conflict {
 			continue
 		}
-		if _, err := s.ReassignWorkIdentity(ctx, mid, c.ns, c.code, false); err == nil {
+		if newMID, err := s.ReassignWorkIdentity(ctx, mid, c.ns, c.code, false); err == nil {
 			reassigned++
+			targets[newMID] = true
 		}
 	}
+	for mid := range targets {
+		_, _ = s.ConsolidateMultiPartEditions(ctx, mid)
+	}
 	return reassigned, nil
+}
+
+// CanonicalizeCodedWorks repairs works whose non-empty catalog code sits on a
+// non-canonical MediaID (for example drifted random local IDs or legacy
+// namespace="local" rows), merging duplicates into their deterministic
+// MediaIDForCode and consolidating split multi-part editions without touching
+// files on disk.
+// Returns: the number of works migrated/merged and any fatal query error.
+func (s *Store) CanonicalizeCodedWorks(ctx context.Context) (int, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT w.media_id, w.namespace, w.code,
+		       EXISTS (
+		           SELECT 1 FROM field_locks fl
+		           WHERE fl.media_id = w.media_id AND fl.field_name = 'code' AND fl.deleted = 0
+		       ) AS code_locked
+		FROM works w
+		WHERE TRIM(w.code) != ''
+		ORDER BY CASE WHEN w.review_state = 'reviewed' THEN 1 ELSE 0 END DESC,
+		         CASE WHEN w.cover_asset != '' THEN 1 ELSE 0 END DESC,
+		         w.updated_at DESC, w.media_id ASC`)
+	if err != nil {
+		return 0, err
+	}
+	type workRow struct {
+		mid        identity.MediaID
+		ns         string
+		code       string
+		codeLocked bool
+	}
+	var all []workRow
+	presentNSCode := map[string]bool{}
+	for rows.Next() {
+		var rawMID, ns, code string
+		var lockedInt int
+		if err := rows.Scan(&rawMID, &ns, &code, &lockedInt); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		r := workRow{
+			mid:        identity.MediaID(rawMID),
+			ns:         strings.ToLower(strings.TrimSpace(ns)),
+			code:       strings.ToUpper(strings.TrimSpace(code)),
+			codeLocked: lockedInt != 0,
+		}
+		if r.code == "" {
+			continue
+		}
+		all = append(all, r)
+		presentNSCode[r.ns+":"+r.code] = true
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+
+	merged := 0
+	targets := map[identity.MediaID]bool{}
+	for _, r := range all {
+		wantNS, wantCode := r.ns, r.code
+		if wantNS == "" || wantNS == identity.NamespaceLocal {
+			if p := identity.ParseCode(r.code); p.Matched && p.Namespace != identity.NamespaceLocal && p.Code != "" {
+				wantNS, wantCode = p.Namespace, p.Code
+			} else {
+				wantNS = identity.NamespaceStandard
+			}
+		} else if !r.codeLocked {
+			if p := identity.ParseCode(r.code); p.Matched && p.Namespace != identity.NamespaceLocal && p.Code == r.code && p.Namespace != wantNS {
+				if presentNSCode[p.Namespace+":"+p.Code] {
+					wantNS = p.Namespace
+				}
+			}
+		}
+		wantMID, err := identity.MediaIDForCode(wantNS, wantCode)
+		if err != nil || (wantMID == r.mid && wantNS == r.ns && wantCode == r.code) {
+			continue
+		}
+		if newMID, rerr := s.ReassignWorkIdentity(ctx, r.mid, wantNS, wantCode, false); rerr == nil {
+			merged++
+			targets[newMID] = true
+		}
+	}
+	for mid := range targets {
+		_, _ = s.ConsolidateMultiPartEditions(ctx, mid)
+	}
+	return merged, nil
+}
+
+// MergeWorks merges every work in sourceIDs into targetID, preserving all
+// editions, media files, metadata (filling empty fields), locks, external
+// identities, and user data without modifying files on disk, then consolidates
+// compatible multi-part editions.
+// Returns: the surviving canonical MediaID and any error.
+func (s *Store) MergeWorks(ctx context.Context, targetID identity.MediaID, sourceIDs []identity.MediaID) (identity.MediaID, error) {
+	if !identity.ValidID(string(targetID)) {
+		return "", fmt.Errorf("storage: invalid target mediaID %q", targetID)
+	}
+	targetW, err := s.GetWork(ctx, targetID)
+	if err != nil {
+		return "", err
+	}
+	finalTarget := targetID
+	cleanCode := strings.ToUpper(strings.TrimSpace(targetW.Code))
+	cleanNS := strings.ToLower(strings.TrimSpace(targetW.Namespace))
+	if cleanCode != "" {
+		if cleanNS == "" || cleanNS == identity.NamespaceLocal {
+			if p := identity.ParseCode(cleanCode); p.Matched && p.Namespace != identity.NamespaceLocal && p.Code != "" {
+				cleanNS, cleanCode = p.Namespace, p.Code
+			} else {
+				cleanNS = identity.NamespaceStandard
+			}
+		}
+		if wantMID, merr := identity.MediaIDForCode(cleanNS, cleanCode); merr == nil && wantMID != targetID {
+			if reassigned, rerr := s.ReassignWorkIdentity(ctx, targetID, cleanNS, cleanCode, false); rerr == nil {
+				finalTarget = reassigned
+			}
+		}
+	}
+	seen := map[identity.MediaID]bool{targetID: true, finalTarget: true}
+	for _, srcID := range sourceIDs {
+		if srcID == "" || seen[srcID] {
+			continue
+		}
+		seen[srcID] = true
+		if cleanCode != "" {
+			if _, rerr := s.ReassignWorkIdentity(ctx, srcID, cleanNS, cleanCode, false); rerr != nil {
+				return finalTarget, rerr
+			}
+		} else {
+			if _, rerr := s.reassignWorkToID(ctx, srcID, finalTarget, identity.NamespaceLocal, "", false); rerr != nil {
+				return finalTarget, rerr
+			}
+		}
+	}
+	_, _ = s.ConsolidateMultiPartEditions(ctx, finalTarget)
+	return finalTarget, nil
+}
+
+// ConsolidateAllMultiPartWorks scans media.db for works whose multi-part files
+// are split across multiple editions or carry a stale non-segmented edition and
+// runs ConsolidateMultiPartEditions on each.
+// Returns: the number of works updated and any fatal query error.
+func (s *Store) ConsolidateAllMultiPartWorks(ctx context.Context) (int, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT mf.media_id
+		FROM media_files mf
+		JOIN editions e ON e.edition_id = mf.edition_id AND e.deleted = 0
+		GROUP BY mf.media_id
+		HAVING COUNT(DISTINCT mf.edition_id) >= 2
+		    OR (COUNT(DISTINCT CASE WHEN mf.part_number > 0 THEN mf.part_number END) >= 2 AND (
+		            MAX(CASE WHEN mf.part_number > 0 AND e.cut_kind != 'segmented' THEN 1 ELSE 0 END) = 1
+		            OR MIN(CASE WHEN mf.part_number > 0 THEN e.part_count END) < MAX(mf.part_number)
+		       ))`)
+	if err != nil {
+		return 0, err
+	}
+	var mids []identity.MediaID
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		mids = append(mids, identity.MediaID(raw))
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	updated := 0
+	for _, mid := range mids {
+		if ok, cerr := s.ConsolidateMultiPartEditions(ctx, mid); cerr == nil && ok {
+			updated++
+		}
+	}
+	return updated, nil
+}
+
+// ConsolidateMultiPartEditions backfills missing part_number values from file
+// paths and merges single-profile, multi-part-only editions of mediaID into one
+// CutSegmented edition when part slots are disjoint or match via ContentHash /
+// SameReencode. Emptied source editions have their external identities and user
+// progress remapped before being soft-deleted.
+// Returns: true if any row was modified, plus any error.
+func (s *Store) ConsolidateMultiPartEditions(ctx context.Context, mediaID identity.MediaID) (bool, error) {
+	w, err := s.GetWork(ctx, mediaID)
+	if err != nil {
+		return false, err
+	}
+	eds, err := s.ListEditions(ctx, mediaID)
+	if err != nil {
+		return false, err
+	}
+	files, err := s.ListMediaFiles(ctx, mediaID)
+	if err != nil {
+		return false, err
+	}
+	if len(files) == 0 {
+		return false, nil
+	}
+
+	changed := false
+	now := s.nowUnix()
+	for i := range files {
+		if files[i].PartNumber > 0 || strings.TrimSpace(files[i].RelPath) == "" {
+			continue
+		}
+		p, ok := identity.ParseCodeFromRelPath(files[i].RelPath)
+		if !ok || p.Part <= 0 {
+			continue
+		}
+		if w.Code != "" && !strings.EqualFold(p.Code, w.Code) {
+			continue
+		}
+		if _, uerr := s.mediaDB.ExecContext(ctx, `UPDATE media_files SET part_number = ?, updated_at = ? WHERE file_id = ?`, p.Part, now, string(files[i].FileID)); uerr == nil {
+			files[i].PartNumber = p.Part
+			changed = true
+		}
+	}
+
+	edByID := make(map[identity.EditionID]identity.Edition, len(eds))
+	for _, ed := range eds {
+		edByID[ed.EditionID] = ed
+	}
+	filesByEd := map[identity.EditionID][]identity.MediaFile{}
+	for _, f := range files {
+		filesByEd[f.EditionID] = append(filesByEd[f.EditionID], f)
+	}
+
+	type profileGroup struct {
+		profile identity.CutProfile
+		traits  identity.ReleaseTraits
+		edIDs   []identity.EditionID
+	}
+	groups := map[identity.CutProfile]*profileGroup{}
+	var groupOrder []identity.CutProfile
+
+	for _, ed := range eds {
+		efList := filesByEd[ed.EditionID]
+		if len(efList) == 0 {
+			continue
+		}
+		pure := true
+		var prof identity.CutProfile
+		var traits identity.ReleaseTraits
+		for i, f := range efList {
+			if f.PartNumber <= 0 {
+				pure = false
+				break
+			}
+			fp, ft := cutProfileForRelPath(f.RelPath)
+			if i == 0 {
+				prof = fp
+			} else if fp != prof {
+				pure = false
+				break
+			}
+			traits.UncensoredLeak = traits.UncensoredLeak || ft.UncensoredLeak
+			traits.ChineseSub = traits.ChineseSub || ft.ChineseSub
+		}
+		if !pure {
+			continue
+		}
+		g, ok := groups[prof]
+		if !ok {
+			g = &profileGroup{profile: prof}
+			groups[prof] = g
+			groupOrder = append(groupOrder, prof)
+		}
+		g.traits.UncensoredLeak = g.traits.UncensoredLeak || traits.UncensoredLeak
+		g.traits.ChineseSub = g.traits.ChineseSub || traits.ChineseSub
+		g.edIDs = append(g.edIDs, ed.EditionID)
+	}
+
+	minPartOf := func(edID identity.EditionID) int {
+		best := 0
+		for _, f := range filesByEd[edID] {
+			if f.PartNumber > 0 && (best == 0 || f.PartNumber < best) {
+				best = f.PartNumber
+			}
+		}
+		return best
+	}
+
+	for _, prof := range groupOrder {
+		g := groups[prof]
+		distinctParts := map[int]bool{}
+		for _, edID := range g.edIDs {
+			for _, f := range filesByEd[edID] {
+				if f.PartNumber > 0 {
+					distinctParts[f.PartNumber] = true
+				}
+			}
+		}
+		if len(g.edIDs) < 2 && len(distinctParts) < 2 {
+			continue
+		}
+		sort.SliceStable(g.edIDs, func(i, j int) bool {
+			ei, ej := edByID[g.edIDs[i]], edByID[g.edIDs[j]]
+			si, sj := ei.CutKind == identity.CutSegmented, ej.CutKind == identity.CutSegmented
+			if si != sj {
+				return si
+			}
+			pi, pj := minPartOf(ei.EditionID), minPartOf(ej.EditionID)
+			if pi != pj {
+				return pi < pj
+			}
+			if !ei.CreatedAt.Equal(ej.CreatedAt) {
+				return ei.CreatedAt.Before(ej.CreatedAt)
+			}
+			return ei.EditionID < ej.EditionID
+		})
+
+		targetID := g.edIDs[0]
+		targetEd := edByID[targetID]
+		slots := map[int][]identity.MediaFile{}
+		for _, f := range filesByEd[targetID] {
+			slots[f.PartNumber] = append(slots[f.PartNumber], f)
+		}
+
+		fitsTarget := func(f identity.MediaFile) bool {
+			existing := slots[f.PartNumber]
+			if len(existing) == 0 {
+				return true
+			}
+			curID := identity.FileIdentity{
+				MediaID:    mediaID,
+				Namespace:  w.Namespace,
+				Code:       w.Code,
+				FileName:   strings.TrimSuffix(filepath.Base(f.RelPath), filepath.Ext(f.RelPath)),
+				CutKind:    identity.CutSegmented,
+				PartNumber: f.PartNumber,
+				PartCount:  1,
+				DurationMs: f.DurationMs,
+			}
+			for _, ef := range existing {
+				if f.ContentHash != "" && strings.EqualFold(f.ContentHash, ef.ContentHash) {
+					return true
+				}
+				efID := identity.FileIdentity{
+					MediaID:    mediaID,
+					Namespace:  w.Namespace,
+					Code:       w.Code,
+					FileName:   strings.TrimSuffix(filepath.Base(ef.RelPath), filepath.Ext(ef.RelPath)),
+					CutKind:    identity.CutSegmented,
+					PartNumber: ef.PartNumber,
+					PartCount:  1,
+					DurationMs: ef.DurationMs,
+				}
+				if f.DurationMs > 0 && identity.SameReencode(efID, curID) {
+					return true
+				}
+			}
+			return false
+		}
+
+		for _, srcID := range g.edIDs[1:] {
+			srcFiles := filesByEd[srcID]
+			allFit := true
+			for _, f := range srcFiles {
+				if !fitsTarget(f) {
+					allFit = false
+					break
+				}
+			}
+			if !allFit {
+				continue
+			}
+			tx, err := s.mediaDB.BeginTx(ctx, nil)
+			if err != nil {
+				return changed, err
+			}
+			ok := true
+			for _, f := range srcFiles {
+				if _, err := tx.ExecContext(ctx, `UPDATE media_files SET edition_id = ?, updated_at = ? WHERE file_id = ?`, string(targetID), now, string(f.FileID)); err != nil {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				if _, err := tx.ExecContext(ctx, `UPDATE external_identities SET edition_id = ? WHERE media_id = ? AND edition_id = ?`, string(targetID), string(mediaID), string(srcID)); err != nil {
+					ok = false
+				}
+			}
+			if ok {
+				if _, err := tx.ExecContext(ctx, `UPDATE editions SET deleted = 1, logical_rev = logical_rev + 1, node_id = ?, updated_at = ? WHERE edition_id = ? AND deleted = 0`, string(s.localNode), now, string(srcID)); err != nil {
+					ok = false
+				}
+			}
+			if !ok {
+				_ = tx.Rollback()
+				continue
+			}
+			if err := tx.Commit(); err != nil {
+				return changed, err
+			}
+			_ = s.RemapUserdataIDs(ctx, "", "", srcID, targetID)
+			for _, f := range srcFiles {
+				f.EditionID = targetID
+				slots[f.PartNumber] = append(slots[f.PartNumber], f)
+				filesByEd[targetID] = append(filesByEd[targetID], f)
+			}
+			delete(filesByEd, srcID)
+			changed = true
+		}
+
+		maxPart := 0
+		targetParts := map[int]bool{}
+		for p := range slots {
+			if p > 0 {
+				targetParts[p] = true
+				if p > maxPart {
+					maxPart = p
+				}
+			}
+		}
+		if len(targetParts) >= 2 && (targetEd.CutKind != identity.CutSegmented || targetEd.PartCount < maxPart || isGenericEditionLabel(targetEd.Label)) {
+			targetEd.CutKind = identity.CutSegmented
+			if maxPart > targetEd.PartCount {
+				targetEd.PartCount = maxPart
+			}
+			if isGenericEditionLabel(targetEd.Label) {
+				targetEd.Label = multiPartEditionLabel(g.profile, g.traits)
+			}
+			if _, aerr := s.AddEdition(ctx, targetEd); aerr == nil {
+				changed = true
+			}
+		}
+	}
+	return changed, nil
+}
+
+func cutProfileForRelPath(relPath string) (identity.CutProfile, identity.ReleaseTraits) {
+	norm := strings.Trim(strings.ReplaceAll(strings.TrimSpace(relPath), `\`, "/"), "/")
+	if norm == "" {
+		return identity.CutProfile{}, identity.ReleaseTraits{}
+	}
+	parts := strings.Split(norm, "/")
+	base := parts[len(parts)-1]
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	cp := identity.ExtractCutProfile(stem)
+	tr := identity.ExtractReleaseTraits(stem)
+	if len(parts) >= 2 {
+		parent := parts[len(parts)-2]
+		pp := identity.ExtractCutProfile(parent)
+		if cp.Censor == "" {
+			cp.Censor = pp.Censor
+		}
+		if cp.Cut == "" {
+			cp.Cut = pp.Cut
+		}
+		if cp.Projection == "" {
+			cp.Projection = pp.Projection
+		}
+		pt := identity.ExtractReleaseTraits(parent)
+		tr.UncensoredLeak = tr.UncensoredLeak || pt.UncensoredLeak
+		tr.ChineseSub = tr.ChineseSub || pt.ChineseSub
+	}
+	return cp, tr
+}
+
+func isGenericEditionLabel(label string) bool {
+	s := strings.TrimSpace(label)
+	return s == "" || strings.EqualFold(s, "Original") || strings.HasPrefix(s, "Edition ")
+}
+
+func multiPartEditionLabel(p identity.CutProfile, tr identity.ReleaseTraits) string {
+	var base string
+	switch {
+	case p.Cut == "directors_cut":
+		base = "Director's Cut"
+	case p.Censor == "uncensored" && tr.UncensoredLeak:
+		base = "Uncensored Leak"
+	case p.Censor == "uncensored":
+		base = "Uncensored"
+	case p.Censor == "decensored":
+		base = "Decensored"
+	case p.Censor == "reduced_mosaic":
+		base = "Reduced Mosaic"
+	case p.Cut == "extended":
+		base = "Extended"
+	case p.Cut == "uncut":
+		base = "Uncut"
+	case p.Cut == "theatrical":
+		base = "Theatrical"
+	case p.Cut == "special":
+		base = "Special"
+	case p.Cut == "sample":
+		base = "Sample"
+	case p.Projection == "vr":
+		base = "VR"
+	case p.Projection == "3d":
+		base = "3D"
+	}
+	if base != "" {
+		return base + " (Multi-part)"
+	}
+	return "Multi-part"
 }
 
 func boolInt(v bool) int {

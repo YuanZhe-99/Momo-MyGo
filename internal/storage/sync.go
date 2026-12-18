@@ -442,12 +442,14 @@ func (s *Store) UpdateLibrarySettings(ctx context.Context, lib Library) (Library
 	}
 	res, err := s.mediaDB.ExecContext(ctx, `
 		UPDATE libraries
-		SET name = ?, mode = ?, path_template = ?, auto_fetch = ?, backup_mode = ?, av1_enabled = ?,
+		SET name = ?, mode = ?,
+		    organize_confirmed = CASE WHEN ? = 'organize' THEN organize_confirmed ELSE 0 END,
+		    path_template = ?, auto_fetch = ?, backup_mode = ?, av1_enabled = ?,
 		    sync_group_id = ?, organize_template_rev = ?, organize_template_node = ?,
 		    move_sidecars = ?, sanitize_filenames = ?, fetch_source_scope = ?, fetch_mode = ?,
 		    policy_rev = ?, policy_node = ?, updated_at = ?
 		WHERE library_id = ?`,
-		lib.Name, lib.Mode, lib.PathTemplate, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
+		lib.Name, lib.Mode, lib.Mode, lib.PathTemplate, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
 		lib.SyncGroupID, lib.OrganizeTemplateRev, string(lib.OrganizeTemplateNode),
 		boolInt(lib.MoveSidecars), boolInt(lib.SanitizeFilenames), lib.FetchSourceScope, lib.FetchMode,
 		lib.PolicyRev, string(lib.PolicyNode), s.nowUnix(), string(lib.LibraryID))
@@ -458,6 +460,82 @@ func (s *Store) UpdateLibrarySettings(ctx context.Context, lib Library) (Library
 		return Library{}, sql.ErrNoRows
 	}
 	return s.GetLibrary(ctx, lib.LibraryID)
+}
+
+// SetLibraryOrganizeConfirmed marks whether libraryID has formally entered
+// Organize mode on this device via an explicit successful Apply.
+// Notes: Switching a library back to ModeIndexOnly clears this flag so preview
+// toggles never write sidecars without an explicit Apply.
+func (s *Store) SetLibraryOrganizeConfirmed(ctx context.Context, libraryID identity.LibraryID, confirmed bool) error {
+	if !identity.ValidID(string(libraryID)) {
+		return fmt.Errorf("storage: invalid libraryID %q", libraryID)
+	}
+	res, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE libraries SET organize_confirmed = ?, updated_at = ? WHERE library_id = ?`,
+		boolInt(confirmed), s.nowUnix(), string(libraryID),
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// AssetNeedsLocalCache reports whether assetName must remain inside
+// <dataDir>/assets/ because a performer/studio references it, or at least one
+// work referencing it as cover_asset has an available file outside a formally
+// organized library (or lacks an available file inside one).
+func (s *Store) AssetNeedsLocalCache(ctx context.Context, assetName string) (bool, error) {
+	var cnt int
+	if err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM performers WHERE avatar_asset = ?) +
+			(SELECT COUNT(*) FROM studios WHERE logo_asset = ?) +
+			(SELECT COUNT(*) FROM works w
+			 WHERE w.cover_asset = ?
+			   AND (
+				   NOT EXISTS (
+					   SELECT 1 FROM media_files mf
+					   JOIN libraries l ON l.library_id = mf.library_id
+					   WHERE mf.media_id = w.media_id
+						 AND mf.available = 1
+						 AND mf.file_role != 'offline_cache'
+						 AND l.mode = 'organize'
+						 AND l.organize_confirmed = 1
+				   )
+				   OR EXISTS (
+					   SELECT 1 FROM media_files mf
+					   JOIN libraries l ON l.library_id = mf.library_id
+					   WHERE mf.media_id = w.media_id
+						 AND mf.available = 1
+						 AND mf.file_role != 'offline_cache'
+						 AND NOT (l.mode = 'organize' AND l.organize_confirmed = 1)
+				   )
+			   ))`,
+		assetName, assetName, assetName,
+	).Scan(&cnt); err != nil {
+		return true, err
+	}
+	return cnt > 0, nil
+}
+
+// ListWorkIDsByCoverAsset returns all work MediaIDs referencing assetName.
+func (s *Store) ListWorkIDsByCoverAsset(ctx context.Context, assetName string) ([]identity.MediaID, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT media_id FROM works WHERE cover_asset = ? ORDER BY media_id ASC`, assetName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaID
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil && id != "" {
+			out = append(out, identity.MediaID(id))
+		}
+	}
+	return out, rows.Err()
 }
 
 // SetLibrarySyncGroup sets libraries.sync_group_id and propagates it to active

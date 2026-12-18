@@ -14592,3 +14592,627 @@ func SettingsSnapPruneNone() string {
 func (msgs Messages) SettingsSnapPruneNone() string {
 	return Catalog.Format(msgs.locale, "SettingsSnapPruneNone", nil)
 }
+
+// PartsCount says "{count, plural, one {# part} other {# parts}}"
+// in the language the app shows.
+func PartsCount(count int) string {
+	return Catalog.Say("PartsCount", map[string]any{"count": count})
+}
+
+// PartsCount says "{count, plural, one {# part} other {# parts}}"
+// in the language of msgs.
+func (msgs Messages) PartsCount(count int) string {
+	return Catalog.Format(msgs.locale, "PartsCount", map[string]any{"count": count})
+}
+
+// WorkPartsSection says "Parts"
+// in the language the app shows.
+func WorkPartsSection() string {
+	return Catalog.Say("WorkPartsSection", nil)
+}
+
+// WorkPartsSection says "Parts"
+// in the language of msgs.
+func (msgs Messages) WorkPartsSection() string {
+	return Catalog.Format(msgs.locale, "WorkPartsSection", nil)
+}
+
+// LibBulkMerge says "Merge"
+// in the language the app shows.
+func LibBulkMerge() string {
+	return Catalog.Say("LibBulkMerge", nil)
+}
+
+// LibBulkMerge says "Merge"
+// in the language of msgs.
+func (msgs Messages) LibBulkMerge() string {
+	return Catalog.Format(msgs.locale, "LibBulkMerge", nil)
+}
+
+// LibBulkMerged says "Merged {count} works."
+// in the language the app shows.
+func LibBulkMerged(count string) string {
+	return Catalog.Say("LibBulkMerged", map[string]any{"count": count})
+}
+
+// LibBulkMerged says "Merged {count} works."
+// in the language of msgs.
+func (msgs Messages) LibBulkMerged(count string) string {
+	return Catalog.Format(msgs.locale, "LibBulkMerged", map[string]any{"count": count})
+}
+
+// NavDuplicates says "Duplicates"
+// in the language the app shows.
+func NavDuplicates() string {
+	return Catalog.Say("NavDuplicates", nil)
+}
+
+// NavDuplicates says "Duplicates"
+// in the language of msgs.
+func (msgs Messages) NavDuplicates() string {
+	return Catalog.Format(msgs.locale, "NavDuplicates", nil)
+}
+
+// DupTitle says "Duplicate Cleanup"
+// in the language the app shows.
+func DupTitle() string {
+	return Catalog.Say("DupTitle", nil)
+}
+
+// DupTitle says "Duplicate Cleanup"
+// in the language of msgs.
+func (msgs Messages) DupTitle() string {
+	return Catalog.Format(msgs.locale, "DupTitle", nil)
+}
+
+// DupSubtitle says "Compare identical copies, alternate quality or subtitle versions, and distinct cuts before reclaiming space."
+// in the language the app shows.
+func DupSubtitle() string {
+	return Catalog.Say("DupSubtitle", nil)
+}
+
+// DupSubtitle says "Compare identical copies, alternate quality or subtitle versions, and distinct cuts before reclaiming space."
+// in the language of msgs.
+func (msgs Messages) DupSubtitle() string {
+	return Catalog.Format(msgs.locale, "DupSubtitle", nil)
+}
+
+// DupRecoveryReason says "Duplicate cleanup"
+// in the language the app shows.
+func DupRecoveryReason() string {
+	return Catalog.Say("DupRecoveryReason", nil)
+}
+
+// DupRecoveryReason says "Duplicate cleanup"
+// in the language of msgs.
+func (msgs Messages) DupRecoveryReason() string {
+	return Catalog.Format(msgs.locale, "DupRecoveryReason", nil)
+}
+
+// DupRecoveryTab says "Recovery"
+// in the language the app shows.
+func DupRecoveryTab() string {
+	return Catalog.Say("DupRecoveryTab", nil)
+}
+
+// DupRecoveryTab says "Recovery"
+// in the language of msgs.
+func (msgs Messages) DupRecoveryTab() string {
+	return Catalog.Format(msgs.locale, "DupRecoveryTab", nil)
+}
+
+// DupRescan says "Rescan"
+// in the language the app shows.
+func DupRescan() string {
+	return Catalog.Say("DupRescan", nil)
+}
+
+// DupRescan says "Rescan"
+// in the language of msgs.
+func (msgs Messages) DupRescan() string {
+	return Catalog.Format(msgs.locale, "DupRescan", nil)
+}
+
+// DupCleanSelected says "Clean {count} ({size})"
+// in the language the app shows.
+func DupCleanSelected(count string, size string) string {
+	return Catalog.Say("DupCleanSelected", map[string]any{"count": count, "size": size})
+}
+
+// DupCleanSelected says "Clean {count} ({size})"
+// in the language of msgs.
+func (msgs Messages) DupCleanSelected(count string, size string) string {
+	return Catalog.Format(msgs.locale, "DupCleanSelected", map[string]any{"count": count, "size": size})
+}
+
+// DupCleanGroup says "Clean this code"
+// in the language the app shows.
+func DupCleanGroup() string {
+	return Catalog.Say("DupCleanGroup", nil)
+}
+
+// DupCleanGroup says "Clean this code"
+// in the language of msgs.
+func (msgs Messages) DupCleanGroup() string {
+	return Catalog.Format(msgs.locale, "DupCleanGroup", nil)
+}
+
+// DupConfirmMove says "Confirm moving {count}"
+// in the language the app shows.
+func DupConfirmMove(count string) string {
+	return Catalog.Say("DupConfirmMove", map[string]any{"count": count})
+}
+
+// DupConfirmMove says "Confirm moving {count}"
+// in the language of msgs.
+func (msgs Messages) DupConfirmMove(count string) string {
+	return Catalog.Format(msgs.locale, "DupConfirmMove", map[string]any{"count": count})
+}
+
+// DupConfirmDelete says "Confirm deleting {count}"
+// in the language the app shows.
+func DupConfirmDelete(count string) string {
+	return Catalog.Say("DupConfirmDelete", map[string]any{"count": count})
+}
+
+// DupConfirmDelete says "Confirm deleting {count}"
+// in the language of msgs.
+func (msgs Messages) DupConfirmDelete(count string) string {
+	return Catalog.Format(msgs.locale, "DupConfirmDelete", map[string]any{"count": count})
+}
+
+// DupCleanedMoved says "Moved {count} file(s) to Recovery ({size} freed)."
+// in the language the app shows.
+func DupCleanedMoved(count string, size string) string {
+	return Catalog.Say("DupCleanedMoved", map[string]any{"count": count, "size": size})
+}
+
+// DupCleanedMoved says "Moved {count} file(s) to Recovery ({size} freed)."
+// in the language of msgs.
+func (msgs Messages) DupCleanedMoved(count string, size string) string {
+	return Catalog.Format(msgs.locale, "DupCleanedMoved", map[string]any{"count": count, "size": size})
+}
+
+// DupCleanedDeleted says "Deleted {count} file(s) ({size} freed)."
+// in the language the app shows.
+func DupCleanedDeleted(count string, size string) string {
+	return Catalog.Say("DupCleanedDeleted", map[string]any{"count": count, "size": size})
+}
+
+// DupCleanedDeleted says "Deleted {count} file(s) ({size} freed)."
+// in the language of msgs.
+func (msgs Messages) DupCleanedDeleted(count string, size string) string {
+	return Catalog.Format(msgs.locale, "DupCleanedDeleted", map[string]any{"count": count, "size": size})
+}
+
+// DupCleanSkipped says "Skipped {count} file(s) to keep every work's last copy safe."
+// in the language the app shows.
+func DupCleanSkipped(count string) string {
+	return Catalog.Say("DupCleanSkipped", map[string]any{"count": count})
+}
+
+// DupCleanSkipped says "Skipped {count} file(s) to keep every work's last copy safe."
+// in the language of msgs.
+func (msgs Messages) DupCleanSkipped(count string) string {
+	return Catalog.Format(msgs.locale, "DupCleanSkipped", map[string]any{"count": count})
+}
+
+// DupGroupsCount says "{count, plural, =0 {0 groups} one {# group} other {# groups}}"
+// in the language the app shows.
+func DupGroupsCount(count int) string {
+	return Catalog.Say("DupGroupsCount", map[string]any{"count": count})
+}
+
+// DupGroupsCount says "{count, plural, =0 {0 groups} one {# group} other {# groups}}"
+// in the language of msgs.
+func (msgs Messages) DupGroupsCount(count int) string {
+	return Catalog.Format(msgs.locale, "DupGroupsCount", map[string]any{"count": count})
+}
+
+// DupFilesCount says "{count, plural, =0 {0 files} one {# file} other {# files}}"
+// in the language the app shows.
+func DupFilesCount(count int) string {
+	return Catalog.Say("DupFilesCount", map[string]any{"count": count})
+}
+
+// DupFilesCount says "{count, plural, =0 {0 files} one {# file} other {# files}}"
+// in the language of msgs.
+func (msgs Messages) DupFilesCount(count int) string {
+	return Catalog.Format(msgs.locale, "DupFilesCount", map[string]any{"count": count})
+}
+
+// DupCopiesCount says "{count, plural, =0 {0 copies} one {# copy} other {# copies}}"
+// in the language the app shows.
+func DupCopiesCount(count int) string {
+	return Catalog.Say("DupCopiesCount", map[string]any{"count": count})
+}
+
+// DupCopiesCount says "{count, plural, =0 {0 copies} one {# copy} other {# copies}}"
+// in the language of msgs.
+func (msgs Messages) DupCopiesCount(count int) string {
+	return Catalog.Format(msgs.locale, "DupCopiesCount", map[string]any{"count": count})
+}
+
+// DupKindExact says "Exact copies"
+// in the language the app shows.
+func DupKindExact() string {
+	return Catalog.Say("DupKindExact", nil)
+}
+
+// DupKindExact says "Exact copies"
+// in the language of msgs.
+func (msgs Messages) DupKindExact() string {
+	return Catalog.Format(msgs.locale, "DupKindExact", nil)
+}
+
+// DupKindQuality says "Quality & subtitles"
+// in the language the app shows.
+func DupKindQuality() string {
+	return Catalog.Say("DupKindQuality", nil)
+}
+
+// DupKindQuality says "Quality & subtitles"
+// in the language of msgs.
+func (msgs Messages) DupKindQuality() string {
+	return Catalog.Format(msgs.locale, "DupKindQuality", nil)
+}
+
+// DupKindDifferentCuts says "Different cuts"
+// in the language the app shows.
+func DupKindDifferentCuts() string {
+	return Catalog.Say("DupKindDifferentCuts", nil)
+}
+
+// DupKindDifferentCuts says "Different cuts"
+// in the language of msgs.
+func (msgs Messages) DupKindDifferentCuts() string {
+	return Catalog.Format(msgs.locale, "DupKindDifferentCuts", nil)
+}
+
+// DupKindExactShort says "Exact"
+// in the language the app shows.
+func DupKindExactShort() string {
+	return Catalog.Say("DupKindExactShort", nil)
+}
+
+// DupKindExactShort says "Exact"
+// in the language of msgs.
+func (msgs Messages) DupKindExactShort() string {
+	return Catalog.Format(msgs.locale, "DupKindExactShort", nil)
+}
+
+// DupKindQualityShort says "Quality / Sub"
+// in the language the app shows.
+func DupKindQualityShort() string {
+	return Catalog.Say("DupKindQualityShort", nil)
+}
+
+// DupKindQualityShort says "Quality / Sub"
+// in the language of msgs.
+func (msgs Messages) DupKindQualityShort() string {
+	return Catalog.Format(msgs.locale, "DupKindQualityShort", nil)
+}
+
+// DupKindCutsShort says "Cuts"
+// in the language the app shows.
+func DupKindCutsShort() string {
+	return Catalog.Say("DupKindCutsShort", nil)
+}
+
+// DupKindCutsShort says "Cuts"
+// in the language of msgs.
+func (msgs Messages) DupKindCutsShort() string {
+	return Catalog.Format(msgs.locale, "DupKindCutsShort", nil)
+}
+
+// DupSelectedToClean says "Selected to clean"
+// in the language the app shows.
+func DupSelectedToClean() string {
+	return Catalog.Say("DupSelectedToClean", nil)
+}
+
+// DupSelectedToClean says "Selected to clean"
+// in the language of msgs.
+func (msgs Messages) DupSelectedToClean() string {
+	return Catalog.Format(msgs.locale, "DupSelectedToClean", nil)
+}
+
+// DupKeptByDefault says "Kept by default"
+// in the language the app shows.
+func DupKeptByDefault() string {
+	return Catalog.Say("DupKeptByDefault", nil)
+}
+
+// DupKeptByDefault says "Kept by default"
+// in the language of msgs.
+func (msgs Messages) DupKeptByDefault() string {
+	return Catalog.Format(msgs.locale, "DupKeptByDefault", nil)
+}
+
+// DupPrefSubtitle says "Subtitles first"
+// in the language the app shows.
+func DupPrefSubtitle() string {
+	return Catalog.Say("DupPrefSubtitle", nil)
+}
+
+// DupPrefSubtitle says "Subtitles first"
+// in the language of msgs.
+func (msgs Messages) DupPrefSubtitle() string {
+	return Catalog.Format(msgs.locale, "DupPrefSubtitle", nil)
+}
+
+// DupPrefQuality says "Quality first"
+// in the language the app shows.
+func DupPrefQuality() string {
+	return Catalog.Say("DupPrefQuality", nil)
+}
+
+// DupPrefQuality says "Quality first"
+// in the language of msgs.
+func (msgs Messages) DupPrefQuality() string {
+	return Catalog.Format(msgs.locale, "DupPrefQuality", nil)
+}
+
+// DupPrefSize says "Largest first"
+// in the language the app shows.
+func DupPrefSize() string {
+	return Catalog.Say("DupPrefSize", nil)
+}
+
+// DupPrefSize says "Largest first"
+// in the language of msgs.
+func (msgs Messages) DupPrefSize() string {
+	return Catalog.Format(msgs.locale, "DupPrefSize", nil)
+}
+
+// DupKeepAll says "Keep all"
+// in the language the app shows.
+func DupKeepAll() string {
+	return Catalog.Say("DupKeepAll", nil)
+}
+
+// DupKeepAll says "Keep all"
+// in the language of msgs.
+func (msgs Messages) DupKeepAll() string {
+	return Catalog.Format(msgs.locale, "DupKeepAll", nil)
+}
+
+// DupSafetyRecovery says "Cleaned files are moved to each library's Recovery folder for {days} days before removal. Companion subtitles stay un…"
+// in the language the app shows.
+func DupSafetyRecovery(days string) string {
+	return Catalog.Say("DupSafetyRecovery", map[string]any{"days": days})
+}
+
+// DupSafetyRecovery says "Cleaned files are moved to each library's Recovery folder for {days} days before removal. Companion subtitles stay un…"
+// in the language of msgs.
+func (msgs Messages) DupSafetyRecovery(days string) string {
+	return Catalog.Format(msgs.locale, "DupSafetyRecovery", map[string]any{"days": days})
+}
+
+// DupSafetyPermanent says "Recovery retention is turned off. Cleaning will permanently delete selected video files after verification."
+// in the language the app shows.
+func DupSafetyPermanent() string {
+	return Catalog.Say("DupSafetyPermanent", nil)
+}
+
+// DupSafetyPermanent says "Recovery retention is turned off. Cleaning will permanently delete selected video files after verification."
+// in the language of msgs.
+func (msgs Messages) DupSafetyPermanent() string {
+	return Catalog.Format(msgs.locale, "DupSafetyPermanent", nil)
+}
+
+// DupEmptyTitle says "No duplicates found"
+// in the language the app shows.
+func DupEmptyTitle() string {
+	return Catalog.Say("DupEmptyTitle", nil)
+}
+
+// DupEmptyTitle says "No duplicates found"
+// in the language of msgs.
+func (msgs Messages) DupEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "DupEmptyTitle", nil)
+}
+
+// DupEmptyBody says "Everything in the current view looks clean. Multi-part files (#1, #2, …) are never flagged as duplicates."
+// in the language the app shows.
+func DupEmptyBody() string {
+	return Catalog.Say("DupEmptyBody", nil)
+}
+
+// DupEmptyBody says "Everything in the current view looks clean. Multi-part files (#1, #2, …) are never flagged as duplicates."
+// in the language of msgs.
+func (msgs Messages) DupEmptyBody() string {
+	return Catalog.Format(msgs.locale, "DupEmptyBody", nil)
+}
+
+// DupOpenWork says "Open work"
+// in the language the app shows.
+func DupOpenWork() string {
+	return Catalog.Say("DupOpenWork", nil)
+}
+
+// DupOpenWork says "Open work"
+// in the language of msgs.
+func (msgs Messages) DupOpenWork() string {
+	return Catalog.Format(msgs.locale, "DupOpenWork", nil)
+}
+
+// DupUseRecommended says "Use recommended"
+// in the language the app shows.
+func DupUseRecommended() string {
+	return Catalog.Say("DupUseRecommended", nil)
+}
+
+// DupUseRecommended says "Use recommended"
+// in the language of msgs.
+func (msgs Messages) DupUseRecommended() string {
+	return Catalog.Format(msgs.locale, "DupUseRecommended", nil)
+}
+
+// DupDifferentCutsHint says "These files appear to be different cuts or editions. All are kept by default — preview before removing any."
+// in the language the app shows.
+func DupDifferentCutsHint() string {
+	return Catalog.Say("DupDifferentCutsHint", nil)
+}
+
+// DupDifferentCutsHint says "These files appear to be different cuts or editions. All are kept by default — preview before removing any."
+// in the language of msgs.
+func (msgs Messages) DupDifferentCutsHint() string {
+	return Catalog.Format(msgs.locale, "DupDifferentCutsHint", nil)
+}
+
+// DupActionMoveRecovery says "Move to Recovery"
+// in the language the app shows.
+func DupActionMoveRecovery() string {
+	return Catalog.Say("DupActionMoveRecovery", nil)
+}
+
+// DupActionMoveRecovery says "Move to Recovery"
+// in the language of msgs.
+func (msgs Messages) DupActionMoveRecovery() string {
+	return Catalog.Format(msgs.locale, "DupActionMoveRecovery", nil)
+}
+
+// DupActionDelete says "Delete"
+// in the language the app shows.
+func DupActionDelete() string {
+	return Catalog.Say("DupActionDelete", nil)
+}
+
+// DupActionDelete says "Delete"
+// in the language of msgs.
+func (msgs Messages) DupActionDelete() string {
+	return Catalog.Format(msgs.locale, "DupActionDelete", nil)
+}
+
+// DupActionKeep says "Keep"
+// in the language the app shows.
+func DupActionKeep() string {
+	return Catalog.Say("DupActionKeep", nil)
+}
+
+// DupActionKeep says "Keep"
+// in the language of msgs.
+func (msgs Messages) DupActionKeep() string {
+	return Catalog.Format(msgs.locale, "DupActionKeep", nil)
+}
+
+// DupKeepOnlyThis says "Keep only this"
+// in the language the app shows.
+func DupKeepOnlyThis() string {
+	return Catalog.Say("DupKeepOnlyThis", nil)
+}
+
+// DupKeepOnlyThis says "Keep only this"
+// in the language of msgs.
+func (msgs Messages) DupKeepOnlyThis() string {
+	return Catalog.Format(msgs.locale, "DupKeepOnlyThis", nil)
+}
+
+// DupMarkRemove says "Remove"
+// in the language the app shows.
+func DupMarkRemove() string {
+	return Catalog.Say("DupMarkRemove", nil)
+}
+
+// DupMarkRemove says "Remove"
+// in the language of msgs.
+func (msgs Messages) DupMarkRemove() string {
+	return Catalog.Format(msgs.locale, "DupMarkRemove", nil)
+}
+
+// DupCannotRemoveLast says "Keep at least one copy in this group."
+// in the language the app shows.
+func DupCannotRemoveLast() string {
+	return Catalog.Say("DupCannotRemoveLast", nil)
+}
+
+// DupCannotRemoveLast says "Keep at least one copy in this group."
+// in the language of msgs.
+func (msgs Messages) DupCannotRemoveLast() string {
+	return Catalog.Format(msgs.locale, "DupCannotRemoveLast", nil)
+}
+
+// DupBadgeExternalSub says "External sub"
+// in the language the app shows.
+func DupBadgeExternalSub() string {
+	return Catalog.Say("DupBadgeExternalSub", nil)
+}
+
+// DupBadgeExternalSub says "External sub"
+// in the language of msgs.
+func (msgs Messages) DupBadgeExternalSub() string {
+	return Catalog.Format(msgs.locale, "DupBadgeExternalSub", nil)
+}
+
+// DupReasonPrefix says "Why recommended:"
+// in the language the app shows.
+func DupReasonPrefix() string {
+	return Catalog.Say("DupReasonPrefix", nil)
+}
+
+// DupReasonPrefix says "Why recommended:"
+// in the language of msgs.
+func (msgs Messages) DupReasonPrefix() string {
+	return Catalog.Format(msgs.locale, "DupReasonPrefix", nil)
+}
+
+// DupReasonHigherRes says "Higher resolution"
+// in the language the app shows.
+func DupReasonHigherRes() string {
+	return Catalog.Say("DupReasonHigherRes", nil)
+}
+
+// DupReasonHigherRes says "Higher resolution"
+// in the language of msgs.
+func (msgs Messages) DupReasonHigherRes() string {
+	return Catalog.Format(msgs.locale, "DupReasonHigherRes", nil)
+}
+
+// DupReasonBetterCodec says "Better codec"
+// in the language the app shows.
+func DupReasonBetterCodec() string {
+	return Catalog.Say("DupReasonBetterCodec", nil)
+}
+
+// DupReasonBetterCodec says "Better codec"
+// in the language of msgs.
+func (msgs Messages) DupReasonBetterCodec() string {
+	return Catalog.Format(msgs.locale, "DupReasonBetterCodec", nil)
+}
+
+// DupReasonWatched says "Has watch history"
+// in the language the app shows.
+func DupReasonWatched() string {
+	return Catalog.Say("DupReasonWatched", nil)
+}
+
+// DupReasonWatched says "Has watch history"
+// in the language of msgs.
+func (msgs Messages) DupReasonWatched() string {
+	return Catalog.Format(msgs.locale, "DupReasonWatched", nil)
+}
+
+// DupReasonLargerFile says "Larger file"
+// in the language the app shows.
+func DupReasonLargerFile() string {
+	return Catalog.Say("DupReasonLargerFile", nil)
+}
+
+// DupReasonLargerFile says "Larger file"
+// in the language of msgs.
+func (msgs Messages) DupReasonLargerFile() string {
+	return Catalog.Format(msgs.locale, "DupReasonLargerFile", nil)
+}
+
+// DupReasonCodedWork says "Matched catalog code"
+// in the language the app shows.
+func DupReasonCodedWork() string {
+	return Catalog.Say("DupReasonCodedWork", nil)
+}
+
+// DupReasonCodedWork says "Matched catalog code"
+// in the language of msgs.
+func (msgs Messages) DupReasonCodedWork() string {
+	return Catalog.Format(msgs.locale, "DupReasonCodedWork", nil)
+}

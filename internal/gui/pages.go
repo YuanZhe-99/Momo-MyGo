@@ -767,6 +767,15 @@ func (a *App) libraryPage() {
 							onClick:  func() { a.runBulkFetch() },
 						})
 						btn(p, btnOpts{
+							key:      "lib-bulk-merge",
+							icon:     icMerge,
+							label:    L.LibBulkMerge(),
+							variant:  btnDefault,
+							small:    true,
+							disabled: len(a.librarySelected) < 2 || sp.Active || a.node == nil,
+							onClick:  func() { a.runBulkMerge() },
+						})
+						btn(p, btnOpts{
 							key:      "lib-bulk-sync",
 							icon:     icSync,
 							label:    L.LibBulkBackup(),
@@ -1087,6 +1096,47 @@ func (a *App) runBulkFetch() {
 	})
 }
 
+func (a *App) runBulkMerge() {
+	if a.node == nil || len(a.librarySelected) < 2 {
+		return
+	}
+	ids := make([]identity.MediaID, 0, len(a.librarySelected))
+	for id := range a.librarySelected {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	target := ids[0]
+	for _, it := range a.catalogPage.Items {
+		if !a.librarySelected[it.MediaID] {
+			continue
+		}
+		if strings.TrimSpace(it.Code) != "" {
+			target = it.MediaID
+			break
+		}
+	}
+	if a.selectedWork != "" && a.librarySelected[a.selectedWork] {
+		a.selectedWork = target
+	}
+	count := len(ids)
+	a.librarySelected = map[identity.MediaID]bool{}
+	a.changed()
+	a.async(func() {
+		finalID, err := a.node.MergeWorks(a.ctx, target, ids)
+		a.later(func() {
+			if err != nil {
+				a.libraryBulkNotice = uiErr(err)
+			} else {
+				a.libraryBulkNotice = L.LibBulkMerged(strconv.Itoa(count))
+				if a.selectedWork == target {
+					a.selectedWork = finalID
+				}
+			}
+			a.Refresh()
+		})
+	})
+}
+
 func (a *App) displayTitle(raw string) string {
 	if a.prefs.PrivacyBlur {
 		return L.PrivacyHiddenTitle()
@@ -1221,6 +1271,13 @@ func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
 		}).OnClick(func() { a.openWork(mid) })
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 2, 2, 2), s.Align(s.Center), s.Gap(4)).Children(func() {
 			sub := L.EditionsCount(it.EditionCount)
+			if it.PartCount > 1 {
+				if it.EditionCount <= 1 {
+					sub = L.PartsCount(it.PartCount)
+				} else {
+					sub = sub + " · " + L.PartsCount(it.PartCount)
+				}
+			}
 			if it.StudioName != "" && !a.prefs.PrivacyBlur {
 				sub = it.StudioName + " · " + sub
 			}
@@ -1315,6 +1372,9 @@ func (a *App) workListRow(key string, it core.CatalogSummary) {
 						}
 						if it.EditionCount > 1 {
 							specChip(p, L.EditionsCount(it.EditionCount))
+						}
+						if it.PartCount > 1 {
+							specChip(p, L.PartsCount(it.PartCount))
 						}
 						if it.LocalAvailable {
 							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
@@ -2081,16 +2141,113 @@ func (a *App) renderWorkEditionsAndSources(
 			})
 		}
 
-		// Unified Sources & Copies rows for the selected edition.
+		// Unified Sources & Copies rows for the selected edition, deduplicated by FileID.
+		fileByID := make(map[identity.FileID]identity.MediaFile, len(edFiles))
+		for _, mf := range edFiles {
+			if mf.FileID != "" {
+				fileByID[mf.FileID] = mf
+			}
+		}
+		multiPart := selectedEdDetail != nil && selectedEdDetail.Edition.PartCount > 1
+		if !multiPart {
+			for _, f := range edFiles {
+				if f.PartNumber > 0 {
+					multiPart = true
+					break
+				}
+			}
+		}
+		if !multiPart {
+			for _, src := range edSources {
+				if src.PartNumber > 0 {
+					multiPart = true
+					break
+				}
+			}
+		}
+
+		displaySources := append([]resolver.Candidate(nil), edSources...)
+		if multiPart && len(displaySources) > 1 {
+			partOf := func(c resolver.Candidate) int {
+				if c.PartNumber > 0 {
+					return c.PartNumber
+				}
+				if mf, ok := fileByID[c.FileID]; ok {
+					return mf.PartNumber
+				}
+				return 0
+			}
+			sort.SliceStable(displaySources, func(i, j int) bool {
+				pi, pj := partOf(displaySources[i]), partOf(displaySources[j])
+				if pi == pj {
+					return false
+				}
+				if pi == 0 {
+					return false
+				}
+				if pj == 0 {
+					return true
+				}
+				return pi < pj
+			})
+		}
+
+		partSourceCount := map[int]int{}
+		if multiPart {
+			for _, src := range displaySources {
+				pn := src.PartNumber
+				if pn == 0 {
+					if mf, ok := fileByID[src.FileID]; ok {
+						pn = mf.PartNumber
+					}
+				}
+				partSourceCount[pn]++
+			}
+		}
+		partSeenBest := map[int]bool{}
+
 		var rows []func()
-		for i, src := range edSources {
+		for i, src := range displaySources {
 			cand := src
-			isBest := i == 0
+			mf, hasLocalFile := fileByID[cand.FileID]
+			partNum := cand.PartNumber
+			if partNum == 0 && hasLocalFile {
+				partNum = mf.PartNumber
+			}
+			if cand.PartNumber == 0 && partNum > 0 {
+				cand.PartNumber = partNum
+			}
+			isBest := false
+			if !multiPart {
+				isBest = i == 0
+			} else if partSourceCount[partNum] > 1 && !partSeenBest[partNum] {
+				isBest = true
+				partSeenBest[partNum] = true
+			}
+			sizeBytes := cand.SizeBytes
+			if sizeBytes == 0 && hasLocalFile {
+				sizeBytes = mf.SizeBytes
+			}
+			durMs := cand.DurationMs
+			if durMs == 0 && hasLocalFile {
+				durMs = mf.DurationMs
+			}
+			fileRole := cand.FileRole
+			if fileRole == "" && hasLocalFile {
+				fileRole = mf.FileRole
+			}
+			container := strings.TrimSpace(cand.Container)
+			if container == "" && hasLocalFile {
+				container = strings.TrimSpace(mf.Container)
+			}
 			rows = append(rows, func() {
 				bg := s.Transparent
 				tileIc, tileTone := icMonitor, ""
 				if cand.IsLocal {
 					tileIc, tileTone = icHardDrive, "ok"
+				}
+				if multiPart {
+					tileIc = icFilm
 				}
 				if isBest {
 					bg = p.tint
@@ -2098,6 +2255,14 @@ func (a *App) renderWorkEditionsAndSources(
 				name := strings.TrimSpace(cand.NodeName)
 				if name == "" {
 					name = a.machineName()
+				}
+				if hasLocalFile {
+					if ln := a.libraryNameByID(mf.LibraryID); ln != "" {
+						name += " · " + ln
+					}
+				}
+				if partNum > 0 {
+					name += fmt.Sprintf(" · #%d", partNum)
 				}
 				var specs []string
 				if res := formatResolutionTag(cand.Width, cand.Height); res != "" {
@@ -2109,12 +2274,21 @@ func (a *App) renderWorkEditionsAndSources(
 				if cand.AudioCodec != "" {
 					specs = append(specs, strings.ToUpper(cand.AudioCodec))
 				}
+				if container != "" {
+					specs = append(specs, strings.ToUpper(container))
+				}
+				if durMs > 0 {
+					specs = append(specs, fmtDurationMs(durMs))
+				}
+				if sizeBytes > 0 {
+					specs = append(specs, fmtBytes(sizeBytes))
+				}
 				if !cand.IsLocal && cand.RTTMs > 0 {
 					specs = append(specs, fmt.Sprintf("%d ms", cand.RTTMs))
 				}
 				playKey := fmt.Sprintf("wd-src-play-%s-%d", cand.SourceID, i)
 				playVar := btnDefault
-				if isBest {
+				if isBest || (multiPart && i == 0 && len(displaySources) == 1) {
 					playVar = btnPrimary
 				}
 				ui.Row().Style(
@@ -2126,9 +2300,9 @@ func (a *App) renderWorkEditionsAndSources(
 							ui.Text(name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 							if isBest {
 								statusPill(p, "ok", L.WorkRecommended())
-							} else if cand.FileRole == identity.FileRoleAV1Derivative {
+							} else if fileRole == identity.FileRoleAV1Derivative {
 								statusPill(p, "accent", L.SyncInitAltEncode())
-							} else if cand.FileRole == identity.FileRoleBackupCopy {
+							} else if fileRole == identity.FileRoleBackupCopy {
 								statusPill(p, "muted", L.StatusSynced())
 							}
 						})
@@ -2152,18 +2326,11 @@ func (a *App) renderWorkEditionsAndSources(
 			})
 		}
 
-		// Local MediaFiles for the selected edition not already covered by edSources
-		// (e.g. alternate encodes #23 and multi-part files #24).
-		multiPart := (selectedEdDetail != nil && selectedEdDetail.Edition.PartCount > 1)
-		for _, f := range edFiles {
-			if f.PartNumber > 0 {
-				multiPart = true
-				break
-			}
-		}
+		// Local MediaFiles for the selected edition not already represented in
+		// edSources (e.g. offline files or synthetic/unhydrated previews).
 		for _, mf := range edFiles {
 			f := mf
-			if f.Available && sourceFileIDs[f.FileID] && !multiPart && f.FileRole != identity.FileRoleAV1Derivative {
+			if f.Available && sourceFileIDs[f.FileID] {
 				continue
 			}
 			rows = append(rows, func() {
@@ -2225,11 +2392,30 @@ func (a *App) renderWorkEditionsAndSources(
 							variant: btnDefault,
 							small:   true,
 							onClick: func() {
-								if multiPart || sourceFileIDs[f.FileID] {
+								if a.node == nil {
 									_ = mygo.Shell.OpenPath(full)
 									return
 								}
-								a.openPlayer(d.Work.MediaID, selectedEd)
+								a.openPlayerWithSource(d.Work.MediaID, resolver.Candidate{
+									MediaID:        d.Work.MediaID,
+									EditionID:      f.EditionID,
+									FileID:         f.FileID,
+									FileRole:       f.FileRole,
+									PartNumber:     f.PartNumber,
+									NodeID:         f.NodeID,
+									NodeName:       a.machineName(),
+									IsLocal:        true,
+									Online:         true,
+									AuthorizedPlay: true,
+									Mode:           resolver.ModeDirectPlay,
+									VideoCodec:     f.VideoCodec,
+									AudioCodec:     f.AudioCodec,
+									Container:      f.Container,
+									Width:          f.Width,
+									Height:         f.Height,
+									DurationMs:     f.DurationMs,
+									SizeBytes:      f.SizeBytes,
+								})
 							},
 						})
 					}
@@ -2324,7 +2510,11 @@ func (a *App) renderWorkEditionsAndSources(
 			emptyBox(p, icHardDrive, L.BadgeOffline(), "", nil)
 			return
 		}
-		ui.Text(L.WorkAllSources()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.PaddingTop(2))
+		secTitle := L.WorkAllSources()
+		if multiPart {
+			secTitle = L.WorkPartsSection()
+		}
+		ui.Text(secTitle).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.PaddingTop(2))
 		insetList(p, false, rows...)
 	})
 }

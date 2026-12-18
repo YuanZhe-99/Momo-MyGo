@@ -587,13 +587,15 @@ func NormalizeLocalStem(fileName string) string {
 }
 
 const (
-	attachedSuffixPat = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|FHD|UHD|HEVC|AVC|SUBS|SUB|ENG|JPN|RAW|UC|CU|CH|CHS|CHT|CN|CS|JP|RM|VR|HD|HQ|SD|CD[1-9]|PART[1-9]|PT[1-9]|[A-Z]`
-	compactSuffixPat  = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|SUBS|SUB|ENG|JPN|UC|CU|CH|CHS|CHT|CN|CS|JP|RM|VR|[CUZ]`
+	attachedSuffixPat = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|FHD|UHD|HEVC|AVC|SUBS|SUB|ENG|JPN|RAW|UC|CU|CH|CHS|CHT|CN|CS|JP|RM|VR|HD|HQ|SD|CD0?[1-9]\d?|DISC0?[1-9]\d?|DISK0?[1-9]\d?|PART0?[1-9]\d?|PT0?[1-9]\d?|[A-Z]`
+	compactSuffixPat  = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|SUBS|SUB|ENG|JPN|UC|CU|CH|CHS|CHT|CN|CS|JP|RM|VR|CD0?[1-9]\d?|PART0?[1-9]\d?|PT0?[1-9]\d?|[CUZ]`
 )
 
 var (
 	reBracketed         = regexp.MustCompile(`[\[\(【（][^\]\)】）]*[\]\)】）]`)
-	rePart              = regexp.MustCompile(`(?i)(?:[-_\s\.]|^)(?:cd|disc|part|pt)[-_\s]*0*([1-9]\d?)`)
+	rePart              = regexp.MustCompile(`(?i)(?:[-_\s\.]|^)(?:cd|disc|disk|part|pt)[-_\s]*0*([1-9]\d?)`)
+	reAttachedPart      = regexp.MustCompile(`(?i)^(?:cd|disc|disk|part|pt)0*([1-9]\d?)$`)
+	reBarePartStem      = regexp.MustCompile(`^0*([1-9]\d?)$`)
 	reFC2               = regexp.MustCompile(`(?i)FC2(?:[-_\s\.]*PPV)?[-_\s\.]*0*(\d{4,8})(` + attachedSuffixPat + `)?`)
 	reXXXAV             = regexp.MustCompile(`(?i)XXX[-_\s]*AV[-_\s]*(\d{3,6})(` + compactSuffixPat + `)?`)
 	reUncenLetterNum    = regexp.MustCompile(`(?i)(MKBD|MKD|CWPBD|CWP|LAFBD|LAF|SMBD|MCBD|DRGBD|CW3D2BD|S2MBD|S2M)[-_]+([A-Z]\d{2,4})(` + compactSuffixPat + `)?`)
@@ -610,7 +612,7 @@ var (
 	reStdLoose          = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8}|[A-Z]{1,4}[0-9][A-Z0-9]{0,8})[\s\.]+(\d{2,8})(` + attachedSuffixPat + `)?`)
 	reStdCompact        = regexp.MustCompile(`(?i)([0-9]{0,4}[A-Z]{2,8})(\d{3,6})(` + compactSuffixPat + `)?`)
 	reSeasonEp          = regexp.MustCompile(`^S[0-9]{1,2}E([0-9]{1,2})?$`)
-	reTrailingPartWord  = regexp.MustCompile(`(?i)^(?:cd|disc|part|pt)[-_\s]*0*([1-9]\d?)`)
+	reTrailingPartWord  = regexp.MustCompile(`(?i)^(?:cd|disc|disk|part|pt|ep)[-_\s]*0*([1-9]\d?)`)
 	reTrailingPartParen = regexp.MustCompile(`^\(\s*0*([1-9]\d?)\s*\)`)
 	reTrailingPartNum   = regexp.MustCompile(`^0*([1-9]\d?)`)
 	reTrailingTagToken  = regexp.MustCompile(`(?i)^(?:h\.264|h\.265|web-dl|[a-z0-9]+)`)
@@ -742,6 +744,16 @@ func ParseCodeFromRelPath(relPath string) (ParsedCode, bool) {
 		if p := ParseCode(seg); p.Matched {
 			if fileParsed.Part > 0 {
 				p.Part = fileParsed.Part
+			} else {
+				stem := base
+				if ext := filepath.Ext(stem); isMediaExt(ext) {
+					stem = strings.TrimSuffix(stem, ext)
+				}
+				if m := reBarePartStem.FindStringSubmatch(strings.TrimSpace(foldFullWidthASCII(stem))); len(m) == 2 {
+					if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n <= 99 {
+						p.Part = n
+					}
+				}
 			}
 			return p, true
 		}
@@ -775,6 +787,13 @@ func ParseCode(raw string) ParsedCode {
 	folded, part := stripPartTag(folded)
 
 	if span, ok := findCatalogCodeInFolded(folded); ok {
+		if part == 0 && span.suffix != "" {
+			if m := reAttachedPart.FindStringSubmatch(strings.TrimSpace(span.suffix)); len(m) == 2 {
+				if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n <= 99 {
+					part = n
+				}
+			}
+		}
 		if part == 0 {
 			part = parseTrailingPart(folded[span.end:])
 		}
@@ -929,6 +948,13 @@ func parseTrailingPart(tail string) int {
 			break
 		}
 		if sepLen == 0 {
+			if rest[0] == '(' {
+				if m := reTrailingPartParen.FindStringSubmatch(rest); len(m) == 2 {
+					if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n <= 99 {
+						return n
+					}
+				}
+			}
 			return 0
 		}
 		rest = rest[sepLen:]

@@ -27,6 +27,7 @@ type navShape struct {
 	deviceName   string
 	libNodeID    identity.NodeID
 	pending      int
+	dupExtra     int
 	runningTasks int
 	runningOpt   int
 	scanning     bool
@@ -36,6 +37,7 @@ type navShape struct {
 	blur         bool
 	settingsOpen bool
 	overlayOpen  bool
+	playerFS     bool
 }
 
 // peerNavFingerprint hashes per-peer sidebar fields so changes to online state,
@@ -105,10 +107,13 @@ func (a *App) view() {
 	})
 	c.Root().Style(
 		s.Background(func() s.Color {
+			a.rev.Get()
+			if a.isPlayerFullscreen() {
+				return s.Hex("#09090B")
+			}
 			if c.Vibrancy().Get() {
 				return s.Transparent
 			}
-			a.rev.Get()
 			return a.pal().base
 		}),
 		s.TextColor(func() s.Color {
@@ -137,15 +142,20 @@ func (a *App) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyComma, a.act(func() {
 		a.settingsOpen = !a.settingsOpen
 	}))
-	ui.Shortcut(0, ui.KeyEscape, a.act(func() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		if a.paletteOpen {
 			a.paletteOpen = false
+			a.changed()
 		} else if a.pairOpen {
 			a.pairOpen = false
+			a.changed()
 		} else if a.settingsOpen {
 			a.settingsOpen = false
+			a.changed()
+		} else if a.isPlayerFullscreen() {
+			a.setPlayerFullscreen(false, false)
 		}
-	}))
+	})
 
 	a.region(func() any { return a.locked }, func() {
 		if a.locked {
@@ -195,6 +205,7 @@ func (a *App) view() {
 					deviceName:   a.machineName(),
 					libNodeID:    a.libraryNodeID,
 					pending:      a.status.ReviewPending,
+					dupExtra:     a.countDuplicateExtra(),
 					runningTasks: runningTasks,
 					runningOpt:   runningOpt,
 					scanning:     a.scanning,
@@ -204,8 +215,19 @@ func (a *App) view() {
 					blur:         a.prefs.PrivacyBlur,
 					settingsOpen: a.settingsOpen,
 					overlayOpen:  a.hasOverlayOpen(),
+					playerFS:     a.isPlayerFullscreen(),
 				}
 			}, func(n navShape) {
+				if n.playerFS {
+					ui.Column().Key("shell-player-fs").Style(
+						s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#09090B")),
+					).Children(func() {
+						ui.DynamicOn(func() uint64 { return a.rev.Get() }, func(uint64) {
+							a.playerSurface(false)
+						})
+					})
+					return
+				}
 				if n.layout == navTabs {
 					ui.Column().Key("shell-top").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 						a.topBar()
@@ -288,6 +310,8 @@ func (a *App) pane() {
 				a.reviewPage()
 			case pageOrganize:
 				a.organizePage()
+			case pageDuplicates:
+				a.duplicatesPage()
 			case pageSources:
 				a.sourcesPage()
 			case pageImport:
@@ -413,9 +437,10 @@ func (a *App) sidebar() {
 				a.sbItem("nav-hist", pageHistory, icHistory, false, L.NavHistory(), "")
 
 				a.sbSection(L.NavSectionManage(), "")
-				// All 6 Manage entries shown directly in the sidebar per confirmed user decision.
+				// Manage entries shown directly in the sidebar.
 				a.sbItem("nav-review", pageReview, icInbox, false, L.NavReview(), countBadge(a.status.ReviewPending))
 				a.sbItem("nav-organize", pageOrganize, icFolderTree, false, L.NavOrganize(), "")
+				a.sbItem("nav-dup", pageDuplicates, icCopy, false, L.NavDuplicates(), countBadge(a.countDuplicateExtra()))
 				a.sbItem("nav-sources", pageSources, icGlobe, false, L.NavSources(), "")
 				a.sbItem("nav-import", pageImport, icDownload, false, L.NavImport(), "")
 				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), "")
@@ -587,6 +612,7 @@ func (a *App) rail() {
 		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.border))
 		a.iconBtn("rl-rev", icInbox, L.NavReview(), a.page == pageReview, func() { a.navigateTo(pageReview) })
 		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, func() { a.navigateTo(pageOrganize) })
+		a.iconBtn("rl-dup", icCopy, L.NavDuplicates(), a.page == pageDuplicates, func() { a.navigateTo(pageDuplicates) })
 		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
 		a.iconBtn("rl-imp", icDownload, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
 		a.iconBtn("rl-bak", icRefresh, L.NavSync(), a.page == pageBackup, func() { a.navigateTo(pageBackup) })
@@ -641,6 +667,7 @@ func (a *App) topBar() {
 		tab("tb-fav", pageFavorites, L.NavFavorites())
 		tab("tb-rev", pageReview, L.NavReview())
 		tab("tb-org", pageOrganize, L.NavOrganize())
+		tab("tb-dup", pageDuplicates, L.NavDuplicates())
 		tab("tb-sync", pageBackup, L.NavSync())
 		tab("tb-nodes", pageNodes, L.NavDevices())
 		tab("tb-opt", pageOptimizer, L.NavOptimizer())

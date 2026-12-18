@@ -925,12 +925,12 @@ func TestV02IconsTokensAndWidgets(t *testing.T) {
 		"icChevronDown": icChevronDown, "icCircleCheck": icCircleCheck, "icClock": icClock,
 		"icFolderOpen": icFolderOpen, "icGrid": icGrid, "icGrip": icGrip,
 		"icLayers": icLayers, "icLayout": icLayout, "icFileText": icFileText,
-		"icLog": icLog, "icLanguage": icLanguage, "icMaximize": icMaximize,
+		"icLog": icLog, "icLanguage": icLanguage, "icMaximize": icMaximize, "icMinimize": icMinimize,
 		"icPip": icPip, "icMore": icMore, "icPencil": icPencil, "icTag": icTag,
 		"icUndo": icUndo, "icUpload": icUpload, "icVolume": icVolume, "icVolumeX": icVolumeX,
 		"icWifi": icWifi, "icBookmark": icBookmark, "icBuilding": icBuilding,
 		"icContrast": icContrast, "icDatabase": icDatabase, "icDock": icDock,
-		"icMerge": icMerge, "icSwitch": icSwitch, "icWindow": icWindow,
+		"icMerge": icMerge, "icCopy": icCopy, "icSwitch": icSwitch, "icWindow": icWindow,
 	}
 	for name, ic := range icons {
 		if ic == nil {

@@ -352,6 +352,7 @@ func (n *Node) fetchRemoteWorkDetail(ctx context.Context, mediaID identity.Media
 				EditionID:  rf.EditionID,
 				LibraryID:  rf.LibraryID,
 				NodeID:     rf.NodeID,
+				PartNumber: rf.PartNumber,
 				DurationMs: rf.DurationMs,
 				VideoCodec: rf.VideoCodec,
 				AudioCodec: rf.AudioCodec,

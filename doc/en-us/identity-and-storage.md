@@ -59,12 +59,12 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
 ## Three-database isolation
 
 All schema migrations are **additive and zero-wipe** (current versions: `catalog.db` **v3**,
-`media.db` **v11**, `userdata.db` **v5**):
+`media.db` **v12**, `userdata.db` **v5**):
 
 | Database | Current version & contents | Boundary contract |
 |---|---|---|
 | `catalog.db` | **v3:** `catalog_entries` (+`sync_group_id`), `idx_catalog_node_lib`, `idx_catalog_sync_group`, `peer_cursors`, `node_seq`, `catalog_fts` | Identity and availability only; zero title, cover, synopsis, or file path columns (`TestCatalogSchemaBoundary`) |
-| `media.db` | **v11:** `libraries` (+sync/template/fetch/policy cols), `library_roots` (+marker cols), `works` (+`metadata_node`, `sync_seq`), `work_field_revs`, `field_locks`, `editions`, `review_items`, `studios` (+`logo_asset`), `performers` (+`avatar_rev`, `avatar_node`), `media_files` (+sync cols, `fast_hash`, `missing_streak`, `derived_from_sha256`, `derived_from_sync_file_id`), `sync_file_tombstones`, `media_sidecars`, `sync_seq_counters`, `paired_peers` (+`device_kind`), `peer_library_permissions` (+sync cols), `sync_peer_library_state`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards` (no FK to `libraries`), `library_fetch_providers`, `library_fetch_field_priorities`, `optimizer_policies` (+`encode_locally`, `worker_node_ids_json`, `policy_rev`, `policy_node`), preserved legacy `backup_*` / `restore_drills`, `works_fts` | Full local metadata; user-locked fields win over automated Fetch/Import/Sync updates; device-local sync/recovery/journal/guard tables are excluded from metadata exports |
+| `media.db` | **v12:** `libraries` (+sync/template/fetch/policy cols, `organize_confirmed`), `library_roots` (+marker cols), `works` (+`metadata_node`, `sync_seq`, `idx_works_cover_asset`), `work_field_revs`, `field_locks`, `editions`, `review_items`, `studios` (+`logo_asset`), `performers` (+`avatar_rev`, `avatar_node`), `media_files` (+sync cols, `fast_hash`, `missing_streak`, `derived_from_sha256`, `derived_from_sync_file_id`), `sync_file_tombstones`, `media_sidecars`, `sync_seq_counters`, `paired_peers` (+`device_kind`), `peer_library_permissions` (+sync cols), `sync_peer_library_state`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards` (no FK to `libraries`), `library_fetch_providers`, `library_fetch_field_priorities`, `optimizer_policies` (+`encode_locally`, `worker_node_ids_json`, `policy_rev`, `policy_node`), preserved legacy `backup_*` / `restore_drills`, `works_fts` | Full local metadata; user-locked fields win over automated Fetch/Import/Sync updates; device-local sync/recovery/journal/guard tables are excluded from metadata exports |
 | `userdata.db` | **v5:** `favorites`, `edition_progress`, `watch_history` (+`deleted`, `logical_rev`, `updated_at`, `idx_watch_history_dev_played`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Private user state; progress keyed strictly by `EditionID`; explicit unfavorite and watch-history delete tombstones |
 
 ## Watch history coalescing and 3-PC replay
@@ -96,6 +96,16 @@ All schema migrations are **additive and zero-wipe** (current versions: `catalog
 | Linux | `$XDG_CONFIG_HOME/Momo-MyGo/db/` (default `~/.config/Momo-MyGo/db/`) |
 | Android | `/data/user/0/com.yuanzhe.momomygo/files/.config/Momo-MyGo/db/` |
 
+Cached covers, performer avatars, and studio logos live under `<dataDir>/assets/` while a library is
+in `index_only` mode or before its first successful organize apply (`organize_confirmed = 0`). Once
+the user formally enters Organize mode via `ApplyLibraryOrganizePlan` (`SidecarsInLibrary()`),
+per-work `<stem>.nfo` and `<stem>-poster.<ext>` sidecars are written beside each work's primary
+video file and the `<dataDir>/assets/` cover copy is deleted after SHA-256 verification (only when
+no performer/studio, index-only/unconfirmed library, or unmigrated work still references it).
+`Store.ResolveAssetPath` (used by `Node.CoverAssetPath` and metadata bundle export) transparently
+falls back from `<dataDir>/assets/` to the root-bounded companion cover without storing host paths
+in `works.cover_asset`.
+
 ## Snapshots, reconciliation, and revocation
 
 - `Store.SnapshotAll` creates consistent backups of all three databases with `VACUUM INTO` and
@@ -115,8 +125,16 @@ All schema migrations are **additive and zero-wipe** (current versions: `catalog
 - On startup, `Store.ReidentifyUncodedWorks` performs a fast DB-only pass over uncoded works
   (excluding `pending` review items and works with `"code"` locked) and migrates works whose
   `media_files.rel_path` entries agree on a single canonical `(namespace, code)` via
-  `Store.ReassignWorkIdentity` (preserving metadata, covers, relations, locks, editions, `file_id`,
-  and user data via `PRAGMA defer_foreign_keys = ON` and `RemapUserdataIDs`). `Store.ReconcileCatalog` then repairs `media.db` <-> `catalog.db` drift via an O(N) bulk
+  `Store.ReassignWorkIdentity` (updating `editions` and `media_files` before `external_identities`
+  so `trg_ext_id_edition_upd` succeeds for Peach/Jellyfin-imported rows with non-empty `edition_id`,
+  preserving metadata, covers, relations, locks, editions, `file_id`, sync tombstones/recoveries,
+  and user data via `PRAGMA defer_foreign_keys = ON` and `RemapUserdataIDs`). `UpsertWork` honors
+  the `"code"` field lock for non-user sources. `Store.CanonicalizeCodedWorks` merges any drifted
+  coded works whose `media_id` differs from `identity.MediaIDForCode` (including legacy
+  `namespace = "local"` rows and cross-namespace duplicates), `Store.ConsolidateAllMultiPartWorks`
+  and `Store.ConsolidateMultiPartEditions` backfill missing `part_number` values and merge
+  compatible single-profile multi-part editions into one `CutSegmented` edition, and
+  `Store.MergeWorks` provides explicit lossless manual merging. `Store.ReconcileCatalog` then repairs `media.db` <-> `catalog.db` drift via an O(N) bulk
   diff (marking local catalog rows with 0 `media_files` deleted and syncing `sync_group_id`),
   `DeleteMediaFile` calls `MarkLocalCatalogDeleted` when the last file is removed,
   `CleanupStaleRunningTasks` clears orphaned running tasks, and `UpdateTask` preserves

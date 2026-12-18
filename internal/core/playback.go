@@ -88,6 +88,7 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 				CutKind:            ed.CutKind,
 				FileID:             f.FileID,
 				FileRole:           f.FileRole,
+				PartNumber:         f.PartNumber,
 				NodeID:             cfg.NodeID,
 				NodeName:           cfg.DisplayName,
 				IsLocal:            true,
@@ -100,6 +101,7 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 				Width:              f.Width,
 				Height:             f.Height,
 				DurationMs:         f.DurationMs,
+				SizeBytes:          f.SizeBytes,
 				RTTMs:              0,
 			})
 		}
@@ -179,6 +181,7 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 				EditionLabel:       ed.Label,
 				CutKind:            ed.CutKind,
 				FileID:             rf.FileID,
+				PartNumber:         rf.PartNumber,
 				NodeID:             fp.peer.NodeID,
 				NodeName:           fp.peer.DisplayName,
 				IsLocal:            false,
@@ -191,6 +194,7 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 				Width:              rf.Width,
 				Height:             rf.Height,
 				DurationMs:         rf.DurationMs,
+				SizeBytes:          rf.SizeBytes,
 				RTTMs:              fp.rttMs,
 			})
 		}

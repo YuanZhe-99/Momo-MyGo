@@ -4,9 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -20,187 +25,496 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
+// pagesViewState stores lightweight per-App desktop view disclosure and
+// explicit edition-selection markers without modifying App's struct layout.
+type pagesViewState struct {
+	mu              sync.Mutex
+	lastDetailWork  identity.MediaID
+	userPickedWork  identity.MediaID
+	fileDetailsWork identity.MediaID
+	fileDetailsOpen bool
+}
+
+var (
+	pagesStatesMu sync.Mutex
+	pagesStates   = map[weak.Pointer[App]]*pagesViewState{}
+)
+
+// getPagesState returns the lazily initialized pagesViewState for a and binds
+// a cleanup callback so entries are reclaimed when a is garbage-collected.
+func (a *App) getPagesState() *pagesViewState {
+	wp := weak.Make(a)
+	pagesStatesMu.Lock()
+	defer pagesStatesMu.Unlock()
+	if st, ok := pagesStates[wp]; ok {
+		return st
+	}
+	st := &pagesViewState{}
+	pagesStates[wp] = st
+	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
+		pagesStatesMu.Lock()
+		delete(pagesStates, k)
+		pagesStatesMu.Unlock()
+	}, wp)
+	return st
+}
+
+// homePage renders the v0.2 desktop Home overview matching design/Home.html:
+// sync-paused warnings, active scan bar, overview stat tiles, pending-review
+// and offline-device notices, Continue Watching shelf, Recently Added grid,
+// and the local libraries inset list.
 func (a *App) homePage() {
 	p := a.pal()
+	sp := a.scanProgress()
+	remoteOn := a.remoteAccessEnabled()
+
 	a.paneHeader(paneHead{
 		lead:  func() { brandMark(18) },
 		title: L.NavHome(),
 		sub:   L.HomeSubtitle(a.status.GlobalWorks, a.status.LibraryCount),
 		badge: func() {
-			if a.lastScan != nil {
-				a.pill(L.ScanSummary(a.lastScan.ScannedFiles, a.lastScan.AddedWorks, a.lastScan.UpdatedWorks), p.success, p.successBg)
-			} else {
-				a.pill(L.StatusIndexReady(), p.success, p.successBg)
+			if len(a.syncWarnings) > 0 {
+				statusPill(p, "warn", L.TrayStatusPausedWarning())
+				return
+			}
+			if !sp.Active && a.lastScan != nil {
+				statusPill(p, "ok", L.ScanSummary(a.lastScan.ScannedFiles, a.lastScan.AddedWorks, a.lastScan.UpdatedWorks))
 			}
 		},
 		actions: func() {
-			scanLbl := L.ActionScanNow()
-			if a.scanning {
+			scanLbl := L.ScanAll()
+			if sp.Active {
 				scanLbl = L.ActionScanning()
 			}
-			ui.Button(scanLbl).Key("home-scan").Style(
-				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 10),
-			).OnClick(func() { a.triggerScanAll() })
-			ui.Button(L.ActionOpenSettings()).Key("home-set").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-			).OnClick(a.act(func() { a.settingsOpen = true }))
+			btn(p, btnOpts{
+				key:      "home-scan",
+				icon:     icRefresh,
+				label:    scanLbl,
+				variant:  btnDefault,
+				small:    true,
+				disabled: len(a.libraries) == 0 || sp.Active,
+				onClick:  func() { a.triggerScanAll() },
+			})
+			btn(p, btnOpts{
+				key:     "home-connect",
+				icon:    icPlus,
+				label:   L.NodesPairDevice(),
+				variant: btnPrimary,
+				small:   true,
+				onClick: func() {
+					a.pairOpen = true
+					a.pairErr = ""
+					a.pairCopied = false
+					if remoteOn && a.pairInvite == nil {
+						a.issuePairingCode()
+					}
+					a.changed()
+				},
+			})
 		},
 	})
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(20)).Children(func() {
-			// 4 clickable stat tiles matching design/Home.html.
-			ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-				a.statTileBtn("home-st-cat", L.StatGlobalCatalog(), strconv.Itoa(a.status.GlobalWorks), L.StatLocalWorks(a.status.LocalWorks), a.act(func() { a.page = pageLibrary }))
-				peerSub := L.StatusRemoteOff()
-				if a.status.RemoteAccessEnabled {
-					peerSub = L.StatusRemoteOn()
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(18)).Children(func() {
+				// Paused-sync safety warning banner (#21).
+				if len(a.syncWarnings) > 0 {
+					a.renderSyncWarningBanner(p)
 				}
-				a.statTileBtn("home-st-nodes", L.StatPeerNodes(), L.StatPeersSummary(a.status.OnlinePeers, a.status.TotalPeers), peerSub, a.act(func() { a.page = pageNodes }))
-				a.statTileBtn("home-st-libs", L.StatLibraries(), strconv.Itoa(a.status.LibraryCount), L.StatLibrariesSub(), a.act(func() { a.settingsOpen = true; a.settingsTab = settingsTabLibraries }))
-				a.statTileBtn("home-st-rev", L.StatReviewQueue(), strconv.Itoa(a.status.ReviewPending), L.StatReviewPending(a.status.ReviewPending), a.act(func() { a.page = pageReview }))
-			})
 
-			// Actionable notice banners (Review pending / offline peers) matching design/Home.html.
-			if a.status.ReviewPending > 0 {
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
-					s.Align(s.Center), s.Gap(10),
-				).Children(func() {
-					ui.Icon(icInbox).Style(s.Width(16), s.Height(16), s.TextColor(p.warn), s.NoShrink(true))
-					ui.Text(L.TrayReviewPending(strconv.Itoa(a.status.ReviewPending))).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-					ui.Button(L.NavReview()).Key("home-go-review").Style(
-						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(a.act(func() { a.page = pageReview }))
-				})
-			}
-			for i, pr := range a.peerOverview.Paired {
-				if pr.Online {
-					continue
+				// Active inline scan progress bar.
+				if sp.Active {
+					a.renderInlineScanBar(p, "home-scanbar", sp)
 				}
-				peerName := pr.DisplayName
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(10),
-				).Children(func() {
-					ui.Icon(icServer).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
-					ui.Text(peerName+" · "+L.BadgeOffline()).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1))
-					ui.Button(L.NavNodes()).Key("home-off-peer-"+strconv.Itoa(i)).Style(
-						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(a.act(func() { a.page = pageNodes }))
-				})
-				break
-			}
 
-			if len(a.catalogPage.Items) == 0 {
-				ui.Column().Style(
-					s.Width(s.Fill), s.Padding(28), s.Radius(radiusCard),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
-				).Children(func() {
-					ui.Text(L.HomeEmptyTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-					ui.Text(L.HomeEmptyBody()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-				})
-				return
-			}
+				// 4 clickable overview tiles matching design/Home.html.
+				ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+					a.statTileBtn(
+						"home-st-cat",
+						L.StatGlobalCatalog(),
+						strconv.Itoa(a.status.GlobalWorks),
+						L.StatLocalWorks(a.status.LocalWorks),
+						func() { a.navigateTo(pageLibrary) },
+					)
 
-			if len(a.continueW) > 0 && !a.prefs.Lock.HideHistoryHome {
-				ui.Text(L.HomeContinueWatching()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true)).Children(func() {
-					for i, cw := range a.continueW {
-						mid := cw.MediaID
-						edID := cw.EditionID
-						lbl := a.workLabels[mid]
-						title := a.lookupTitle(mid)
-						ui.ButtonBase().Key("home-cw-"+strconv.Itoa(i)).Label(title).Style(
-							s.Width(260), s.Padding(8, 12), s.Radius(radiusCard),
-							s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Hover(s.Background(p.hover)),
-						).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-								a.deskMiniThumb(mid, lbl.Code, lbl.CoverAsset, 38, 52)
-								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-									ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
-									sub := fmtDurationMs(cw.PositionMs)
-									if lbl.Code != "" {
-										sub = lbl.Code + " · " + sub
-									}
-									ui.Text(sub).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.accentText), s.SingleLine(true))
-								})
-								ui.Box().Style(
-									s.Width(26), s.Height(26), s.Radius(13), s.NoShrink(true),
-									s.Background(p.tint), s.Align(s.Center), s.Justify(s.Center),
-								).Children(func() {
-									ui.Icon(icPlayFilled).Style(s.Width(11), s.Height(11), s.TextColor(p.accentText))
-								})
-							})
-						}).OnClick(func() { a.openWorkEdition(mid, edID) })
+					syncDot, syncVal := p.faint, L.StatusLocalOnly()
+					switch {
+					case len(a.syncWarnings) > 0:
+						syncDot, syncVal = p.warnDot, L.SyncStatePausedWarning()
+					case len(a.peerOverview.Paired) > 0:
+						syncDot, syncVal = p.successDot, L.SyncUpToDate()
 					}
-				})
-			}
+					a.statTileDotBtn(
+						"home-st-sync",
+						L.NavSync(),
+						syncDot,
+						syncVal,
+						L.SyncLibrariesCount(syncedLibraryCount(a.libraries, a.backupRules)),
+						func() { a.navigateTo(pageBackup) },
+					)
 
-			ui.Text(L.HomeRecentlyAdded()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true)).Children(func() {
-				for i, item := range a.catalogPage.Items {
-					if i >= 6 {
-						break
+					peerDot := p.faint
+					if a.status.OnlinePeers > 0 {
+						peerDot = p.successDot
 					}
-					a.workCard("home-w-"+strconv.Itoa(i), item, i)
-				}
-			})
-
-			// Libraries on this PC section matching design/Home.html.
-			if len(a.libraries) > 0 {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-						ui.Text(L.StatLibraries()+" · "+a.machineName()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						ui.Button(L.NavOrganize()).Key("home-go-org").Style(
-							s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-						).OnClick(a.act(func() { a.page = pageOrganize }))
-					})
-					for i, lib := range a.libraries {
-						l := lib
-						modeLbl := L.SetupModeIndex()
-						if l.Mode == storage.ModeOrganize {
-							modeLbl = L.NavOrganize()
-						}
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-							s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Align(s.Center), s.Gap(10),
-						).Children(func() {
-							ui.Icon(icFolder).Style(s.Width(16), s.Height(16), s.TextColor(p.accentText), s.NoShrink(true))
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-								ui.Text(l.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
-								ui.Text(strings.Join(l.Roots, " · ")).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-							})
-							a.pill(modeLbl, p.accentText, p.tint)
-							if l.AutoFetch {
-								a.pill(L.SettingsLibsAutoFetch(), p.success, p.successBg)
+					peerSub := L.DevicesNoDevices()
+					if len(a.peerOverview.Paired) > 0 {
+						names := make([]string, 0, min(len(a.peerOverview.Paired), 3))
+						for _, pr := range a.peerOverview.Paired {
+							if len(names) >= 3 {
+								break
 							}
-							ui.Button(L.ActionScanNow()).Key("home-lib-scan-"+strconv.Itoa(i)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-							).OnClick(func() { a.triggerScanAll() })
+							if pr.Online {
+								names = append(names, pr.DisplayName)
+							} else {
+								names = append(names, L.LibDeviceOffline(pr.DisplayName))
+							}
+						}
+						peerSub = strings.Join(names, " · ")
+					}
+					a.statTileDotBtn(
+						"home-st-nodes",
+						L.StatPeerNodes(),
+						peerDot,
+						L.DevicesOnlineCount(a.status.OnlinePeers),
+						peerSub,
+						func() { a.navigateTo(pageNodes) },
+					)
+
+					savedBytes, optCount := optimizerSavingsSummary(a.optJobs)
+					a.statTileBtn(
+						"home-st-opt",
+						L.HomeSpaceSaved(),
+						fmtBytes(savedBytes),
+						L.HomeOptimizedCount(optCount),
+						func() { a.navigateTo(pageOptimizer) },
+					)
+				})
+
+				// Pending review notice matching design/Home.html.
+				if a.status.ReviewPending > 0 {
+					ui.Row().Key("home-review-notice").Style(
+						s.Width(s.Fill), s.Padding(11, 14), s.Radius(radiusCard),
+						s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
+						s.Align(s.Center), s.Gap(12),
+					).Children(func() {
+						iconTile(p, icInbox, 34, "warn")
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(L.StatReviewPending(a.status.ReviewPending)).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+							ui.Text(L.ReviewSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+						})
+						btn(p, btnOpts{
+							key:     "home-go-review",
+							label:   L.NavReview(),
+							variant: btnPrimary,
+							small:   true,
+							onClick: func() { a.navigateTo(pageReview) },
+						})
+					})
+				}
+
+				// First offline paired device notice.
+				for _, pr := range a.peerOverview.Paired {
+					if pr.Online {
+						continue
+					}
+					peerID := pr.NodeID
+					peerName := pr.DisplayName
+					ui.Row().Key("home-off-peer-row").Style(
+						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+						s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+						s.Align(s.Center), s.Gap(12),
+					).Children(func() {
+						iconTile(p, icMonitor, 32, "")
+						ui.Text(L.LibDeviceOffline(peerName)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.Grow(1))
+						btn(p, btnOpts{
+							key:     "home-off-peer-" + string(peerID),
+							label:   L.NavDevices(),
+							variant: btnDefault,
+							small:   true,
+							onClick: func() { a.navigateTo(pageNodes) },
+						})
+					})
+					break
+				}
+
+				// Empty library state.
+				if len(a.catalogPage.Items) == 0 {
+					if sp.Active {
+						a.renderFirstScanEmpty(p, "home-first-scan", sp)
+					} else {
+						emptyBox(p, icFilm, L.HomeEmptyTitle(), L.HomeEmptyBody(), func() {
+							if len(a.libraries) > 0 {
+								btn(p, btnOpts{
+									key:     "home-empty-scan",
+									icon:    icRefresh,
+									label:   L.ScanAll(),
+									variant: btnPrimary,
+									small:   true,
+									onClick: func() { a.triggerScanAll() },
+								})
+							}
+							btn(p, btnOpts{
+								key:     "home-empty-add",
+								icon:    icPlus,
+								label:   L.NavAddLibrary(),
+								variant: btnDefault,
+								small:   true,
+								onClick: a.act(func() { a.addingLibrary = true; a.setupStep = 0 }),
+							})
 						})
 					}
+					if len(a.libraries) > 0 {
+						a.renderHomeLibrariesSection(p, sp)
+					}
+					return
+				}
+
+				// Continue watching shelf.
+				if len(a.continueW) > 0 && !a.prefs.Lock.HideHistoryHome {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Text(L.HomeContinueWatching()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.text))
+							ui.Text(strconv.Itoa(len(a.continueW))).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1))
+							btn(p, btnOpts{
+								key:     "home-view-history",
+								label:   L.HomeViewHistory(),
+								variant: btnGhost,
+								small:   true,
+								onClick: func() { a.navigateTo(pageHistory) },
+							})
+						})
+						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+							for i, cw := range a.continueW {
+								if i >= 4 {
+									break
+								}
+								a.renderContinueCard(p, cw)
+							}
+						})
+					})
+				}
+
+				// Recently added grid.
+				ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Text(L.HomeRecentlyAdded()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.text), s.Grow(1))
+						btn(p, btnOpts{
+							key:     "home-browse-all",
+							label:   L.HomeBrowseAll(),
+							variant: btnGhost,
+							small:   true,
+							onClick: func() { a.navigateTo(pageLibrary) },
+						})
+					})
+					ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+						for i, item := range a.catalogPage.Items {
+							if i >= 6 {
+								break
+							}
+							a.workCard("home-w-"+string(item.MediaID), item, i)
+						}
+					})
 				})
-			}
+
+				// Libraries on this device.
+				if len(a.libraries) > 0 {
+					a.renderHomeLibrariesSection(p, sp)
+				}
+			})
 		})
 	})
+}
+
+func (a *App) renderSyncWarningBanner(p *palette) {
+	rows := make([]func(), 0, len(a.syncWarnings))
+	for i, w := range a.syncWarnings {
+		warn := w
+		idx := i
+		libName := a.libraryNameByID(identity.LibraryID(warn.LibraryID))
+		if libName == "" {
+			libName = L.NavLibrary()
+		}
+		title := L.SyncPauseWarnTitle(libName)
+		body := strings.TrimSpace(warn.Message)
+		if body == "" {
+			body = L.SyncPauseWarnBody()
+		}
+		rowKey := "home-sync-warn-go-" + strconv.Itoa(idx)
+		if warn.ID != "" {
+			rowKey = "home-sync-warn-go-" + warn.ID
+		}
+		rows = append(rows, func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(11, 14), s.Gap(12), s.Align(s.Center),
+				s.Background(p.warnBg),
+			).Children(func() {
+				iconTile(p, icShieldAlert, 34, "warn")
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+						statusPill(p, "warn", L.SyncStatePausedWarning())
+					})
+					ui.Text(body).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				})
+				btn(p, btnOpts{
+					key:     rowKey,
+					icon:    icSync,
+					label:   L.SyncManageBtn(),
+					variant: btnDefault,
+					small:   true,
+					onClick: func() { a.navigateTo(pageBackup) },
+				})
+			})
+		})
+	}
+	insetList(p, false, rows...)
+}
+
+func (a *App) renderContinueCard(p *palette, cw storage.EditionProgress) {
+	mid := cw.MediaID
+	edID := cw.EditionID
+	lbl := a.workLabels[mid]
+	code := strings.TrimSpace(lbl.Code)
+	title := a.lookupTitle(mid)
+	primary := code
+	secondary := ""
+	if primary == "" {
+		primary = title
+	} else if strings.TrimSpace(lbl.Title) != "" {
+		secondary = a.displayTitle(lbl.Title)
+	}
+	tone := m3PosterTone(posterToneKey(string(mid), lbl.Title, code))
+	bmp := a.coverBitmapForWork(mid, lbl.CoverAsset)
+	var progFrac float32
+	if cw.DurationMs > 0 {
+		progFrac = min(max(float32(cw.PositionMs)/float32(cw.DurationMs), 0), 1)
+	}
+
+	ui.ButtonBase().Key("home-cw-"+string(edID)).Label(primary).Style(
+		s.Width(240), s.Radius(radiusCard), s.Padding(0),
+		s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+			a.renderPosterBox(p, bmp, tone, code, 240, 148, 8, false, false, false, progFrac)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2), s.Gap(2)).Children(func() {
+				ui.Text(primary).Style(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+				if secondary != "" {
+					ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+				}
+				meta := fmtDurationMs(cw.PositionMs)
+				if cw.DurationMs > 0 {
+					meta += " / " + fmtDurationMs(cw.DurationMs)
+					if remMin := int((cw.DurationMs - cw.PositionMs) / 60_000); remMin > 0 {
+						meta += " · " + L.MinLeft(remMin)
+					}
+				}
+				ui.Text(meta).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
+			})
+		})
+	}).OnClick(func() { a.openWorkEdition(mid, edID) })
+}
+
+func (a *App) renderHomeLibrariesSection(p *palette, sp scanProgress) {
+	warnLibs := map[string]bool{}
+	for _, w := range a.syncWarnings {
+		warnLibs[w.LibraryID] = true
+	}
+	syncedLibs := syncedLibraryIDSet(a.libraries, a.backupRules)
+	rows := make([]func(), 0, len(a.libraries))
+	for _, lib := range a.libraries {
+		l := lib
+		modeLbl := L.SetupModeIndex()
+		tileTone := ""
+		if l.Mode == storage.ModeOrganize {
+			modeLbl = L.NavOrganize()
+			tileTone = "accent"
+		}
+		var subParts []string
+		if !a.prefs.PrivacyBlur && len(l.Roots) > 0 {
+			subParts = append(subParts, strings.Join(l.Roots, " · "))
+		}
+		if syncedLibs[l.LibraryID] {
+			subParts = append(subParts, L.StatusSynced())
+		} else {
+			subParts = append(subParts, L.SyncOnlyOnDevice(a.machineName()))
+		}
+		sub := strings.Join(subParts, " · ")
+		hasWarn := warnLibs[string(l.LibraryID)]
+		rows = append(rows, func() {
+			insetRow(
+				p,
+				func() { iconTile(p, icFolder, 32, tileTone) },
+				l.Name,
+				sub,
+				func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+						if hasWarn {
+							statusPill(p, "warn", L.SyncStatePaused())
+						} else if l.AutoFetch {
+							statusPill(p, "ok", L.SettingsLibsAutoFetch())
+						} else {
+							statusPill(p, "muted", modeLbl)
+						}
+						btn(p, btnOpts{
+							key:      "home-lib-scan-" + string(l.LibraryID),
+							icon:     icRefresh,
+							label:    L.ScanButton(),
+							variant:  btnDefault,
+							small:    true,
+							disabled: sp.Active,
+							onClick:  func() { a.scanSingleLibrary(l.LibraryID) },
+						})
+					})
+				},
+			)
+		})
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(L.HomeYourLibraries()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.text))
+			ui.Text(strconv.Itoa(len(a.libraries))).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1))
+			btn(p, btnOpts{
+				key:     "home-go-sync",
+				label:   L.SyncManageBtn(),
+				variant: btnGhost,
+				small:   true,
+				onClick: func() { a.navigateTo(pageBackup) },
+			})
+		})
+		insetList(p, false, rows...)
+	})
+}
+
+func (a *App) statTileDotBtn(key, label string, dotColor s.Color, value, sub string, onClick func()) {
+	p := a.pal()
+	ui.ButtonBase().Key(key).Label(label).Style(
+		s.Grow(1), s.MinWidth(0), s.Padding(13, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+		s.Hover(s.Of(s.Background(p.surface2), s.BorderColor(p.borderStrong))),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+			ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true))
+			ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(dotColor), s.NoShrink(true))
+				ui.Text(value).Style(s.FontSize(17), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+			})
+			ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+		})
+	}).OnClick(onClick)
 }
 
 func (a *App) statTileBtn(key, label, value, sub string, onClick func()) {
 	p := a.pal()
 	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Grow(1), s.MinWidth(0), s.Padding(14, 16), s.Radius(radiusCard),
-		s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-		s.Hover(s.Background(p.hover)),
+		s.Grow(1), s.MinWidth(0), s.Padding(13, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+		s.Hover(s.Of(s.Background(p.surface2), s.BorderColor(p.borderStrong))),
 	).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-			ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-			ui.Text(value).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text))
-			ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+			ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true))
+			ui.Text(value).Style(s.FontSize(17), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	}).OnClick(onClick)
 }
@@ -208,12 +522,12 @@ func (a *App) statTileBtn(key, label, value, sub string, onClick func()) {
 func (a *App) statTile(label, value, sub string) {
 	p := a.pal()
 	ui.Column().Style(
-		s.Grow(1), s.MinWidth(0), s.Padding(14, 16), s.Radius(radiusCard),
-		s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(4),
+		s.Grow(1), s.MinWidth(0), s.Padding(13, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(3),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-		ui.Text(value).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.text))
-		ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true))
+		ui.Text(value).Style(s.FontSize(17), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }
 
@@ -224,175 +538,501 @@ func (a *App) pill(text string, fg, bg s.Color) {
 	})
 }
 
+// libraryPage renders the v0.2 Library grid and list views matching
+// design/Library.html and design/LibraryList.html, including live inline scan
+// progress, calm first-scan empty state, inline scan errors, and bulk actions.
 func (a *App) libraryPage() {
 	p := a.pal()
+	sp := a.scanProgress()
+	hasPeers := len(a.peerOverview.Paired) > 0
+
+	headSub := L.ExploreWorksCount(a.catalogPage.Total)
+	if sp.Active && a.catalogPage.Total == 0 {
+		headSub = L.ActionScanning()
+	} else if len(a.librarySelected) > 0 {
+		headSub += " · " + L.LibBulkSelected(strconv.Itoa(len(a.librarySelected)))
+	}
+
 	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(icFilm).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
+		lead:  func() { ui.Icon(icFilm).Style(s.Width(18), s.Height(18), s.TextColor(p.muted)) },
 		title: L.NavLibrary(),
-		sub:   strconv.Itoa(a.catalogPage.Total),
+		sub:   headSub,
 		actions: func() {
-			a.scopePill("sc-all", "all", "", L.ScopeAll())
-			a.scopePill("sc-loc", "local", "", L.ScopeLocal())
-			a.scopePill("sc-rem", "remote", "", L.ScopeRemote())
-			for i, pr := range a.peerOverview.Paired {
-				lbl := pr.DisplayName
-				if pr.SyncedWorks > 0 {
-					lbl = fmt.Sprintf("%s (%d)", pr.DisplayName, pr.SyncedWorks)
-				}
-				a.scopePill("sc-peer-"+strconv.Itoa(i), "all", pr.NodeID, lbl)
-			}
-			scanLbl := L.ActionScanNow()
-			if a.scanning {
+			a.renderViewModeSeg(p)
+			scanLbl := L.ScanButton()
+			if sp.Active {
 				scanLbl = L.ActionScanning()
 			}
-			ui.Button(scanLbl).Key("lib-scan").Style(
-				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(4, 10),
-			).OnClick(func() { a.triggerScanAll() })
-			modeLbl := L.ViewList()
-			if !a.libraryGrid {
-				modeLbl = L.ViewGrid()
-			}
-			ui.Button(modeLbl).Key("lib-view-toggle").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-			).OnClick(a.act(func() { a.libraryGrid = !a.libraryGrid }))
+			btn(p, btnOpts{
+				key:      "lib-scan",
+				icon:     icRefresh,
+				label:    scanLbl,
+				variant:  btnDefault,
+				small:    true,
+				disabled: len(a.libraries) == 0 || sp.Active,
+				onClick:  func() { a.triggerScanAll() },
+			})
 		},
 	})
 
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16), s.Gap(12)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			a.deskSearchBar("lib-search", a.searchInput, L.SearchPlaceholder(), func() {
-				a.libraryPageNum = 1
-				a.Refresh()
-			})
-			a.facetChip("lib-flt-play", L.LibFilterPlayable(), a.libraryPlayableOnly, func() {
-				a.libraryPlayableOnly = !a.libraryPlayableOnly
-				a.libraryPageNum = 1
-				a.changed()
-				a.Refresh()
-			})
-			a.facetChip("lib-flt-av1", L.LibFilterAV1(), a.libraryAV1Only, func() {
-				a.libraryAV1Only = !a.libraryAV1Only
-				a.libraryPageNum = 1
-				a.changed()
-				a.Refresh()
-			})
-			if !a.libraryGrid && len(a.catalogPage.Items) > 0 {
-				ui.Button(L.LibSelectAll()).Key("lib-sel-all").Style(
-					s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-				).OnClick(a.act(func() {
-					if a.librarySelected == nil {
-						a.librarySelected = map[identity.MediaID]bool{}
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MaxWidth(1080), s.MinHeight(0), s.Padding(8, 24, 16, 24), s.Gap(12)).Children(func() {
+			// Toolbar: search, scope segmented control, paired peers, facets.
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				a.deskSearchBar("lib-search", a.searchInput, L.LibSearchPlaceholder(), func() {
+					a.libraryPageNum = 1
+					a.Refresh()
+				})
+				setScope := func(scope string) func() {
+					return func() {
+						a.libraryScope = scope
+						a.libraryNodeID = ""
+						a.libraryPageNum = 1
+						a.changed()
+						a.Refresh()
 					}
+				}
+				segControl(p, "lib-scope-seg", []segOpt{
+					{key: "sc-all", label: L.ScopeAll(), active: a.libraryScope == "all" && a.libraryNodeID == "", onClick: setScope("all")},
+					{key: "sc-loc", label: L.ScopeLocal(), active: a.libraryScope == "local" && a.libraryNodeID == "", onClick: setScope("local")},
+					{key: "sc-rem", label: L.ScopeRemote(), active: a.libraryScope == "remote" && a.libraryNodeID == "", disabled: !hasPeers, onClick: setScope("remote")},
+				})
+				for _, pr := range a.peerOverview.Paired {
+					peerID := pr.NodeID
+					lbl := pr.DisplayName
+					if pr.SyncedWorks > 0 {
+						lbl = fmt.Sprintf("%s (%d)", pr.DisplayName, pr.SyncedWorks)
+					}
+					a.scopePill("sc-peer-"+string(peerID), "all", peerID, lbl)
+				}
+				a.facetChip("lib-flt-play", L.LibFilterPlayable(), a.libraryPlayableOnly, func() {
+					a.libraryPlayableOnly = !a.libraryPlayableOnly
+					a.libraryPageNum = 1
+					a.changed()
+					a.Refresh()
+				})
+				a.facetChip("lib-flt-av1", L.LibFilterAV1(), a.libraryAV1Only, func() {
+					a.libraryAV1Only = !a.libraryAV1Only
+					a.libraryPageNum = 1
+					a.changed()
+					a.Refresh()
+				})
+				if !a.libraryGrid {
+					btn(p, btnOpts{
+						key:      "lib-sel-all",
+						icon:     icCheck,
+						label:    L.ActionSelectPage(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: len(a.catalogPage.Items) == 0,
+						onClick: a.act(func() {
+							if a.librarySelected == nil {
+								a.librarySelected = map[identity.MediaID]bool{}
+							}
+							for _, it := range a.catalogPage.Items {
+								a.librarySelected[it.MediaID] = true
+							}
+						}),
+					})
+				}
+				if a.activeFilterLabel != "" {
+					statusPill(p, "accent", a.activeFilterLabel)
+					btn(p, btnOpts{
+						key:     "lib-clear-filter",
+						label:   L.ActionClearFilter(),
+						variant: btnGhost,
+						small:   true,
+						onClick: func() { a.clearLibraryFilter() },
+					})
+				}
+			})
+
+			// Live scan progress bar at top when scanning.
+			if sp.Active {
+				a.renderInlineScanBar(p, "lib-scanbar", sp)
+			}
+
+			// Inline scan error banner when the last scan failed.
+			if a.scanErr != "" {
+				ui.Row().Key("lib-scan-err").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+					s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
+					s.Align(s.Center), s.Gap(10),
+				).Children(func() {
+					statusPill(p, "danger", L.ScanFailed())
+					ui.Text(a.scanErr).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
+				})
+			}
+
+			if a.libraryBulkNotice != "" {
+				ui.Text(a.libraryBulkNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
+			}
+
+			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+				if len(a.catalogPage.Items) == 0 {
+					if sp.Active {
+						a.renderFirstScanEmpty(p, "lib-first-scan", sp)
+						return
+					}
+					emptyBox(p, icFilm, L.LibraryEmpty(), "", func() {
+						if a.activeFilterLabel != "" || a.libraryAV1Only || a.libraryPlayableOnly || a.libraryScope != "all" || a.libraryNodeID != "" || strings.TrimSpace(a.searchInput.Peek()) != "" {
+							btn(p, btnOpts{
+								key:     "lib-empty-reset",
+								label:   L.ActionClearFilter(),
+								variant: btnDefault,
+								small:   true,
+								onClick: func() {
+									a.searchInput.Set("")
+									a.libraryScope = "all"
+									a.libraryNodeID = ""
+									a.libraryAV1Only = false
+									a.libraryPlayableOnly = false
+									a.clearLibraryFilter()
+								},
+							})
+						} else if len(a.libraries) > 0 {
+							btn(p, btnOpts{
+								key:     "lib-empty-scan",
+								icon:    icRefresh,
+								label:   L.ScanButton(),
+								variant: btnPrimary,
+								small:   true,
+								onClick: func() { a.triggerScanAll() },
+							})
+						}
+					})
+					return
+				}
+
+				if a.libraryGrid {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+							for i, it := range a.catalogPage.Items {
+								a.workCard("lib-card-"+string(it.MediaID), it, i)
+							}
+						})
+						// Source-dot legend matching design/Library.html.
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(16)).Children(func() {
+							renderLegendDot(p.successDot, s.Transparent, L.ScopeOnThisDevice(), p.muted)
+							renderLegendDot(p.accent, s.Transparent, L.ScopeAnotherDevice(), p.muted)
+							renderLegendDot(s.Transparent, p.faint, L.BadgeOffline(), p.muted)
+						})
+					})
+					return
+				}
+
+				// List table matching design/LibraryList.html.
+				ui.Column().Style(
+					s.Width(s.Fill), s.Radius(radiusCard), s.Overflow(s.Clip),
+					s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+				).Children(func() {
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(9, 14), s.Gap(12), s.Align(s.Center),
+						s.Background(p.surface2),
+					).Children(func() {
+						ui.Box().Style(s.Width(20), s.NoShrink(true))
+						ui.Box().Style(s.Width(32), s.NoShrink(true))
+						ui.Text(L.LibColTitle()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0))
+						ui.Text(L.WorkStudio()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(140), s.NoShrink(true))
+						ui.Text(L.LibColFormat()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(180), s.NoShrink(true))
+						ui.Text(L.WorkRating()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(90), s.NoShrink(true))
+					})
 					for _, it := range a.catalogPage.Items {
-						a.librarySelected[it.MediaID] = true
-					}
-				}))
-			}
-			if a.activeFilterLabel != "" {
-				a.pill(a.activeFilterLabel, p.accentText, p.tint)
-				ui.Button(L.ActionClearFilter()).Key("lib-clear-filter").Style(
-					s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-				).OnClick(func() { a.clearLibraryFilter() })
-			}
-		})
-
-		if a.libraryBulkNotice != "" {
-			ui.Text(a.libraryBulkNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
-		}
-
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			if len(a.catalogPage.Items) == 0 {
-				ui.Text(L.LibraryEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted), s.Padding(12))
-				return
-			}
-			if a.libraryGrid {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true)).Children(func() {
-					for i, it := range a.catalogPage.Items {
-						a.workCard("lib-card-"+strconv.Itoa(i), it, i)
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+						a.workListRow("lib-row-"+string(it.MediaID), it)
 					}
 				})
-				return
-			}
-			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-				for i, it := range a.catalogPage.Items {
-					a.workListRow("lib-row-"+strconv.Itoa(i), it)
-				}
 			})
+
+			// Multi-select bulk action bar matching design/LibraryList.html.
+			if len(a.librarySelected) > 0 {
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+					ui.Row().Key("lib-bulkbar").Style(
+						s.Padding(8, 12, 8, 16), s.Radius(radiusDlg),
+						s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.borderStrong),
+						s.Shadow(paneShadow), s.Align(s.Center), s.Gap(8), s.Wrap(true),
+					).Children(func() {
+						ui.Text(L.LibBulkSelected(strconv.Itoa(len(a.librarySelected)))).Style(
+							s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.PaddingRight(4),
+						)
+						ui.Box().Style(s.Width(1), s.Height(18), s.Background(p.border))
+						btn(p, btnOpts{
+							key:      "lib-bulk-fetch",
+							icon:     icGlobe,
+							label:    L.LibBulkFetch(),
+							variant:  btnPrimary,
+							small:    true,
+							disabled: len(a.libraries) == 0 || sp.Active || a.node == nil,
+							onClick:  func() { a.runBulkFetch() },
+						})
+						btn(p, btnOpts{
+							key:      "lib-bulk-sync",
+							icon:     icSync,
+							label:    L.LibBulkBackup(),
+							variant:  btnDefault,
+							small:    true,
+							disabled: !hasPeers,
+							onClick: a.act(func() {
+								ids := make([]identity.MediaID, 0, len(a.librarySelected))
+								for id := range a.librarySelected {
+									ids = append(ids, id)
+								}
+								a.librarySelected = map[identity.MediaID]bool{}
+								a.bkEditRuleID = ""
+								a.bkMode = storage.BackupRuleBased
+								a.bkManualIDs = ids
+								a.backupFormOpen = true
+								a.navigateTo(pageBackup)
+							}),
+						})
+						clr := btn(p, btnOpts{
+							key:     "lib-bulk-clear",
+							icon:    icClose,
+							variant: btnGhost,
+							small:   true,
+							onClick: a.act(func() { a.librarySelected = map[identity.MediaID]bool{} }),
+						})
+						clr.Label(L.ActionClearSelection()).Tooltip(L.ActionClearSelection())
+					})
+				})
+			}
+
+			// Pagination controls.
+			if a.catalogPage.Size > 0 && a.catalogPage.Total > a.catalogPage.Size {
+				totalPages := (a.catalogPage.Total + a.catalogPage.Size - 1) / a.catalogPage.Size
+				cur := max(a.libraryPageNum, 1)
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+					btn(p, btnOpts{
+						key:      "lib-prev",
+						icon:     icArrowLeft,
+						label:    L.ActionPrevPage(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: cur <= 1,
+						onClick: func() {
+							a.libraryPageNum = cur - 1
+							a.changed()
+							a.Refresh()
+						},
+					})
+					ui.Text(L.PageIndicator(cur, totalPages)).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Padding(0, 6))
+					btn(p, btnOpts{
+						key:       "lib-next",
+						trailIcon: icArrowRight,
+						label:     L.ActionNextPage(),
+						variant:   btnDefault,
+						small:     true,
+						disabled:  cur >= totalPages,
+						onClick: func() {
+							a.libraryPageNum = cur + 1
+							a.changed()
+							a.Refresh()
+						},
+					})
+				})
+			}
 		})
-
-		// Multi-select bulk action bar matching design/LibraryList.html.
-		if len(a.librarySelected) > 0 {
-			ui.Row().Key("lib-bulkbar").Style(
-				s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-				s.Background(p.tint), s.BorderWidth(1), s.BorderColor(p.tintBorder),
-				s.Align(s.Center), s.Gap(10), s.Wrap(true),
-			).Children(func() {
-				ui.Text(L.LibBulkSelected(strconv.Itoa(len(a.librarySelected)))).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.accentText), s.Grow(1))
-				ui.Button(L.LibBulkFetch()).Key("lib-bulk-fetch").Style(
-					s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-				).OnClick(func() { a.runBulkFetch() })
-				ui.Button(L.LibBulkBackup()).Key("lib-bulk-backup").Style(
-					s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-				).OnClick(a.act(func() {
-					ids := make([]identity.MediaID, 0, len(a.librarySelected))
-					for id := range a.librarySelected {
-						ids = append(ids, id)
-					}
-					a.librarySelected = map[identity.MediaID]bool{}
-					a.bkEditRuleID = ""
-					a.bkMode = storage.BackupRuleBased
-					a.bkManualIDs = ids
-					a.backupFormOpen = true
-					a.navigateTo(pageBackup)
-				}))
-				ui.Button(L.LibBulkClear()).Key("lib-bulk-clear").Style(
-					s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-				).OnClick(a.act(func() { a.librarySelected = map[identity.MediaID]bool{} }))
-			})
-		}
-
-		if a.catalogPage.Size > 0 && a.catalogPage.Total > a.catalogPage.Size {
-			totalPages := (a.catalogPage.Total + a.catalogPage.Size - 1) / a.catalogPage.Size
-			cur := a.libraryPageNum
-			if cur < 1 {
-				cur = 1
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-				if cur > 1 {
-					ui.Button(L.ActionPrevPage()).Key("lib-prev").Style(
-						s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(func() {
-						a.libraryPageNum = cur - 1
-						a.changed()
-						a.Refresh()
-					})
-				}
-				ui.Text(L.PageIndicator(cur, totalPages)).Style(s.FontSize(12), s.TextColor(p.muted))
-				if cur < totalPages {
-					ui.Button(L.ActionNextPage()).Key("lib-next").Style(
-						s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(func() {
-						a.libraryPageNum = cur + 1
-						a.changed()
-						a.Refresh()
-					})
-				}
-			})
-		}
 	})
+}
+
+func (a *App) renderViewModeSeg(p *palette) {
+	ui.Row().Key("lib-view-seg").Style(
+		s.Padding(2), s.Gap(1), s.Radius(radiusCtl),
+		s.Background(p.surface2), s.BorderWidth(1), s.BorderColor(p.border),
+		s.Align(s.Center), s.NoShrink(true),
+	).Children(func() {
+		makeItem := func(key string, ic *ui.SVG, label string, active bool, grid bool) {
+			bg, fg := s.Transparent, p.muted
+			if active {
+				bg, fg = p.segOn, p.text
+			}
+			el := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
+				s.Width(28), s.Height(24), s.Radius(6), s.Background(bg),
+				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			)
+			if active {
+				el.Style(s.Shadow(segOnShadow))
+			} else {
+				el.Style(s.Hover(s.Background(p.hover)))
+			}
+			el.Children(func() {
+				ui.Icon(ic).Style(s.Width(14), s.Height(14), s.TextColor(fg))
+			}).OnClick(a.act(func() { a.libraryGrid = grid }))
+		}
+		makeItem("lib-view-grid", icGrid, L.ViewGrid(), a.libraryGrid, true)
+		makeItem("lib-view-list", icList, L.ViewList(), !a.libraryGrid, false)
+	})
+}
+
+func (a *App) renderInlineScanBar(p *palette, key string, sp scanProgress) {
+	libName := a.libraryNameByID(identity.LibraryID(sp.LibraryID))
+	if libName == "" {
+		libName = L.NavLibrary()
+	}
+	title := L.ScanRunningTitle(libName)
+	if strings.TrimSpace(sp.Title) != "" {
+		title = sp.Title
+	}
+	sub := L.ScanItemsAppearHint()
+	countText := ""
+	if sp.ProgressPct >= 0 {
+		countText = strconv.Itoa(min(sp.ProgressPct, 100)) + "%"
+	}
+	var onCancel func()
+	if sp.TaskID != "" && a.node != nil {
+		tid := sp.TaskID
+		onCancel = func() { a.cancelScanTask(tid) }
+	}
+	scanBar(p, key, title, sub, countText, float64(sp.ProgressPct), func() {
+		a.navigateTo(pageTasks)
+	}, onCancel)
+}
+
+func (a *App) renderFirstScanEmpty(p *palette, key string, sp scanProgress) {
+	libName := a.libraryNameByID(identity.LibraryID(sp.LibraryID))
+	if libName == "" {
+		libName = L.NavLibrary()
+	}
+	ui.Column().Key(key).Style(
+		s.Width(s.Fill), s.Padding(36, 24), s.Gap(10),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Radius(radiusCard), s.Background(p.surface),
+		s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(p.borderStrong),
+	).Children(func() {
+		ui.Spinner().Style(s.Width(24), s.Height(24), s.TextColor(p.accent))
+		ui.Text(L.ScanFirstRunTitle(libName)).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.text), s.TextAlign(s.Center))
+		ui.Text(L.ScanFirstRunBody()).Style(s.FontSize(13), s.TextColor(p.muted), s.TextAlign(s.Center), s.MaxWidth(400))
+		if sp.ProgressPct >= 0 {
+			pct := max(0, min(100, sp.ProgressPct))
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.PaddingTop(4)).Children(func() {
+				ui.Meter(float64(pct), 0, 100, &ui.MeterLevels{NormalColor: p.accent}).Label(L.ScanFirstRunTitle(libName)).Style(
+					s.Width(220), s.Height(5), s.Radius(3), s.Background(p.tileBg),
+				)
+				ui.Text(strconv.Itoa(pct)+"%").Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted))
+			})
+		}
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.PaddingTop(6)).Children(func() {
+			btn(p, btnOpts{
+				key:     key + "-tasks",
+				label:   L.ScanViewInTasks(),
+				variant: btnDefault,
+				small:   true,
+				onClick: func() { a.navigateTo(pageTasks) },
+			})
+			if sp.TaskID != "" && a.node != nil {
+				tid := sp.TaskID
+				btn(p, btnOpts{
+					key:     key + "-cancel",
+					label:   L.ActionCancel(),
+					variant: btnGhost,
+					small:   true,
+					onClick: func() { a.cancelScanTask(tid) },
+				})
+			}
+		})
+	})
+}
+
+func renderLegendDot(fill, ring s.Color, label string, labelCol s.Color) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(5), s.NoShrink(true)).Children(func() {
+		dotStyle := []s.Attr{s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true)}
+		if fill != s.Transparent {
+			dotStyle = append(dotStyle, s.Background(fill))
+		}
+		if ring != s.Transparent {
+			dotStyle = append(dotStyle, s.BorderWidth(1.5), s.BorderColor(ring))
+		}
+		ui.Box().Style(dotStyle...)
+		ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(labelCol), s.NoWrap(true))
+	})
+}
+
+func (a *App) scanSingleLibrary(libID identity.LibraryID) {
+	if a.node == nil || a.scanning || libID == "" {
+		return
+	}
+	a.scanning = true
+	a.scanErr = ""
+	a.changed()
+	a.tray.refresh()
+	a.async(func() {
+		rep, err := a.node.ScanLibrary(a.ctx, libID)
+		a.laterQuiet(func() {
+			a.scanning = false
+			if err != nil {
+				a.scanErr = uiErr(err)
+			} else {
+				r := rep
+				a.lastScan = &r
+			}
+			a.changed()
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) cancelScanTask(taskID string) {
+	if a.node == nil || taskID == "" {
+		return
+	}
+	a.async(func() {
+		_ = a.node.CancelTask(a.ctx, taskID)
+	})
+}
+
+func (a *App) libraryNameByID(id identity.LibraryID) string {
+	for _, l := range a.libraries {
+		if l.LibraryID == id {
+			return l.Name
+		}
+	}
+	return ""
+}
+
+func syncedLibraryIDSet(libs []storage.Library, rules []storage.BackupRule) map[identity.LibraryID]bool {
+	out := map[identity.LibraryID]bool{}
+	for _, l := range libs {
+		if strings.TrimSpace(l.SyncGroupID) != "" {
+			out[l.LibraryID] = true
+		}
+	}
+	for _, r := range rules {
+		if r.Enabled && r.LibraryID != "" {
+			out[r.LibraryID] = true
+		}
+	}
+	return out
+}
+
+func syncedLibraryCount(libs []storage.Library, rules []storage.BackupRule) int {
+	return len(syncedLibraryIDSet(libs, rules))
+}
+
+func optimizerSavingsSummary(jobs []storage.OptimizerJob) (savedBytes int64, count int) {
+	for _, j := range jobs {
+		if j.Stage != "completed" && j.Stage != "committed" {
+			continue
+		}
+		if j.OrigBytes > 0 && j.OutBytes > 0 && j.OrigBytes > j.OutBytes {
+			savedBytes += j.OrigBytes - j.OutBytes
+			count++
+		}
+	}
+	return savedBytes, count
 }
 
 func (a *App) scopePill(key, scope string, nodeID identity.NodeID, label string) {
 	p := a.pal()
 	active := a.libraryScope == scope && a.libraryNodeID == nodeID
-	bg, fg := p.subtle, p.text
+	bg, fg, brd := p.surface, p.text, p.border
 	if active {
-		bg, fg = p.tint, p.accentText
+		bg, fg, brd = p.tint, p.accentText, p.tintBorder
 	}
 	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Padding(4, 10), s.Radius(999), s.Background(bg), s.Align(s.Center),
+		s.Height(28), s.Padding(0, 10), s.Radius(999), s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(fg), s.NoWrap(true))
 	}).OnClick(func() {
 		a.libraryScope = scope
 		a.libraryNodeID = nodeID
@@ -404,15 +1044,16 @@ func (a *App) scopePill(key, scope string, nodeID identity.NodeID, label string)
 
 func (a *App) facetChip(key, label string, active bool, onClick func()) {
 	p := a.pal()
-	bg, fg, border := p.subtle, p.text, p.border
+	bg, fg, border := p.surface, p.text, p.border
 	if active {
 		bg, fg, border = p.tint, p.accentText, p.tintBorder
 	}
 	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Padding(5, 10), s.Radius(999), s.Background(bg),
-		s.BorderWidth(1), s.BorderColor(border), s.NoShrink(true),
+		s.Height(28), s.Padding(0, 10), s.Radius(999), s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.NoShrink(true),
+		s.Hover(s.BorderColor(p.borderStrong)),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(fg), s.NoWrap(true))
 	}).OnClick(onClick)
 }
 
@@ -420,12 +1061,12 @@ func (a *App) runBulkFetch() {
 	if a.node == nil || len(a.librarySelected) == 0 {
 		return
 	}
-	var ids []identity.MediaID
+	ids := make([]identity.MediaID, 0, len(a.librarySelected))
 	for id := range a.librarySelected {
 		ids = append(ids, id)
 	}
-	var libID identity.LibraryID
-	if len(a.libraries) > 0 {
+	libID := a.selectedLibraryID
+	if libID == "" && len(a.libraries) > 0 {
 		libID = a.libraries[0].LibraryID
 	}
 	a.librarySelected = map[identity.MediaID]bool{}
@@ -452,74 +1093,130 @@ func (a *App) displayTitle(raw string) string {
 	return raw
 }
 
-func (a *App) workCard(key string, it core.CatalogSummary, idx int) {
-	p := a.pal()
-	code := it.Code
-	if code == "" {
-		code = "LOCAL"
+func (a *App) renderPosterBox(p *palette, bmp *ui.Bitmap, tone s.Color, code string, w, h, radius float32, hasAV1, favored, offline bool, progFrac float32) {
+	box := ui.Box().Style(
+		s.Width(w), s.Height(h), s.NoShrink(true), s.Radius(radius), s.Overflow(s.Clip),
+		s.Background(tone.Alpha(0.24)), s.Justify(s.Center), s.Align(s.Center),
+		s.BorderWidth(1), s.BorderColor(p.border),
+	)
+	if bmp == nil && !a.prefs.PrivacyBlur {
+		topCol := tone.Alpha(0.46)
+		botCol := tone.Alpha(0.18)
+		if offline {
+			topCol = p.faint.Alpha(0.32)
+			botCol = p.faint.Alpha(0.14)
+		}
+		box.Draw(func(pt *ui.Painter, r ui.Rect) {
+			pt.FillGradient(r, ui.LinearGradient{From: topCol, To: botCol, Angle: 160}, radius)
+		})
 	}
-	tone := m3PosterTone(code)
-	ui.ButtonBase().Key(key).Label(code).Style(
-		s.Width(178), s.Padding(8), s.Radius(radiusCard),
-		s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-		s.Hover(s.Background(p.hover)),
-	).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-			bmp := a.coverBitmapForWork(it.MediaID, it.CoverAsset)
-			ui.Box().Style(
-				s.Width(s.Fill), s.Height(112), s.Radius(8), s.Overflow(s.Clip),
-				s.Background(tone.Alpha(0.24)), s.Justify(s.Center), s.Align(s.Center),
-			).Children(func() {
-				if bmp != nil && !a.prefs.PrivacyBlur {
-					ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-				} else if a.prefs.PrivacyBlur {
-					ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.pane), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						ui.Icon(icEyeOff).Style(s.Width(20), s.Height(20), s.TextColor(p.muted))
-					})
-				} else {
-					ui.Box().Style(s.Position(s.Absolute), s.Top(-20), s.Right(-18), s.Width(72), s.Height(72), s.Radius(36), s.Background(tone.Alpha(0.28)))
-					ui.Box().Style(s.Position(s.Absolute), s.Bottom(-22), s.Left(-16), s.Width(64), s.Height(64), s.Radius(32), s.Background(tone.Alpha(0.20)))
-					ui.Column().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-						ui.Icon(icFilm).Style(s.Width(18), s.Height(18), s.TextColor(tone))
-						ui.Text(code).Style(s.FontSize(12), s.FontWeight(700), s.TextColor(p.text), s.SingleLine(true))
-					})
-				}
-				if it.HasAV1 {
+	box.Children(func() {
+		if bmp != nil && !a.prefs.PrivacyBlur {
+			ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+		} else if a.prefs.PrivacyBlur {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.surface2), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icEyeOff).Style(s.Width(min(w*0.36, 22)), s.Height(min(w*0.36, 22)), s.TextColor(p.muted))
+			})
+		} else {
+			if w >= 90 {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(-20), s.Right(-18), s.Width(72), s.Height(72), s.Radius(36), s.Background(s.RGBA(255, 255, 255, 0.14)))
+				ui.Box().Style(s.Position(s.Absolute), s.Bottom(-22), s.Left(-16), s.Width(64), s.Height(64), s.Radius(32), s.Background(s.RGBA(255, 255, 255, 0.10)))
+			}
+			ui.Icon(icFilm).Style(s.Width(min(w*0.24, 22)), s.Height(min(w*0.24, 22)), s.TextColor(tone))
+			if code != "" && w >= 100 && !a.prefs.PrivacyBlur {
+				ui.Text(code).Style(
+					s.Position(s.Absolute), s.Left(9), s.Right(9), s.Bottom(8),
+					s.FontSize(11.5), s.FontWeight(700), s.FontFeatures("tnum"),
+					s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"),
+				)
+			}
+		}
+
+		if (hasAV1 || offline) && w >= 90 {
+			ui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Gap(4)).Children(func() {
+				if hasAV1 {
 					ui.Text("AV1").Style(
-						s.Position(s.Absolute), s.Top(6), s.Left(6),
+						s.FontSize(10), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")),
+						s.Background(s.RGBA(22, 163, 74, 0.88)), s.Padding(1, 5), s.Radius(5),
+					)
+				}
+				if offline {
+					ui.Text(L.BadgeOffline()).Style(
 						s.FontSize(10), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")),
 						s.Background(s.RGBA(12, 14, 20, 0.72)), s.Padding(1, 5), s.Radius(5),
 					)
 				}
-				if it.Favored {
-					ui.Box().Style(
-						s.Position(s.Absolute), s.Top(6), s.Right(6),
-						s.Width(20), s.Height(20), s.Radius(10),
-						s.Background(s.RGBA(12, 14, 20, 0.56)), s.Align(s.Center), s.Justify(s.Center),
-					).Children(func() {
-						ui.Icon(icHeartFilled).Style(s.Width(11), s.Height(11), s.TextColor(mobileFavRed))
-					})
-				}
 			})
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2), s.Gap(2)).Children(func() {
+		}
+
+		if favored && w >= 90 {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Bottom(6), s.Right(6),
+				s.Width(20), s.Height(20), s.Radius(10),
+				s.Background(s.RGBA(12, 14, 20, 0.56)), s.Align(s.Center), s.Justify(s.Center),
+			).Children(func() {
+				ui.Icon(icHeartFilled).Style(s.Width(11), s.Height(11), s.TextColor(mobileFavRed))
+			})
+		}
+
+		if progFrac > 0 {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
+				s.Height(3.5), s.Background(s.RGBA(0, 0, 0, 0.38)),
+			).Children(func() {
+				ui.Box().Style(s.Width(w*progFrac), s.Height(3.5), s.Background(p.accent))
+			})
+		}
+	})
+}
+
+func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
+	p := a.pal()
+	code := strings.TrimSpace(it.Code)
+	tone := m3PosterTone(posterToneKey(string(it.MediaID), it.Title, code))
+	rawCaption := displayTitle(it.Title, code, L.WorkTitle())
+	primary := code
+	secondary := ""
+	if primary == "" {
+		primary = a.displayTitle(rawCaption)
+	} else {
+		secondary = a.displayTitle(it.Title)
+	}
+	offline := !it.LocalAvailable && it.OnlinePeerCount == 0
+	bmp := a.coverBitmapForWork(it.MediaID, it.CoverAsset)
+
+	ui.ButtonBase().Key(key).Label(primary).Style(
+		s.Width(158), s.Padding(0), s.Radius(10),
+		s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+			a.renderPosterBox(p, bmp, tone, code, 158, 232, 10, it.HasAV1, it.Favored, offline, 0)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 2, 2), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-					ui.Text(code).Style(s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accentText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					if it.LocalAvailable {
-						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.success), s.NoShrink(true))
-					}
-					if it.OnlinePeerCount > 0 {
-						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent), s.NoShrink(true))
-					}
-					if !it.LocalAvailable && it.OnlinePeerCount == 0 {
-						a.pill(L.BadgeOffline(), p.warn, p.warnBg)
-					}
+					ui.Text(primary).Style(
+						s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"),
+						s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+					)
+					ui.Row().Style(s.Align(s.Center), s.Gap(3), s.NoShrink(true)).Children(func() {
+						if it.LocalAvailable {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
+						}
+						if it.OnlinePeerCount > 0 {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
+						}
+						if offline {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(p.faint))
+						}
+					})
 				})
-				ui.Text(a.displayTitle(it.Title)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+				if secondary != "" {
+					ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+				}
 				sub := L.EditionsCount(it.EditionCount)
 				if it.StudioName != "" && !a.prefs.PrivacyBlur {
 					sub = it.StudioName + " · " + sub
 				}
-				ui.Text(sub).Style(s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
 			})
 		})
 	}).OnClick(func() { a.openWork(it.MediaID) })
@@ -528,23 +1225,31 @@ func (a *App) workCard(key string, it core.CatalogSummary, idx int) {
 func (a *App) workListRow(key string, it core.CatalogSummary) {
 	p := a.pal()
 	checked := a.librarySelected[it.MediaID]
-	bg, border := p.subtle, p.border
+	code := strings.TrimSpace(it.Code)
+	rawCaption := displayTitle(it.Title, code, L.WorkTitle())
+	primary := code
+	secondary := ""
+	if primary == "" {
+		primary = a.displayTitle(rawCaption)
+	} else {
+		secondary = a.displayTitle(it.Title)
+	}
+	offline := !it.LocalAvailable && it.OnlinePeerCount == 0
+
+	bg := s.Transparent
 	if checked {
-		bg, border = p.tint, p.tintBorder
+		bg = p.tint
 	}
 	ui.Row().Style(
-		s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
-		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-		s.Align(s.Center), s.Gap(10),
+		s.Width(s.Fill), s.Padding(9, 14), s.Gap(12), s.Align(s.Center), s.Background(bg),
 	).Children(func() {
-		// Selection checkbox for bulk bar matching design/LibraryList.html.
-		cbBg, cbFg := p.pane, p.muted
+		cbBg, cbFg, cbBrd := p.pane, p.muted, p.borderStrong
 		if checked {
-			cbBg, cbFg = p.accent, p.onAccent
+			cbBg, cbFg, cbBrd = p.accent, p.onAccent, p.accent
 		}
-		ui.ButtonBase().Key(key+"-chk").Label("Select "+it.Code).Style(
+		ui.ButtonBase().Key(key+"-chk").Label(L.ActionSelectItem(primary)).Style(
 			s.Width(20), s.Height(20), s.Radius(5), s.NoShrink(true),
-			s.Background(cbBg), s.BorderWidth(1), s.BorderColor(p.border),
+			s.Background(cbBg), s.BorderWidth(1), s.BorderColor(cbBrd),
 			s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() {
 			if checked {
@@ -561,81 +1266,213 @@ func (a *App) workListRow(key string, it core.CatalogSummary) {
 			}
 		}))
 
-		ui.ButtonBase().Key(key).Label(it.Code).Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-				a.deskMiniThumb(it.MediaID, it.Code, it.CoverAsset, 32, 44)
-				ui.Text(it.Code).Style(s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accentText), s.Width(104), s.NoShrink(true))
+		ui.ButtonBase().Key(key).Label(primary).Style(
+			s.Grow(1), s.MinWidth(0), s.Radius(6), s.Hover(s.Background(p.hover)),
+		).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+				a.deskMiniThumbWithTitle(it.MediaID, code, it.Title, it.CoverAsset, 32, 46)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(a.displayTitle(it.Title)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
-					if it.StudioName != "" && !a.prefs.PrivacyBlur {
-						ui.Text(it.StudioName).Style(s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Text(primary).Style(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+					if secondary != "" {
+						ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 					}
 				})
-				// Source dots + codec pill.
-				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.NoShrink(true)).Children(func() {
-					if it.LocalAvailable {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.success))
-					}
-					if it.OnlinePeerCount > 0 {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.accent))
-					}
-					if !it.LocalAvailable && it.OnlinePeerCount == 0 {
-						a.pill(L.BadgeOffline(), p.warn, p.warnBg)
-					}
-					if it.VideoCodec != "" {
-						a.pill(strings.ToUpper(it.VideoCodec), p.muted, p.pane)
-					}
-				})
-				if it.Rating > 0 {
-					ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
-						ui.Icon(icStarFilled).Style(s.Width(12), s.Height(12), s.TextColor(mobileStarGold))
-						ui.Text(strconv.Itoa(it.Rating)).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.text))
-					})
+				studio := ""
+				if !a.prefs.PrivacyBlur {
+					studio = it.StudioName
 				}
-				ui.Text(L.EditionsCount(it.EditionCount)).Style(s.FontSize(12), s.TextColor(p.muted), s.NoShrink(true))
+				ui.Text(studio).Style(s.FontSize(12.5), s.TextColor(p.muted), s.Width(140), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Row().Style(s.Width(180), s.NoShrink(true), s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
+					if offline {
+						statusPill(p, "warn", L.BadgeOffline())
+					} else {
+						if vc := m3CodecLabel(it.VideoCodec); vc != "" {
+							specChip(p, vc)
+						}
+						if it.EditionCount > 1 {
+							specChip(p, L.EditionsCount(it.EditionCount))
+						}
+						if it.LocalAvailable {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
+						}
+						if it.OnlinePeerCount > 0 {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
+						}
+					}
+				})
+				ui.Row().Style(s.Width(90), s.NoShrink(true), s.Align(s.Center), s.Gap(2)).Children(func() {
+					if it.Rating > 0 {
+						for st := 1; st <= 5; st++ {
+							ic, fg := icStar, p.borderStrong
+							if st <= it.Rating {
+								ic, fg = icStarFilled, mobileStarGold
+							}
+							ui.Icon(ic).Style(s.Width(12), s.Height(12), s.TextColor(fg))
+						}
+					} else {
+						ui.Text(L.LibNotRated()).Style(s.FontSize(fontSmall), s.TextColor(p.faint), s.SingleLine(true))
+					}
+				})
 			})
 		}).OnClick(func() { a.openWork(it.MediaID) })
 	})
 }
 
+func specChip(p *palette, label string) {
+	if strings.TrimSpace(label) == "" {
+		return
+	}
+	ui.Box().Style(
+		s.Padding(1, 7), s.Radius(5), s.Background(p.tileBg), s.NoShrink(true),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(p.muted), s.NoWrap(true))
+	})
+}
+
+func editionHasPlayable(edID identity.EditionID, files []identity.MediaFile, sources []resolver.Candidate) bool {
+	if edID == "" {
+		return false
+	}
+	for _, f := range files {
+		if f.Available && f.EditionID == edID {
+			return true
+		}
+	}
+	for _, src := range sources {
+		if src.EditionID == "" || src.EditionID == edID {
+			return true
+		}
+	}
+	return false
+}
+
+// selectDefaultWorkEdition picks the best initial edition for a WorkDetail:
+// the first edition with an available local file or local playback source,
+// otherwise the first edition with an available remote source, falling back
+// to d.Editions[0] when no edition is currently available.
+func selectDefaultWorkEdition(d *core.WorkDetail, sources []resolver.Candidate) identity.EditionID {
+	if d == nil || len(d.Editions) == 0 {
+		return ""
+	}
+	localSet := map[identity.EditionID]bool{}
+	remoteSet := map[identity.EditionID]bool{}
+	for _, f := range d.Files {
+		if f.Available && f.EditionID != "" {
+			localSet[f.EditionID] = true
+		}
+	}
+	for _, src := range sources {
+		if src.EditionID == "" {
+			continue
+		}
+		if src.IsLocal {
+			localSet[src.EditionID] = true
+		} else {
+			remoteSet[src.EditionID] = true
+		}
+	}
+	for _, ed := range d.Editions {
+		if localSet[ed.Edition.EditionID] {
+			return ed.Edition.EditionID
+		}
+	}
+	for _, ed := range d.Editions {
+		if remoteSet[ed.Edition.EditionID] {
+			return ed.Edition.EditionID
+		}
+	}
+	return d.Editions[0].Edition.EditionID
+}
+
+func (a *App) resolveWorkDetailEdition(d *core.WorkDetail, sources []resolver.Candidate) identity.EditionID {
+	if d == nil || len(d.Editions) == 0 {
+		return ""
+	}
+	st := a.getPagesState()
+	st.mu.Lock()
+	if st.lastDetailWork != d.Work.MediaID {
+		st.lastDetailWork = d.Work.MediaID
+		st.userPickedWork = ""
+	}
+	userPicked := st.userPickedWork == d.Work.MediaID
+	st.mu.Unlock()
+
+	cur := a.selectedEd
+	exists := false
+	for _, ed := range d.Editions {
+		if ed.Edition.EditionID == cur {
+			exists = true
+			break
+		}
+	}
+	if !exists || cur == "" {
+		return selectDefaultWorkEdition(d, sources)
+	}
+	if !userPicked && cur == d.Editions[0].Edition.EditionID && !editionHasPlayable(cur, d.Files, sources) {
+		if best := selectDefaultWorkEdition(d, sources); best != "" {
+			return best
+		}
+	}
+	return cur
+}
+
+// workDetailPage renders the v0.2 Work Detail view matching
+// design/WorkDetail.html: hero card, separate edition tabs defaulting to the
+// first available edition, unified sources/files list (including alternate
+// encodes and multi-part files), metadata & field locks, and collapsible
+// technical file details.
 func (a *App) workDetailPage() {
 	p := a.pal()
 	d := a.workDetail
-	title := L.NavLibrary()
+	title := L.WorkTitle()
+	sub := ""
 	if d != nil {
-		title = d.Work.Code
-		if title == "" {
-			title = a.displayTitle(d.Work.Title)
+		code := strings.TrimSpace(d.Work.Code)
+		if code != "" {
+			title = code
+			sub = a.displayTitle(d.Work.Title)
+		} else {
+			title = a.displayTitle(displayTitle(d.Work.Title, "", L.WorkTitle()))
 		}
 	}
+
 	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(icFilm).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
+		lead: func() {
+			a.iconBtn("wd-back", icArrowLeft, L.ActionBack(), false, func() { a.navigateTo(pageLibrary) })
+		},
 		title: title,
+		sub:   sub,
 		badge: func() {
 			if d != nil {
 				ns := strings.ToLower(strings.TrimSpace(d.Work.Namespace))
-				if ns != "" && ns != "std" && ns != "unknown" {
-					a.pill(strings.ToUpper(ns), p.muted, p.subtle)
+				if ns != "" && ns != "std" && ns != "unknown" && ns != "local" {
+					statusPill(p, "muted", strings.ToUpper(ns))
 				}
 			}
 		},
 		actions: func() {
 			if d != nil {
-				deskLabelBtn("wd-refresh-meta", icRefresh, L.WorkRefreshMeta(), p.subtle, p.text, p.border, func() {
-					a.runWorkFetch(d, L.WorkRefreshMeta(), fetch.FetchOptions{
-						Mode:          fetch.ModeFillMissing,
-						DownloadMedia: true,
-					})
+				btn(p, btnOpts{
+					key:     "wd-refresh-meta",
+					icon:    icRefresh,
+					label:   L.WorkRefreshMeta(),
+					variant: btnDefault,
+					small:   true,
+					onClick: func() {
+						a.runWorkFetch(d, L.WorkRefreshMeta(), fetch.FetchOptions{
+							Mode:          fetch.ModeFillMissing,
+							DownloadMedia: true,
+						})
+					},
 				})
-				fBg, fFg, fBrd := p.subtle, p.text, p.border
+				fBg, fFg, fBrd := p.surface, p.text, p.border
 				if a.workDetailFetchOpen {
 					fBg, fFg, fBrd = p.tint, p.accentText, p.tintBorder
 				}
-				deskLabelBtn("wd-fetch-opts", icSliders, L.WorkFetchOptions(), fBg, fFg, fBrd, a.act(func() {
+				btnDis("wd-fetch-opts", icSliders, L.WorkFetchOptions(), fBg, fFg, fBrd, false, a.act(func() {
 					a.workDetailFetchOpen = !a.workDetailFetchOpen
 				}))
 			}
-			deskLabelBtn("wd-back", icArrowLeft, L.ActionBack(), p.subtle, p.text, p.border, a.act(func() { a.page = pageLibrary }))
 		},
 	})
 	if d == nil {
@@ -649,533 +1486,739 @@ func (a *App) workDetailPage() {
 	titleLocked := lockedSet["title"]
 	keepOriginalLocked := lockedSet["optimizer_keep_original"]
 
-	selectedEd := a.selectedEd
+	selectedEd := a.resolveWorkDetailEdition(d, a.workDetailSources)
 	var selectedEdDetail *core.EditionDetail
-	if selectedEd == "" && len(d.Editions) > 0 {
-		selectedEd = d.Editions[0].Edition.EditionID
-	}
 	for i := range d.Editions {
 		if d.Editions[i].Edition.EditionID == selectedEd {
 			selectedEdDetail = &d.Editions[i]
 			break
 		}
 	}
+
 	var edSources []resolver.Candidate
+	sourceFileIDs := map[identity.FileID]bool{}
 	for _, src := range a.workDetailSources {
 		if selectedEd == "" || src.EditionID == "" || src.EditionID == selectedEd {
 			edSources = append(edSources, src)
+			if src.FileID != "" {
+				sourceFileIDs[src.FileID] = true
+			}
 		}
 	}
+
+	var edFiles []identity.MediaFile
 	playable := len(edSources) > 0
 	var localPath string
 	for _, f := range d.Files {
-		if f.Available && (selectedEd == "" || f.EditionID == selectedEd) {
+		if selectedEd != "" && f.EditionID != "" && f.EditionID != selectedEd {
+			continue
+		}
+		edFiles = append(edFiles, f)
+		if f.Available {
 			playable = true
 			if localPath == "" {
-				localPath = f.RootPath + string(os.PathSeparator) + f.RelPath
+				localPath = filepath.Join(f.RootPath, f.RelPath)
 			}
 		}
 	}
+	sort.SliceStable(edFiles, func(i, j int) bool {
+		pi, pj := edFiles[i].PartNumber, edFiles[j].PartNumber
+		if pi == 0 && pj == 0 {
+			return edFiles[i].FileID < edFiles[j].FileID
+		}
+		if pi == 0 {
+			return false
+		}
+		if pj == 0 {
+			return true
+		}
+		return pi < pj
+	})
 
 	playLabel := L.ActionPlay()
-	if selectedEdDetail != nil {
+	if !playable {
+		playLabel = L.BadgeOffline()
+	} else if selectedEdDetail != nil {
 		if selectedEdDetail.Progress.PositionMs > 0 && !selectedEdDetail.Progress.Completed {
-			playLabel = fmt.Sprintf("%s %s · %s", L.HistResume(), selectedEdDetail.Edition.Label, fmtDurationMs(selectedEdDetail.Progress.PositionMs))
+			playLabel = L.HistResume() + " · " + fmtDurationMs(selectedEdDetail.Progress.PositionMs)
 		} else if selectedEdDetail.Edition.Label != "" {
-			playLabel = fmt.Sprintf("%s %s", L.ActionPlay(), selectedEdDetail.Edition.Label)
+			playLabel = L.ActionPlay() + " " + selectedEdDetail.Edition.Label
 		}
 	}
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(18)).Children(func() {
-			// Hero section: cover poster + title, translated title, aliases, metadata, rating stars, and action toolbar.
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(18)).Children(func() {
-				a.deskMiniThumb(d.Work.MediaID, d.Work.Code, d.Work.CoverAsset, 128, 176)
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
-					ui.Text(a.displayTitle(d.Work.Title)).Style(s.FontSize(fontTitle), s.FontWeight(700), s.TextColor(p.text))
-					if d.Work.TranslatedTitle != "" && d.Work.TranslatedTitle != d.Work.Title && !a.prefs.PrivacyBlur {
-						ui.Text(d.Work.TranslatedTitle).Style(s.FontSize(14), s.TextColor(p.muted))
-					}
-					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-						if titleLocked {
-							a.pill(L.WorkDetailLocked(), p.warn, p.warnBg)
-						}
-						if keepOriginalLocked {
-							a.pill(L.WorkKeepOriginalLocked(), p.success, p.successBg)
-						}
-						if !playable {
-							a.pill(L.BadgeOffline(), p.warn, p.warnBg)
-						}
-						if d.Relations.StudioName != "" && !a.prefs.PrivacyBlur {
-							ui.Text(L.WorkStudio()+": "+d.Relations.StudioName).Style(s.FontSize(12), s.TextColor(p.muted))
-						}
-						if d.Relations.SeriesName != "" && !a.prefs.PrivacyBlur {
-							ui.Text(L.WorkSeries()+": "+d.Relations.SeriesName).Style(s.FontSize(12), s.TextColor(p.muted))
-						}
-						if d.Work.ReleaseDate != "" {
-							ui.Text(d.Work.ReleaseDate).Style(s.FontSize(12), s.TextColor(p.muted))
-						}
-					})
-					if aliases := displayCodeAliases(d.Work.Code, d.Work.RawCodes); len(aliases) > 0 && !a.prefs.PrivacyBlur {
-						ui.Text(L.WorkAlsoKnownAs()+": "+strings.Join(aliases, ", ")).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-					}
+	code := strings.TrimSpace(d.Work.Code)
+	tone := m3PosterTone(posterToneKey(string(d.Work.MediaID), d.Work.Title, code))
+	heroTitle := a.displayTitle(displayTitle(d.Work.Title, code, L.WorkTitle()))
 
-					// 1-5 interactive SVG star rating controls.
-					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-						ui.Text(L.WorkRating()).Style(s.FontSize(12), s.TextColor(p.muted), s.PaddingRight(4))
-						for star := 1; star <= 5; star++ {
-							val := star
-							ic, fg := icStar, p.muted
-							if d.Favorite.Rating >= val {
-								ic, fg = icStarFilled, mobileStarGold
-							}
-							ui.ButtonBase().Key("wd-rate-"+strconv.Itoa(val)).Label(strconv.Itoa(val)).Style(
-								s.Width(26), s.Height(26), s.Radius(6),
-								s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.hover)),
-							).Children(func() {
-								ui.Icon(ic).Style(s.Width(17), s.Height(17), s.TextColor(fg))
-							}).OnClick(func() {
-								mid := d.Work.MediaID
-								favored := d.Favorite.Favored
-								note := d.Favorite.Note
-								a.async(func() { _, _ = a.node.SetFavorite(a.ctx, mid, favored, val, note) })
-							})
-						}
-					})
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(18)).Children(func() {
+				// Hero card matching design/WorkDetail.html.
+				heroBox := ui.Box().Style(
+					s.Width(s.Fill), s.Radius(radiusCard), s.Overflow(s.Clip),
+					s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+				)
+				heroBox.Draw(func(pt *ui.Painter, r ui.Rect) {
+					pt.FillGradient(r, ui.LinearGradient{
+						From:  tone.Alpha(0.14),
+						To:    s.Transparent,
+						Angle: 135,
+					}, radiusCard)
+				})
+				heroBox.Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(20), s.Align(s.Start), s.Gap(22)).Children(func() {
+						a.deskMiniThumbWithTitle(d.Work.MediaID, code, d.Work.Title, d.Work.CoverAsset, 156, 232)
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(10)).Children(func() {
+							// Top metadata + rating + favorite row.
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+								if len(edFiles) > 0 {
+									if ln := a.libraryNameByID(edFiles[0].LibraryID); ln != "" {
+										specChip(p, ln)
+									}
+								}
+								if code != "" {
+									ui.Text(code).Style(s.FontSize(fontSmall), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.muted))
+								}
+								if !playable {
+									statusPill(p, "warn", L.BadgeOffline())
+								}
+								if keepOriginalLocked {
+									statusPill(p, "ok", L.WorkKeepOriginalLocked())
+								}
+								ui.Box().Style(s.Grow(1))
 
-					// Primary and secondary actions matching design/WorkDetail.html.
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.PaddingTop(4)).Children(func() {
-						if playable {
-							deskLabelBtn("wd-play", icPlayFilled, playLabel, p.accent, p.onAccent, s.Transparent, func() {
-								a.openPlayer(d.Work.MediaID, selectedEd)
+								// 1-5 interactive SVG star rating controls.
+								ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+									for star := 1; star <= 5; star++ {
+										val := star
+										ic, fg := icStar, p.borderStrong
+										if d.Favorite.Rating >= val {
+											ic, fg = icStarFilled, mobileStarGold
+										}
+										ui.ButtonBase().Key("wd-rate-"+strconv.Itoa(val)).Label(strconv.Itoa(val)).Style(
+											s.Width(24), s.Height(24), s.Radius(6),
+											s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.hover)),
+										).Children(func() {
+											ui.Icon(ic).Style(s.Width(16), s.Height(16), s.TextColor(fg))
+										}).OnClick(func() {
+											if a.node == nil {
+												return
+											}
+											mid := d.Work.MediaID
+											favored := d.Favorite.Favored
+											note := d.Favorite.Note
+											a.async(func() { _, _ = a.node.SetFavorite(a.ctx, mid, favored, val, note) })
+										})
+									}
+								})
+
+								favLbl, favIcon, favBg, favFg, favBorder := L.ActionFavorite(), icHeart, p.pane, p.text, p.border
+								if d.Favorite.Favored {
+									favLbl, favIcon, favBg, favFg, favBorder = L.WorkFavorited(), icHeartFilled, mobileFavRed.Alpha(0.12), mobileFavRed, mobileFavRed.Alpha(0.35)
+								}
+								btnDis("wd-fav", favIcon, favLbl, favBg, favFg, favBorder, a.node == nil, func() {
+									mid := d.Work.MediaID
+									next := !d.Favorite.Favored
+									a.async(func() { _, _ = a.node.SetFavorite(a.ctx, mid, next, d.Favorite.Rating, d.Favorite.Note) })
+								})
 							})
-						} else {
-							ui.Box().Key("wd-play-disabled").Style(
-								s.Height(30), s.Background(p.subtle), s.Radius(radiusCtl), s.Padding(0, 12),
-								s.BorderWidth(1), s.BorderColor(p.border), s.Align(s.Center), s.Justify(s.Center),
-							).Children(func() {
-								ui.Text(L.BadgeOffline()).Style(s.FontSize(13), s.TextColor(p.muted))
+
+							// Title + inline lock toggle.
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+								ui.Text(heroTitle).Style(s.FontSize(22), s.FontWeight(700), s.TextColor(p.text))
+								lockIc, lockFg, lockBg, lockTip := icUnlock, p.faint, s.Transparent, L.WorkUnlocked()
+								if titleLocked {
+									lockIc, lockFg, lockBg, lockTip = icLock, p.accentText, p.tint, L.WorkLockedHint()
+								}
+								ui.ButtonBase().Key("wd-lock").Label(lockTip).Tooltip(lockTip).Disabled(a.node == nil).Style(
+									s.Width(24), s.Height(24), s.Radius(6), s.Background(lockBg),
+									s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.hover)), s.NoShrink(true),
+								).Children(func() {
+									ui.Icon(lockIc).Style(s.Width(13), s.Height(13), s.TextColor(lockFg))
+								}).OnClick(func() {
+									mid := d.Work.MediaID
+									next := !titleLocked
+									a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "title", next) })
+								})
 							})
-						}
-						if localPath != "" {
-							lp := localPath
-							deskLabelBtn("wd-ext-play", icExternal, L.PlayerExternal(), p.subtle, p.text, p.border, func() {
-								_ = mygo.Shell.OpenPath(lp)
-							})
-						}
-						favLbl, favIcon, favBg, favFg, favBorder := L.ActionFavorite(), icHeart, p.subtle, p.text, p.border
-						if d.Favorite.Favored {
-							favLbl, favIcon, favBg, favFg, favBorder = L.ActionUnfavorite(), icHeartFilled, mobileFavRed.Alpha(0.12), mobileFavRed, mobileFavRed.Alpha(0.35)
-						}
-						deskLabelBtn("wd-fav", favIcon, favLbl, favBg, favFg, favBorder, func() {
-							mid := d.Work.MediaID
-							next := !d.Favorite.Favored
-							a.async(func() { _, _ = a.node.SetFavorite(a.ctx, mid, next, d.Favorite.Rating, d.Favorite.Note) })
-						})
-						deskLabelBtn("wd-add-list", icPlus, L.WorkAddToList(), p.subtle, p.text, p.border, a.act(func() {
-							a.workDetailListPicker = !a.workDetailListPicker
-						}))
-						keepLbl, keepBg, keepFg, keepBorder := L.WorkKeepOriginal(), p.subtle, p.text, p.border
-						if keepOriginalLocked {
-							keepLbl, keepBg, keepFg, keepBorder = L.WorkKeepOriginalLocked(), p.successBg, p.success, p.border
-						}
-						deskLabelBtn("wd-keep-orig", icShield, keepLbl, keepBg, keepFg, keepBorder, func() {
-							mid := d.Work.MediaID
-							next := !keepOriginalLocked
-							a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "optimizer_keep_original", next) })
-						})
-						lockLbl, lockIcon := L.ActionLockTitle(), icLock
-						if titleLocked {
-							lockLbl, lockIcon = L.ActionUnlockTitle(), icUnlock
-						}
-						deskLabelBtn("wd-lock", lockIcon, lockLbl, p.subtle, p.text, p.border, func() {
-							mid := d.Work.MediaID
-							next := !titleLocked
-							a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "title", next) })
-						})
-						deskLabelBtn("wd-edit-toggle", icSliders, L.ActionEditMetadata(), p.subtle, p.text, p.border, a.act(func() {
-							if !a.editingWork {
-								a.populateEditForm(d)
+
+							// Subtitle line (translated title, date, studio, series).
+							var metaParts []string
+							if d.Work.TranslatedTitle != "" && d.Work.TranslatedTitle != d.Work.Title && !a.prefs.PrivacyBlur {
+								metaParts = append(metaParts, d.Work.TranslatedTitle)
 							}
-							a.editingWork = !a.editingWork
-						}))
-						deskLabelBtn("wd-export-nfo", icDownload, L.ActionExportNFO(), p.subtle, p.text, p.border, func() {
-							a.triggerExportNFO(d.Work.MediaID, false)
+							if d.Work.ReleaseDate != "" {
+								metaParts = append(metaParts, d.Work.ReleaseDate)
+							}
+							if d.Relations.StudioName != "" && !a.prefs.PrivacyBlur {
+								metaParts = append(metaParts, d.Relations.StudioName)
+							}
+							if d.Relations.SeriesName != "" && !a.prefs.PrivacyBlur {
+								metaParts = append(metaParts, d.Relations.SeriesName)
+							}
+							if len(metaParts) > 0 {
+								ui.Text(strings.Join(metaParts, " · ")).Style(s.FontSize(12.5), s.TextColor(p.muted))
+							}
+							if aliases := displayCodeAliases(d.Work.Code, d.Work.RawCodes); len(aliases) > 0 && !a.prefs.PrivacyBlur {
+								ui.Text(L.WorkAlsoKnownAs()+": "+strings.Join(aliases, ", ")).Style(s.FontSize(fontSmall), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
+							}
+							if d.Work.Synopsis != "" && !a.prefs.PrivacyBlur {
+								ui.Text(d.Work.Synopsis).Style(s.FontSize(13), s.TextColor(p.muted), s.MaxWidth(680))
+							}
+
+							// Primary and secondary actions.
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.PaddingTop(4)).Children(func() {
+								btn(p, btnOpts{
+									key:      "wd-play",
+									icon:     icPlayFilled,
+									label:    playLabel,
+									variant:  btnPrimary,
+									disabled: !playable,
+									onClick:  func() { a.openPlayer(d.Work.MediaID, selectedEd) },
+								})
+								if localPath != "" {
+									lp := localPath
+									btn(p, btnOpts{
+										key:     "wd-ext-play",
+										icon:    icExternal,
+										label:   L.PlayerExternal(),
+										variant: btnDefault,
+										onClick: func() { _ = mygo.Shell.OpenPath(lp) },
+									})
+								}
+								btn(p, btnOpts{
+									key:     "wd-add-list",
+									icon:    icBookmark,
+									label:   L.WorkAddToList(),
+									variant: btnDefault,
+									onClick: a.act(func() { a.workDetailListPicker = !a.workDetailListPicker }),
+								})
+								keepLbl, keepIc := L.WorkKeepOriginal(), icShield
+								if keepOriginalLocked {
+									keepLbl, keepIc = L.WorkKeepOriginalLocked(), icShieldCheck
+								}
+								btn(p, btnOpts{
+									key:      "wd-keep-orig",
+									icon:     keepIc,
+									label:    keepLbl,
+									variant:  btnGhost,
+									disabled: a.node == nil,
+									onClick: func() {
+										mid := d.Work.MediaID
+										next := !keepOriginalLocked
+										a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "optimizer_keep_original", next) })
+									},
+								})
+								btn(p, btnOpts{
+									key:     "wd-edit-toggle",
+									icon:    icPencil,
+									label:   L.ActionEditMetadata(),
+									variant: btnGhost,
+									onClick: a.act(func() {
+										if !a.editingWork {
+											a.populateEditForm(d)
+										}
+										a.editingWork = !a.editingWork
+									}),
+								})
+								btn(p, btnOpts{
+									key:      "wd-export-nfo",
+									icon:     icDownload,
+									label:    L.ActionExportNFO(),
+									variant:  btnGhost,
+									disabled: a.node == nil,
+									onClick:  func() { a.triggerExportNFO(d.Work.MediaID, false) },
+								})
+							})
 						})
 					})
+				})
+
+				if a.workDetailNotice != "" {
+					ui.Text(a.workDetailNotice).Style(s.FontSize(12.5), s.TextColor(p.accentText))
+				}
+
+				// Targeted metadata Fetch & single-provider retry drawer.
+				if a.workDetailFetchOpen {
+					a.renderWorkFetchDrawer(p, d, lockedSet)
+				}
+
+				// Custom list assignment drawer.
+				if a.workDetailListPicker {
+					a.renderWorkListPicker(p, d)
+				}
+
+				// NFO export notice / overwrite confirmation.
+				if a.nfoNotice != "" || a.nfoConflict {
+					bannerBg, bannerBorder := p.surface, p.border
+					if a.nfoConflict {
+						bannerBg, bannerBorder = p.warnBg, p.warnBorder
+					}
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+						s.Background(bannerBg), s.BorderWidth(1), s.BorderColor(bannerBorder),
+						s.Align(s.Center), s.Gap(10),
+					).Children(func() {
+						msg := a.nfoNotice
+						if a.nfoConflict {
+							msg = L.NFOExistsHint()
+						}
+						ui.Text(msg).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1))
+						if a.nfoConflict {
+							btn(p, btnOpts{
+								key:     "wd-overwrite-nfo",
+								label:   L.ActionOverwriteNFO(),
+								variant: btnDanger,
+								small:   true,
+								onClick: func() { a.triggerExportNFO(d.Work.MediaID, true) },
+							})
+						}
+					})
+				}
+
+				// Inline metadata editor.
+				if a.editingWork {
+					a.workEditForm(d.Work.MediaID)
+				}
+
+				// Editions tabs & unified Sources / Files list.
+				a.renderWorkEditionsAndSources(p, d, selectedEd, selectedEdDetail, edSources, edFiles, sourceFileIDs)
+
+				// Details + Cast & tags 2-column grid matching design/WorkDetail.html.
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(14)).Children(func() {
+					a.renderWorkDetailsCard(p, d, lockedSet)
+					a.renderWorkCastAndTagsCard(p, d)
 				})
 			})
+		})
+	})
+}
 
-			if a.workDetailNotice != "" {
-				ui.Text(a.workDetailNotice).Style(s.FontSize(12.5), s.TextColor(p.accentText))
+func (a *App) renderWorkFetchDrawer(p *palette, d *core.WorkDetail, lockedSet map[string]bool) {
+	ui.Column().Key("wd-fetch-drawer").Style(
+		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.tintBorder), s.Gap(10),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.Text(L.WorkFetchOptions()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			btn(p, btnOpts{
+				key:     "wd-ft-missing",
+				label:   L.SourcesFetchMissing(),
+				variant: btnDefault,
+				small:   true,
+				onClick: func() {
+					a.runWorkFetch(d, L.SourcesFetchMissing(), fetch.FetchOptions{
+						Mode:          fetch.ModeFillMissing,
+						DownloadMedia: true,
+					})
+				},
+			})
+			btn(p, btnOpts{
+				key:     "wd-ft-full",
+				label:   L.SourcesFullRefresh(),
+				variant: btnDefault,
+				small:   true,
+				onClick: func() {
+					a.runWorkFetch(d, L.SourcesFullRefresh(), fetch.FetchOptions{
+						Mode:          fetch.ModeFullRefresh,
+						DownloadMedia: true,
+					})
+				},
+			})
+		})
+		ui.Text(L.WorkFetchByField()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+			for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover"} {
+				fName := field
+				fLbl := workFieldLabel(fName)
+				isLocked := lockedSet[fName]
+				ic, fg := icRefresh, p.text
+				if isLocked {
+					ic, fg = icLock, p.muted
+				}
+				b := btnDis("wd-ftf-"+fName, ic, fLbl, p.pane, fg, p.border, isLocked, func() {
+					a.runWorkFetch(d, fLbl, fetch.FetchOptions{
+						Mode:          fetch.ModeFields,
+						Fields:        []string{fName},
+						DownloadMedia: true,
+					})
+				})
+				if isLocked {
+					b.Tooltip(L.WorkLockedHint())
+				}
 			}
+		})
+		ui.Text(L.WorkRetryProvider()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		enabledCount := 0
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+			for _, prov := range a.fetchProviders {
+				if !prov.Enabled {
+					continue
+				}
+				enabledCount++
+				pid := prov.ProviderID
+				pname := localizedProviderName(prov.ProviderID, prov.Name)
+				btn(p, btnOpts{
+					key:     "wd-ftp-" + pid,
+					label:   pname,
+					variant: btnDefault,
+					small:   true,
+					onClick: func() {
+						a.runWorkFetch(d, pname, fetch.FetchOptions{
+							Mode:           fetch.ModeFillMissing,
+							OnlyProviderID: pid,
+							DownloadMedia:  true,
+						})
+					},
+				})
+			}
+		})
+		if enabledCount == 0 {
+			ui.Text(L.WorkNoEnabledSources()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		}
+	})
+}
 
-			// Targeted metadata Fetch & single-provider retry drawer.
-			if a.workDetailFetchOpen {
-				ui.Column().Key("wd-fetch-drawer").Style(
-					s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.tintBorder), s.Gap(10),
+func (a *App) renderWorkListPicker(p *palette, d *core.WorkDetail) {
+	ui.Column().Key("wd-list-picker").Style(
+		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+	).Children(func() {
+		ui.Text(L.FavTabLists()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+			for _, cl := range a.customLists {
+				lid := cl.ListID
+				member := a.workDetailCustomLists[lid]
+				bg, fg, brd := p.pane, p.text, p.border
+				if member {
+					bg, fg, brd = p.tint, p.accentText, p.tintBorder
+				}
+				ui.ButtonBase().Key("wd-cl-"+lid).Label(cl.Name).Style(
+					s.Padding(4, 10), s.Radius(999), s.Background(bg),
+					s.BorderWidth(1), s.BorderColor(brd),
 				).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-						ui.Text(L.WorkFetchOptions()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						ui.Button(L.SourcesFetchMissing()).Key("wd-ft-missing").Style(
-							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-							s.BorderWidth(1), s.BorderColor(p.border),
-						).OnClick(func() {
-							a.runWorkFetch(d, L.SourcesFetchMissing(), fetch.FetchOptions{
-								Mode:          fetch.ModeFillMissing,
-								DownloadMedia: true,
-							})
-						})
-						ui.Button(L.SourcesFullRefresh()).Key("wd-ft-full").Style(
-							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-							s.BorderWidth(1), s.BorderColor(p.border),
-						).OnClick(func() {
-							a.runWorkFetch(d, L.SourcesFullRefresh(), fetch.FetchOptions{
-								Mode:          fetch.ModeFullRefresh,
-								DownloadMedia: true,
-							})
-						})
-					})
-					ui.Text(L.WorkFetchByField()).Style(s.FontSize(11.5), s.TextColor(p.muted))
-					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-						for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover"} {
-							fName := field
-							fLbl := workFieldLabel(fName)
-							isLocked := lockedSet[fName]
-							bg, fg, brd := p.pane, p.text, p.border
-							if isLocked {
-								bg, fg = p.subtle, p.muted
-							}
-							btn := ui.ButtonBase().Key("wd-ftf-"+fName).Label(fLbl).Style(
-								s.Padding(3, 9), s.Radius(999), s.Background(bg),
-								s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.Gap(4),
-							).Children(func() {
-								if isLocked {
-									ui.Icon(icLock).Style(s.Width(10), s.Height(10), s.TextColor(fg), s.NoShrink(true))
-								} else {
-									ui.Icon(icRefresh).Style(s.Width(10), s.Height(10), s.TextColor(p.accentText), s.NoShrink(true))
-								}
-								ui.Text(fLbl).Style(s.FontSize(11.5), s.TextColor(fg))
-							})
-							if isLocked {
-								btn.Disabled(true)
-							} else {
-								btn.OnClick(func() {
-									a.runWorkFetch(d, fLbl, fetch.FetchOptions{
-										Mode:          fetch.ModeFields,
-										Fields:        []string{fName},
-										DownloadMedia: true,
-									})
-								})
-							}
-						}
-					})
-					ui.Text(L.WorkRetryProvider()).Style(s.FontSize(11.5), s.TextColor(p.muted))
-					enabledCount := 0
-					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-						for i, prov := range a.fetchProviders {
-							if !prov.Enabled {
-								continue
-							}
-							enabledCount++
-							pid, pname := prov.ProviderID, prov.Name
-							ui.Button(pname).Key("wd-ftp-"+strconv.Itoa(i)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 9),
-								s.BorderWidth(1), s.BorderColor(p.border), s.FontSize(11.5),
-							).OnClick(func() {
-								a.runWorkFetch(d, pname, fetch.FetchOptions{
-									Mode:           fetch.ModeFillMissing,
-									OnlyProviderID: pid,
-									DownloadMedia:  true,
-								})
-							})
-						}
-					})
-					if enabledCount == 0 {
-						ui.Text(L.WorkNoEnabledSources()).Style(s.FontSize(11.5), s.TextColor(p.muted))
+					ui.Text(cl.Name).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(fg))
+				}).OnClick(func() {
+					if a.node == nil {
+						return
 					}
+					mid := d.Work.MediaID
+					next := !member
+					a.async(func() {
+						_ = a.node.Store().SetCustomListItem(a.ctx, lid, mid, next)
+						a.later(func() { a.Refresh() })
+					})
 				})
 			}
-
-			// Custom list assignment drawer when Add to list is toggled.
-			if a.workDetailListPicker {
-				ui.Column().Key("wd-list-picker").Style(
-					s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
-				).Children(func() {
-					ui.Text(L.FavTabLists()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
-					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-						for i, cl := range a.customLists {
-							lid := cl.ListID
-							member := a.workDetailCustomLists[lid]
-							bg, fg, brd := p.pane, p.text, p.border
-							if member {
-								bg, fg, brd = p.tint, p.accentText, p.tintBorder
-							}
-							ui.ButtonBase().Key("wd-cl-"+strconv.Itoa(i)).Label(cl.Name).Style(
-								s.Padding(4, 10), s.Radius(999), s.Background(bg),
-								s.BorderWidth(1), s.BorderColor(brd),
-							).Children(func() {
-								ui.Text(cl.Name).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(fg))
-							}).OnClick(func() {
-								mid := d.Work.MediaID
-								next := !member
-								a.async(func() {
-									_ = a.node.Store().SetCustomListItem(a.ctx, lid, mid, next)
-									a.later(func() { a.Refresh() })
-								})
-							})
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(a.newListName).Placeholder(L.FavListPlaceholder()).Key("wd-new-list").Style(s.Grow(1))
+			createBtn := btn(p, btnOpts{
+				key:     "wd-create-list",
+				label:   L.FavCreateList(),
+				variant: btnPrimary,
+				small:   true,
+				onClick: func() {
+					nm := strings.TrimSpace(a.newListName.Peek())
+					if nm == "" || a.node == nil {
+						return
+					}
+					mid := d.Work.MediaID
+					a.newListName.Set("")
+					a.changed()
+					a.async(func() {
+						if cl, err := a.node.Store().CreateCustomList(a.ctx, nm); err == nil {
+							_ = a.node.Store().SetCustomListItem(a.ctx, cl.ListID, mid, true)
 						}
+						a.later(func() { a.Refresh() })
 					})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.TextInput(a.newListName).Placeholder(L.FavListPlaceholder()).Key("wd-new-list").Style(s.Grow(1))
-						ui.Button(L.FavCreateList()).Key("wd-create-list").Style(
-							s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-						).OnClick(func() {
-							nm := strings.TrimSpace(a.newListName.Peek())
-							if nm == "" {
-								return
-							}
-							mid := d.Work.MediaID
-							a.newListName.Set("")
-							a.async(func() {
-								if cl, err := a.node.Store().CreateCustomList(a.ctx, nm); err == nil {
-									_ = a.node.Store().SetCustomListItem(a.ctx, cl.ListID, mid, true)
-								}
-								a.later(func() { a.Refresh() })
-							})
-						})
-					})
+				},
+			})
+			createBtn.Disabled(func() bool {
+				return strings.TrimSpace(a.newListName.Get()) == "" || a.node == nil
+			})
+		})
+	})
+}
+
+func (a *App) renderWorkEditionsAndSources(
+	p *palette,
+	d *core.WorkDetail,
+	selectedEd identity.EditionID,
+	selectedEdDetail *core.EditionDetail,
+	edSources []resolver.Candidate,
+	edFiles []identity.MediaFile,
+	sourceFileIDs map[identity.FileID]bool,
+) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(L.WorkDetailEditions()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.text))
+			ui.Text(L.WorkDetailEditionHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1))
+		})
+
+		if len(d.Editions) > 0 {
+			opts := make([]segOpt, 0, len(d.Editions))
+			for _, ed := range d.Editions {
+				edID := ed.Edition.EditionID
+				edLbl := ed.Edition.Label
+				if edLbl == "" {
+					edLbl = L.PlayerOriginal()
+				}
+				var countParts []string
+				if ed.Edition.DurationMs > 0 {
+					countParts = append(countParts, fmtDurationMs(ed.Edition.DurationMs))
+				}
+				if ed.Progress.Completed {
+					countParts = append(countParts, L.HistoryWatchedBadge())
+				} else if ed.Progress.PositionMs > 0 {
+					countParts = append(countParts, fmtDurationMs(ed.Progress.PositionMs))
+				}
+				opts = append(opts, segOpt{
+					key:    "wd-ed-" + string(edID),
+					label:  edLbl,
+					count:  strings.Join(countParts, " · "),
+					active: edID == selectedEd,
+					onClick: func() {
+						st := a.getPagesState()
+						st.mu.Lock()
+						st.userPickedWork = d.Work.MediaID
+						st.mu.Unlock()
+						a.selectedEd = edID
+						a.changed()
+					},
 				})
 			}
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true)).Children(func() {
+				segControl(p, "wd-ed-tabs", opts)
+			})
+		}
 
-			if a.nfoNotice != "" || a.nfoConflict {
-				bannerBg, bannerBorder := p.subtle, p.border
-				if a.nfoConflict {
-					bannerBg, bannerBorder = p.warnBg, p.warnBorder
+		// Unified Sources & Copies rows for the selected edition.
+		var rows []func()
+		for i, src := range edSources {
+			cand := src
+			isBest := i == 0
+			rows = append(rows, func() {
+				bg := s.Transparent
+				tileIc, tileTone := icMonitor, ""
+				if cand.IsLocal {
+					tileIc, tileTone = icHardDrive, "ok"
+				}
+				if isBest {
+					bg = p.tint
+				}
+				name := strings.TrimSpace(cand.NodeName)
+				if name == "" {
+					name = a.machineName()
+				}
+				var specs []string
+				if res := formatResolutionTag(cand.Width, cand.Height); res != "" {
+					specs = append(specs, res)
+				}
+				if vc := m3CodecLabel(cand.VideoCodec); vc != "" {
+					specs = append(specs, vc)
+				}
+				if cand.AudioCodec != "" {
+					specs = append(specs, strings.ToUpper(cand.AudioCodec))
+				}
+				if !cand.IsLocal && cand.RTTMs > 0 {
+					specs = append(specs, fmt.Sprintf("%d ms", cand.RTTMs))
+				}
+				playKey := fmt.Sprintf("wd-src-play-%s-%d", cand.SourceID, i)
+				playVar := btnDefault
+				if isBest {
+					playVar = btnPrimary
 				}
 				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(bannerBg), s.BorderWidth(1), s.BorderColor(bannerBorder),
-					s.Align(s.Center), s.Gap(10),
+					s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.Align(s.Center), s.Background(bg),
 				).Children(func() {
-					msg := a.nfoNotice
-					if a.nfoConflict {
-						msg = L.NFOExistsHint()
-					}
-					ui.Text(msg).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1))
-					if a.nfoConflict {
-						ui.Button(L.ActionOverwriteNFO()).Key("wd-overwrite-nfo").Style(
-							s.Background(p.warn), s.TextColor(s.Hex("#FFFFFF")), s.Radius(radiusCtl), s.Padding(4, 10),
-						).OnClick(func() { a.triggerExportNFO(d.Work.MediaID, true) })
-					}
-				})
-			}
-
-			// Inline metadata editor.
-			if a.editingWork {
-				a.workEditForm(d.Work.MediaID)
-			}
-
-			// Performers & Tags clickable facet chips + Synopsis.
-			if len(d.Relations.Performers) > 0 {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-					ui.Text(L.WorkPerformers()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-					for i, perf := range d.Relations.Performers {
-						id, name, av := perf.ID, perf.Name, perf.AvatarAsset
-						ui.ButtonBase().Key("wd-perf-"+strconv.Itoa(i)).Label(name).Style(
-							s.Padding(2, 9, 2, 3), s.Radius(999), s.Background(p.tint),
-							s.Align(s.Center), s.Gap(5),
-						).Children(func() {
-							a.deskAvatarCircle(name, av, 20)
-							ui.Text(name).Style(s.FontSize(12), s.TextColor(p.accentText))
-						}).OnClick(func() { a.filterLibraryByEntity(storage.EntityPerformer, id, name) })
-					}
-				})
-			}
-			if len(d.Relations.Tags) > 0 {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-					ui.Text(L.WorkTags()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-					for i, tg := range d.Relations.Tags {
-						id, name := tg.ID, tg.Name
-						ui.ButtonBase().Key("wd-tag-"+strconv.Itoa(i)).Label(name).Style(
-							s.Padding(3, 9), s.Radius(999), s.Background(p.subtle),
-							s.BorderWidth(1), s.BorderColor(p.border),
-						).Children(func() {
-							ui.Text(name).Style(s.FontSize(12), s.TextColor(p.text))
-						}).OnClick(func() { a.filterLibraryByEntity(storage.EntityTag, id, name) })
-					}
-				})
-			}
-			if d.Work.Synopsis != "" && !a.prefs.PrivacyBlur {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-					ui.Text(L.WorkSynopsis()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-					ui.Text(d.Work.Synopsis).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-				})
-			}
-
-			// Separate Editions section (never merging timelines blindly).
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Text(L.WorkDetailEditions()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				ui.Text(L.WorkDetailEditionHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				for i, ed := range d.Editions {
-					edID := ed.Edition.EditionID
-					selected := edID == a.selectedEd
-					bg, border := p.subtle, p.border
-					if selected {
-						bg, border = p.tint, p.tintBorder
-					}
-					progText := L.WorkDetailNoProgress()
-					if ed.Progress.PositionMs > 0 {
-						if ed.Edition.DurationMs > 0 {
-							progText = fmtDurationMs(ed.Progress.PositionMs) + " / " + fmtDurationMs(ed.Edition.DurationMs)
-						} else {
-							progText = fmtDurationMs(ed.Progress.PositionMs)
-						}
-					}
-					ui.ButtonBase().Key("wd-ed-"+strconv.Itoa(i)).Label(ed.Edition.Label).Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-						s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-					).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-							ui.Text(ed.Edition.Label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-							if ed.Edition.DurationMs > 0 {
-								ui.Text(fmtDurationMs(ed.Edition.DurationMs)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
+					iconTile(p, tileIc, 32, tileTone)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+							if isBest {
+								statusPill(p, "ok", L.WorkRecommended())
+							} else if cand.FileRole == identity.FileRoleAV1Derivative {
+								statusPill(p, "accent", L.SyncInitAltEncode())
+							} else if cand.FileRole == identity.FileRoleBackupCopy {
+								statusPill(p, "muted", L.StatusSynced())
 							}
-							ui.Text(progText).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.accentText))
 						})
-					}).OnClick(a.act(func() { a.selectedEd = edID }))
-				}
-			})
-
-			// Per-field lock toggles matching design/WorkDetail.html.
-			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-				ui.Text(L.WorkFieldLocks()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-					type lockField struct{ field, label string }
-					lockFields := []lockField{
-						{"title", L.WorkTitle()},
-						{"studio", L.WorkStudio()},
-						{"series", L.WorkSeries()},
-						{"release_date", L.WorkReleaseDate()},
-						{"performers", L.WorkPerformers()},
-						{"tags", L.WorkTags()},
-						{"synopsis", L.WorkSynopsis()},
-						{"cover", L.WorkCover()},
-					}
-					for _, lf := range lockFields {
-						fName := lf.field
-						isLocked := lockedSet[fName]
-						bg, fg, brd := p.subtle, p.muted, p.border
-						ic := icUnlock
-						if isLocked {
-							bg, fg, brd = p.warnBg, p.warn, p.warnBorder
-							ic = icLock
+						if len(specs) > 0 {
+							ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
+								for _, sp := range specs {
+									specChip(p, sp)
+								}
+							})
 						}
-						ui.ButtonBase().Key("wd-flock-"+fName).Label(lf.label).Style(
-							s.Padding(3, 9), s.Radius(999), s.Background(bg),
-							s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.Gap(5),
-						).Children(func() {
-							ui.Icon(ic).Style(s.Width(11), s.Height(11), s.TextColor(fg), s.NoShrink(true))
-							ui.Text(lf.label).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(fg))
-						}).OnClick(func() {
-							mid := d.Work.MediaID
-							next := !isLocked
-							a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, fName, next) })
+					})
+					btn(p, btnOpts{
+						key:     playKey,
+						icon:    icPlay,
+						label:   L.ActionPlay(),
+						variant: playVar,
+						small:   true,
+						onClick: func() { a.openPlayerWithSource(d.Work.MediaID, cand) },
+					})
+				})
+			})
+		}
+
+		// Local MediaFiles for the selected edition not already covered by edSources
+		// (e.g. alternate encodes #23 and multi-part files #24).
+		multiPart := (selectedEdDetail != nil && selectedEdDetail.Edition.PartCount > 1)
+		for _, f := range edFiles {
+			if f.PartNumber > 0 {
+				multiPart = true
+				break
+			}
+		}
+		for _, mf := range edFiles {
+			f := mf
+			if f.Available && sourceFileIDs[f.FileID] && !multiPart && f.FileRole != identity.FileRoleAV1Derivative {
+				continue
+			}
+			rows = append(rows, func() {
+				title := a.machineName()
+				if ln := a.libraryNameByID(f.LibraryID); ln != "" {
+					title += " · " + ln
+				}
+				if f.PartNumber > 0 {
+					title += fmt.Sprintf(" · #%d", f.PartNumber)
+				}
+				var specs []string
+				if res := formatResolutionTag(f.Width, f.Height); res != "" {
+					specs = append(specs, res)
+				}
+				if vc := m3CodecLabel(f.VideoCodec); vc != "" {
+					specs = append(specs, vc)
+				}
+				if cont := strings.ToUpper(strings.TrimSpace(f.Container)); cont != "" {
+					specs = append(specs, cont)
+				}
+				if f.DurationMs > 0 {
+					specs = append(specs, fmtDurationMs(f.DurationMs))
+				}
+				if f.SizeBytes > 0 {
+					specs = append(specs, fmtBytes(f.SizeBytes))
+				}
+				tileTone := ""
+				if f.Available {
+					tileTone = "ok"
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
+					iconTile(p, icFilm, 32, tileTone)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+							if f.FileRole == identity.FileRoleAV1Derivative {
+								statusPill(p, "accent", L.SyncInitAltEncode())
+							} else if f.FileRole == identity.FileRoleBackupCopy {
+								statusPill(p, "muted", L.StatusSynced())
+							}
+							if !f.Available {
+								statusPill(p, "warn", L.BadgeOffline())
+							}
+						})
+						if len(specs) > 0 {
+							ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
+								for _, sp := range specs {
+									specChip(p, sp)
+								}
+							})
+						}
+					})
+					if f.Available {
+						full := filepath.Join(f.RootPath, f.RelPath)
+						btn(p, btnOpts{
+							key:     "wd-file-play-" + string(f.FileID),
+							icon:    icPlay,
+							label:   L.ActionPlay(),
+							variant: btnDefault,
+							small:   true,
+							onClick: func() {
+								if multiPart || sourceFileIDs[f.FileID] {
+									_ = mygo.Shell.OpenPath(full)
+									return
+								}
+								a.openPlayer(d.Work.MediaID, selectedEd)
+							},
 						})
 					}
 				})
 			})
+		}
 
-			// Unified Playback Sources & Copies section matching design/WorkDetail.html
-			// (local + online peers + offline peers + verified backups + recovery originals).
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Text(L.WorkAllSources()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				for i, src := range edSources {
-					cand := src
-					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-						s.Align(s.Center), s.Gap(10), s.Wrap(true),
-					).Children(func() {
-						dotCol := p.accent
-						if cand.IsLocal {
-							dotCol = p.success
-						}
-						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotCol), s.NoShrink(true))
-						ui.Text(formatSourceCandidateLabel(cand)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
-						if i == 0 {
-							a.pill(L.WorkBestSource(), p.success, p.successBg)
-						}
-						var specParts []string
-						if cand.Width > 0 && cand.Height > 0 {
-							specParts = append(specParts, fmt.Sprintf("%d×%d", cand.Width, cand.Height))
-						}
-						if cand.AudioCodec != "" {
-							specParts = append(specParts, strings.ToUpper(cand.AudioCodec))
-						}
-						if !cand.IsLocal && cand.RTTMs > 0 {
-							specParts = append(specParts, fmt.Sprintf("%d ms", cand.RTTMs))
-						}
-						if len(specParts) > 0 {
-							ui.Text(strings.Join(specParts, " · ")).Style(s.FontSize(12), s.TextColor(p.muted), s.Grow(1))
-						} else {
-							ui.Box().Style(s.Grow(1))
-						}
-						ui.Button(L.ActionPlay()).Key("wd-src-play-"+strconv.Itoa(i)).Style(
-							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-						).OnClick(func() {
-							a.openPlayer(d.Work.MediaID, cand.EditionID)
-						})
-					})
+		// Offline peers holding this work.
+		for _, op := range a.workDetailOfflinePeers {
+			offP := op
+			meta := L.BadgeOffline()
+			if !offP.LastSeenAt.IsZero() {
+				meta += " · " + L.NodesLastSeen(relativeTimeLabel(offP.LastSeenAt))
+			}
+			rows = append(rows, func() {
+				insetRow(
+					p,
+					func() { iconTile(p, icMonitor, 32, "") },
+					offP.DisplayName,
+					"",
+					func() { statusPill(p, "muted", meta) },
+				)
+			})
+		}
+
+		// Verified synced copies (replacing legacy backup wording).
+		for _, bc := range a.backupCopies {
+			if bc.MediaID != d.Work.MediaID {
+				continue
+			}
+			cp := bc
+			sub := ""
+			if cp.SizeBytes > 0 {
+				sub = fmtBytes(cp.SizeBytes)
+			}
+			rows = append(rows, func() {
+				insetRow(
+					p,
+					func() { iconTile(p, icSync, 32, "ok") },
+					L.WorkBackupCopy(),
+					sub,
+					func() { statusPill(p, "ok", L.StatusSynced()) },
+				)
+			})
+		}
+
+		// Optimizer recovery originals.
+		for _, rec := range a.optRecoveries {
+			if rec.MediaID != d.Work.MediaID {
+				continue
+			}
+			r := rec
+			recID := r.RecoveryID
+			sub := fmtBytes(r.OrigBytes)
+			if !r.ExpiresAt.IsZero() {
+				if days := max(int(time.Until(r.ExpiresAt).Hours()/24), 0); days > 0 {
+					sub += " · " + L.DaysCount(days)
 				}
-				for _, offP := range a.workDetailOfflinePeers {
-					meta := L.BadgeOffline()
-					if !offP.LastSeenAt.IsZero() {
-						meta += " · " + L.NodesLastSeen(relativeTimeLabel(offP.LastSeenAt))
-					}
-					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-						s.Align(s.Center), s.Gap(10),
-					).Children(func() {
-						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.muted), s.NoShrink(true))
-						ui.Text(offP.DisplayName).Style(s.FontSize(13), s.TextColor(p.muted), s.Grow(1))
-						a.pill(meta, p.muted, p.pane)
+			}
+			rows = append(rows, func() {
+				ui.Row().Style(
+					s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.Align(s.Center),
+					s.Background(p.warnBg),
+				).Children(func() {
+					iconTile(p, icArchive, 32, "warn")
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Text(L.WorkRecoveryOriginal()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+						ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 					})
-				}
-				for _, bc := range a.backupCopies {
-					if bc.MediaID != d.Work.MediaID {
-						continue
-					}
-					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-						s.Align(s.Center), s.Gap(10),
-					).Children(func() {
-						ui.Icon(icArchive).Style(s.Width(15), s.Height(15), s.TextColor(p.success), s.NoShrink(true))
-						ui.Text(L.WorkBackupCopy()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						if bc.SizeBytes > 0 {
-							ui.Text(fmtBytes(bc.SizeBytes)).Style(s.FontSize(12), s.TextColor(p.muted))
-						}
-					})
-				}
-				for i, rec := range a.optRecoveries {
-					if rec.MediaID != d.Work.MediaID {
-						continue
-					}
-					recID := rec.RecoveryID
-					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-						s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
-						s.Align(s.Center), s.Gap(10),
-					).Children(func() {
-						ui.Icon(icShield).Style(s.Width(15), s.Height(15), s.TextColor(p.warn), s.NoShrink(true))
-						ui.Text(L.WorkRecoveryOriginal()+" · "+fmtBytes(rec.OrigBytes)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						ui.Button(L.OptRestore()).Key("wd-rec-restore-"+strconv.Itoa(i)).Style(
-							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-						).OnClick(func() {
+					btn(p, btnOpts{
+						key:      "wd-rec-restore-" + recID,
+						icon:     icUndo,
+						label:    L.OptRestore(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: a.node == nil,
+						onClick: func() {
 							a.async(func() {
 								if err := a.node.RestoreOptimizedOriginal(a.ctx, recID); err != nil {
 									a.later(func() { a.workDetailNotice = uiErr(err) })
@@ -1183,56 +2226,269 @@ func (a *App) workDetailPage() {
 									a.later(func() { a.workDetailNotice = L.OptRestoredNotice() })
 								}
 							})
-						})
+						},
 					})
-				}
+				})
 			})
+		}
 
-			// Media Files section (human-friendly specs only, zero raw FileIDs).
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Text(L.WorkDetailFiles()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				for _, f := range d.Files {
-					codec := m3CodecLabel(f.VideoCodec)
-					cont := strings.ToUpper(strings.TrimSpace(f.Container))
-					if codec == "" {
-						codec = cont
-						cont = ""
+		if len(rows) == 0 {
+			emptyBox(p, icHardDrive, L.BadgeOffline(), "", nil)
+			return
+		}
+		ui.Text(L.WorkAllSources()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.PaddingTop(2))
+		insetList(p, false, rows...)
+	})
+}
+
+func (a *App) renderWorkDetailsCard(p *palette, d *core.WorkDetail, lockedSet map[string]bool) {
+	ui.Column().Style(
+		s.Grow(1.2), s.MinWidth(0), s.Padding(16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(12),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(L.WorkDetailsTitle()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			btn(p, btnOpts{
+				key:     "wd-card-edit",
+				icon:    icPencil,
+				label:   L.ActionEdit(),
+				variant: btnGhost,
+				small:   true,
+				onClick: a.act(func() {
+					if !a.editingWork {
+						a.populateEditForm(d)
 					}
-					var specs []string
-					if cont != "" {
-						specs = append(specs, cont)
-					}
-					if f.Width > 0 && f.Height > 0 {
-						specs = append(specs, fmt.Sprintf("%d×%d", f.Width, f.Height))
-					}
-					if f.DurationMs > 0 {
-						specs = append(specs, fmtDurationMs(f.DurationMs))
-					}
-					if f.SizeBytes > 0 {
-						specs = append(specs, fmtBytes(f.SizeBytes))
-					}
-					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-						s.Align(s.Center), s.Gap(10),
-					).Children(func() {
-						ui.Icon(icFilm).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
-						if codec != "" {
-							ui.Text(codec).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.NoShrink(true))
-						}
-						if len(specs) > 0 {
-							ui.Text(strings.Join(specs, " · ")).Style(s.FontSize(13), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1))
-						} else {
-							ui.Box().Style(s.Grow(1))
-						}
-						if !f.Available {
-							a.pill(L.BadgeOffline(), p.warn, p.warnBg)
-						}
-					})
-				}
+					a.editingWork = !a.editingWork
+				}),
 			})
 		})
+
+		kvRow := func(k, v string) {
+			if strings.TrimSpace(v) == "" {
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Text(k).Style(s.FontSize(12.5), s.TextColor(p.muted), s.Width(96), s.NoShrink(true))
+				ui.Text(v).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1), s.MinWidth(0))
+			})
+		}
+		if !a.prefs.PrivacyBlur {
+			kvRow(L.WorkStudio(), d.Relations.StudioName)
+			kvRow(L.WorkSeries(), d.Relations.SeriesName)
+		}
+		kvRow(L.WorkReleaseDate(), d.Work.ReleaseDate)
+
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+		ui.Text(L.WorkFieldLocks()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+			for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover"} {
+				fName := field
+				fLbl := workFieldLabel(fName)
+				isLocked := lockedSet[fName]
+				bg, fg, brd := p.pane, p.muted, p.border
+				ic, tip := icUnlock, L.WorkUnlocked()
+				if isLocked {
+					bg, fg, brd = p.warnBg, p.warn, p.warnBorder
+					ic, tip = icLock, L.WorkLockedHint()
+				}
+				ui.ButtonBase().Key("wd-flock-"+fName).Label(fLbl).Tooltip(tip).Disabled(a.node == nil).Style(
+					s.Padding(3, 9), s.Radius(999), s.Background(bg),
+					s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.Gap(5),
+				).Children(func() {
+					ui.Icon(ic).Style(s.Width(11), s.Height(11), s.TextColor(fg), s.NoShrink(true))
+					ui.Text(fLbl).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(fg))
+				}).OnClick(func() {
+					mid := d.Work.MediaID
+					next := !isLocked
+					a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, fName, next) })
+				})
+			}
+		})
 	})
+}
+
+func (a *App) renderWorkCastAndTagsCard(p *palette, d *core.WorkDetail) {
+	st := a.getPagesState()
+	st.mu.Lock()
+	detailsOpen := st.fileDetailsWork == d.Work.MediaID && st.fileDetailsOpen
+	st.mu.Unlock()
+
+	ui.Column().Style(
+		s.Grow(1), s.MinWidth(0), s.Padding(16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(12),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(L.WorkCastAndTags()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			btn(p, btnOpts{
+				key:     "wd-go-explore",
+				label:   L.NavExplore(),
+				variant: btnGhost,
+				small:   true,
+				onClick: func() { a.navigateTo(pageExplore) },
+			})
+		})
+
+		if len(d.Relations.Performers) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+				for _, perf := range d.Relations.Performers {
+					id, name, av := perf.ID, perf.Name, perf.AvatarAsset
+					ui.ButtonBase().Key("wd-perf-"+id).Label(name).Style(
+						s.Padding(2, 10, 2, 3), s.Radius(999), s.Background(p.tileBg),
+						s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(6),
+					).Children(func() {
+						a.deskAvatarCircle(name, av, 20)
+						ui.Text(name).Style(s.FontSize(12.5), s.TextColor(p.text))
+					}).OnClick(func() { a.filterLibraryByEntity(storage.EntityPerformer, id, name) })
+				}
+			})
+		}
+
+		if len(d.Relations.Tags) > 0 {
+			if len(d.Relations.Performers) > 0 {
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+				for _, tg := range d.Relations.Tags {
+					id, name := tg.ID, tg.Name
+					ui.ButtonBase().Key("wd-tag-"+id).Label(name).Style(
+						s.Padding(3, 10), s.Radius(999), s.Background(p.tileBg),
+						s.Hover(s.Background(p.hover)),
+					).Children(func() {
+						ui.Text(name).Style(s.FontSize(12.5), s.TextColor(p.text))
+					}).OnClick(func() { a.filterLibraryByEntity(storage.EntityTag, id, name) })
+				}
+			})
+		}
+
+		// File & technical details disclosure (paths/hashes/IDs stay strictly inside).
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+		chev := icChevronR
+		if detailsOpen {
+			chev = icChevronDown
+		}
+		ui.ButtonBase().Key("wd-file-details-toggle").Label(L.WorkFileDetails()).Style(
+			s.Width(s.Fill), s.Padding(4, 2), s.Radius(6), s.Hover(s.Background(p.hover)),
+		).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Icon(chev).Style(s.Width(14), s.Height(14), s.TextColor(p.muted), s.NoShrink(true))
+				ui.Text(L.WorkFileDetails()).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(p.muted))
+			})
+		}).OnClick(func() {
+			st.mu.Lock()
+			if st.fileDetailsWork == d.Work.MediaID {
+				st.fileDetailsOpen = !st.fileDetailsOpen
+			} else {
+				st.fileDetailsWork = d.Work.MediaID
+				st.fileDetailsOpen = true
+			}
+			st.mu.Unlock()
+			a.changed()
+		})
+
+		if detailsOpen {
+			a.renderWorkFileDetails(p, d.Files)
+		}
+	})
+}
+
+func (a *App) renderWorkFileDetails(p *palette, files []identity.MediaFile) {
+	ui.Column().Key("wd-file-details-body").Style(
+		s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+		s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.hairline), s.Gap(8),
+	).Children(func() {
+		if len(files) == 0 {
+			ui.Text(L.BadgeOffline()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			return
+		}
+		for i, f := range files {
+			if i > 0 {
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				if f.RelPath != "" {
+					ui.Text(f.RelPath).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.text))
+				}
+				var specs []string
+				if vc := m3CodecLabel(f.VideoCodec); vc != "" {
+					specs = append(specs, vc)
+				}
+				if f.AudioCodec != "" {
+					specs = append(specs, strings.ToUpper(f.AudioCodec))
+				}
+				if f.Container != "" {
+					specs = append(specs, strings.ToUpper(f.Container))
+				}
+				if f.Width > 0 && f.Height > 0 {
+					specs = append(specs, fmt.Sprintf("%d×%d", f.Width, f.Height))
+				}
+				if f.DurationMs > 0 {
+					specs = append(specs, fmtDurationMs(f.DurationMs))
+				}
+				if f.SizeBytes > 0 {
+					specs = append(specs, fmtBytes(f.SizeBytes))
+				}
+				if f.PartNumber > 0 {
+					specs = append(specs, fmt.Sprintf("#%d", f.PartNumber))
+				}
+				if len(specs) > 0 {
+					ui.Text(strings.Join(specs, " · ")).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
+				}
+				if f.ContentHash != "" {
+					ui.Text(f.ContentHash).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
+				}
+				if f.FileID != "" {
+					ui.Text(string(f.FileID)).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
+				}
+			})
+		}
+	})
+}
+
+func formatResolutionTag(w, h int) string {
+	switch {
+	case h >= 2160 || w >= 3840:
+		return "4K"
+	case h >= 1440:
+		return "1440p"
+	case h >= 1080:
+		return "1080p"
+	case h >= 720:
+		return "720p"
+	case h >= 480:
+		return "480p"
+	case w > 0 && h > 0:
+		return fmt.Sprintf("%d×%d", w, h)
+	default:
+		return ""
+	}
+}
+
+func localizedProviderName(providerID, fallback string) string {
+	switch strings.ToLower(strings.TrimSpace(providerID)) {
+	case "local":
+		return L.SourceNameLocal()
+	case "official":
+		return L.SourceNameOfficial()
+	case "general":
+		return L.SourceNameGeneral()
+	case "category":
+		return L.SourceNameCategory()
+	case "fc2":
+		return L.SourceNameFC2()
+	case "amane_opt":
+		return L.SourceNameAdditional()
+	case "western":
+		return L.SourceNameWestern()
+	case "people":
+		return L.SourceNamePeople()
+	case "custom":
+		return L.SourceNameCustom()
+	default:
+		if strings.TrimSpace(fallback) != "" {
+			return fallback
+		}
+		return L.SourceNameCustom()
+	}
 }
 
 // workFieldLabel returns the localized display label for a canonical metadata
@@ -1271,6 +2527,8 @@ func (a *App) runWorkFetch(d *core.WorkDetail, label string, opts fetch.FetchOpt
 	var libID identity.LibraryID
 	if len(d.Files) > 0 {
 		libID = d.Files[0].LibraryID
+	} else if a.selectedLibraryID != "" {
+		libID = a.selectedLibraryID
 	} else if len(a.libraries) > 0 {
 		libID = a.libraries[0].LibraryID
 	}
@@ -1307,7 +2565,7 @@ func (a *App) deskAvatarCircle(name, avatarAsset string, size float32) {
 			return
 		}
 		if a.prefs.PrivacyBlur {
-			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.subtle))
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.surface2))
 			return
 		}
 		init := avatarInitials(name)
@@ -1355,10 +2613,10 @@ func (a *App) workEditForm(mid identity.MediaID) {
 	p := a.pal()
 	ui.Column().Style(
 		s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
-		s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
 	).Children(func() {
-		ui.Text(L.ActionEditMetadata()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-		ui.TextInput(a.editTitle).Placeholder(L.NavLibrary()).Key("ed-title").Style(s.Width(s.Fill))
+		ui.Text(L.ActionEditMetadata()).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(p.text))
+		ui.TextInput(a.editTitle).Placeholder(L.WorkTitle()).Key("ed-title").Style(s.Width(s.Fill))
 		ui.TextInput(a.editTranslatedTitle).Placeholder(L.WorkTranslatedTitle()).Key("ed-tr-title").Style(s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.TextInput(a.editStudio).Placeholder(L.WorkStudio()).Key("ed-studio").Style(s.Grow(1))
@@ -1372,29 +2630,38 @@ func (a *App) workEditForm(mid identity.MediaID) {
 		ui.TextInput(a.editSynopsis).Placeholder(L.WorkSynopsis()).Key("ed-synopsis").Style(s.Width(s.Fill))
 		ui.Checkbox(a.editLockFields, L.WorkLockEdited()).Key("ed-lock-cb")
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Button(L.ActionSave()).Key("ed-save").Style(
-				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 14),
-			).OnClick(func() {
-				in := core.EditWorkInput{
-					Title:           a.editTitle.Peek(),
-					TranslatedTitle: a.editTranslatedTitle.Peek(),
-					StudioName:      a.editStudio.Peek(),
-					SeriesName:      a.editSeries.Peek(),
-					ReleaseDate:     a.editDate.Peek(),
-					Synopsis:        a.editSynopsis.Peek(),
-					Performers:      splitCSV(a.editPerformers.Peek()),
-					ReplacePerfs:    true,
-					Tags:            splitCSV(a.editTags.Peek()),
-					ReplaceTags:     true,
-					LockEdited:      a.editLockFields.Peek(),
-				}
-				a.editingWork = false
-				a.changed()
-				a.async(func() { _, _ = a.node.EditWorkMetadata(a.ctx, mid, in) })
+			btn(p, btnOpts{
+				key:      "ed-save",
+				label:    L.ActionSave(),
+				variant:  btnPrimary,
+				small:    true,
+				disabled: a.node == nil,
+				onClick: func() {
+					in := core.EditWorkInput{
+						Title:           a.editTitle.Peek(),
+						TranslatedTitle: a.editTranslatedTitle.Peek(),
+						StudioName:      a.editStudio.Peek(),
+						SeriesName:      a.editSeries.Peek(),
+						ReleaseDate:     a.editDate.Peek(),
+						Synopsis:        a.editSynopsis.Peek(),
+						Performers:      splitCSV(a.editPerformers.Peek()),
+						ReplacePerfs:    true,
+						Tags:            splitCSV(a.editTags.Peek()),
+						ReplaceTags:     true,
+						LockEdited:      a.editLockFields.Peek(),
+					}
+					a.editingWork = false
+					a.changed()
+					a.async(func() { _, _ = a.node.EditWorkMetadata(a.ctx, mid, in) })
+				},
 			})
-			ui.Button(L.ActionCancel()).Key("ed-cancel").Style(
-				s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 14),
-			).OnClick(a.act(func() { a.editingWork = false }))
+			btn(p, btnOpts{
+				key:     "ed-cancel",
+				label:   L.ActionCancel(),
+				variant: btnDefault,
+				small:   true,
+				onClick: a.act(func() { a.editingWork = false }),
+			})
 		})
 	})
 }
@@ -1433,306 +2700,457 @@ func splitCSV(raw string) []string {
 	return out
 }
 
+// favoritesPage renders the v0.2 Favorites, 5-star ratings, and Custom Lists
+// view matching design/Favorites.html.
 func (a *App) favoritesPage() {
 	p := a.pal()
-	hasFavBackup := false
+	hasPeers := len(a.peerOverview.Paired) > 0
+	hasFavSync := false
 	for _, r := range a.backupRules {
 		if r.Enabled && r.Mode == storage.BackupFavorites {
-			hasFavBackup = true
+			hasFavSync = true
 			break
 		}
 	}
+	fiveStarCount := 0
+	for _, f := range a.favorites {
+		if f.Rating >= 5 {
+			fiveStarCount++
+		}
+	}
+	headSub := strconv.Itoa(len(a.favorites))
+	if hasPeers {
+		headSub += " · " + L.StatusSynced()
+	}
+
 	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(icHeart).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
+		lead:  func() { ui.Icon(icHeart).Style(s.Width(18), s.Height(18), s.TextColor(p.muted)) },
 		title: L.NavFavorites(),
-		sub:   strconv.Itoa(len(a.favorites)),
+		sub:   headSub,
 		actions: func() {
-			a.segButtons([]choiceOpt{
-				{key: "fav-tab-all", label: L.FavTabAll(), active: a.favTab == 0, onClick: a.act(func() { a.favTab = 0 })},
-				{key: "fav-tab-5", label: L.FavTabFiveStar(), active: a.favTab == 1, onClick: a.act(func() { a.favTab = 1 })},
-				{key: "fav-tab-lists", label: L.FavTabLists(), active: a.favTab == 2, onClick: a.act(func() { a.favTab = 2 })},
+			btn(p, btnOpts{
+				key:     "fav-header-new-list",
+				icon:    icPlus,
+				label:   L.FavNewList(),
+				variant: btnPrimary,
+				small:   true,
+				onClick: a.act(func() { a.favTab = 2 }),
 			})
 		},
 	})
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(12)).Children(func() {
-			if hasFavBackup {
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(p.successBg), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(10),
-				).Children(func() {
-					ui.Icon(icArchive).Style(s.Width(15), s.Height(15), s.TextColor(p.success), s.NoShrink(true))
-					ui.Text(L.FavBackupBanner()).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
-					ui.Button(L.NavBackup()).Key("fav-go-backup").Style(
-						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(a.act(func() { a.page = pageBackup }))
-				})
-			}
 
-			// Custom Lists tab matching design/Favorites.html.
-			if a.favTab == 2 {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.TextInput(a.newListName).Placeholder(L.FavListPlaceholder()).Key("fav-new-list-in").Style(s.Grow(1))
-					ui.Button(L.FavNewList()).Key("fav-new-list-btn").Style(
-						s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 14),
-					).OnClick(func() {
-						nm := strings.TrimSpace(a.newListName.Peek())
-						if nm == "" {
-							return
-						}
-						a.newListName.Set("")
-						a.async(func() {
-							_, _ = a.node.Store().CreateCustomList(a.ctx, nm)
-							a.later(func() { a.Refresh() })
-						})
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(14)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					segControl(p, "fav-tabs", []segOpt{
+						{key: "fav-tab-all", label: L.FavTabAll(), count: strconv.Itoa(len(a.favorites)), active: a.favTab == 0, onClick: a.act(func() { a.favTab = 0 })},
+						{key: "fav-tab-5", label: L.FavTabFiveStar(), count: strconv.Itoa(fiveStarCount), active: a.favTab == 1, onClick: a.act(func() { a.favTab = 1 })},
+						{key: "fav-tab-lists", label: L.FavTabLists(), count: strconv.Itoa(len(a.customLists)), active: a.favTab == 2, onClick: a.act(func() { a.favTab = 2 })},
 					})
 				})
-				if len(a.customLists) == 0 {
-					ui.Text(L.FavoritesEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
+
+				if hasFavSync {
+					ui.Row().Key("fav-sync-banner").Style(
+						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+						s.Background(p.successBg), s.BorderWidth(1), s.BorderColor(p.border),
+						s.Align(s.Center), s.Gap(10),
+					).Children(func() {
+						ui.Icon(icSync).Style(s.Width(15), s.Height(15), s.TextColor(p.success), s.NoShrink(true))
+						ui.Text(L.FavBackupBanner()).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+						btn(p, btnOpts{
+							key:      "fav-go-sync",
+							label:    L.NavSync(),
+							variant:  btnDefault,
+							small:    true,
+							disabled: !hasPeers,
+							onClick:  func() { a.navigateTo(pageBackup) },
+						})
+					})
+				}
+
+				if a.favTab == 2 {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.TextInput(a.newListName).Placeholder(L.FavListPlaceholder()).Key("fav-new-list-in").Style(s.Grow(1))
+						createBtn := btn(p, btnOpts{
+							key:     "fav-new-list-btn",
+							label:   L.FavNewList(),
+							variant: btnPrimary,
+							small:   true,
+							onClick: func() {
+								nm := strings.TrimSpace(a.newListName.Peek())
+								if nm == "" || a.node == nil {
+									return
+								}
+								a.newListName.Set("")
+								a.changed()
+								a.async(func() {
+									_, _ = a.node.Store().CreateCustomList(a.ctx, nm)
+									a.later(func() { a.Refresh() })
+								})
+							},
+						})
+						createBtn.Disabled(func() bool {
+							return strings.TrimSpace(a.newListName.Get()) == "" || a.node == nil
+						})
+					})
+					if len(a.customLists) == 0 {
+						emptyBox(p, icBookmark, L.FavoritesEmpty(), "", nil)
+						return
+					}
+					for _, cl := range a.customLists {
+						lid := cl.ListID
+						name := cl.Name
+						mids := a.favListMembers[lid]
+						ui.Column().Key("fav-cl-"+lid).Style(
+							s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
+						).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+								iconTile(p, icBookmark, 32, "accent")
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+									ui.Text(name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+									ui.Text(L.ExploreWorksCount(len(mids))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+								})
+							})
+							if len(mids) > 0 {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+									for _, mid := range mids {
+										m := mid
+										btn(p, btnOpts{
+											key:     "fav-cl-" + lid + "-" + string(m),
+											label:   a.lookupTitle(m),
+											variant: btnDefault,
+											small:   true,
+											onClick: func() { a.openWork(m) },
+										})
+									}
+								})
+							}
+						})
+					}
 					return
 				}
-				for i, cl := range a.customLists {
-					lid := cl.ListID
-					mids := a.favListMembers[lid]
-					ui.Column().Style(
-						s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
-					).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Text(cl.Name).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(p.text), s.Grow(1))
-							a.pill(L.ExploreWorksCount(len(mids)), p.accentText, p.tint)
-						})
-						if len(mids) > 0 {
-							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-								for j, mid := range mids {
-									m := mid
-									ui.Button(a.lookupTitle(m)).Key(fmt.Sprintf("fav-cl-%d-%d", i, j)).Style(
-										s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-										s.BorderWidth(1), s.BorderColor(p.border),
-									).OnClick(func() { a.openWork(m) })
-								}
-							})
-						}
-					})
-				}
-				return
-			}
 
-			var items []storage.FavoriteRecord
-			for _, f := range a.favorites {
-				if a.favTab == 1 && f.Rating < 5 {
-					continue
+				var items []storage.FavoriteRecord
+				for _, f := range a.favorites {
+					if a.favTab == 1 && f.Rating < 5 {
+						continue
+					}
+					items = append(items, f)
 				}
-				items = append(items, f)
-			}
-			if len(items) == 0 {
-				ui.Text(L.FavoritesEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-				return
-			}
-			for i, fav := range items {
-				mid := fav.MediaID
-				rating := fav.Rating
-				note := fav.Note
-				lbl := a.workLabels[mid]
-				title := a.lookupTitle(mid)
-				ui.ButtonBase().Key("fav-"+strconv.Itoa(i)).Label(title).Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Hover(s.Background(p.hover)),
-				).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-						a.deskMiniThumb(mid, lbl.Code, lbl.CoverAsset, 40, 54)
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-							ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
-							if lbl.Code != "" {
-								ui.Text(lbl.Code).Style(s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true))
-							}
-							if note != "" && !a.prefs.PrivacyBlur {
-								ui.Text(note).Style(s.FontSize(12), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-							}
-						})
-						if rating > 0 {
-							ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
-								for st := 1; st <= 5; st++ {
-									ic, fg := icStar, p.border
-									if st <= rating {
-										ic, fg = icStarFilled, mobileStarGold
-									}
-									ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(fg))
+				if len(items) == 0 {
+					emptyBox(p, icHeart, L.FavoritesEmpty(), "", nil)
+					return
+				}
+				rows := make([]func(), 0, len(items))
+				for _, fav := range items {
+					mid := fav.MediaID
+					rating := fav.Rating
+					note := fav.Note
+					lbl := a.workLabels[mid]
+					code := strings.TrimSpace(lbl.Code)
+					title := a.lookupTitle(mid)
+					var subParts []string
+					if code != "" && title != code {
+						subParts = append(subParts, code)
+					}
+					if note != "" && !a.prefs.PrivacyBlur {
+						subParts = append(subParts, note)
+					}
+					sub := strings.Join(subParts, " · ")
+					rows = append(rows, func() {
+						insetRowBtn(
+							p,
+							"fav-"+string(mid),
+							func() { a.deskMiniThumbWithTitle(mid, code, lbl.Title, lbl.CoverAsset, 36, 52) },
+							title,
+							sub,
+							func() {
+								if rating > 0 {
+									ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+										for st := 1; st <= 5; st++ {
+											ic, fg := icStar, p.borderStrong
+											if st <= rating {
+												ic, fg = icStarFilled, mobileStarGold
+											}
+											ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(fg))
+										}
+									})
 								}
-							})
-						}
+							},
+							func() { a.openWork(mid) },
+						)
 					})
-				}).OnClick(func() { a.openWork(mid) })
-			}
+				}
+				insetList(p, false, rows...)
+			})
 		})
 	})
 }
 
+// historyPage renders the v0.2 compact single-session watch history view
+// matching design/History.html with date group headers, watched badge,
+// progress meters, resume/watch-again actions, and delete controls.
 func (a *App) historyPage() {
 	p := a.pal()
 	cwByEd := map[identity.EditionID]storage.EditionProgress{}
 	for _, c := range a.continueW {
 		cwByEd[c.EditionID] = c
 	}
+	inProgCount := 0
+	for _, h := range a.history {
+		if prog, ok := cwByEd[h.EditionID]; !ok || !prog.Completed {
+			inProgCount++
+		}
+	}
+
 	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(icHistory).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
+		lead:  func() { ui.Icon(icHistory).Style(s.Width(18), s.Height(18), s.TextColor(p.muted)) },
 		title: L.NavHistory(),
-		sub:   strconv.Itoa(len(a.history)),
+		sub:   L.HistorySessionCount(len(a.history)),
 		actions: func() {
-			a.segButtons([]choiceOpt{
-				{key: "hist-f-all", label: L.HistFilterAll(), active: a.histFilter == "", onClick: a.act(func() { a.histFilter = "" })},
-				{key: "hist-f-prog", label: L.HistFilterInProgress(), active: a.histFilter == "in_progress", onClick: a.act(func() { a.histFilter = "in_progress" })},
-				{key: "hist-f-done", label: L.HistFilterCompleted(), active: a.histFilter == "completed", onClick: a.act(func() { a.histFilter = "completed" })},
+			btn(p, btnOpts{
+				key:     "hist-priv",
+				icon:    icEyeOff,
+				label:   L.HistoryPrivacyBtn(),
+				variant: btnDefault,
+				small:   true,
+				onClick: a.act(func() { a.settingsOpen = true; a.settingsTab = settingsTabPrivacy }),
 			})
-			ui.Button(L.HistPrivacyRules()).Key("hist-priv").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-			).OnClick(a.act(func() { a.settingsOpen = true; a.settingsTab = settingsTabPrivacy }))
-			if len(a.history) > 0 {
-				ui.Button(L.HistClearAll()).Key("hist-clear-all").Style(
-					s.Background(p.warnBg), s.TextColor(p.warn), s.Radius(radiusCtl), s.Padding(4, 10),
-				).OnClick(func() {
+			btn(p, btnOpts{
+				key:      "hist-clear-all",
+				icon:     icTrash,
+				label:    L.HistClearAll(),
+				variant:  btnDanger,
+				small:    true,
+				disabled: len(a.history) == 0 || a.node == nil,
+				onClick: func() {
 					a.async(func() {
 						_ = a.node.Store().ClearWatchHistory(a.ctx)
 						a.later(func() { a.Refresh() })
 					})
-				})
-			}
+				},
+			})
 		},
 	})
+
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(10)).Children(func() {
-			now := time.Now()
-			todayY, todayM, todayD := now.Date()
-			yestY, yestM, yestD := now.AddDate(0, 0, -1).Date()
-			lastBucket := ""
-			shown := 0
-			for i, h := range a.history {
-				prog, hasProg := cwByEd[h.EditionID]
-				isCompleted := hasProg && prog.Completed
-				if a.histFilter == "in_progress" && isCompleted {
-					continue
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(820), s.Padding(8, 24, 28, 24), s.Gap(14)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					segControl(p, "hist-filter-seg", []segOpt{
+						{key: "hist-f-all", label: L.HistFilterAll(), active: a.histFilter == "", onClick: a.act(func() { a.histFilter = "" })},
+						{key: "hist-f-prog", label: L.HistFilterInProgress(), count: strconv.Itoa(inProgCount), active: a.histFilter == "in_progress", onClick: a.act(func() { a.histFilter = "in_progress" })},
+						{key: "hist-f-done", label: L.HistFilterCompleted(), active: a.histFilter == "completed", onClick: a.act(func() { a.histFilter = "completed" })},
+					})
+				})
+
+				type histGroup struct {
+					label string
+					items []storage.WatchHistoryEntry
 				}
-				if a.histFilter == "completed" && !isCompleted {
-					continue
-				}
-				shown++
-				hy, hm, hd := h.PlayedAt.Local().Date()
-				bucket := L.HistEarlier()
-				if hy == todayY && hm == todayM && hd == todayD {
-					bucket = L.HistToday()
-				} else if hy == yestY && hm == yestM && hd == yestD {
-					bucket = L.HistYesterday()
-				}
-				if bucket != lastBucket {
-					lastBucket = bucket
-					ui.Text(bucket).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.PaddingTop(4))
+				now := time.Now().Local()
+				var groups []histGroup
+				groupIdx := map[string]int{}
+				for _, h := range a.history {
+					prog, hasProg := cwByEd[h.EditionID]
+					isCompleted := hasProg && prog.Completed
+					if a.histFilter == "in_progress" && isCompleted {
+						continue
+					}
+					if a.histFilter == "completed" && !isCompleted {
+						continue
+					}
+					bucket := historyDayBucket(h.PlayedAt.Local(), now)
+					idx, ok := groupIdx[bucket]
+					if !ok {
+						idx = len(groups)
+						groupIdx[bucket] = idx
+						groups = append(groups, histGroup{label: bucket})
+					}
+					groups[idx].items = append(groups[idx].items, h)
 				}
 
-				evID, mid, edID, posMs := h.EventID, h.MediaID, h.EditionID, h.PositionMs
-				lbl := a.workLabels[mid]
-				title := a.lookupTitle(mid)
-				btnLbl := L.HistResume()
-				if isCompleted {
-					btnLbl = L.HistWatchAgain()
+				if len(groups) == 0 {
+					emptyBox(p, icHistory, L.HistoryEmpty(), "", nil)
+					return
 				}
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(12),
-				).Children(func() {
-					ui.ButtonBase().Key("hist-"+strconv.Itoa(i)).Label(title).Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-							a.deskMiniThumb(mid, lbl.Code, lbl.CoverAsset, 36, 48)
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-								ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
-								meta := fmtDurationMs(posMs)
-								if hasProg && prog.DurationMs > 0 {
-									meta = fmtDurationMs(posMs) + " / " + fmtDurationMs(prog.DurationMs)
+
+				firstResume := true
+				for _, g := range groups {
+					ui.Text(g.label).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Padding(2, 4, 0, 4))
+					rows := make([]func(), 0, len(g.items))
+					for _, entry := range g.items {
+						h := entry
+						prog, hasProg := cwByEd[h.EditionID]
+						isCompleted := hasProg && prog.Completed
+						evID, mid, edID, posMs := h.EventID, h.MediaID, h.EditionID, h.PositionMs
+						lbl := a.workLabels[mid]
+						code := strings.TrimSpace(lbl.Code)
+						title := a.lookupTitle(mid)
+						primary := code
+						secondary := ""
+						if primary == "" {
+							primary = title
+						} else if strings.TrimSpace(lbl.Title) != "" {
+							secondary = a.displayTitle(lbl.Title)
+						}
+						isPrimaryBtn := !isCompleted && firstResume
+						if isPrimaryBtn {
+							firstResume = false
+						}
+						var frac float32
+						if hasProg && prog.DurationMs > 0 {
+							frac = min(max(float32(posMs)/float32(prog.DurationMs), 0), 1)
+						}
+						tone := m3PosterTone(posterToneKey(string(mid), lbl.Title, code))
+						bmp := a.coverBitmapForWork(mid, lbl.CoverAsset)
+						metaLine := formatHistoryTimestamp(h.PlayedAt.Local(), now)
+						if srcCap := a.historySourceCaption(h); srcCap != "" {
+							metaLine += " · " + srcCap
+						}
+						rowKey := evID
+						if rowKey == "" {
+							rowKey = string(edID) + "-" + strconv.FormatInt(h.PlayedAt.UnixNano(), 10)
+						}
+						rows = append(rows, func() {
+							ui.Row().Style(s.Width(s.Fill), s.Padding(11, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+								ui.ButtonBase().Key("hist-"+rowKey).Label(primary).Style(
+									s.Grow(1), s.MinWidth(0), s.Radius(8), s.Hover(s.Background(p.hover)),
+								).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+										a.renderPosterBox(p, bmp, tone, "", 92, 56, 7, false, false, false, frac)
+										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+											ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+												ui.Text(primary).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true))
+												if secondary != "" {
+													ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+												} else {
+													ui.Box().Style(s.Grow(1))
+												}
+												if isCompleted {
+													statusPill(p, "ok", L.HistoryWatchedBadge())
+												}
+											})
+											if !isCompleted && hasProg && prog.DurationMs > 0 {
+												ui.Row().Style(s.Width(s.Fill), s.MaxWidth(320), s.Align(s.Center), s.Gap(10)).Children(func() {
+													ui.Meter(float64(frac*100), 0, 100, &ui.MeterLevels{NormalColor: p.accent}).Label(primary).Style(
+														s.Grow(1), s.Height(4), s.Radius(2), s.Background(p.tileBg),
+													)
+													ui.Text(fmtDurationMs(posMs)+" / "+fmtDurationMs(prog.DurationMs)).Style(
+														s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoWrap(true), s.NoShrink(true),
+													)
+												})
+											} else if !isCompleted && posMs > 0 {
+												ui.Text(fmtDurationMs(posMs)).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+											}
+											ui.Text(metaLine).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
+										})
+									})
+								}).OnClick(func() { a.openWorkEdition(mid, edID) })
+
+								actIc, actLbl, actVar := icPlay, L.HistResume(), btnDefault
+								if isCompleted {
+									actIc, actLbl = icRotateCw, L.HistWatchAgain()
+								} else if isPrimaryBtn {
+									actVar = btnPrimary
 								}
-								if lbl.Code != "" {
-									meta = lbl.Code + " · " + meta
-								}
-								ui.Text(meta).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.SingleLine(true))
-								if hasProg && prog.DurationMs > 0 {
-									pct := float32(posMs) / float32(prog.DurationMs)
-									if pct > 1 {
-										pct = 1
-									}
-									ui.Box().Style(s.Width(180), s.Height(4), s.Radius(2), s.Background(p.border), s.Overflow(s.Clip)).Children(func() {
-										ui.Box().Style(s.Width(180*pct), s.Height(4), s.Background(p.accent))
+								btn(p, btnOpts{
+									key:     "hist-play-" + rowKey,
+									icon:    actIc,
+									label:   actLbl,
+									variant: actVar,
+									small:   true,
+									onClick: func() { a.openPlayer(mid, edID) },
+								})
+								if a.node != nil && evID != "" {
+									a.iconBtn("hist-rm-"+rowKey, icClose, L.ActionRemove(), false, func() {
+										a.async(func() {
+											_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
+											a.later(func() { a.Refresh() })
+										})
 									})
 								}
 							})
 						})
-					}).OnClick(func() { a.openWorkEdition(mid, edID) })
-
-					ui.Button(btnLbl).Key("hist-play-"+strconv.Itoa(i)).Style(
-						s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(4, 10),
-					).OnClick(func() { a.openPlayer(mid, edID) })
-					a.iconBtn("hist-rm-"+strconv.Itoa(i), icClose, L.HistRemove(), false, func() {
-						a.async(func() {
-							_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
-							a.later(func() { a.Refresh() })
-						})
-					})
-				})
-			}
-			if shown == 0 {
-				ui.Text(L.HistoryEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-			}
+					}
+					insetList(p, false, rows...)
+				}
+			})
 		})
 	})
 }
 
+func historyDayBucket(played, now time.Time) string {
+	py, pm, pd := played.Date()
+	ty, tm, td := now.Date()
+	if py == ty && pm == tm && pd == td {
+		return L.HistToday()
+	}
+	yy, ym, yd := now.AddDate(0, 0, -1).Date()
+	if py == yy && pm == ym && pd == yd {
+		return L.HistYesterday()
+	}
+	if !played.IsZero() && now.Sub(played) < 7*24*time.Hour {
+		return L.HistoryEarlierThisWeek()
+	}
+	return L.HistEarlier()
+}
+
+func formatHistoryTimestamp(played, now time.Time) string {
+	if played.IsZero() {
+		return ""
+	}
+	py, pm, pd := played.Date()
+	ty, tm, td := now.Date()
+	if py == ty && pm == tm && pd == td {
+		return played.Format("15:04")
+	}
+	yy, ym, yd := now.AddDate(0, 0, -1).Date()
+	if py == yy && pm == ym && pd == yd {
+		return played.Format("15:04")
+	}
+	if py == ty {
+		return played.Format("01-02 15:04")
+	}
+	return played.Format("2006-01-02")
+}
+
+func (a *App) historySourceCaption(h storage.WatchHistoryEntry) string {
+	if strings.HasPrefix(h.EventID, "imp:jellyfin:") {
+		return L.HistoryImportedFrom("Jellyfin")
+	}
+	if strings.HasPrefix(h.EventID, "imp:peach:") {
+		return L.HistoryImportedFrom("Peach")
+	}
+	if a.status.NodeID != "" && h.DeviceID == a.status.NodeID {
+		return a.machineName()
+	}
+	if a.node != nil && h.DeviceID == a.node.Config().NodeID {
+		return a.machineName()
+	}
+	for _, pr := range a.peerOverview.Paired {
+		if pr.NodeID == h.DeviceID && strings.TrimSpace(pr.DisplayName) != "" {
+			return pr.DisplayName
+		}
+	}
+	return ""
+}
+
 func (a *App) deskMiniThumb(mid identity.MediaID, code, coverAsset string, w, h float32) {
+	a.deskMiniThumbWithTitle(mid, code, "", coverAsset, w, h)
+}
+
+func (a *App) deskMiniThumbWithTitle(mid identity.MediaID, code, title, coverAsset string, w, h float32) {
 	p := a.pal()
 	bmp := a.coverBitmapForWork(mid, coverAsset)
-	tone := m3PosterTone(code)
+	tone := m3PosterTone(posterToneKey(string(mid), title, code))
 	radius := float32(6)
 	if w >= 100 {
 		radius = 10
 	}
-	ui.Box().Style(
-		s.Width(w), s.Height(h), s.NoShrink(true), s.Radius(radius), s.Overflow(s.Clip),
-		s.Background(tone.Alpha(0.24)), s.Align(s.Center), s.Justify(s.Center),
-		s.BorderWidth(1), s.BorderColor(p.border),
-	).Children(func() {
-		if bmp != nil && !a.prefs.PrivacyBlur {
-			ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-			return
-		}
-		if a.prefs.PrivacyBlur {
-			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.subtle), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Icon(icEyeOff).Style(s.Width(min(w*0.42, 24)), s.Height(min(w*0.42, 24)), s.TextColor(p.muted))
-			})
-			return
-		}
-		if w >= 100 {
-			ui.Box().Style(s.Position(s.Absolute), s.Top(-20), s.Right(-20), s.Width(76), s.Height(76), s.Radius(38), s.Background(tone.Alpha(0.26)))
-			ui.Column().Style(s.Align(s.Center), s.Gap(6), s.Padding(8)).Children(func() {
-				ui.Icon(icFilm).Style(s.Width(22), s.Height(22), s.TextColor(tone))
-				if code != "" {
-					ui.Text(code).Style(s.FontSize(12), s.FontWeight(700), s.TextColor(p.text), s.SingleLine(true))
-				}
-			})
-			return
-		}
-		ui.Icon(icFilm).Style(s.Width(16), s.Height(16), s.TextColor(tone))
-	})
-}
-
-func (a *App) upcomingPage(ic *ui.SVG, title string) {
-	p := a.pal()
-	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(ic).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
-		title: title,
-	})
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(28), s.Gap(10)).Children(func() {
-		ui.Text(L.SectionUpcoming()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-		ui.Text(L.UpcomingDesc()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-	})
+	a.renderPosterBox(p, bmp, tone, strings.TrimSpace(code), w, h, radius, false, false, false, 0)
 }
 
 func (a *App) lookupTitle(mid identity.MediaID) string {
@@ -1741,7 +3159,7 @@ func (a *App) lookupTitle(mid identity.MediaID) string {
 			return a.displayTitle(lbl.Title)
 		}
 		if strings.TrimSpace(lbl.Code) != "" {
-			return lbl.Code
+			return strings.TrimSpace(lbl.Code)
 		}
 	}
 	for _, it := range a.catalogPage.Items {
@@ -1750,11 +3168,11 @@ func (a *App) lookupTitle(mid identity.MediaID) string {
 				return a.displayTitle(it.Title)
 			}
 			if strings.TrimSpace(it.Code) != "" {
-				return it.Code
+				return strings.TrimSpace(it.Code)
 			}
 		}
 	}
-	return L.NavLibrary()
+	return L.WorkTitle()
 }
 
 // displayCodeAliases returns human-readable alternate catalog codes for a work,

@@ -85,6 +85,13 @@ func TestUnifiedMigrationPreviewApplyTimelineGuardAndIdempotency(t *testing.T) {
 
 	// Seed 3 local works: MOMO-104 (118m matching), SORA-042 (134m Director's Cut -> timeline mismatch!), LOCK-001 (title locked).
 	addLocal := func(code, title string, durMs int64, relPath string, lockTitle bool) (identity.MediaID, identity.EditionID) {
+		full := filepath.Join(root, filepath.FromSlash(relPath))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("dummy-video"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		mid, _ := identity.MediaIDForCode("standard", code)
 		_, err := st.UpsertWork(ctx, storage.WorkMetadataUpdate{
 			MediaID: mid, Namespace: "standard", Code: code, Title: title, Source: storage.SourceUser,
@@ -163,10 +170,11 @@ func TestUnifiedMigrationPreviewApplyTimelineGuardAndIdempotency(t *testing.T) {
 	defer jfSrv.Close()
 
 	req := Request{
+		TargetLibraryID: lib.LibraryID,
 		PeachDBPath:     peachPath,
 		PeachProfileID:  "local-default",
 		JellyfinURL:     jfSrv.URL,
-		JellyfinUserID:  "user-1",
+		JellyfinUserID:  "00000000-0000-0000-0000-000000000001",
 		JellyfinToken:   "secret-jf-token",
 		ImportMetadata:  true,
 		ImportFavorites: true,

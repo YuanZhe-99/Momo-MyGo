@@ -34,6 +34,24 @@ func openMigrateTestStore(t *testing.T) (*storage.Store, storage.Library, string
 func TestMigrateSafetyUnknownDurationProgressNoRegressRootMappingAndMultiCut(t *testing.T) {
 	ctx := context.Background()
 	st, lib, root := openMigrateTestStore(t)
+	touchLocal := func(rel string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("dummy-video"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{
+		"cutA/SORA-042.mkv", "cutB/SORA-042.mkv",
+		"u1/UNK-001.mkv", "u2/UNK-001.mkv",
+		"folderA/video.mkv", "folderB/video.mkv",
+		"REG-001.mkv",
+	} {
+		touchLocal(rel)
+	}
 
 	// 1. Work with 2 local cuts for SORA-042 (7200s and 8040s).
 	midSora, _ := identity.MediaIDForCode(identity.NamespaceStandard, "SORA-042")
@@ -157,10 +175,11 @@ func TestMigrateSafetyUnknownDurationProgressNoRegressRootMappingAndMultiCut(t *
 	defer jfSrv.Close()
 
 	req := Request{
+		TargetLibraryID: lib.LibraryID,
 		PeachDBPath:     peachPath,
 		PeachProfileID:  "def",
 		JellyfinURL:     jfSrv.URL,
-		JellyfinUserID:  "u1",
+		JellyfinUserID:  "00000000000000000000000000000002",
 		JellyfinToken:   "tok",
 		RootMappings:    map[string]string{"/nas": root},
 		ImportMetadata:  true,

@@ -52,6 +52,7 @@ var (
 	ErrInvalidJellyfinURL       = &Error{Code: "invalid_jellyfin_url", Message: "Jellyfin server URL must use http or https"}
 	ErrJellyfinUserLookupDenied = &Error{Code: "jellyfin_user_lookup_denied", Message: "Jellyfin API key cannot look up users; enter the user ID directly"}
 	ErrJellyfinUserNotFound     = &Error{Code: "jellyfin_user_not_found", Message: "Jellyfin user was not found"}
+	ErrJellyfinAccessDenied     = &Error{Code: "jellyfin_access_denied", Message: "Jellyfin rejected the API key or user permission"}
 )
 
 type fileStamp struct {

@@ -130,8 +130,10 @@ func doMetadataGETWithLimit(ctx context.Context, cli *http.Client, lim *HostRate
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusUnavailableForLegalReasons:
+	case http.StatusUnauthorized:
 		return nil, ErrUnauthorized
+	case http.StatusForbidden, http.StatusUnavailableForLegalReasons:
+		return nil, ErrAccessBlocked
 	case http.StatusNotFound:
 		return nil, ErrNotFound
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
@@ -160,6 +162,7 @@ type ChainProvider struct {
 	Ver        string
 	Namespaces map[string]bool
 	Members    []Provider
+	OnMember   func(memberID string, latencyMs int, err error)
 }
 
 func (c *ChainProvider) ID() string      { return c.ProviderID }
@@ -175,7 +178,15 @@ func (c *ChainProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, e
 	if !c.SupportsNamespace(q.Namespace) {
 		return Candidate{}, ErrNamespaceSkip
 	}
-	var lastErr error = ErrNotFound
+	var (
+		matchedAny     bool
+		sawNotFound    bool
+		missingCreds   int
+		firstBlocked   error
+		firstRateLimit error
+		firstUnauth    error
+		firstOther     error
+	)
 	for _, m := range c.Members {
 		if ctx.Err() != nil {
 			return Candidate{}, ctx.Err()
@@ -183,16 +194,69 @@ func (c *ChainProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, e
 		if !m.SupportsNamespace(q.Namespace) {
 			continue
 		}
+		matchedAny = true
+		start := time.Now()
 		cand, err := m.Lookup(ctx, q)
+		latMs := int(time.Since(start).Milliseconds())
+		if c.OnMember != nil {
+			c.OnMember(m.ID(), latMs, err)
+		}
 		if err == nil {
 			cand.ProviderID = c.ProviderID
 			return cand, nil
 		}
-		if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNamespaceSkip) {
-			lastErr = err
+		if ctx.Err() != nil {
+			return Candidate{}, ctx.Err()
+		}
+		switch {
+		case errors.Is(err, ErrNamespaceSkip):
+			continue
+		case errors.Is(err, ErrNotFound):
+			sawNotFound = true
+		case errors.Is(err, ErrMissingCredential):
+			missingCreds++
+		case errors.Is(err, ErrUnauthorized):
+			if firstUnauth == nil {
+				firstUnauth = err
+			}
+		case errors.Is(err, ErrRateLimited):
+			if firstRateLimit == nil {
+				firstRateLimit = err
+			}
+		case errors.Is(err, ErrAccessBlocked):
+			if firstBlocked == nil {
+				firstBlocked = err
+			}
+		default:
+			if firstOther == nil {
+				firstOther = err
+			}
 		}
 	}
-	return Candidate{}, lastErr
+	if !matchedAny {
+		return Candidate{}, ErrNamespaceSkip
+	}
+	// If at least one member answered cleanly with ErrNotFound, do not let an
+	// unrelated geo-blocked/unconfigured sibling poison the whole group.
+	if sawNotFound {
+		return Candidate{}, ErrNotFound
+	}
+	if firstUnauth != nil {
+		return Candidate{}, firstUnauth
+	}
+	if firstRateLimit != nil {
+		return Candidate{}, firstRateLimit
+	}
+	if firstBlocked != nil {
+		return Candidate{}, firstBlocked
+	}
+	if firstOther != nil {
+		return Candidate{}, firstOther
+	}
+	if missingCreds > 0 {
+		return Candidate{}, ErrMissingCredential
+	}
+	return Candidate{}, ErrNotFound
 }
 
 func normFetchNS(ns string) string {
@@ -387,7 +451,7 @@ func (p *ThePornDBProvider) Lookup(ctx context.Context, q LookupQuery) (Candidat
 		key = strings.TrimSpace(p.APIKeyFn())
 	}
 	if key == "" {
-		return Candidate{}, ErrUnauthorized
+		return Candidate{}, ErrMissingCredential
 	}
 	base := strings.TrimRight(p.BaseURL, "/")
 	if base == "" {
@@ -397,6 +461,9 @@ func (p *ThePornDBProvider) Lookup(ctx context.Context, q LookupQuery) (Candidat
 		"Authorization": "Bearer " + key,
 	})
 	if err != nil {
+		if errors.Is(err, ErrAccessBlocked) {
+			return Candidate{}, ErrUnauthorized
+		}
 		return Candidate{}, err
 	}
 	var wire struct {
@@ -451,7 +518,7 @@ func (p *ThePornDBProvider) Lookup(ctx context.Context, q LookupQuery) (Candidat
 
 // StructuredHTMLProvider extracts standard JSON-LD (application/ld+json),
 // Next.js __NEXT_DATA__, and OpenGraph metadata from public catalog product
-// pages. Bot-challenge or CAPTCHA responses return ErrUnauthorized immediately
+// pages. Bot-challenge or CAPTCHA responses return ErrAccessBlocked immediately
 // without bypassing.
 type StructuredHTMLProvider struct {
 	ProviderID        string
@@ -513,7 +580,7 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 		hdrs = p.HeaderFn()
 	}
 	if p.RequireHeader && len(hdrs) == 0 {
-		return Candidate{}, ErrUnauthorized
+		return Candidate{}, ErrMissingCredential
 	}
 	conf := p.Confidence
 	if conf <= 0 {
@@ -540,10 +607,10 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 			seen[key] = true
 			cand, err := p.lookupSingle(ctx, perf, hdrs, true)
 			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					return Candidate{}, err
+				if ctx.Err() != nil {
+					return Candidate{}, ctx.Err()
 				}
-				if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrRateLimited) {
+				if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrAccessBlocked) || errors.Is(err, ErrRateLimited) {
 					if len(matched) == 0 {
 						return Candidate{}, err
 					}
@@ -611,7 +678,7 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 	}
 	page := decodeHTMLBytes(body, p.DecodeEUCJP)
 	if isChallengePage(page) {
-		return Candidate{}, ErrUnauthorized
+		return Candidate{}, ErrAccessBlocked
 	}
 	parsePage := func(doc string) (Candidate, error) {
 		cand, hadParseErr := parseStructuredHTMLWithStatus(doc)
@@ -674,14 +741,14 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 				if !errors.Is(derr, ErrNotFound) {
 					lastErr = derr
 				}
-				if errors.Is(derr, ErrUnauthorized) || errors.Is(derr, ErrRateLimited) || ctx.Err() != nil {
+				if errors.Is(derr, ErrUnauthorized) || errors.Is(derr, ErrAccessBlocked) || errors.Is(derr, ErrRateLimited) || ctx.Err() != nil {
 					return Candidate{}, derr
 				}
 				continue
 			}
 			dPage := decodeHTMLBytes(dBody, p.DecodeEUCJP)
 			if isChallengePage(dPage) {
-				return Candidate{}, ErrUnauthorized
+				return Candidate{}, ErrAccessBlocked
 			}
 			cand, perr := parsePage(dPage)
 			if perr != nil {
@@ -770,6 +837,24 @@ var (
 	reDateISO      = regexp.MustCompile(`\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b`)
 )
 
+func extractJSONLDLogoURL(raw any) string {
+	switch v := raw.(type) {
+	case string:
+		u := strings.TrimSpace(v)
+		if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+			return u
+		}
+	case map[string]any:
+		if s, ok := v["url"].(string); ok {
+			return extractJSONLDLogoURL(s)
+		}
+		if s, ok := v["contentUrl"].(string); ok {
+			return extractJSONLDLogoURL(s)
+		}
+	}
+	return ""
+}
+
 func parseStructuredHTML(page string) Candidate {
 	cand, _ := parseStructuredHTMLWithStatus(page)
 	return cand
@@ -804,11 +889,19 @@ func parseStructuredHTMLWithStatus(page string) (Candidate, bool) {
 				cand.CoverURL = strings.TrimSpace(s)
 			}
 		}
-		if cand.Studio == "" {
-			if b, ok := obj["brand"].(map[string]any); ok {
+		if b, ok := obj["brand"].(map[string]any); ok {
+			if cand.Studio == "" {
 				if s, ok := b["name"].(string); ok {
 					cand.Studio = strings.TrimSpace(s)
 				}
+			}
+			if cand.StudioLogoURL == "" {
+				cand.StudioLogoURL = extractJSONLDLogoURL(b["logo"])
+			}
+		}
+		if cand.StudioLogoURL == "" {
+			if pub, ok := obj["publisher"].(map[string]any); ok {
+				cand.StudioLogoURL = extractJSONLDLogoURL(pub["logo"])
 			}
 		}
 		if len(cand.Performers) == 0 {

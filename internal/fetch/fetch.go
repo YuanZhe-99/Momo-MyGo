@@ -1,10 +1,12 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"sort"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 )
 
 // RefreshMode controls how Fetch merges discovered fields into an existing work.
@@ -64,6 +67,40 @@ type workSnapshot struct {
 	HasExtended     bool     `json:"hasExtended,omitempty"`
 }
 
+// SiteAuthMode describes whether an individual catalog site inside a provider
+// group accepts or requires its own independent credential.
+const (
+	SiteAuthNone           = "none"
+	SiteAuthOptionalCookie = "optional_cookie"
+	SiteAuthAPIKey         = "api_key"
+)
+
+// SiteSpec describes one individual catalog site inside a provider group, its
+// independent credential key (ID), auth requirement, and lightweight probe URL.
+type SiteSpec struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	GroupID  string `json:"groupId"`
+	AuthMode string `json:"authMode"`
+	ProbeURL string `json:"-"`
+}
+
+// SiteStatus holds the latest observed reachability status for one site.
+type SiteStatus struct {
+	SiteID    string `json:"siteId"`
+	Status    string `json:"status"` // "ready", "blocked", "waiting_auth", "rate_limited", "not_configured", "error", "unverified"
+	LatencyMs int    `json:"latencyMs,omitempty"`
+}
+
+// ProviderCheckResult summarizes a connectivity check for one provider group.
+type ProviderCheckResult struct {
+	ProviderID string       `json:"providerId"`
+	Enabled    bool         `json:"enabled"`
+	Status     string       `json:"status"`
+	LatencyMs  int          `json:"latencyMs,omitempty"`
+	Sites      []SiteStatus `json:"sites,omitempty"`
+}
+
 // Engine orchestrates registered metadata providers with TTL caching, lock
 // protection, conflict detection, and undoable provenance.
 type Engine struct {
@@ -72,9 +109,111 @@ type Engine struct {
 	providers   map[string]Provider
 	credentials map[string]string // in-memory only; never persisted to media.db, logs, or sync
 	endpoints   map[string]string // providerID -> configured custom base URL
+	siteStatus  map[string]SiteStatus
 	httpClient  *http.Client
 	limiter     *HostRateLimiter
 	cacheTTL    time.Duration
+}
+
+// builtinSiteSpecs returns the canonical list of individual sites inside each
+// multi-site provider group. Every credential-bearing site uses its own ID so
+// API keys and cookies are never shared across distinct websites.
+var builtinSiteSpecs = []SiteSpec{
+	{ID: "amane_official", Label: "Official studio sites (29)", GroupID: "official", AuthMode: SiteAuthNone, ProbeURL: "https://www.s1s1s1.com/"},
+	{ID: "prestige", Label: "Prestige", GroupID: "official", AuthMode: SiteAuthNone, ProbeURL: "https://www.prestige-av.com/"},
+	{ID: "faleno", Label: "FALENO", GroupID: "official", AuthMode: SiteAuthNone, ProbeURL: "https://faleno.jp/"},
+	{ID: "dahlia", Label: "DAHLIA", GroupID: "official", AuthMode: SiteAuthNone, ProbeURL: "https://dahlia-av.jp/"},
+
+	{ID: "r18dev", Label: "r18.dev", GroupID: "general", AuthMode: SiteAuthNone, ProbeURL: "https://r18.dev/"},
+	{ID: "dmm", Label: "DMM / FANZA", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.dmm.co.jp/"},
+	{ID: "avbase", Label: "AVBase", GroupID: "general", AuthMode: SiteAuthNone, ProbeURL: "https://www.avbase.net/"},
+	{ID: "javbus", Label: "JavBus", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.javbus.com/"},
+	{ID: "javdb", Label: "JavDB", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://javdb.com/"},
+
+	{ID: "onepondo", Label: "1pondo", GroupID: "category", AuthMode: SiteAuthNone, ProbeURL: "https://www.1pondo.tv/"},
+	{ID: "mgstage", Label: "MGStage", GroupID: "category", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.mgstage.com/"},
+	{ID: "avsox", Label: "AVSOX", GroupID: "category", AuthMode: SiteAuthNone, ProbeURL: "https://avsox.click/"},
+
+	{ID: "fc2_product", Label: "FC2", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://adult.contents.fc2.com/"},
+	{ID: "fc2cmadb", Label: "FC2CMADB", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://fc2cmadb.com/"},
+	{ID: "fc2ppvdb", Label: "FC2PPV-DB", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://fc2ppvdb.com/"},
+	{ID: "javten", Label: "JAVten", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://javten.com/"},
+	{ID: "javarchive", Label: "JavArchive", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://javarchive.com/"},
+
+	{ID: "fc2club", Label: "FC2Club", GroupID: "amane_opt", AuthMode: SiteAuthNone, ProbeURL: "https://fc2club.top/"},
+	{ID: "freejavbt", Label: "FreeJavBT", GroupID: "amane_opt", AuthMode: SiteAuthNone, ProbeURL: "https://freejavbt.com/"},
+	{ID: "airav", Label: "AIRAV", GroupID: "amane_opt", AuthMode: SiteAuthNone, ProbeURL: "https://www.airav.wiki/"},
+
+	{ID: "vixen", Label: "Vixen Media Group", GroupID: "western", AuthMode: SiteAuthNone, ProbeURL: "https://www.vixen.com/"},
+	{ID: "stashdb", Label: "StashDB", GroupID: "western", AuthMode: SiteAuthAPIKey, ProbeURL: "https://stashdb.org/graphql"},
+	{ID: "theporndb", Label: "ThePornDB", GroupID: "western", AuthMode: SiteAuthAPIKey, ProbeURL: "https://api.theporndb.net/scenes?per_page=1"},
+
+	{ID: "gfriends", Label: "Gfriends", GroupID: "people", AuthMode: SiteAuthNone, ProbeURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Filetree.json"},
+	{ID: "seesaa", Label: "Seesaa Wiki", GroupID: "people", AuthMode: SiteAuthNone, ProbeURL: "https://seesaawiki.jp/"},
+	{ID: "av_neme", Label: "av_neme", GroupID: "people", AuthMode: SiteAuthNone, ProbeURL: "https://avneme.com/"},
+	{ID: "minnano_av", Label: "minnano-av", GroupID: "people", AuthMode: SiteAuthNone, ProbeURL: "https://www.minnano-av.com/"},
+	{ID: "avwikidb", Label: "AVWikiDB", GroupID: "people", AuthMode: SiteAuthNone, ProbeURL: "https://avwikidb.com/"},
+	{ID: "instagram", Label: "Instagram", GroupID: "people", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.instagram.com/"},
+}
+
+// SiteSpecsByGroup returns a fresh map of group providerID -> ordered individual
+// SiteSpec entries.
+func SiteSpecsByGroup() map[string][]SiteSpec {
+	out := make(map[string][]SiteSpec)
+	for _, sp := range builtinSiteSpecs {
+		out[sp.GroupID] = append(out[sp.GroupID], sp)
+	}
+	return out
+}
+
+// GroupForSite returns the parent provider group ID for an individual site ID,
+// or "" if siteID is not a built-in sub-site.
+func GroupForSite(siteID string) string {
+	id := strings.TrimSpace(siteID)
+	for _, sp := range builtinSiteSpecs {
+		if sp.ID == id {
+			return sp.GroupID
+		}
+	}
+	return ""
+}
+
+// SiteStatuses returns a snapshot of the latest observed status per site ID.
+func (e *Engine) SiteStatuses() map[string]SiteStatus {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make(map[string]SiteStatus, len(e.siteStatus))
+	for k, v := range e.siteStatus {
+		out[k] = v
+	}
+	return out
+}
+
+func (e *Engine) recordSiteOutcome(siteID string, latencyMs int, err error) {
+	if siteID == "" || errors.Is(err, ErrNamespaceSkip) {
+		return
+	}
+	status := "ready"
+	switch {
+	case err == nil, errors.Is(err, ErrNotFound):
+		status = "ready"
+	case errors.Is(err, ErrMissingCredential):
+		status = "not_configured"
+	case errors.Is(err, ErrUnauthorized):
+		status = "waiting_auth"
+	case errors.Is(err, ErrAccessBlocked):
+		status = "blocked"
+	case errors.Is(err, ErrRateLimited):
+		status = "rate_limited"
+	default:
+		status = "error"
+	}
+	e.mu.Lock()
+	if e.siteStatus == nil {
+		e.siteStatus = map[string]SiteStatus{}
+	}
+	e.siteStatus[siteID] = SiteStatus{SiteID: siteID, Status: status, LatencyMs: latencyMs}
+	e.mu.Unlock()
 }
 
 // NewEngine creates a Fetch Engine backed by store, seeds the 8-category
@@ -93,6 +232,7 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		providers:   map[string]Provider{},
 		credentials: map[string]string{},
 		endpoints:   map[string]string{},
+		siteStatus:  map[string]SiteStatus{},
 		httpClient:  cli,
 		limiter:     lim,
 		cacheTTL:    24 * time.Hour,
@@ -102,6 +242,7 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	e.Register(&ChainProvider{
 		ProviderID: "official", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true},
+		OnMember:   e.recordSiteOutcome,
 		Members: []Provider{
 			&AmaneOfficialProvider{Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "prestige", Ver: "1", URLTemplate: "https://www.prestige-av.com/goods/goods_detail.php?sku=%s", StudioHint: "Prestige", Confidence: 0.95, Client: cli, Limiter: lim},
@@ -109,12 +250,12 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 			&StructuredHTMLProvider{ProviderID: "dahlia", Ver: "1", URLTemplate: "https://dahlia-av.jp/works/%s/", StudioHint: "DAHLIA", Confidence: 0.95, Client: cli, Limiter: lim},
 		},
 	})
-	cookieHeader := func(keys ...string) func() map[string]string {
+	// Every site reads strictly its own credential key so cookies/API keys are
+	// never forwarded to a different website inside the same group.
+	cookieHeader := func(siteKey string) func() map[string]string {
 		return func() map[string]string {
-			for _, k := range keys {
-				if v := strings.TrimSpace(e.Credential(k)); v != "" {
-					return map[string]string{"Cookie": v}
-				}
+			if v := strings.TrimSpace(e.Credential(siteKey)); v != "" {
+				return map[string]string{"Cookie": v}
 			}
 			return nil
 		}
@@ -122,26 +263,29 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	e.Register(&ChainProvider{
 		ProviderID: "general", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, identity.NamespaceUncensored: true},
+		OnMember:   e.recordSiteOutcome,
 		Members: []Provider{
 			&R18DevProvider{Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return formatDMMCID(s, "") }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm", "general")},
+			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return formatDMMCID(s, "") }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm")},
 			&StructuredHTMLProvider{ProviderID: "avbase", Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "javbus", Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus", "general")},
-			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`), VerifyCodeMatch: true, Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb", "general")},
+			&StructuredHTMLProvider{ProviderID: "javbus", Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus")},
+			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`), VerifyCodeMatch: true, Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb")},
 		},
 	})
 	e.Register(&ChainProvider{
 		ProviderID: "category", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceUncensored: true, "amateur": true, identity.NamespaceStandard: true},
+		OnMember:   e.recordSiteOutcome,
 		Members: []Provider{
 			&OnePondoProvider{Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim, HeaderFn: cookieHeader("mgstage", "category")},
+			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim, HeaderFn: cookieHeader("mgstage")},
 			&StructuredHTMLProvider{ProviderID: "avsox", Ver: "1", URLTemplate: "https://avsox.click/cn/search/%s", SearchLinkPattern: regexp.MustCompile(`href=["']((?:https?://[^"']+)?/[a-z]+/movie/[A-Za-z0-9]+)["']`), Namespaces: map[string]bool{identity.NamespaceUncensored: true}, Confidence: 0.84, Client: cli, Limiter: lim},
 		},
 	})
 	e.Register(&ChainProvider{
 		ProviderID: "fc2", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceFC2: true},
+		OnMember:   e.recordSiteOutcome,
 		Members: []Provider{
 			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.88, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "fc2cmadb", Ver: "1", URLTemplate: "https://fc2cmadb.com/video/%s", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.85, Client: cli, Limiter: lim},
@@ -153,6 +297,7 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	e.Register(&ChainProvider{
 		ProviderID: "amane_opt", Ver: "1",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true, identity.NamespaceFC2: true},
+		OnMember:   e.recordSiteOutcome,
 		Members: []Provider{
 			&StructuredHTMLProvider{ProviderID: "fc2club", Ver: "1", URLTemplate: "https://fc2club.top/html/FC2-%s.html", CodeTransform: FC2NumericID, Namespaces: map[string]bool{identity.NamespaceFC2: true}, StudioHint: "FC2", Confidence: 0.80, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "freejavbt", Ver: "1", URLTemplate: "https://freejavbt.com/movie/%s", Confidence: 0.78, Client: cli, Limiter: lim},
@@ -162,16 +307,17 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	e.Register(&ChainProvider{
 		ProviderID: "western", Ver: "1",
 		Namespaces: map[string]bool{"western": true, "local": true},
+		OnMember:   e.recordSiteOutcome,
 		Members: []Provider{
 			&GraphQLProvider{
 				ProviderID: "stashdb",
 				Endpoint:   "https://stashdb.org/graphql",
-				APIKeyFn:   func() string { return firstNonEmpty(e.Credential("stashdb"), e.Credential("western")) },
+				APIKeyFn:   func() string { return e.Credential("stashdb") },
 				Client:     cli,
 				Limiter:    lim,
 			},
 			&ThePornDBProvider{
-				APIKeyFn: func() string { return firstNonEmpty(e.Credential("theporndb"), e.Credential("western")) },
+				APIKeyFn: func() string { return e.Credential("theporndb") },
 				Client:   cli,
 				Limiter:  lim,
 			},
@@ -180,13 +326,14 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 	})
 	e.Register(&ChainProvider{
 		ProviderID: "people", Ver: "1",
+		OnMember: e.recordSiteOutcome,
 		Members: []Provider{
 			&GfriendsProvider{IndexURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Filetree.json", BaseURL: "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master", Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "seesaa", Ver: "1", URLTemplate: "https://seesaawiki.jp/w/sougouwiki/d/%s", DecodeEUCJP: true, Confidence: 0.82, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "av_neme", Ver: "1", URLTemplate: "https://avneme.com/?s=%s", SearchLinkPattern: regexp.MustCompile(`href=["'](https?://avneme\.com/[^"'?]+/)["']`), QueryPerformer: true, Confidence: 0.78, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "minnano_av", Ver: "1", URLTemplate: "https://www.minnano-av.com/search_result.php?search_scope=actress&search_word=%s", SearchLinkPattern: regexp.MustCompile(`href=["'](/actress\d+\.html)["']`), QueryPerformer: true, Confidence: 0.82, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "avwikidb", Ver: "1", URLTemplate: "https://avwikidb.com/work/%s", Confidence: 0.82, Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "instagram", Ver: "1", URLTemplate: "https://www.instagram.com/%s/", QueryPerformer: true, RequireHeader: true, Confidence: 0.75, Client: cli, Limiter: lim, HeaderFn: cookieHeader("instagram", "people")},
+			&StructuredHTMLProvider{ProviderID: "instagram", Ver: "1", URLTemplate: "https://www.instagram.com/%s/", QueryPerformer: true, RequireHeader: true, Confidence: 0.75, Client: cli, Limiter: lim, HeaderFn: cookieHeader("instagram")},
 		},
 	})
 	e.Register(&JSONCatalogProvider{
@@ -198,7 +345,32 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		Limiter:    lim,
 	})
 	_ = e.SyncCustomEndpoints(ctx)
+	e.clearStaleWaitingAuth(ctx)
 	return e, nil
+}
+
+// clearStaleWaitingAuth clears legacy v0.1.0/v0.1.1 waiting_auth states left
+// on non-API-key public provider groups (where HTTP 403/451/CAPTCHA or an
+// unconfigured optional sub-site previously triggered ErrUnauthorized) and on
+// the "western" group (which includes public Vixen Media Group alongside
+// separately-keyed StashDB and ThePornDB).
+func (e *Engine) clearStaleWaitingAuth(ctx context.Context) {
+	recs, err := e.store.ListFetchProviders(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range recs {
+		if r.HealthStatus != "waiting_auth" {
+			continue
+		}
+		if r.AccessMode != "api_key" || r.ProviderID == "western" {
+			next := "unverified"
+			if !r.Enabled {
+				next = "disabled"
+			}
+			_ = e.store.UpdateFetchProvider(ctx, r.ProviderID, r.Enabled, r.Priority, next, r.LastLatencyMs, "")
+		}
+	}
 }
 
 // SetHTTPClient overrides the HTTP client used for cover/avatar downloads and
@@ -296,6 +468,276 @@ func (e *Engine) Register(p Provider) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.providers[p.ID()] = p
+}
+
+// CheckProviders performs lightweight, bounded-concurrency connectivity probes
+// against every currently enabled metadata provider (respecting per-library
+// custom scope when libraryID is non-empty), records per-site status in memory,
+// and persists the aggregated health status on fetch_providers. Disabled groups
+// and unconfigured API-key/cookie-required sites emit zero outbound traffic.
+func (e *Engine) CheckProviders(ctx context.Context, libraryID identity.LibraryID) ([]ProviderCheckResult, error) {
+	globalRecs, err := e.store.ListFetchProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	enabledByID := make(map[string]bool, len(globalRecs))
+	globalByID := make(map[string]storage.FetchProviderRecord, len(globalRecs))
+	for _, r := range globalRecs {
+		enabledByID[r.ProviderID] = r.Enabled
+		globalByID[r.ProviderID] = r
+	}
+	if libraryID != "" {
+		if lib, lerr := e.store.GetLibrary(ctx, libraryID); lerr == nil &&
+			strings.EqualFold(strings.TrimSpace(lib.FetchSourceScope), FetchSourceScopeCustom) {
+			if overrides, oerr := e.store.ListLibraryFetchProviders(ctx, libraryID); oerr == nil && len(overrides) > 0 {
+				for _, ov := range overrides {
+					enabledByID[ov.ProviderID] = ov.Enabled
+				}
+			}
+		}
+	}
+
+	e.mu.RLock()
+	baseCli := e.httpClient
+	e.mu.RUnlock()
+	if baseCli == nil {
+		baseCli = NewSafeHTTPClient(5 * time.Second)
+	}
+	probeCli := &http.Client{
+		Transport:     baseCli.Transport,
+		CheckRedirect: baseCli.CheckRedirect,
+		Timeout:       5 * time.Second,
+	}
+
+	sitesByGroup := SiteSpecsByGroup()
+	results := make([]ProviderCheckResult, len(globalRecs))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+
+	for i, rec := range globalRecs {
+		en := enabledByID[rec.ProviderID]
+		if !en {
+			results[i] = ProviderCheckResult{ProviderID: rec.ProviderID, Enabled: false, Status: "disabled"}
+			continue
+		}
+		if rec.ProviderID == "local" || rec.AccessMode == "local" {
+			results[i] = ProviderCheckResult{ProviderID: rec.ProviderID, Enabled: true, Status: "ready"}
+			_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, rec.Enabled, rec.Priority, "ready", 0, "")
+			continue
+		}
+		wg.Add(1)
+		go func(idx int, gr storage.FetchProviderRecord) {
+			defer wg.Done()
+			var siteResults []SiteStatus
+			if specs := sitesByGroup[gr.ProviderID]; len(specs) > 0 {
+				siteResults = make([]SiteStatus, len(specs))
+				var swg sync.WaitGroup
+				for j, sp := range specs {
+					swg.Add(1)
+					go func(sj int, spec SiteSpec) {
+						defer swg.Done()
+						select {
+						case sem <- struct{}{}:
+							defer func() { <-sem }()
+						case <-ctx.Done():
+							siteResults[sj] = SiteStatus{SiteID: spec.ID, Status: "error"}
+							return
+						}
+						st := e.probeSite(ctx, probeCli, spec)
+						siteResults[sj] = st
+						e.mu.Lock()
+						if e.siteStatus == nil {
+							e.siteStatus = map[string]SiteStatus{}
+						}
+						e.siteStatus[spec.ID] = st
+						e.mu.Unlock()
+					}(j, sp)
+				}
+				swg.Wait()
+			} else {
+				// Custom or single-endpoint provider.
+				select {
+				case sem <- struct{}{}:
+					ep := strings.TrimSpace(e.Endpoint(gr.ProviderID))
+					if ep == "" {
+						siteResults = []SiteStatus{{SiteID: gr.ProviderID, Status: "not_configured"}}
+					} else {
+						spec := SiteSpec{ID: gr.ProviderID, GroupID: gr.ProviderID, AuthMode: SiteAuthAPIKey, ProbeURL: ep}
+						if e.Credential(gr.ProviderID) == "" {
+							// Custom JSON endpoints may be public on a user's LAN.
+							spec.AuthMode = SiteAuthNone
+						}
+						st := e.probeSite(ctx, probeCli, spec)
+						siteResults = []SiteStatus{st}
+						e.mu.Lock()
+						if e.siteStatus == nil {
+							e.siteStatus = map[string]SiteStatus{}
+						}
+						e.siteStatus[gr.ProviderID] = st
+						e.mu.Unlock()
+					}
+					<-sem
+				case <-ctx.Done():
+					siteResults = []SiteStatus{{SiteID: gr.ProviderID, Status: "error"}}
+				}
+			}
+			groupStatus, bestLat := aggregateSiteStatuses(siteResults)
+			lastErr := ""
+			if groupStatus != "ready" {
+				lastErr = "fetch: probe " + groupStatus
+			}
+			if ctx.Err() == nil {
+				orig := globalByID[gr.ProviderID]
+				_ = e.store.UpdateFetchProvider(ctx, orig.ProviderID, orig.Enabled, orig.Priority, groupStatus, bestLat, lastErr)
+			}
+			results[idx] = ProviderCheckResult{
+				ProviderID: gr.ProviderID,
+				Enabled:    true,
+				Status:     groupStatus,
+				LatencyMs:  bestLat,
+				Sites:      siteResults,
+			}
+		}(i, rec)
+	}
+	wg.Wait()
+	return results, ctx.Err()
+}
+
+func (e *Engine) probeSite(ctx context.Context, cli *http.Client, spec SiteSpec) SiteStatus {
+	cred := strings.TrimSpace(e.Credential(spec.ID))
+	if spec.AuthMode == SiteAuthAPIKey && cred == "" {
+		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
+	}
+	if spec.ID == "instagram" && cred == "" {
+		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
+	}
+	if strings.TrimSpace(spec.ProbeURL) == "" {
+		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
+	}
+
+	doReq := func(method string, body []byte, contentType string) (int, http.Header, []byte, error) {
+		var rdr io.Reader
+		if len(body) > 0 {
+			rdr = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, spec.ProbeURL, rdr)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		req.Header.Set("User-Agent", "MomoMyGo/"+version.Version)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if cred != "" {
+			switch {
+			case spec.ID == "stashdb":
+				req.Header.Set("ApiKey", cred)
+			case spec.AuthMode == SiteAuthAPIKey:
+				req.Header.Set("Authorization", "Bearer "+cred)
+			case spec.AuthMode == SiteAuthOptionalCookie:
+				req.Header.Set("Cookie", cred)
+			}
+		}
+		resp, err := cli.Do(req)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		defer resp.Body.Close()
+		var peek []byte
+		if method != http.MethodHead {
+			peek, _ = io.ReadAll(io.LimitReader(resp.Body, 8192))
+		}
+		return resp.StatusCode, resp.Header, peek, nil
+	}
+
+	start := time.Now()
+	var (
+		code int
+		hdr  http.Header
+		peek []byte
+		err  error
+	)
+	switch spec.ID {
+	case "stashdb":
+		code, hdr, peek, err = doReq(http.MethodPost, []byte(`{"query":"{ __typename }"}`), "application/json")
+	case "theporndb":
+		code, hdr, peek, err = doReq(http.MethodGet, nil, "")
+	default:
+		code, hdr, peek, err = doReq(http.MethodHead, nil, "")
+		if err == nil && (code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented) {
+			code, hdr, peek, err = doReq(http.MethodGet, nil, "")
+		}
+	}
+	latMs := int(time.Since(start).Milliseconds())
+	if err != nil {
+		return SiteStatus{SiteID: spec.ID, Status: "error", LatencyMs: latMs}
+	}
+	if strings.EqualFold(hdr.Get("Cf-Mitigated"), "challenge") {
+		return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs}
+	}
+	switch {
+	case code == http.StatusUnauthorized:
+		if spec.AuthMode == SiteAuthAPIKey || cred != "" {
+			return SiteStatus{SiteID: spec.ID, Status: "waiting_auth", LatencyMs: latMs}
+		}
+		return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs}
+	case code == http.StatusForbidden || code == http.StatusUnavailableForLegalReasons:
+		if spec.AuthMode == SiteAuthAPIKey {
+			return SiteStatus{SiteID: spec.ID, Status: "waiting_auth", LatencyMs: latMs}
+		}
+		return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs}
+	case code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable:
+		return SiteStatus{SiteID: spec.ID, Status: "rate_limited", LatencyMs: latMs}
+	case code >= 200 && code < 400 || code == http.StatusNotFound:
+		if len(peek) > 0 && isChallengePage(string(peek)) {
+			return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs}
+		}
+		return SiteStatus{SiteID: spec.ID, Status: "ready", LatencyMs: latMs}
+	default:
+		return SiteStatus{SiteID: spec.ID, Status: "error", LatencyMs: latMs}
+	}
+}
+
+func aggregateSiteStatuses(sites []SiteStatus) (status string, bestLatency int) {
+	if len(sites) == 0 {
+		return "unverified", 0
+	}
+	var hasReady, hasAuth, hasRate, hasBlocked, hasErr, hasUnconf bool
+	for _, st := range sites {
+		switch st.Status {
+		case "ready":
+			hasReady = true
+			if bestLatency == 0 || (st.LatencyMs > 0 && st.LatencyMs < bestLatency) {
+				bestLatency = st.LatencyMs
+			}
+		case "waiting_auth":
+			hasAuth = true
+		case "rate_limited":
+			hasRate = true
+		case "blocked":
+			hasBlocked = true
+		case "not_configured":
+			hasUnconf = true
+		case "error":
+			hasErr = true
+		}
+	}
+	switch {
+	case hasReady:
+		return "ready", bestLatency
+	case hasAuth:
+		return "waiting_auth", bestLatency
+	case hasRate:
+		return "rate_limited", bestLatency
+	case hasBlocked:
+		return "blocked", bestLatency
+	case hasErr:
+		return "error", bestLatency
+	case hasUnconf:
+		return "waiting_auth", bestLatency
+	default:
+		return "unverified", bestLatency
+	}
 }
 
 // FetchWork queries all enabled, matching providers for mediaID in priority
@@ -479,14 +921,19 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 
 		globalRec := globalByID[rec.ProviderID]
 		if lookupErr != nil {
-			if errors.Is(lookupErr, context.Canceled) || errors.Is(lookupErr, context.DeadlineExceeded) {
-				return false, false, logs, lookupErr
-			}
+			// Only abort the whole work when the caller's context was cancelled
+			// or expired; a single upstream HTTP client timeout must not prevent
+			// remaining providers from running.
 			if cerr := ctx.Err(); cerr != nil {
 				return false, false, logs, cerr
 			}
 			switch {
-			case errors.Is(lookupErr, ErrNamespaceSkip), errors.Is(lookupErr, ErrNotFound):
+			case errors.Is(lookupErr, ErrNamespaceSkip):
+				logs = append(logs, fmt.Sprintf("[fetch] %s %s skipped (namespace)", w.Code, rec.ProviderID))
+			case errors.Is(lookupErr, ErrNotFound):
+				if globalRec.HealthStatus == "unverified" {
+					_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "ready", latMs, "")
+				}
 				_ = e.store.PutFetchCache(ctx, storage.FetchCacheEntry{
 					CacheKey: cacheKey, MediaID: mediaID, ProviderID: prov.ID(),
 					ProviderVersion: prov.Version(), Status: "missing", PayloadJSON: "{}",
@@ -495,6 +942,9 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 			case errors.Is(lookupErr, ErrUnauthorized):
 				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "waiting_auth", latMs, lookupErr.Error())
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s paused: authorization required", w.Code, rec.ProviderID))
+			case errors.Is(lookupErr, ErrAccessBlocked):
+				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "blocked", latMs, lookupErr.Error())
+				logs = append(logs, fmt.Sprintf("[fetch] %s %s access blocked or verification required", w.Code, rec.ProviderID))
 			case errors.Is(lookupErr, ErrRateLimited):
 				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "rate_limited", latMs, lookupErr.Error())
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s rate limited; other sources continue", w.Code, rec.ProviderID))
@@ -502,6 +952,9 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "paused", latMs, lookupErr.Error())
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s paused: unexpected structure", w.Code, rec.ProviderID))
 			default:
+				if globalRec.HealthStatus == "unverified" {
+					_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "error", latMs, storage.RedactLog(lookupErr.Error()))
+				}
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s transient error: %s", w.Code, rec.ProviderID, storage.RedactLog(lookupErr.Error())))
 			}
 			continue
@@ -722,6 +1175,27 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 	}
 	if avatarsUpdated > 0 {
 		logs = append(logs, fmt.Sprintf("[fetch] %s saved %d performer avatar(s)", w.Code, avatarsUpdated))
+	}
+
+	// Download studio logo when a provider exposed one (e.g. JSON-LD brand/publisher logo).
+	if opts.DownloadMedia {
+		studioName := strings.TrimSpace(upd.StudioName)
+		if studioName == "" {
+			studioName = strings.TrimSpace(rel.StudioName)
+		}
+		if studioName != "" {
+			existing, exists, serr := e.store.GetStudioLogoAsset(ctx, studioName)
+			if serr == nil && exists && (existing == "" || overwriteAllowed) {
+				for _, c := range candidates {
+					if u := strings.TrimSpace(c.StudioLogoURL); u != "" {
+						if assetName, derr := DownloadImageAsset(ctx, imgCli, imgLim, e.store.AssetsDir(), u, "logo"); derr == nil && assetName != "" {
+							_, _ = e.store.SetStudioLogoByName(ctx, studioName, assetName, overwriteAllowed)
+							break
+						}
+					}
+				}
+			}
+		}
 	}
 
 	if len(applied) == 0 {

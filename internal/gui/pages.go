@@ -2273,7 +2273,17 @@ func (a *App) renderWorkDetailsCard(p *palette, d *core.WorkDetail, lockedSet ma
 			})
 		}
 		if !a.prefs.PrivacyBlur {
-			kvRow(L.WorkStudio(), d.Relations.StudioName)
+			if strings.TrimSpace(d.Relations.StudioName) != "" {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+					ui.Text(L.WorkStudio()).Style(s.FontSize(12.5), s.TextColor(p.muted), s.Width(96), s.NoShrink(true))
+					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
+						if d.Relations.StudioLogoAsset != "" {
+							a.deskMiniThumbWithTitle("", d.Relations.StudioName, d.Relations.StudioName, d.Relations.StudioLogoAsset, 20, 20)
+						}
+						ui.Text(d.Relations.StudioName).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1), s.MinWidth(0))
+					})
+				})
+			}
 			kvRow(L.WorkSeries(), d.Relations.SeriesName)
 		}
 		kvRow(L.WorkReleaseDate(), d.Work.ReleaseDate)

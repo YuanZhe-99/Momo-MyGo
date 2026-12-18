@@ -904,6 +904,12 @@ ALTER TABLE optimizer_policies ADD COLUMN policy_rev INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE optimizer_policies ADD COLUMN policy_node TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 11,
+		sql: `
+ALTER TABLE studios ADD COLUMN logo_asset TEXT NOT NULL DEFAULT '';
+`,
+	},
 }
 
 const libraryCols = `library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`

@@ -335,8 +335,8 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			[]any{string(libraryID)},
 		},
 		{
-			`INSERT INTO main.studios (studio_id, name)
-			 SELECT st.studio_id, st.name FROM src.studios st
+			`INSERT INTO main.studios (studio_id, name, logo_asset)
+			 SELECT st.studio_id, st.name, COALESCE(st.logo_asset, '') FROM src.studios st
 			 WHERE st.studio_id IN (
 				SELECT studio_id FROM main.works WHERE studio_id != ''
 				UNION
@@ -467,6 +467,8 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 		SELECT DISTINCT cover_asset AS asset FROM main.works WHERE cover_asset != ''
 		UNION
 		SELECT DISTINCT avatar_asset AS asset FROM main.performers WHERE avatar_asset != ''
+		UNION
+		SELECT DISTINCT logo_asset AS asset FROM main.studios WHERE logo_asset != ''
 		ORDER BY asset ASC`)
 	if err != nil {
 		return LibraryMetadataExportSummary{}, err
@@ -839,7 +841,15 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			rootArgs,
 		},
 		{
-			`INSERT OR IGNORE INTO main.studios (studio_id, name) SELECT studio_id, name FROM src.studios`,
+			`INSERT INTO main.studios (studio_id, name, logo_asset)
+			 SELECT studio_id, name, ` + func() string {
+				if tableHasColumnTx(ctx, tx, "src", "studios", "logo_asset") {
+					return `COALESCE(logo_asset, '')`
+				}
+				return `''`
+			}() + ` FROM src.studios WHERE true
+			 ON CONFLICT(studio_id) DO UPDATE SET
+			   logo_asset = CASE WHEN main.studios.logo_asset = '' AND excluded.logo_asset != '' THEN excluded.logo_asset ELSE main.studios.logo_asset END`,
 			nil,
 		},
 		{

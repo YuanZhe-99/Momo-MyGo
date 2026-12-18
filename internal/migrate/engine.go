@@ -34,11 +34,28 @@ type ProgressUpdate struct {
 	Percent int    `json:"percent"`
 }
 
+// SourceImportOptions controls which data categories are imported from one
+// source (Peach or Jellyfin).
+type SourceImportOptions struct {
+	Metadata  bool `json:"metadata"`
+	Covers    bool `json:"covers"`
+	Entities  bool `json:"entities"`
+	Favorites bool `json:"favorites"`
+	Progress  bool `json:"progress"`
+}
+
+func (o SourceImportOptions) any() bool {
+	return o.Metadata || o.Covers || o.Entities || o.Favorites || o.Progress
+}
+
 // Request configures one read-only unified migration preview or apply run.
 // Notes: PeachDataPath accepts a Peach Data root folder, its database/ folder,
 // or a direct ledger.db file; PeachDBPath is kept as a backward-compatible
-// JSON and Go field alias. When all five Import* toggles are false, all five
-// default to true. OnProgress is ignored by JSON serialization.
+// JSON and Go field alias. When PeachOptions or JellyfinOptions is non-nil, it
+// controls that source independently; otherwise the legacy top-level Import*
+// toggles apply to both sources (defaulting to all true only when both
+// per-source structs are nil and all five top-level toggles are false).
+// OnProgress is ignored by JSON serialization.
 type Request struct {
 	TargetLibraryID    identity.LibraryID   `json:"targetLibraryId,omitempty"`
 	PeachDataPath      string               `json:"peachDataPath,omitempty"`
@@ -57,6 +74,8 @@ type Request struct {
 	ImportEntities     bool                 `json:"importEntities"`
 	ImportFavorites    bool                 `json:"importFavorites"`
 	ImportProgress     bool                 `json:"importProgress"`
+	PeachOptions       *SourceImportOptions `json:"peachOptions,omitempty"`
+	JellyfinOptions    *SourceImportOptions `json:"jellyfinOptions,omitempty"`
 	OverwriteCovers    bool                 `json:"overwriteCovers,omitempty"`
 	OnProgress         func(ProgressUpdate) `json:"-"`
 }
@@ -68,7 +87,41 @@ func (r Request) effectivePeachPath() string {
 	return strings.TrimSpace(r.PeachDBPath)
 }
 
+func (r Request) legacyOptions() SourceImportOptions {
+	return SourceImportOptions{
+		Metadata:  r.ImportMetadata,
+		Covers:    r.ImportCovers,
+		Entities:  r.ImportEntities,
+		Favorites: r.ImportFavorites,
+		Progress:  r.ImportProgress,
+	}
+}
+
+func (r Request) effectivePeachOptions() SourceImportOptions {
+	if r.PeachOptions != nil {
+		return *r.PeachOptions
+	}
+	return r.legacyOptions()
+}
+
+func (r Request) effectiveJellyfinOptions() SourceImportOptions {
+	if r.JellyfinOptions != nil {
+		return *r.JellyfinOptions
+	}
+	return r.legacyOptions()
+}
+
+func (r Request) optionsForProvider(provider string) SourceImportOptions {
+	if provider == "jellyfin" {
+		return r.effectiveJellyfinOptions()
+	}
+	return r.effectivePeachOptions()
+}
+
 func (r *Request) applyDefaultToggles() {
+	if r.PeachOptions != nil || r.JellyfinOptions != nil {
+		return
+	}
 	if !r.ImportMetadata && !r.ImportCovers && !r.ImportEntities && !r.ImportFavorites && !r.ImportProgress {
 		r.ImportMetadata = true
 		r.ImportCovers = true
@@ -111,6 +164,7 @@ type PreviewRow struct {
 	PeachSummary       string           `json:"peachSummary"`
 	PeachFlags         []string         `json:"peachFlags,omitempty"`
 	JellyfinSummary    string           `json:"jellyfinSummary"`
+	JellyfinFlags      []string         `json:"jellyfinFlags,omitempty"`
 	JellyfinPct        int              `json:"jellyfinPct,omitempty"`
 	JellyfinPlayed     bool             `json:"jellyfinPlayed,omitempty"`
 	JellyfinFavored    bool             `json:"jellyfinFavored,omitempty"`
@@ -137,6 +191,7 @@ type PreviewReport struct {
 	DuplicateCount    int               `json:"duplicateCount"`
 	CoversCopied      int               `json:"coversCopied,omitempty"`
 	AvatarsCopied     int               `json:"avatarsCopied,omitempty"`
+	LogosCopied       int               `json:"logosCopied,omitempty"`
 	ListsSynced       int               `json:"listsSynced,omitempty"`
 	InferredMappings  map[string]string `json:"inferredMappings"`
 	SuggestedMappings map[string]string `json:"suggestedMappings,omitempty"`
@@ -230,9 +285,13 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		return rep, storage.ImportBatch{}, err
 	}
 
+	peachOpts := req.effectivePeachOptions()
+	jfOpts := req.effectiveJellyfinOptions()
+
 	assetsDir := store.AssetsDir()
 	matchedMediaByPeachAsset := map[string]identity.MediaID{}
 	importedAvatarNames := map[string]bool{}
+	importedStudioLogos := map[string]bool{}
 	importedAliasKeys := map[string]bool{}
 
 	for i, c := range cands {
@@ -261,48 +320,52 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		}
 		hasWorkUpdate := false
 
-		if req.ImportMetadata {
-			for _, it := range c.items {
-				if it.peach == nil {
-					continue
-				}
-				if upd.Title == "" && it.peach.Title != "" {
-					upd.Title = it.peach.Title
-				}
-				if upd.TranslatedTitle == "" && it.peach.TranslatedTitle != "" {
-					upd.TranslatedTitle = it.peach.TranslatedTitle
-				}
-				if upd.StudioName == "" && it.peach.Studio != "" {
-					upd.StudioName = it.peach.Studio
-				}
-				if upd.PublisherID == "" && it.peach.Publisher != "" {
-					upd.PublisherID = it.peach.Publisher
-				}
-				if upd.SeriesName == "" && it.peach.Series != "" {
-					upd.SeriesName = it.peach.Series
-				}
-				if upd.ReleaseDate == "" && it.peach.ReleaseDate != "" {
-					upd.ReleaseDate = it.peach.ReleaseDate
-				}
-				if upd.Synopsis == "" && it.peach.Synopsis != "" {
-					upd.Synopsis = it.peach.Synopsis
+		if peachOpts.Metadata || jfOpts.Metadata {
+			if peachOpts.Metadata {
+				for _, it := range c.items {
+					if it.peach == nil {
+						continue
+					}
+					if upd.Title == "" && it.peach.Title != "" {
+						upd.Title = it.peach.Title
+					}
+					if upd.TranslatedTitle == "" && it.peach.TranslatedTitle != "" {
+						upd.TranslatedTitle = it.peach.TranslatedTitle
+					}
+					if upd.StudioName == "" && it.peach.Studio != "" {
+						upd.StudioName = it.peach.Studio
+					}
+					if upd.PublisherID == "" && it.peach.Publisher != "" {
+						upd.PublisherID = it.peach.Publisher
+					}
+					if upd.SeriesName == "" && it.peach.Series != "" {
+						upd.SeriesName = it.peach.Series
+					}
+					if upd.ReleaseDate == "" && it.peach.ReleaseDate != "" {
+						upd.ReleaseDate = it.peach.ReleaseDate
+					}
+					if upd.Synopsis == "" && it.peach.Synopsis != "" {
+						upd.Synopsis = it.peach.Synopsis
+					}
 				}
 			}
-			for _, it := range c.items {
-				if it.jellyfin == nil {
-					continue
-				}
-				if upd.Title == "" && it.jellyfin.Title != "" {
-					upd.Title = it.jellyfin.Title
-				}
-				if upd.StudioName == "" && it.jellyfin.Studio != "" {
-					upd.StudioName = it.jellyfin.Studio
-				}
-				if upd.ReleaseDate == "" && it.jellyfin.ReleaseDate != "" {
-					upd.ReleaseDate = it.jellyfin.ReleaseDate
-				}
-				if upd.Synopsis == "" && it.jellyfin.Synopsis != "" {
-					upd.Synopsis = it.jellyfin.Synopsis
+			if jfOpts.Metadata {
+				for _, it := range c.items {
+					if it.jellyfin == nil {
+						continue
+					}
+					if upd.Title == "" && it.jellyfin.Title != "" {
+						upd.Title = it.jellyfin.Title
+					}
+					if upd.StudioName == "" && it.jellyfin.Studio != "" {
+						upd.StudioName = it.jellyfin.Studio
+					}
+					if upd.ReleaseDate == "" && it.jellyfin.ReleaseDate != "" {
+						upd.ReleaseDate = it.jellyfin.ReleaseDate
+					}
+					if upd.Synopsis == "" && it.jellyfin.Synopsis != "" {
+						upd.Synopsis = it.jellyfin.Synopsis
+					}
 				}
 			}
 			if upd.Title != "" || upd.TranslatedTitle != "" || upd.StudioName != "" ||
@@ -311,27 +374,31 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 			}
 		}
 
-		if req.ImportEntities {
+		if peachOpts.Entities || jfOpts.Entities {
 			var perfs, tags []string
 			seenP, seenT := map[string]bool{}, map[string]bool{}
-			for _, it := range c.items {
-				if it.peach == nil {
-					continue
-				}
-				perfs = appendUniqueFold(perfs, seenP, it.peach.Performers)
-				tags = appendUniqueFold(tags, seenT, it.peach.Tags)
-			}
-			if len(perfs) == 0 {
+			if peachOpts.Entities {
 				for _, it := range c.items {
-					if it.jellyfin != nil {
-						perfs = appendUniqueFold(perfs, seenP, it.jellyfin.Performers)
+					if it.peach == nil {
+						continue
+					}
+					perfs = appendUniqueFold(perfs, seenP, it.peach.Performers)
+					tags = appendUniqueFold(tags, seenT, it.peach.Tags)
+				}
+			}
+			if jfOpts.Entities {
+				if len(perfs) == 0 {
+					for _, it := range c.items {
+						if it.jellyfin != nil {
+							perfs = appendUniqueFold(perfs, seenP, it.jellyfin.Performers)
+						}
 					}
 				}
-			}
-			if len(tags) == 0 {
-				for _, it := range c.items {
-					if it.jellyfin != nil {
-						tags = appendUniqueFold(tags, seenT, it.jellyfin.Tags)
+				if len(tags) == 0 {
+					for _, it := range c.items {
+						if it.jellyfin != nil {
+							tags = appendUniqueFold(tags, seenT, it.jellyfin.Tags)
+						}
 					}
 				}
 			}
@@ -345,7 +412,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 			}
 		}
 
-		if req.ImportCovers && assetsDir != "" {
+		if (peachOpts.Covers || jfOpts.Covers) && assetsDir != "" {
 			coverLocked := isFieldLocked(ctx, store, mid, "cover")
 			hasValidCover := c.localWork.CoverAsset != "" &&
 				!strings.ContainsAny(c.localWork.CoverAsset, `/\`) &&
@@ -353,7 +420,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 			if !coverLocked && (!hasValidCover || req.OverwriteCovers) {
 				var chosenAsset string
 				var copiedNew bool
-				if pctx.assetIdx != nil {
+				if peachOpts.Covers && pctx.assetIdx != nil {
 					for _, it := range c.items {
 						if it.peach == nil {
 							continue
@@ -369,7 +436,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 						}
 					}
 				}
-				if chosenAsset == "" && pctx.jfBaseURL != "" && pctx.jfClient != nil {
+				if chosenAsset == "" && jfOpts.Covers && pctx.jfBaseURL != "" && pctx.jfClient != nil {
 					for _, it := range c.items {
 						if it.jellyfin == nil || it.jellyfin.PrimaryImageTag == "" {
 							continue
@@ -406,7 +473,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		}
 
 		// 1b. Import performer/studio/series/tag aliases idempotently for matched works.
-		if req.ImportEntities {
+		if peachOpts.Entities {
 			for _, it := range c.items {
 				if it.peach == nil {
 					continue
@@ -423,7 +490,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		}
 
 		// 1c. Copy performer/creator avatars for matched works only.
-		if req.ImportCovers && pctx.assetIdx != nil && assetsDir != "" {
+		if peachOpts.Covers && pctx.assetIdx != nil && assetsDir != "" {
 			for _, it := range c.items {
 				if it.peach == nil {
 					continue
@@ -459,6 +526,59 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 			}
 		}
 
+		// 1d. Copy studio logos from Peach Data's generated/logos/ (or studio-<id>.img)
+		//     for matched works only (never bundled into the app repository).
+		if peachOpts.Covers && pctx.assetIdx != nil && (len(pctx.assetIdx.logos) > 0 || len(pctx.assetIdx.studioAvatars) > 0) && assetsDir != "" {
+			for _, it := range c.items {
+				if it.peach == nil {
+					continue
+				}
+				studioName := strings.TrimSpace(it.peach.Studio)
+				if studioName == "" {
+					studioName = strings.TrimSpace(upd.StudioName)
+				}
+				if studioName == "" {
+					continue
+				}
+				key := strings.ToLower(studioName)
+				if importedStudioLogos[key] {
+					continue
+				}
+				importedStudioLogos[key] = true
+				if err := ctx.Err(); err != nil {
+					return rep, storage.ImportBatch{}, err
+				}
+				existing, exists, serr := store.GetStudioLogoAsset(ctx, studioName)
+				if serr != nil || !exists {
+					continue
+				}
+				hasValidLogo := existing != "" &&
+					!strings.ContainsAny(existing, `/\`) &&
+					fileExistsNonDir(filepath.Join(assetsDir, existing))
+				if hasValidLogo && !req.OverwriteCovers {
+					continue
+				}
+				names := []string{studioName}
+				var studioIDs []string
+				for _, ref := range it.peach.EntityAliases {
+					if strings.EqualFold(strings.TrimSpace(ref.Kind), "studio") && strings.EqualFold(strings.TrimSpace(ref.Name), studioName) {
+						if ref.ID != "" {
+							studioIDs = append(studioIDs, ref.ID)
+						}
+						names = append(names, ref.Aliases...)
+					}
+				}
+				logoName, created, lerr := importPeachStudioLogo(ctx, pctx.assetIdx, names, studioIDs, assetsDir)
+				if lerr != nil || logoName == "" {
+					continue
+				}
+				overwrite := req.OverwriteCovers || (existing != "" && !hasValidLogo)
+				if updated, uerr := store.SetStudioLogoByName(ctx, studioName, logoName, overwrite); uerr == nil && updated && created {
+					rep.LogosCopied++
+				}
+			}
+		}
+
 		// 2. Record external identities per individual source record (never overwriting siblings).
 		for _, it := range c.items {
 			if it.externalID == "" {
@@ -474,12 +594,15 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		}
 
 		// 3. Favorites, ratings, and note merge into userdata.db (monotonic union, no spurious writes).
-		if req.ImportFavorites {
+		if peachOpts.Favorites || jfOpts.Favorites {
 			curFav, _ := store.GetFavorite(ctx, mid)
 			favored := curFav.Favored
 			rating := curFav.Rating
 			note := curFav.Note
 			for _, it := range c.items {
+				if !req.optionsForProvider(it.provider).Favorites {
+					continue
+				}
 				if it.favored {
 					favored = true
 				}
@@ -496,7 +619,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 		}
 
 		// 4. Playback progress — ONLY when edition timeline is verified (or exact file/external identity).
-		if req.ImportProgress {
+		if peachOpts.Progress || jfOpts.Progress {
 			ordered := make([]*resolvedSourceItem, len(c.items))
 			copy(ordered, c.items)
 			sort.SliceStable(ordered, func(i, j int) bool {
@@ -510,6 +633,9 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 				reviewLibID = c.localFiles[0].LibraryID
 			}
 			for _, it := range ordered {
+				if !req.optionsForProvider(it.provider).Progress {
+					continue
+				}
 				if it.positionMs <= 0 && !it.played {
 					continue
 				}
@@ -546,7 +672,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 
 	// 5. Sync Peach playlists, watch_queue, and folder-rule categories into custom lists.
 	//    Never create an empty custom list when 0 members match available local files.
-	if req.ImportEntities && pctx.peach != nil && len(pctx.peach.collections) > 0 {
+	if peachOpts.Entities && pctx.peach != nil && len(pctx.peach.collections) > 0 {
 		totalCols := len(pctx.peach.collections)
 		for i, col := range pctx.peach.collections {
 			if err := ctx.Err(); err != nil {
@@ -716,9 +842,12 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request, isApply b
 		}
 	}
 
+	peachOpts := req.effectivePeachOptions()
+	jfOpts := req.effectiveJellyfinOptions()
+
 	var peachInstance string
 	var suggestedMappings map[string]string
-	if peachInput := req.effectivePeachPath(); peachInput != "" {
+	if peachInput := req.effectivePeachPath(); peachInput != "" && peachOpts.any() {
 		req.emitProgress("read_peach", 0, 0, pPeachS)
 		layout, err := resolvePeachLayout(peachInput)
 		if err != nil {
@@ -765,7 +894,7 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request, isApply b
 
 	var jfRecs []JellyfinRecord
 	var jfInstance string
-	if strings.TrimSpace(req.JellyfinURL) != "" {
+	if strings.TrimSpace(req.JellyfinURL) != "" && jfOpts.any() {
 		req.emitProgress("read_jellyfin", 0, 0, pJFS)
 		cleanBase, err := validateJellyfinURL(req.JellyfinURL)
 		if err != nil {
@@ -777,11 +906,12 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request, isApply b
 		pctx.jfBaseURL = cleanBase
 
 		jfRecs, err = ReadJellyfinItems(ctx, JellyfinOptions{
-			ServerURL: req.JellyfinURL,
-			UserID:    req.JellyfinUserID,
-			Token:     req.JellyfinToken,
-			ParentID:  req.JellyfinParentID,
-			Client:    jfClient,
+			ServerURL:     req.JellyfinURL,
+			UserID:        req.JellyfinUserID,
+			Token:         req.JellyfinToken,
+			ParentID:      req.JellyfinParentID,
+			FavoritesOnly: jfOpts.Favorites && !jfOpts.Metadata && !jfOpts.Covers && !jfOpts.Entities && !jfOpts.Progress,
+			Client:        jfClient,
 			OnProgress: func(u ProgressUpdate) {
 				req.emitProgress("read_jellyfin", u.Current, u.Total, phasePercent(pJFS, pJFE, u.Current, u.Total))
 			},
@@ -1124,7 +1254,7 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request, isApply b
 			continue
 		}
 		eds := getAvailableEditions(it.localWork.MediaID)
-		resolveItemEdition(it, eds, localFilesByEdition, exactEdID, req.ImportProgress)
+		resolveItemEdition(it, eds, localFilesByEdition, exactEdID, req.optionsForProvider(it.provider).Progress)
 	}
 
 	// Group resolved items by target MediaID (or unmatched key) without dropping any item.
@@ -1198,8 +1328,11 @@ func buildPreviewRow(
 	var title string
 	var matchedEdID identity.EditionID
 
+	peachOpts := req.effectivePeachOptions()
+	jfOpts := req.effectiveJellyfinOptions()
 	flagSeen := map[string]bool{}
 	var hasPeachMeta, hasPeachCover, hasPeachPerf, hasPeachTags, hasPeachCats, hasPeachFav, hasPeachRating, hasPeachProg bool
+	var hasJFMeta, hasJFCover, hasJFPerf, hasJFTags bool
 
 	var jfPct int
 	var jfPlayed, jfFavored bool
@@ -1249,13 +1382,25 @@ func buildPreviewRow(
 			if title == "" && strings.TrimSpace(it.jellyfin.Title) != "" {
 				title = strings.TrimSpace(it.jellyfin.Title)
 			}
-			if it.jellyfin.Played {
+			if it.jellyfin.Played && jfOpts.Progress {
 				jfPlayed = true
 			}
-			if it.jellyfin.Favored {
+			if it.jellyfin.Favored && jfOpts.Favorites {
 				jfFavored = true
 			}
-			if it.jellyfin.DurationMs > 0 {
+			if it.jellyfin.Title != "" || it.jellyfin.Studio != "" || it.jellyfin.ReleaseDate != "" || it.jellyfin.Synopsis != "" {
+				hasJFMeta = true
+			}
+			if it.jellyfin.PrimaryImageTag != "" {
+				hasJFCover = true
+			}
+			if len(it.jellyfin.Performers) > 0 {
+				hasJFPerf = true
+			}
+			if len(it.jellyfin.Tags) > 0 {
+				hasJFTags = true
+			}
+			if jfOpts.Progress && it.jellyfin.DurationMs > 0 {
 				if jfDurMs == 0 || it.editionMismatch {
 					jfDurMs = it.jellyfin.DurationMs
 				}
@@ -1305,14 +1450,27 @@ func buildPreviewRow(
 			peachFlags = append(peachFlags, name)
 		}
 	}
-	addFlag(req.ImportMetadata, hasPeachMeta, "metadata")
-	addFlag(req.ImportCovers, hasPeachCover, "cover")
-	addFlag(req.ImportEntities, hasPeachPerf, "performers")
-	addFlag(req.ImportEntities, hasPeachTags, "tags")
-	addFlag(req.ImportEntities, hasPeachCats, "categories")
-	addFlag(req.ImportFavorites, hasPeachFav, "favorite")
-	addFlag(req.ImportFavorites, hasPeachRating, "rating")
-	addFlag(req.ImportProgress, hasPeachProg, "progress")
+	addFlag(peachOpts.Metadata, hasPeachMeta, "metadata")
+	addFlag(peachOpts.Covers, hasPeachCover, "cover")
+	addFlag(peachOpts.Entities, hasPeachPerf, "performers")
+	addFlag(peachOpts.Entities, hasPeachTags, "tags")
+	addFlag(peachOpts.Entities, hasPeachCats, "categories")
+	addFlag(peachOpts.Favorites, hasPeachFav, "favorite")
+	addFlag(peachOpts.Favorites, hasPeachRating, "rating")
+	addFlag(peachOpts.Progress, hasPeachProg, "progress")
+
+	var jfFlags []string
+	jfSeen := map[string]bool{}
+	addJFFlag := func(enabled, cond bool, name string) {
+		if enabled && cond && !jfSeen[name] {
+			jfSeen[name] = true
+			jfFlags = append(jfFlags, name)
+		}
+	}
+	addJFFlag(jfOpts.Metadata, hasJFMeta, "metadata")
+	addJFFlag(jfOpts.Covers, hasJFCover, "cover")
+	addJFFlag(jfOpts.Entities, hasJFPerf, "performers")
+	addJFFlag(jfOpts.Entities, hasJFTags, "tags")
 
 	code := c.code
 	if code == "" && c.localWork != nil {
@@ -1325,6 +1483,7 @@ func buildPreviewRow(
 		PeachSummary:       joinOrDash(peachSum),
 		PeachFlags:         peachFlags,
 		JellyfinSummary:    joinOrDash(jfSum),
+		JellyfinFlags:      jfFlags,
 		JellyfinPct:        jfPct,
 		JellyfinPlayed:     jfPlayed,
 		JellyfinFavored:    jfFavored,

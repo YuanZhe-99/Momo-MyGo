@@ -53,6 +53,7 @@ type PeachDiscovery struct {
 	PosterCount         int               `json:"posterCount"`
 	SnapshotCount       int               `json:"snapshotCount"`
 	AvatarCount         int               `json:"avatarCount"`
+	LogoCount           int               `json:"logoCount,omitempty"`
 	AssetCount          int               `json:"assetCount"`
 	ExcludedCount       int               `json:"excludedCount"`
 	PlaylistCount       int               `json:"playlistCount"`
@@ -112,7 +113,6 @@ var ignoredPeachGeneratedDirs = map[string]bool{
 	"photo-thumbs":     true,
 	"follow-assets":    true,
 	"sample-cache":     true,
-	"logos":            true,
 }
 
 // DiscoverPeach inspects a Peach Data root folder, database/ subdirectory, or
@@ -154,6 +154,7 @@ func DiscoverPeach(ctx context.Context, inputPath string) (PeachDiscovery, error
 			disc.FrontCoverCount = idx.frontCoverCount
 			disc.PosterCount = idx.posterCount
 			disc.AvatarCount = idx.avatarCount
+			disc.LogoCount = idx.logoCount
 			disc.HasCovers = idx.coverCount > 0 || idx.frontCoverCount > 0 || len(idx.coverThumbs) > 0
 			snapCount, snapErr := countPeachSnapshots(ctx, layout.rootPath, idx.snapshotsDir)
 			if snapErr != nil {

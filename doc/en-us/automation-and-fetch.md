@@ -22,10 +22,22 @@ matrix plus a configurable `custom` JSON catalog API category (9 default rows) i
 
 Rules and recent hardening enforced by `internal/fetch`:
 
-- **Terms, health skipping & honesty:** No CAPTCHA or access-control bypass; no media/resource
-  downloads. Network providers start disabled (`unverified` or `waiting_auth`). `FetchWorkWithOptions`
-  skips enabled providers whose `HealthStatus` is `paused`, `rate_limited`, or `waiting_auth` (unless
-  explicitly retried via `OnlyProviderID`) and checks `ctx.Err()` before and after lookups.
+- **Terms, honest error classification & per-site credentials:** No CAPTCHA or access-control
+  bypass; no media/resource downloads. Network providers start disabled (`unverified` or
+  `disabled`). HTTP `403`/`451` and bot-challenge/CAPTCHA pages map to `ErrAccessBlocked`
+  (`blocked` status), separate from `ErrUnauthorized` (`401` or rejected API key) and
+  `ErrMissingCredential` (unconfigured optional credential). Inside a `ChainProvider`, a single
+  geo-blocked or unconfigured member does not poison the whole group when another member answers
+  cleanly with `ErrNotFound`, and per-request HTTP timeouts no longer abort remaining providers
+  when the caller's `context.Context` is still active. Every credential-bearing site reads strictly
+  its own independent credential key (`stashdb`, `theporndb`, `dmm`, `javbus`, `javdb`, `mgstage`,
+  `instagram`, `custom*`) — API keys and cookies are never shared across sites. `CheckProviders`
+  (`POST /api/v1/sources/check`) runs bounded-concurrency lightweight probes against enabled
+  sources (zero traffic to disabled groups or unconfigured keyed sites), records per-site status
+  and latency, and persists aggregated group health. `FetchWorkWithOptions` skips enabled providers
+  whose `HealthStatus` is `paused`, `rate_limited`, or `waiting_auth` (unless explicitly retried
+  via `OnlyProviderID`), and `NewEngine` clears legacy `v0.1.0`/`v0.1.1` `waiting_auth` rows left
+  on public groups or `western`.
 - **Adapter fixes:**
   - `AmaneOfficialProvider` resolves embedded-digit prefixes via `resolveAmanePrefix`
     (`T28` → `TOSATSU`, `MEYD2` → `TAMEIKEGORO`), maps `MEYD` to `TAMEIKEGORO` (keeping
@@ -43,10 +55,11 @@ Rules and recent hardening enforced by `internal/fetch`:
   `library_fetch_field_priorities` whenever a library sets `FetchSourceScope = "custom"` (without
   mutating global `fetch_providers` `Enabled`/`Priority`), defaults `Mode` from `lib.FetchMode`,
   prefers that library's file for local sidecars, and tags created `review_items` with `LibraryID`.
-- **Cover/avatar persistence & field priority:** When `DownloadMedia` is enabled,
-  `DownloadImageAsset` saves covers (skipping `people` headshots) and performer avatars (run after
-  `UpsertWork`, 10 MiB ceiling, SHA-256 filename, atomic write). Supports `ModeFillMissing`,
-  `ModeFields`, `ModeFullRefresh`, `OnlyProviderID`, and per-field priorities.
+- **Cover/avatar/logo persistence & field priority:** When `DownloadMedia` is enabled,
+  `DownloadImageAsset` saves covers (skipping `people` headshots), performer avatars (run after
+  `UpsertWork`, 10 MiB ceiling, SHA-256 filename, atomic write), and optional studio logos when
+  exposed via JSON-LD `brand.logo` / `publisher.logo` (`SetStudioLogoByName`). Supports
+  `ModeFillMissing`, `ModeFields`, `ModeFullRefresh`, `OnlyProviderID`, and per-field priorities.
 - **Locks, conflict detection & `UndoBatch`:** User-locked fields (`field_locks`) and reviewed works
   (`ReviewState == "reviewed"`) always win. `detectConflicts` includes `title` and `series` and skips
   locked fields (canonicalizing aliases). `UndoBatch` stores `CoverAsset`, `TranslatedTitle`, and

@@ -131,8 +131,8 @@ func TestFetchAdaptersContractsHonestStatusAndChallengeRefusal(t *testing.T) {
 	if err != nil || c4.Title != "Official Release" || c4.Studio != "Prestige" {
 		t.Fatalf("StructuredHTMLProvider = %+v err=%v", c4, err)
 	}
-	if _, err := sp.Lookup(ctx, LookupQuery{Namespace: identity.NamespaceStandard, Code: "CHAL-1"}); !errors.Is(err, ErrUnauthorized) {
-		t.Fatalf("expected ErrUnauthorized on CAPTCHA/challenge page, got %v", err)
+	if _, err := sp.Lookup(ctx, LookupQuery{Namespace: identity.NamespaceStandard, Code: "CHAL-1"}); !errors.Is(err, ErrAccessBlocked) {
+		t.Fatalf("expected ErrAccessBlocked on CAPTCHA/challenge page, got %v", err)
 	}
 
 	// 5. GfriendsProvider resolves performer avatar URL from Filetree.json.

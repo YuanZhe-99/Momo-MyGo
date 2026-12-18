@@ -51,7 +51,7 @@ func (n *Node) UpdateFetchProvider(ctx context.Context, providerID string, enabl
 			if !enabled {
 				status = "disabled"
 			} else if status == "disabled" {
-				if p.AccessMode == "api_key" {
+				if p.AccessMode == "api_key" && p.ProviderID != "western" && !n.HasFetchCredential(providerID) {
 					status = "waiting_auth"
 				} else if p.AccessMode == "local" {
 					status = "ready"
@@ -99,21 +99,21 @@ func (n *Node) SetFetchCredential(ctx context.Context, providerID, secret string
 		}
 	}
 
+	targetGroup := fetch.GroupForSite(pid)
 	if provs, err := n.store.ListFetchProviders(ctx); err == nil {
 		for _, p := range provs {
-			if p.ProviderID != pid {
+			if p.ProviderID != pid && p.ProviderID != targetGroup {
 				continue
 			}
 			newStatus := p.HealthStatus
-			if clean != "" && p.Enabled && p.HealthStatus == "waiting_auth" {
+			if clean != "" && p.Enabled && (p.HealthStatus == "waiting_auth" || p.HealthStatus == "blocked") {
 				newStatus = "unverified"
-			} else if clean == "" && p.Enabled && p.AccessMode == "api_key" {
+			} else if p.ProviderID == pid && clean == "" && p.Enabled && p.AccessMode == "api_key" && p.ProviderID != "western" {
 				newStatus = "waiting_auth"
 			}
 			if newStatus != p.HealthStatus {
-				_ = n.store.UpdateFetchProvider(ctx, p.ProviderID, p.Enabled, p.Priority, newStatus, p.LastLatencyMs, p.LastError)
+				_ = n.store.UpdateFetchProvider(ctx, p.ProviderID, p.Enabled, p.Priority, newStatus, p.LastLatencyMs, "")
 			}
-			break
 		}
 	}
 	n.notify()
@@ -271,6 +271,26 @@ func (n *Node) DeleteCustomFetchProvider(ctx context.Context, providerID string)
 	return nil
 }
 
+// CheckFetchProviders probes every currently enabled metadata provider
+// (respecting libraryID's custom source scope when set), updates stored health
+// status, and notifies observers.
+func (n *Node) CheckFetchProviders(ctx context.Context, libraryID identity.LibraryID) ([]fetch.ProviderCheckResult, error) {
+	results, err := n.fetchEng.CheckProviders(ctx, libraryID)
+	n.notify()
+	return results, err
+}
+
+// ListFetchSiteSpecs returns the canonical map of provider group ID -> ordered
+// individual SiteSpec entries (each with its own independent credential ID).
+func (n *Node) ListFetchSiteSpecs() map[string][]fetch.SiteSpec {
+	return fetch.SiteSpecsByGroup()
+}
+
+// ListFetchSiteStatuses returns the latest observed per-site reachability map.
+func (n *Node) ListFetchSiteStatuses() map[string]fetch.SiteStatus {
+	return n.fetchEng.SiteStatuses()
+}
+
 // ListFetchFieldPriorities returns configured per-field provider preference order.
 func (n *Node) ListFetchFieldPriorities(ctx context.Context) (map[string][]string, error) {
 	return n.store.ListFetchFieldPriorities(ctx)
@@ -421,6 +441,17 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 		}
 	}
 
+	if provs, perr := n.store.ListFetchProviders(ctx); perr == nil {
+		for _, p := range provs {
+			if !p.Enabled {
+				continue
+			}
+			switch p.HealthStatus {
+			case "paused", "rate_limited", "waiting_auth", "blocked", "error":
+				res.PausedSources = append(res.PausedSources, p.ProviderID)
+			}
+		}
+	}
 	finalStatus := "completed"
 	if res.ConflictsFound > 0 {
 		finalStatus = "needs_attention"
@@ -833,6 +864,12 @@ func (n *Node) ClearFinishedTasks(ctx context.Context) error {
 // Returns: PeachDiscovery summary or a migrate error.
 func (n *Node) DiscoverPeach(ctx context.Context, inputPath string) (migrate.PeachDiscovery, error) {
 	return migrate.DiscoverPeach(ctx, inputPath)
+}
+
+// TestJellyfin performs a read-only Jellyfin connectivity and authorization
+// check without persisting credentials or modifying local state.
+func (n *Node) TestJellyfin(ctx context.Context, opts migrate.JellyfinOptions) (migrate.JellyfinStatus, error) {
+	return migrate.TestJellyfin(ctx, opts)
 }
 
 // PreviewMigration computes a read-only unified Peach + Jellyfin + Local

@@ -2,6 +2,9 @@ package gui
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -542,4 +545,154 @@ func TestReviewAndTasksRenderWithoutPanicsAndLocalizeTokens(t *testing.T) {
 			t.Fatalf("Tasks page leaked raw English status %q in zh-Hans locale", forbidden)
 		}
 	}
+}
+
+func TestImportJellyfinCollapseTestAndPerSourceToggles(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	en := L.In("en")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/System/Info/Public":
+			_ = json.NewEncoder(w).Encode(map[string]string{"ServerName": "Studio JF", "Version": "12.4"})
+		case "/Users/0123456789abcdef0123456789abcdef/Items":
+			if r.URL.Query().Get("IsFavorite") == "true" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"TotalRecordCount": 4})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]any{"TotalRecordCount": 12})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	a, _ := newTestApp(t, true)
+	st := a.getManageState()
+	a.page = pageImport
+	a.importStep = 0
+	a.importJFURL.Set(srv.URL)
+	st.importJellyfinOpen = true
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1280, 1400)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	// Expanded with URL: Test connection & Done buttons appear, and missing username shows inline reminder.
+	if !tt.HasText(en.ImportJellyfinTestBtn()) || !tt.HasText(en.PairDone()) {
+		t.Fatal("expanded Jellyfin card missing Test connection or Done button")
+	}
+	a.testJellyfinConnection()
+	tt.Frame()
+	if !tt.HasText(en.ImportJellyfinNeedFields()) {
+		t.Fatalf("expected missing username error %q", en.ImportJellyfinNeedFields())
+	}
+
+	// Collapsing via Done MUST stay collapsed even when importJFURL is non-empty.
+	st.importJellyfinOpen = false
+	a.changed()
+	tt.Frame()
+	if tt.HasText(en.ImportJellyfinTestBtn()) {
+		t.Fatal("Jellyfin section failed to collapse when URL is non-empty")
+	}
+	if !tt.HasText(en.ImportJellyfinFailed()) {
+		t.Fatal("collapsed Jellyfin header should display status badge")
+	}
+
+	// Per-source toggles are independent (Jellyfin defaults to favorites+progress only; turn off progress -> favorites only).
+	a.importMeta.Set(true)
+	st.importJFFavs.Set(true)
+	st.importJFProg.Set(false)
+	st.importJFMeta.Set(false)
+	st.importJFCovers.Set(false)
+	st.importJFEntities.Set(false)
+	req := a.buildMigrateRequest()
+	if req.PeachOptions == nil || !req.PeachOptions.Metadata || req.JellyfinOptions == nil || req.JellyfinOptions.Metadata || req.JellyfinOptions.Progress || !req.JellyfinOptions.Favorites {
+		t.Fatalf("unexpected per-source options: peach=%+v jf=%+v", req.PeachOptions, req.JellyfinOptions)
+	}
+
+	// Clearing URL resets Jellyfin status cleanly, and testing valid server succeeds.
+	a.importJFUser.Set("0123456789abcdef0123456789abcdef")
+	st.importJellyfinOpen = true
+	a.testJellyfinConnection()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && st.importJFTesting {
+		time.Sleep(15 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Frame()
+	if !tt.HasText("Studio JF") || !tt.HasText(en.ImportJellyfinConnectedDetail(12, 4)) {
+		t.Fatalf("expected connected Jellyfin detail in UI, err=%q status=%+v", st.importJFTestErr, st.importJFStatus)
+	}
+	shoot(t, tt, "import-jellyfin-expanded")
+	st.importJellyfinOpen = false
+	a.changed()
+	tt.Frame()
+	shoot(t, tt, "import-jellyfin-collapsed")
+}
+
+func TestSourcesNoSharedKeyHintPerSiteExpandAndBlockedStatus(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	en := L.In("en")
+
+	a, _ := newTestApp(t, true)
+	st := a.getManageState()
+	provs := fetch.DefaultProviders()
+	for i := range provs {
+		if provs[i].ProviderID == "general" {
+			provs[i].Enabled = true
+			provs[i].HealthStatus = "blocked"
+			provs[i].LastError = "raw 403 block detail"
+		}
+		if provs[i].ProviderID == "western" {
+			provs[i].Enabled = true
+			provs[i].HealthStatus = "unverified"
+		}
+	}
+	a.fetchProviders = provs
+	st.srcExpanded["western"] = true
+	a.page = pageSources
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1280, 1800)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	if tt.HasText(en.SourcesKeysSharedHint()) {
+		t.Fatal("Sources page must not display misleading shared API key hint")
+	}
+	if !tt.HasText(en.SourceStatusBlocked()) || !tt.HasText(en.SourceHintBlocked()) {
+		t.Fatal("blocked source missing honest blocked pill or localized hint")
+	}
+	if tt.HasText("raw 403 block detail") {
+		t.Fatal("Sources page leaked raw LastError")
+	}
+	// Expanding western displays each site with its own auth requirement (no single shared key).
+	for _, want := range []string{"Vixen Media Group", en.SourceAuthNone(), "StashDB", "ThePornDB"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expanded western missing %q", want)
+		}
+	}
+
+	// Active fetch task shows live progress bar and disables Fill missing.
+	a.tasks = append(a.tasks, storage.TaskRecord{
+		TaskID:      "fetch-1",
+		Kind:        "fetch",
+		Title:       "Fetch metadata",
+		Detail:      "3 / 10 works",
+		Status:      "running",
+		ProgressPct: 30,
+	})
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(en.SourcesFetchBarTitle()) || !tt.HasText("30%") {
+		t.Fatal("Sources page missing live fetch scanBar")
+	}
+	if info, ok := tt.AccessNamed(en.SourcesFetchMissing()); !ok || !info.Disabled {
+		t.Fatalf("expected Fill missing disabled while fetch is running, ok=%v info=%+v", ok, info)
+	}
+	shoot(t, tt, "sources-blocked-and-expanded")
 }

@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -113,27 +115,37 @@ func formatImportDuration(ms int64) string {
 }
 
 // localizedJellyfinCell formats structured Jellyfin fields from a PreviewRow
-// without reading the raw English JellyfinSummary string.
+// without reading the raw English JellyfinSummary string, joining all active
+// flags and playback state with " · ".
 func localizedJellyfinCell(row migrate.PreviewRow) string {
+	var parts []string
 	dur := formatImportDuration(row.JellyfinDurationMs)
 	switch {
 	case row.JellyfinPct > 0:
-		if dur != "" {
-			return L.ImportWatchedPct(row.JellyfinPct) + " · " + dur
-		}
-		return L.ImportWatchedPct(row.JellyfinPct)
+		parts = append(parts, L.ImportWatchedPct(row.JellyfinPct))
 	case row.JellyfinPlayed:
-		if dur != "" {
-			return L.ImportPlayed() + " · " + dur
+		parts = append(parts, L.ImportPlayed())
+	}
+	if row.JellyfinFavored {
+		parts = append(parts, L.ImportFlagFavorite())
+	}
+	seen := map[string]bool{}
+	for _, f := range row.JellyfinFlags {
+		if lbl := importFlagLabel(f); lbl != "" && !seen[lbl] {
+			seen[lbl] = true
+			parts = append(parts, lbl)
 		}
-		return L.ImportPlayed()
-	case row.JellyfinFavored:
-		return L.ImportFlagFavorite()
-	case dur != "":
-		return dur
-	default:
+	}
+	if dur != "" && (row.JellyfinPct > 0 || row.JellyfinPlayed) {
+		parts = append(parts, dur)
+	}
+	if len(parts) == 0 {
+		if dur != "" {
+			return dur
+		}
 		return "—"
 	}
+	return strings.Join(parts, " · ")
 }
 
 // localizedLocalFileCell formats the local match column of a PreviewRow from
@@ -156,10 +168,24 @@ func formatMigrateErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	if errors.Is(err, migrate.ErrJellyfinUserLookupDenied) {
+	switch {
+	case errors.Is(err, migrate.ErrJellyfinUserLookupDenied):
 		return L.ImportErrJellyfinUserLookupDenied()
+	case errors.Is(err, migrate.ErrJellyfinAccessDenied):
+		return L.ImportErrJellyfinAccessDenied()
+	case errors.Is(err, migrate.ErrJellyfinUserNotFound):
+		return L.ImportErrJellyfinUserNotFound()
+	case errors.Is(err, migrate.ErrInvalidJellyfinURL):
+		return L.ImportErrInvalidJellyfinURL()
 	}
 	return uiErr(err)
+}
+
+// jellyfinInputKey returns a non-secret fingerprint of the current Jellyfin
+// form inputs so stale connection test badges clear immediately on any edit.
+func jellyfinInputKey(rawURL, rawUser, rawToken string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(rawURL) + "\x00" + strings.TrimSpace(rawUser) + "\x00" + strings.TrimSpace(rawToken)))
+	return hex.EncodeToString(sum[:12])
 }
 
 // peachFolderDialogOptions builds the OS folder-picker options for selecting a
@@ -303,13 +329,19 @@ func (a *App) importPage() {
 
 	ui.ScrollView().Key("imp-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1040), s.Padding(20), s.Gap(18)).Children(func() {
-			// Active scanBar while ApplyMigration is executing.
-			if activeTask != nil || st.importApplying {
+			// Active scanBar while PreviewMigration or ApplyMigration is executing.
+			if activeTask != nil || st.importApplying || st.importBusy {
 				title := L.ImportTitle()
 				detail := L.ImportOnlyExistingHint()
 				pct := float64(-1)
 				countText := ""
 				var cancelFn func()
+				var viewFn func()
+				if activeTask != nil || st.importApplying {
+					viewFn = func() { a.navigateTo(pageTasks) }
+				} else {
+					title = L.ImportPreviewBtn()
+				}
 				if activeTask != nil {
 					if activeTask.Title != "" {
 						title = activeTask.Title
@@ -326,9 +358,7 @@ func (a *App) importPage() {
 						}
 					}
 				}
-				scanBar(p, "imp-scan-bar", title, detail, countText, pct, func() {
-					a.navigateTo(pageTasks)
-				}, cancelFn)
+				scanBar(p, "imp-scan-bar", title, detail, countText, pct, viewFn, cancelFn)
 			}
 
 			// Target library scope bar.
@@ -467,10 +497,20 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 							ui.Text(lbl).Style(s.FontSize(fontSmall), s.TextColor(p.success))
 						})
 					}
-					ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
-						ui.Icon(icCircleCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.success))
-						ui.Text(L.ImportDetectedCategories(d.CategoryCount)).Style(s.FontSize(fontSmall), s.TextColor(p.success))
-					})
+					if d.LogoCount > 0 {
+						ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+							ui.Icon(icCircleCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.success))
+							ui.Text(L.ImportDetectedLogos(d.LogoCount)).Style(s.FontSize(fontSmall), s.TextColor(p.success))
+						})
+					}
+					if d.CategoryCount > 0 {
+						ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+							ui.Icon(icCircleCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.success))
+							ui.Text(L.ImportDetectedCategories(d.CategoryCount)).Style(s.FontSize(fontSmall), s.TextColor(p.success))
+						})
+					} else {
+						ui.Text(L.ImportDetectedCategories(0)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					}
 					ui.Text(L.ImportDetectedFavorites(d.FavoritesCount)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 					if d.WatchLaterCount > 0 {
 						wlName := strings.TrimSpace(st.importWatchLater.Peek())
@@ -513,11 +553,64 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 					}
 				}
 			}
+			// Per-source Peach import toggles (independent from Jellyfin).
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline), s.MarginTop(4))
+			ui.Text(L.ImportPeachWhatToImport()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+			insetList(p, false,
+				func() {
+					insetRow(p, nil, L.ImportFieldMetadata(), "", func() {
+						toggleSwitch("imp-sw-meta", a.importMeta.Peek(), busy, func(v bool) {
+							a.importMeta.Set(v)
+							a.changed()
+						}).Label(L.ImportFieldMetadata())
+					})
+				},
+				func() {
+					insetRow(p, nil, L.ImportFieldCovers(), "", func() {
+						toggleSwitch("imp-sw-covers", st.importCovers.Peek(), busy, func(v bool) {
+							st.importCovers.Set(v)
+							a.changed()
+						}).Label(L.ImportFieldCovers())
+					})
+				},
+				func() {
+					insetRow(p, nil, L.ImportFieldCategories(), "", func() {
+						toggleSwitch("imp-sw-entities", st.importEntities.Peek(), busy, func(v bool) {
+							st.importEntities.Set(v)
+							a.changed()
+						}).Label(L.ImportFieldCategories())
+					})
+				},
+				func() {
+					insetRow(p, nil, L.ImportFieldFavorites(), "", func() {
+						toggleSwitch("imp-sw-favs", a.importFavs.Peek(), busy, func(v bool) {
+							a.importFavs.Set(v)
+							a.changed()
+						}).Label(L.ImportFieldFavorites())
+					})
+				},
+				func() {
+					insetRow(p, nil, L.ImportFieldProgress(), L.ImportFieldProgressDesc(), func() {
+						toggleSwitch("imp-sw-prog", a.importProg.Peek(), busy, func(v bool) {
+							a.importProg.Set(v)
+							a.changed()
+						}).Label(L.ImportFieldProgress())
+					})
+				},
+				func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(L.ImportWatchLaterList()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+						})
+						ui.TextInput(st.importWatchLater).Placeholder(L.FavListPlaceholder()).Key("imp-watch-later").Style(s.Width(220))
+					})
+				},
+			)
 		})
 	})
 
-	// Optional collapsible Jellyfin section.
-	jfOpen := st.importJellyfinOpen || strings.TrimSpace(a.importJFURL.Peek()) != ""
+	// Optional collapsible Jellyfin section (collapses freely even after a URL is entered).
+	jfOpen := st.importJellyfinOpen
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		sectionGroupHeader(p, L.ImportJellyfinOptional(), "", "", nil)
 		rows := []func(){
@@ -531,12 +624,47 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 					L.ImportJellyfinCardTitle(),
 					L.ImportJellyfinCardDesc(),
 					func() {
-						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-							scopeTag(p, L.SetupOptional())
-							ui.Icon(chev).Style(s.Width(15), s.Height(15), s.TextColor(p.muted))
+						type jfHdrKey struct {
+							rev     uint64
+							url     string
+							fp      string
+							testing bool
+							ok      bool
+							err     string
+							open    bool
+						}
+						ui.DynamicOn(func() jfHdrKey {
+							u := strings.TrimSpace(a.importJFURL.Get())
+							usr := a.importJFUser.Get()
+							tok := a.importJFToken.Get()
+							return jfHdrKey{
+								rev:     a.rev.Get(),
+								url:     u,
+								fp:      jellyfinInputKey(u, usr, tok),
+								testing: st.importJFTesting,
+								ok:      st.importJFStatus != nil && st.importJFTestedKey != "" && st.importJFTestedKey == jellyfinInputKey(u, usr, tok),
+								err:     st.importJFTestErr,
+								open:    jfOpen,
+							}
+						}, func(k jfHdrKey) {
+							ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+								switch {
+								case k.testing:
+									ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(p.accent))
+								case k.ok:
+									statusPill(p, "ok", L.ImportJellyfinConnected())
+								case k.err != "" && (st.importJFTestedKey == "" || st.importJFTestedKey == k.fp):
+									statusPill(p, "warn", L.ImportJellyfinFailed())
+								case k.url != "":
+									statusPill(p, "muted", L.ImportJellyfinUntested())
+								default:
+									scopeTag(p, L.SetupOptional())
+								}
+								ui.Icon(chev).Style(s.Width(15), s.Height(15), s.TextColor(p.muted))
+							})
 						})
 					},
-					a.act(func() { st.importJellyfinOpen = !jfOpen }),
+					a.act(func() { st.importJellyfinOpen = !st.importJellyfinOpen }),
 				)
 			},
 		}
@@ -545,81 +673,166 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(10), s.Background(p.pane)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 						ui.Text(L.ImportJellyfinURL()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-						ui.TextInput(a.importJFURL).Placeholder("http://192.168.1.20:8096").Key("imp-jf-url").Style(s.Width(s.Fill))
+						ui.TextInput(a.importJFURL).Placeholder("http://192.168.1.20:8096").OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-url").Style(s.Width(s.Fill))
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 							ui.Text(L.ImportJellyfinUsername()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-							ui.TextInput(a.importJFUser).Placeholder(L.ImportJellyfinUsername()).Key("imp-jf-user").Style(s.Width(s.Fill))
+							ui.TextInput(a.importJFUser).Placeholder(L.ImportJellyfinUsername()).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-user").Style(s.Width(s.Fill))
 						})
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 							ui.Text(L.ImportJellyfinToken()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-							ui.TextInput(a.importJFToken).Placeholder(L.ImportJellyfinKeyHint()).Password(true).Key("imp-jf-tok").Style(s.Width(s.Fill))
+							ui.TextInput(a.importJFToken).Placeholder(L.ImportJellyfinKeyHint()).Password(true).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-tok").Style(s.Width(s.Fill))
 						})
 					})
+
+					// Connection action row: Test connection, Clear, Done (collapse).
+					type jfActKey struct {
+						rev     uint64
+						hasAny  bool
+						hasURL  bool
+						testing bool
+						busy    bool
+					}
+					ui.DynamicOn(func() jfActKey {
+						u := strings.TrimSpace(a.importJFURL.Get())
+						usr := strings.TrimSpace(a.importJFUser.Get())
+						tok := strings.TrimSpace(a.importJFToken.Get())
+						return jfActKey{
+							rev:     a.rev.Get(),
+							hasAny:  u != "" || usr != "" || tok != "" || st.importJFStatus != nil || st.importJFTestErr != "",
+							hasURL:  u != "",
+							testing: st.importJFTesting,
+							busy:    busy,
+						}
+					}, func(k jfActKey) {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							btn(p, btnOpts{
+								key:      "imp-jf-test",
+								icon:     icWifi,
+								label:    L.ImportJellyfinTestBtn(),
+								variant:  btnPrimary,
+								small:    true,
+								disabled: k.busy || k.testing || !k.hasURL,
+								onClick:  func() { a.testJellyfinConnection() },
+							})
+							if k.hasAny {
+								btn(p, btnOpts{
+									key:      "imp-jf-clear",
+									label:    L.ActionClear(),
+									variant:  btnGhost,
+									small:    true,
+									disabled: k.busy || k.testing,
+									onClick: a.act(func() {
+										a.importJFURL.Set("")
+										a.importJFUser.Set("")
+										a.importJFToken.Set("")
+										st.importJFTestSeq++
+										st.importJFStatus = nil
+										st.importJFTestErr = ""
+										st.importJFTestedKey = ""
+										a.importPreview = nil
+									}),
+								})
+							}
+							ui.Box().Style(s.Grow(1))
+							btn(p, btnOpts{
+								key:     "imp-jf-done",
+								icon:    icCheck,
+								label:   L.PairDone(),
+								variant: btnDefault,
+								small:   true,
+								onClick: a.act(func() { st.importJellyfinOpen = false }),
+							})
+						})
+					})
+
+					// Inline Jellyfin test feedback.
+					curFP := jellyfinInputKey(a.importJFURL.Peek(), a.importJFUser.Peek(), a.importJFToken.Peek())
+					switch {
+					case st.importJFTesting:
+						ui.Row().Key("imp-jf-testing").Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(p.accent))
+							ui.Text(L.ImportJellyfinTesting()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						})
+					case st.importJFTestErr != "" && (st.importJFTestedKey == "" || st.importJFTestedKey == curFP):
+						ui.Row().Key("imp-jf-err").Style(
+							s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
+							s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
+							s.Align(s.Center), s.Gap(6),
+						).Children(func() {
+							ui.Icon(icAlertTriangle).Style(s.Width(14), s.Height(14), s.TextColor(p.warn), s.NoShrink(true))
+							ui.Text(st.importJFTestErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn), s.Grow(1))
+						})
+					case st.importJFStatus != nil && st.importJFTestedKey == curFP:
+						js := st.importJFStatus
+						detail := L.ImportJellyfinConnectedDetail(js.ItemCount, js.FavoritesCount)
+						msg := L.ImportJellyfinConnected() + " · " + detail
+						if js.ServerName != "" {
+							msg = L.ImportJellyfinConnected() + " · " + js.ServerName + " · " + detail
+						}
+						ui.Row().Key("imp-jf-ok").Style(
+							s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
+							s.Background(p.successBg), s.Align(s.Center), s.Gap(6),
+						).Children(func() {
+							ui.Icon(icCircleCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.success), s.NoShrink(true))
+							ui.Text(msg).Style(s.FontSize(fontSmall), s.TextColor(p.success), s.Grow(1))
+						})
+					}
+
+					// Per-source Jellyfin import toggles (independent from Peach).
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline), s.MarginTop(4))
+					ui.Text(L.ImportJellyfinWhatToImport()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+					insetList(p, false,
+						func() {
+							insetRow(p, nil, L.ImportFlagFavorite(), "", func() {
+								toggleSwitch("imp-jf-sw-favs", st.importJFFavs.Peek(), busy, func(v bool) {
+									st.importJFFavs.Set(v)
+									a.changed()
+								}).Label(L.ImportFlagFavorite())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.ImportFieldProgress(), L.ImportFieldProgressDesc(), func() {
+								toggleSwitch("imp-jf-sw-prog", st.importJFProg.Peek(), busy, func(v bool) {
+									st.importJFProg.Set(v)
+									a.changed()
+								}).Label(L.ImportFieldProgress())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.ImportFieldMetadata(), "", func() {
+								toggleSwitch("imp-jf-sw-meta", st.importJFMeta.Peek(), busy, func(v bool) {
+									st.importJFMeta.Set(v)
+									a.changed()
+								}).Label(L.ImportFieldMetadata())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.ImportFieldJellyfinCovers(), "", func() {
+								toggleSwitch("imp-jf-sw-covers", st.importJFCovers.Peek(), busy, func(v bool) {
+									st.importJFCovers.Set(v)
+									a.changed()
+								}).Label(L.ImportFieldJellyfinCovers())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.ImportFieldJellyfinEntities(), "", func() {
+								toggleSwitch("imp-jf-sw-entities", st.importJFEntities.Peek(), busy, func(v bool) {
+									st.importJFEntities.Set(v)
+									a.changed()
+								}).Label(L.ImportFieldJellyfinEntities())
+							})
+						},
+					)
 				})
 			})
 		}
 		insetList(p, false, rows...)
 	})
 
-	// What to import (toggleSwitches + watch-later list name).
-	ui.Column().Style(s.Width(s.Fill)).Children(func() {
-		sectionGroupHeader(p, L.ImportWhatToImport(), "", "", nil)
-		insetList(p, false,
-			func() {
-				insetRow(p, nil, L.ImportFieldMetadata(), "", func() {
-					toggleSwitch("imp-sw-meta", a.importMeta.Peek(), busy, func(v bool) {
-						a.importMeta.Set(v)
-						a.changed()
-					}).Label(L.ImportFieldMetadata())
-				})
-			},
-			func() {
-				insetRow(p, nil, L.ImportFieldCovers(), "", func() {
-					toggleSwitch("imp-sw-covers", st.importCovers.Peek(), busy, func(v bool) {
-						st.importCovers.Set(v)
-						a.changed()
-					}).Label(L.ImportFieldCovers())
-				})
-			},
-			func() {
-				insetRow(p, nil, L.ImportFieldCategories(), "", func() {
-					toggleSwitch("imp-sw-entities", st.importEntities.Peek(), busy, func(v bool) {
-						st.importEntities.Set(v)
-						a.changed()
-					}).Label(L.ImportFieldCategories())
-				})
-			},
-			func() {
-				insetRow(p, nil, L.ImportFieldFavorites(), "", func() {
-					toggleSwitch("imp-sw-favs", a.importFavs.Peek(), busy, func(v bool) {
-						a.importFavs.Set(v)
-						a.changed()
-					}).Label(L.ImportFieldFavorites())
-				})
-			},
-			func() {
-				insetRow(p, nil, L.ImportFieldProgress(), L.ImportFieldProgressDesc(), func() {
-					toggleSwitch("imp-sw-prog", a.importProg.Peek(), busy, func(v bool) {
-						a.importProg.Set(v)
-						a.changed()
-					}).Label(L.ImportFieldProgress())
-				})
-			},
-			func() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(L.FavNewList()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
-					})
-					ui.TextInput(st.importWatchLater).Placeholder(L.FavListPlaceholder()).Key("imp-watch-later").Style(s.Width(220))
-				})
-			},
-		)
-	})
-
-	// Optional collapsible folder mapping.
-	mapOpen := st.importMappingsOpen || len(a.importMappings) > 0
+	// Optional collapsible folder mapping (collapses freely even after adding rows).
+	mapOpen := st.importMappingsOpen
 	mapRows := []func(){
 		func() {
 			chev := icChevronR
@@ -745,7 +958,7 @@ func (a *App) importStepPreview(p *palette, targetLibName string) {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(9, 14), s.Background(p.surface2), s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Text(L.ImportColCode()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Width(148), s.MinWidth(132), s.NoShrink(true), s.NoWrap(true))
 			ui.Text(L.ImportColPeach()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Grow(2), s.MinWidth(0))
-			ui.Text(L.ImportColJellyfin()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Width(144), s.NoShrink(true))
+			ui.Text(L.ImportColJellyfin()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Width(176), s.NoShrink(true))
 			ui.Text(L.ImportColLocalFile()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Grow(2), s.MinWidth(0))
 			ui.Text(L.ImportColStatus()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Width(216), s.NoShrink(true))
 		})
@@ -799,7 +1012,7 @@ func (a *App) importStepPreview(p *palette, targetLibName string) {
 				if jfText == "—" {
 					jfCol = p.faint
 				}
-				ui.Text(jfText).Style(s.FontSize(12), s.TextColor(jfCol), s.Width(144), s.NoShrink(true), s.NoWrap(true))
+				ui.Text(jfText).Style(s.FontSize(12), s.TextColor(jfCol), s.Width(176), s.NoShrink(true))
 
 				// Local file column.
 				locCol := p.muted
@@ -885,8 +1098,58 @@ func (a *App) discoverPeachFolder(dir string) {
 	})
 }
 
+// testJellyfinConnection runs a read-only TestJellyfin probe off the UI thread
+// for the current Jellyfin form fields and updates inline status feedback,
+// discarding stale responses if the user edits or re-tests.
+func (a *App) testJellyfinConnection() {
+	st := a.getManageState()
+	rawURL := strings.TrimSpace(a.importJFURL.Peek())
+	rawUser := strings.TrimSpace(a.importJFUser.Peek())
+	rawToken := strings.TrimSpace(a.importJFToken.Peek())
+	if rawURL == "" || rawUser == "" {
+		st.importJFStatus = nil
+		st.importJFTestedKey = jellyfinInputKey(rawURL, rawUser, rawToken)
+		st.importJFTestErr = L.ImportJellyfinNeedFields()
+		a.changed()
+		return
+	}
+	if a.node == nil {
+		return
+	}
+	st.importJFTestSeq++
+	seq := st.importJFTestSeq
+	fp := jellyfinInputKey(rawURL, rawUser, rawToken)
+	st.importJFTesting = true
+	st.importJFStatus = nil
+	st.importJFTestErr = ""
+	st.importJFTestedKey = fp
+	a.changed()
+	a.async(func() {
+		status, err := a.node.TestJellyfin(a.ctx, migrate.JellyfinOptions{
+			ServerURL: rawURL,
+			UserID:    rawUser,
+			Token:     rawToken,
+		})
+		a.later(func() {
+			if st.importJFTestSeq != seq {
+				return
+			}
+			st.importJFTesting = false
+			if err != nil {
+				st.importJFStatus = nil
+				st.importJFTestErr = formatMigrateErr(err)
+				return
+			}
+			sCopy := status
+			st.importJFStatus = &sCopy
+			st.importJFTestErr = ""
+		})
+	})
+}
+
 // buildMigrateRequest constructs a migrate.Request from the current wizard
-// inputs, target library, toggles, watch-later list name, and root mappings.
+// inputs, target library, independent per-source toggles, watch-later list
+// name, and root mappings.
 func (a *App) buildMigrateRequest() migrate.Request {
 	st := a.getManageState()
 	mappings := map[string]string{}
@@ -904,6 +1167,20 @@ func (a *App) buildMigrateRequest() migrate.Request {
 		targetID = lib.LibraryID
 	}
 	wl := strings.TrimSpace(st.importWatchLater.Peek())
+	peachOpts := migrate.SourceImportOptions{
+		Metadata:  a.importMeta.Peek(),
+		Covers:    st.importCovers.Peek(),
+		Entities:  st.importEntities.Peek(),
+		Favorites: a.importFavs.Peek(),
+		Progress:  a.importProg.Peek(),
+	}
+	jfOpts := migrate.SourceImportOptions{
+		Metadata:  st.importJFMeta.Peek(),
+		Covers:    st.importJFCovers.Peek(),
+		Entities:  st.importJFEntities.Peek(),
+		Favorites: st.importJFFavs.Peek(),
+		Progress:  st.importJFProg.Peek(),
+	}
 	return migrate.Request{
 		TargetLibraryID:    targetID,
 		PeachDataPath:      peachDir,
@@ -914,11 +1191,13 @@ func (a *App) buildMigrateRequest() migrate.Request {
 		JellyfinUserID:     strings.TrimSpace(a.importJFUser.Peek()),
 		JellyfinToken:      strings.TrimSpace(a.importJFToken.Peek()),
 		RootMappings:       mappings,
-		ImportMetadata:     a.importMeta.Peek(),
-		ImportCovers:       st.importCovers.Peek(),
-		ImportEntities:     st.importEntities.Peek(),
-		ImportFavorites:    a.importFavs.Peek(),
-		ImportProgress:     a.importProg.Peek(),
+		ImportMetadata:     peachOpts.Metadata || jfOpts.Metadata,
+		ImportCovers:       peachOpts.Covers || jfOpts.Covers,
+		ImportEntities:     peachOpts.Entities || jfOpts.Entities,
+		ImportFavorites:    peachOpts.Favorites || jfOpts.Favorites,
+		ImportProgress:     peachOpts.Progress || jfOpts.Progress,
+		PeachOptions:       &peachOpts,
+		JellyfinOptions:    &jfOpts,
 	}
 }
 
@@ -931,6 +1210,13 @@ func (a *App) runImportPreview() {
 	st := a.getManageState()
 	req := a.buildMigrateRequest()
 	if req.TargetLibraryID == "" || (req.PeachDataPath == "" && req.JellyfinURL == "") {
+		return
+	}
+	hasEnabledField := (req.PeachDataPath != "" && (req.PeachOptions.Metadata || req.PeachOptions.Covers || req.PeachOptions.Entities || req.PeachOptions.Favorites || req.PeachOptions.Progress)) ||
+		(req.JellyfinURL != "" && (req.JellyfinOptions.Metadata || req.JellyfinOptions.Covers || req.JellyfinOptions.Entities || req.JellyfinOptions.Favorites || req.JellyfinOptions.Progress))
+	if !hasEnabledField {
+		a.importErr = L.ImportNothingSelected()
+		a.changed()
 		return
 	}
 	st.importBusy = true
@@ -962,6 +1248,13 @@ func (a *App) runImportApply() {
 	st := a.getManageState()
 	req := a.buildMigrateRequest()
 	if req.TargetLibraryID == "" || (req.PeachDataPath == "" && req.JellyfinURL == "") {
+		return
+	}
+	hasEnabledField := (req.PeachDataPath != "" && (req.PeachOptions.Metadata || req.PeachOptions.Covers || req.PeachOptions.Entities || req.PeachOptions.Favorites || req.PeachOptions.Progress)) ||
+		(req.JellyfinURL != "" && (req.JellyfinOptions.Metadata || req.JellyfinOptions.Covers || req.JellyfinOptions.Entities || req.JellyfinOptions.Favorites || req.JellyfinOptions.Progress))
+	if !hasEnabledField {
+		a.importErr = L.ImportNothingSelected()
+		a.changed()
 		return
 	}
 	st.importBusy = true

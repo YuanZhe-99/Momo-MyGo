@@ -18,13 +18,13 @@ Momo MyGo 提供兼容 Peach 的元数据 Fetch、冲突待审核队列、Dry Ru
 
 `internal/fetch` 强制执行的规则与最新加固：
 
-- **条款、跳过异常源与诚实状态：** 不绕过 CAPTCHA 或访问控制；不下载或搜索媒体资源。网络来源默认关闭（`unverified` 或 `waiting_auth`）。`FetchWorkWithOptions` 自动跳过 `HealthStatus` 为 `paused`、`rate_limited` 或 `waiting_auth` 的已启用来源（除非经 `OnlyProviderID` 显式重试），并在查询前后检查 `ctx.Err()`。
+- **条款、诚实错误分类与按站点独立凭据：** 不绕过 CAPTCHA 或访问控制；不下载或搜索媒体资源。网络来源默认关闭（`unverified` 或 `disabled`）。HTTP `403`/`451` 与反爬/CAPTCHA 验证页映射为 `ErrAccessBlocked`（`blocked` 状态），与 `ErrUnauthorized`（`401` 或被拒绝的 API 密钥）及 `ErrMissingCredential`（未配置的可选凭据）严格区分。在 `ChainProvider` 内，只要其他成员正常返回 `ErrNotFound`，单个受阻或未配置的成员不会污染整个分组；单次 HTTP 请求超时在调用方 `context.Context` 仍有效时不再中止其余来源。每个支持凭据的站点仅读取自身独立键（`stashdb`、`theporndb`、`dmm`、`javbus`、`javdb`、`mgstage`、`instagram`、`custom*`），API 密钥与 Cookie 绝不跨站共用。`CheckProviders`（`POST /api/v1/sources/check`）以受限并发对已启用来源执行轻量连通性探测（不向已关闭分组或未配置密钥的站点发起请求），记录各站点状态与延迟并持久化聚合健康状态。`FetchWorkWithOptions` 自动跳过 `HealthStatus` 为 `paused`、`rate_limited` 或 `waiting_auth` 的已启用来源（除非经 `OnlyProviderID` 显式重试），且 `NewEngine` 启动时会清理 `v0.1.0`/`v0.1.1` 遗留在公开分组或 `western` 上的旧 `waiting_auth` 状态。
 - **适配器修复：**
   - `AmaneOfficialProvider` 通过 `resolveAmanePrefix` 解析含内嵌数字的前缀（`T28` → `TOSATSU`、`MEYD2` → `TAMEIKEGORO`），将 `MEYD` 映射修正为 `TAMEIKEGORO`（`PPPD`/`PPPE` 保持 `OPPAI`），并为 `dmm` 与官方适配器补齐 5 位 CID 补零（`formatDMMCID`）。
   - `GfriendsProvider` 将 `Filetree.json` 响应体上限提升至 **32 MiB**（`doMetadataGETWithLimit`），大小写不敏感地剥离 `.jpg`/`.jpeg`/`.png`/`.webp`，并使用 `url.PathEscape` 转义路径段（保留 `?query` 且不重复转义 `%20`）。
   - `StructuredHTMLProvider` 对缺少结构化标题的 200-OK 页面返回 `ErrNotFound`（将 `ErrLayoutChanged` 留给畸形 JSON-LD/`__NEXT_DATA__`），在 `QueryPerformer` 为真时遍历全部去重人物，在 `?` 后改用 `url.QueryEscape`，并启用 `VerifyCodeMatch`（`javdb` 开启，最多校验 5 条 `/v/...` 链接与请求番号一致）。
 - **按库覆盖（`#13`）：** 当媒体库设置 `FetchSourceScope = "custom"` 时，`FetchOptions.LibraryID` 叠加 `library_fetch_providers` 与 `library_fetch_field_priorities`（不修改全局 `fetch_providers` 的 `Enabled`/`Priority`），在 `Mode` 为空时采用 `lib.FetchMode`，优先读取该库文件的本地伴随文件，并为生成的 `review_items` 标记 `LibraryID`。
-- **封面/头像落盘与字段优先级：** 开启 `DownloadMedia` 时，`DownloadImageAsset` 保存封面（跳过 `people` 头像）与人物头像（在 `UpsertWork` 之后执行，上限 10 MiB、SHA-256 文件名、原子写入）。支持 `ModeFillMissing`、`ModeFields`、`ModeFullRefresh`、`OnlyProviderID` 与字段级优先级。
+- **封面/头像/厂牌 Logo 落盘与字段优先级：** 开启 `DownloadMedia` 时，`DownloadImageAsset` 保存封面（跳过 `people` 头像）、人物头像（在 `UpsertWork` 之后执行，上限 10 MiB、SHA-256 文件名、原子写入），以及 JSON-LD `brand.logo` / `publisher.logo` 提供的可选厂牌 Logo（`SetStudioLogoByName`）。支持 `ModeFillMissing`、`ModeFields`、`ModeFullRefresh`、`OnlyProviderID` 与字段级优先级。
 - **字段锁、冲突检测与 `UndoBatch`：** 用户锁定字段（`field_locks`）与已审核作品（`ReviewState == "reviewed"`）始终优先。`detectConflicts` 覆盖 `title` 与 `series` 并跳过锁定字段（规范化别名键）。`UndoBatch` 在 `workSnapshot` 中保存 `CoverAsset`、`TranslatedTitle` 与 `PublisherID`，并通过 `WorkMetadataUpdate.ClearFields` 在撤销时清空原本为空的未锁定字段，同时尊重 `field_locks` 与 `AppliedFields`。
 
 ## 安全文件整理、Dry Run 与撤销

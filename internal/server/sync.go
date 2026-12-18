@@ -655,6 +655,54 @@ func (s *Server) handleDiscoverPeach(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, disc)
 }
 
+func (s *Server) handleTestJellyfin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		JellyfinURL      string `json:"jellyfinUrl"`
+		ServerURL        string `json:"serverUrl"`
+		JellyfinUserID   string `json:"jellyfinUserId"`
+		UserID           string `json:"userId"`
+		JellyfinToken    string `json:"jellyfinToken"`
+		Token            string `json:"token"`
+		JellyfinParentID string `json:"jellyfinParentId"`
+		ParentID         string `json:"parentId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid jellyfin test payload")
+		return
+	}
+	u := strings.TrimSpace(body.JellyfinURL)
+	if u == "" {
+		u = strings.TrimSpace(body.ServerURL)
+	}
+	uid := strings.TrimSpace(body.JellyfinUserID)
+	if uid == "" {
+		uid = strings.TrimSpace(body.UserID)
+	}
+	tok := strings.TrimSpace(body.JellyfinToken)
+	if tok == "" {
+		tok = strings.TrimSpace(body.Token)
+	}
+	pid := strings.TrimSpace(body.JellyfinParentID)
+	if pid == "" {
+		pid = strings.TrimSpace(body.ParentID)
+	}
+	st, err := s.node.TestJellyfin(r.Context(), migrate.JellyfinOptions{
+		ServerURL: u,
+		UserID:    uid,
+		Token:     tok,
+		ParentID:  pid,
+	})
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, migrate.ErrJellyfinAccessDenied) || errors.Is(err, migrate.ErrJellyfinUserLookupDenied) {
+			code = http.StatusForbidden
+		}
+		writeJSONError(w, code, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
 func (s *Server) handleListHistory(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))

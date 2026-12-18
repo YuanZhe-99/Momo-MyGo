@@ -8989,13 +8989,13 @@ func (msgs Messages) SourceStatusRateLimited() string {
 	return Catalog.Format(msgs.locale, "SourceStatusRateLimited", nil)
 }
 
-// SourceStatusWaitingAuth says "Needs API key"
+// SourceStatusWaitingAuth says "Needs credentials"
 // in the language the app shows.
 func SourceStatusWaitingAuth() string {
 	return Catalog.Say("SourceStatusWaitingAuth", nil)
 }
 
-// SourceStatusWaitingAuth says "Needs API key"
+// SourceStatusWaitingAuth says "Needs credentials"
 // in the language of msgs.
 func (msgs Messages) SourceStatusWaitingAuth() string {
 	return Catalog.Format(msgs.locale, "SourceStatusWaitingAuth", nil)
@@ -13139,4 +13139,424 @@ func NotifTaskComplete() string {
 // in the language of msgs.
 func (msgs Messages) NotifTaskComplete() string {
 	return Catalog.Format(msgs.locale, "NotifTaskComplete", nil)
+}
+
+// ImportDetectedLogos says "{count, plural, =0 {No studio logos} one {# studio logo} other {# studio logos}}"
+// in the language the app shows.
+func ImportDetectedLogos(count int) string {
+	return Catalog.Say("ImportDetectedLogos", map[string]any{"count": count})
+}
+
+// ImportDetectedLogos says "{count, plural, =0 {No studio logos} one {# studio logo} other {# studio logos}}"
+// in the language of msgs.
+func (msgs Messages) ImportDetectedLogos(count int) string {
+	return Catalog.Format(msgs.locale, "ImportDetectedLogos", map[string]any{"count": count})
+}
+
+// ImportErrInvalidJellyfinURL says "Enter a valid http:// or https:// Jellyfin server address."
+// in the language the app shows.
+func ImportErrInvalidJellyfinURL() string {
+	return Catalog.Say("ImportErrInvalidJellyfinURL", nil)
+}
+
+// ImportErrInvalidJellyfinURL says "Enter a valid http:// or https:// Jellyfin server address."
+// in the language of msgs.
+func (msgs Messages) ImportErrInvalidJellyfinURL() string {
+	return Catalog.Format(msgs.locale, "ImportErrInvalidJellyfinURL", nil)
+}
+
+// ImportErrJellyfinAccessDenied says "Jellyfin rejected the API key or user permission."
+// in the language the app shows.
+func ImportErrJellyfinAccessDenied() string {
+	return Catalog.Say("ImportErrJellyfinAccessDenied", nil)
+}
+
+// ImportErrJellyfinAccessDenied says "Jellyfin rejected the API key or user permission."
+// in the language of msgs.
+func (msgs Messages) ImportErrJellyfinAccessDenied() string {
+	return Catalog.Format(msgs.locale, "ImportErrJellyfinAccessDenied", nil)
+}
+
+// ImportErrJellyfinUserNotFound says "Jellyfin user was not found."
+// in the language the app shows.
+func ImportErrJellyfinUserNotFound() string {
+	return Catalog.Say("ImportErrJellyfinUserNotFound", nil)
+}
+
+// ImportErrJellyfinUserNotFound says "Jellyfin user was not found."
+// in the language of msgs.
+func (msgs Messages) ImportErrJellyfinUserNotFound() string {
+	return Catalog.Format(msgs.locale, "ImportErrJellyfinUserNotFound", nil)
+}
+
+// ImportFieldJellyfinCovers says "Primary covers"
+// in the language the app shows.
+func ImportFieldJellyfinCovers() string {
+	return Catalog.Say("ImportFieldJellyfinCovers", nil)
+}
+
+// ImportFieldJellyfinCovers says "Primary covers"
+// in the language of msgs.
+func (msgs Messages) ImportFieldJellyfinCovers() string {
+	return Catalog.Format(msgs.locale, "ImportFieldJellyfinCovers", nil)
+}
+
+// ImportFieldJellyfinEntities says "Performers & tags"
+// in the language the app shows.
+func ImportFieldJellyfinEntities() string {
+	return Catalog.Say("ImportFieldJellyfinEntities", nil)
+}
+
+// ImportFieldJellyfinEntities says "Performers & tags"
+// in the language of msgs.
+func (msgs Messages) ImportFieldJellyfinEntities() string {
+	return Catalog.Format(msgs.locale, "ImportFieldJellyfinEntities", nil)
+}
+
+// ImportJellyfinConnected says "Connected"
+// in the language the app shows.
+func ImportJellyfinConnected() string {
+	return Catalog.Say("ImportJellyfinConnected", nil)
+}
+
+// ImportJellyfinConnected says "Connected"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinConnected() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinConnected", nil)
+}
+
+// ImportJellyfinConnectedDetail says "{items} items · {favorites} favorites"
+// in the language the app shows.
+func ImportJellyfinConnectedDetail(items int, favorites int) string {
+	return Catalog.Say("ImportJellyfinConnectedDetail", map[string]any{"items": items, "favorites": favorites})
+}
+
+// ImportJellyfinConnectedDetail says "{items} items · {favorites} favorites"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinConnectedDetail(items int, favorites int) string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinConnectedDetail", map[string]any{"items": items, "favorites": favorites})
+}
+
+// ImportJellyfinFailed says "Connection failed"
+// in the language the app shows.
+func ImportJellyfinFailed() string {
+	return Catalog.Say("ImportJellyfinFailed", nil)
+}
+
+// ImportJellyfinFailed says "Connection failed"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinFailed() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinFailed", nil)
+}
+
+// ImportJellyfinNeedFields says "Enter both the server address and a username or user ID."
+// in the language the app shows.
+func ImportJellyfinNeedFields() string {
+	return Catalog.Say("ImportJellyfinNeedFields", nil)
+}
+
+// ImportJellyfinNeedFields says "Enter both the server address and a username or user ID."
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinNeedFields() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinNeedFields", nil)
+}
+
+// ImportJellyfinTestBtn says "Test connection"
+// in the language the app shows.
+func ImportJellyfinTestBtn() string {
+	return Catalog.Say("ImportJellyfinTestBtn", nil)
+}
+
+// ImportJellyfinTestBtn says "Test connection"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinTestBtn() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinTestBtn", nil)
+}
+
+// ImportJellyfinTesting says "Testing Jellyfin connection…"
+// in the language the app shows.
+func ImportJellyfinTesting() string {
+	return Catalog.Say("ImportJellyfinTesting", nil)
+}
+
+// ImportJellyfinTesting says "Testing Jellyfin connection…"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinTesting() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinTesting", nil)
+}
+
+// ImportJellyfinUntested says "Not tested"
+// in the language the app shows.
+func ImportJellyfinUntested() string {
+	return Catalog.Say("ImportJellyfinUntested", nil)
+}
+
+// ImportJellyfinUntested says "Not tested"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinUntested() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinUntested", nil)
+}
+
+// ImportJellyfinWhatToImport says "Import from Jellyfin"
+// in the language the app shows.
+func ImportJellyfinWhatToImport() string {
+	return Catalog.Say("ImportJellyfinWhatToImport", nil)
+}
+
+// ImportJellyfinWhatToImport says "Import from Jellyfin"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinWhatToImport() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinWhatToImport", nil)
+}
+
+// ImportNothingSelected says "Turn on at least one item to import."
+// in the language the app shows.
+func ImportNothingSelected() string {
+	return Catalog.Say("ImportNothingSelected", nil)
+}
+
+// ImportNothingSelected says "Turn on at least one item to import."
+// in the language of msgs.
+func (msgs Messages) ImportNothingSelected() string {
+	return Catalog.Format(msgs.locale, "ImportNothingSelected", nil)
+}
+
+// ImportPeachWhatToImport says "Import from Peach"
+// in the language the app shows.
+func ImportPeachWhatToImport() string {
+	return Catalog.Say("ImportPeachWhatToImport", nil)
+}
+
+// ImportPeachWhatToImport says "Import from Peach"
+// in the language of msgs.
+func (msgs Messages) ImportPeachWhatToImport() string {
+	return Catalog.Format(msgs.locale, "ImportPeachWhatToImport", nil)
+}
+
+// ImportWatchLaterList says "Watch Later list name"
+// in the language the app shows.
+func ImportWatchLaterList() string {
+	return Catalog.Say("ImportWatchLaterList", nil)
+}
+
+// ImportWatchLaterList says "Watch Later list name"
+// in the language of msgs.
+func (msgs Messages) ImportWatchLaterList() string {
+	return Catalog.Format(msgs.locale, "ImportWatchLaterList", nil)
+}
+
+// SourceAuthAPIKey says "API key"
+// in the language the app shows.
+func SourceAuthAPIKey() string {
+	return Catalog.Say("SourceAuthAPIKey", nil)
+}
+
+// SourceAuthAPIKey says "API key"
+// in the language of msgs.
+func (msgs Messages) SourceAuthAPIKey() string {
+	return Catalog.Format(msgs.locale, "SourceAuthAPIKey", nil)
+}
+
+// SourceAuthNone says "No key needed"
+// in the language the app shows.
+func SourceAuthNone() string {
+	return Catalog.Say("SourceAuthNone", nil)
+}
+
+// SourceAuthNone says "No key needed"
+// in the language of msgs.
+func (msgs Messages) SourceAuthNone() string {
+	return Catalog.Format(msgs.locale, "SourceAuthNone", nil)
+}
+
+// SourceAuthOptionalCookie says "Optional cookie"
+// in the language the app shows.
+func SourceAuthOptionalCookie() string {
+	return Catalog.Say("SourceAuthOptionalCookie", nil)
+}
+
+// SourceAuthOptionalCookie says "Optional cookie"
+// in the language of msgs.
+func (msgs Messages) SourceAuthOptionalCookie() string {
+	return Catalog.Format(msgs.locale, "SourceAuthOptionalCookie", nil)
+}
+
+// SourceHintBlocked says "Blocked by region or site verification (never bypassed). Expand to inspect each site."
+// in the language the app shows.
+func SourceHintBlocked() string {
+	return Catalog.Say("SourceHintBlocked", nil)
+}
+
+// SourceHintBlocked says "Blocked by region or site verification (never bypassed). Expand to inspect each site."
+// in the language of msgs.
+func (msgs Messages) SourceHintBlocked() string {
+	return Catalog.Format(msgs.locale, "SourceHintBlocked", nil)
+}
+
+// SourceHintError says "Could not reach this source. Check your network and try checking connection again."
+// in the language the app shows.
+func SourceHintError() string {
+	return Catalog.Say("SourceHintError", nil)
+}
+
+// SourceHintError says "Could not reach this source. Check your network and try checking connection again."
+// in the language of msgs.
+func (msgs Messages) SourceHintError() string {
+	return Catalog.Format(msgs.locale, "SourceHintError", nil)
+}
+
+// SourceHintRateLimited says "Paused due to rate limits. Try checking connection again later."
+// in the language the app shows.
+func SourceHintRateLimited() string {
+	return Catalog.Say("SourceHintRateLimited", nil)
+}
+
+// SourceHintRateLimited says "Paused due to rate limits. Try checking connection again later."
+// in the language of msgs.
+func (msgs Messages) SourceHintRateLimited() string {
+	return Catalog.Format(msgs.locale, "SourceHintRateLimited", nil)
+}
+
+// SourceHintWaitingAuth says "This source requires its own API key or cookie. Expand to configure each site separately."
+// in the language the app shows.
+func SourceHintWaitingAuth() string {
+	return Catalog.Say("SourceHintWaitingAuth", nil)
+}
+
+// SourceHintWaitingAuth says "This source requires its own API key or cookie. Expand to configure each site separately."
+// in the language of msgs.
+func (msgs Messages) SourceHintWaitingAuth() string {
+	return Catalog.Format(msgs.locale, "SourceHintWaitingAuth", nil)
+}
+
+// SourcesChecking says "Checking enabled sources…"
+// in the language the app shows.
+func SourcesChecking() string {
+	return Catalog.Say("SourcesChecking", nil)
+}
+
+// SourcesChecking says "Checking enabled sources…"
+// in the language of msgs.
+func (msgs Messages) SourcesChecking() string {
+	return Catalog.Format(msgs.locale, "SourcesChecking", nil)
+}
+
+// SourcesCheckNoneEnabled says "Only local NFO is enabled. Turn on at least one online source to check."
+// in the language the app shows.
+func SourcesCheckNoneEnabled() string {
+	return Catalog.Say("SourcesCheckNoneEnabled", nil)
+}
+
+// SourcesCheckNoneEnabled says "Only local NFO is enabled. Turn on at least one online source to check."
+// in the language of msgs.
+func (msgs Messages) SourcesCheckNoneEnabled() string {
+	return Catalog.Format(msgs.locale, "SourcesCheckNoneEnabled", nil)
+}
+
+// SourcesCheckSummary says "{ready} of {total} enabled online sources reachable. Expand any row for per-site details."
+// in the language the app shows.
+func SourcesCheckSummary(ready int, total int) string {
+	return Catalog.Say("SourcesCheckSummary", map[string]any{"ready": ready, "total": total})
+}
+
+// SourcesCheckSummary says "{ready} of {total} enabled online sources reachable. Expand any row for per-site details."
+// in the language of msgs.
+func (msgs Messages) SourcesCheckSummary(ready int, total int) string {
+	return Catalog.Format(msgs.locale, "SourcesCheckSummary", map[string]any{"ready": ready, "total": total})
+}
+
+// SourceSetCookie says "Set cookie"
+// in the language the app shows.
+func SourceSetCookie() string {
+	return Catalog.Say("SourceSetCookie", nil)
+}
+
+// SourceSetCookie says "Set cookie"
+// in the language of msgs.
+func (msgs Messages) SourceSetCookie() string {
+	return Catalog.Format(msgs.locale, "SourceSetCookie", nil)
+}
+
+// SourcesFetchBarTitle says "Fetching metadata"
+// in the language the app shows.
+func SourcesFetchBarTitle() string {
+	return Catalog.Say("SourcesFetchBarTitle", nil)
+}
+
+// SourcesFetchBarTitle says "Fetching metadata"
+// in the language of msgs.
+func (msgs Messages) SourcesFetchBarTitle() string {
+	return Catalog.Format(msgs.locale, "SourcesFetchBarTitle", nil)
+}
+
+// SourcesFetchEmpty says "No works in this library to fetch."
+// in the language the app shows.
+func SourcesFetchEmpty() string {
+	return Catalog.Say("SourcesFetchEmpty", nil)
+}
+
+// SourcesFetchEmpty says "No works in this library to fetch."
+// in the language of msgs.
+func (msgs Messages) SourcesFetchEmpty() string {
+	return Catalog.Format(msgs.locale, "SourcesFetchEmpty", nil)
+}
+
+// SourcesFetchIssueHint says "{count} enabled sources are blocked, unreachable, or need credentials."
+// in the language the app shows.
+func SourcesFetchIssueHint(count int) string {
+	return Catalog.Say("SourcesFetchIssueHint", map[string]any{"count": count})
+}
+
+// SourcesFetchIssueHint says "{count} enabled sources are blocked, unreachable, or need credentials."
+// in the language of msgs.
+func (msgs Messages) SourcesFetchIssueHint(count int) string {
+	return Catalog.Format(msgs.locale, "SourcesFetchIssueHint", map[string]any{"count": count})
+}
+
+// SourcesFetchSummary says "Checked {processed} works · updated {updated} · {conflicts} for review"
+// in the language the app shows.
+func SourcesFetchSummary(processed int, updated int, conflicts int) string {
+	return Catalog.Say("SourcesFetchSummary", map[string]any{"processed": processed, "updated": updated, "conflicts": conflicts})
+}
+
+// SourcesFetchSummary says "Checked {processed} works · updated {updated} · {conflicts} for review"
+// in the language of msgs.
+func (msgs Messages) SourcesFetchSummary(processed int, updated int, conflicts int) string {
+	return Catalog.Format(msgs.locale, "SourcesFetchSummary", map[string]any{"processed": processed, "updated": updated, "conflicts": conflicts})
+}
+
+// SourceSiteOfficialStudios says "Official studio sites (29)"
+// in the language the app shows.
+func SourceSiteOfficialStudios() string {
+	return Catalog.Say("SourceSiteOfficialStudios", nil)
+}
+
+// SourceSiteOfficialStudios says "Official studio sites (29)"
+// in the language of msgs.
+func (msgs Messages) SourceSiteOfficialStudios() string {
+	return Catalog.Format(msgs.locale, "SourceSiteOfficialStudios", nil)
+}
+
+// SourceStatusBlocked says "Access blocked"
+// in the language the app shows.
+func SourceStatusBlocked() string {
+	return Catalog.Say("SourceStatusBlocked", nil)
+}
+
+// SourceStatusBlocked says "Access blocked"
+// in the language of msgs.
+func (msgs Messages) SourceStatusBlocked() string {
+	return Catalog.Format(msgs.locale, "SourceStatusBlocked", nil)
+}
+
+// SourceStatusNotConfigured says "Not set"
+// in the language the app shows.
+func SourceStatusNotConfigured() string {
+	return Catalog.Say("SourceStatusNotConfigured", nil)
+}
+
+// SourceStatusNotConfigured says "Not set"
+// in the language of msgs.
+func (msgs Messages) SourceStatusNotConfigured() string {
+	return Catalog.Format(msgs.locale, "SourceStatusNotConfigured", nil)
 }

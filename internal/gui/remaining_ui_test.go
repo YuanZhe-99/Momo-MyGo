@@ -40,7 +40,7 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 		a.fetchProviders = provs
 	}
 	// Set a memory-only credential before attaching SecretStore so OS keychain is untouched.
-	if err := node.SetFetchCredential(ctx, "western", "test-token"); err != nil {
+	if err := node.SetFetchCredential(ctx, "stashdb", "test-token"); err != nil {
 		t.Fatalf("SetFetchCredential: %v", err)
 	}
 

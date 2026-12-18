@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"sort"
@@ -42,14 +44,19 @@ type manageOpsState struct {
 	orgShowBatches  bool
 	orgTplLoadedLib identity.LibraryID
 
-	// Sources per-library override & filter state.
-	srcFilter      string // "", "works", "people", "setup"
-	srcOverrideLib identity.LibraryID
-	srcOverrides   []storage.LibraryFetchProvider
-	srcOverrideSeq uint64
-	srcLibPrioLib  identity.LibraryID
-	srcLibPrios    map[string][]string
-	srcChecking    bool
+	// Sources per-library override, filter, expansion, probe & feedback state.
+	srcFilter       string // "", "works", "people", "setup"
+	srcOverrideLib  identity.LibraryID
+	srcOverrides    []storage.LibraryFetchProvider
+	srcOverrideSeq  uint64
+	srcLibPrioLib   identity.LibraryID
+	srcLibPrios     map[string][]string
+	srcChecking     bool
+	srcFetchBusy    bool
+	srcExpanded     map[string]bool
+	srcSiteStatuses map[string]fetch.SiteStatus
+	srcNotice       string
+	srcNoticeTone   string // "ok", "warn", "danger"
 
 	// Tasks detail disclosure state (true = collapsed; defaults expanded so
 	// redacted diagnostics remain inspectable on attention items).
@@ -59,7 +66,17 @@ type manageOpsState struct {
 	importCovers       *ui.Signal[bool]
 	importEntities     *ui.Signal[bool]
 	importWatchLater   *ui.Signal[string]
+	importJFMeta       *ui.Signal[bool]
+	importJFCovers     *ui.Signal[bool]
+	importJFEntities   *ui.Signal[bool]
+	importJFFavs       *ui.Signal[bool]
+	importJFProg       *ui.Signal[bool]
 	importJellyfinOpen bool
+	importJFTesting    bool
+	importJFTestSeq    uint64
+	importJFStatus     *migrate.JellyfinStatus
+	importJFTestErr    string
+	importJFTestedKey  string
 	importMappingsOpen bool
 	importDiscovery    *migrate.PeachDiscovery
 	importDiscoverDir  string
@@ -93,9 +110,16 @@ func (a *App) getManageState() *manageOpsState {
 	}
 	st := &manageOpsState{
 		taskLogCollapsed: map[string]bool{},
+		srcExpanded:      map[string]bool{},
+		srcSiteStatuses:  map[string]fetch.SiteStatus{},
 		importCovers:     ui.NewSignal(true),
 		importEntities:   ui.NewSignal(true),
 		importWatchLater: ui.NewSignal("Watch Later"),
+		importJFMeta:     ui.NewSignal(false),
+		importJFCovers:   ui.NewSignal(false),
+		importJFEntities: ui.NewSignal(false),
+		importJFFavs:     ui.NewSignal(true),
+		importJFProg:     ui.NewSignal(true),
 	}
 	manageOpsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -1374,16 +1398,33 @@ func localizedSourceCaps(caps []string) string {
 	return strings.Join(out, " · ")
 }
 
-// sourceStatusMeta maps a provider's enabled flag and HealthStatus token to its
-// semantic statusPill tone and localized label (never exposing LastError).
-func sourceStatusMeta(pr storage.FetchProviderRecord) (tone, label string) {
+// sourceStatusMeta maps a provider's enabled flag, HealthStatus token, and
+// optional per-site probe snapshot to its semantic statusPill tone and
+// localized label (never exposing raw LastError strings).
+func sourceStatusMeta(pr storage.FetchProviderRecord, sites []fetch.SiteSpec, statuses map[string]fetch.SiteStatus) (tone, label string) {
 	hs := strings.ToLower(strings.TrimSpace(pr.HealthStatus))
 	if !pr.Enabled || hs == "disabled" || hs == "off" {
 		return "muted", L.SourceStatusOff()
 	}
 	switch hs {
 	case "ready":
+		if len(sites) > 0 && len(statuses) > 0 {
+			unreach := 0
+			for _, sp := range sites {
+				if st, ok := statuses[sp.ID]; ok {
+					switch st.Status {
+					case "blocked", "error", "rate_limited":
+						unreach++
+					}
+				}
+			}
+			if unreach > 0 && unreach < len(sites) {
+				return "warn", L.SourcesUnreachableCount(unreach)
+			}
+		}
 		return "ok", L.SourceStatusReady()
+	case "blocked":
+		return "warn", L.SourceStatusBlocked()
 	case "paused":
 		return "warn", L.SourceStatusPaused()
 	case "rate_limited":
@@ -1392,11 +1433,78 @@ func sourceStatusMeta(pr storage.FetchProviderRecord) (tone, label string) {
 		return "warn", L.SourceStatusWaitingAuth()
 	case "error":
 		return "danger", L.SourceStatusError()
-	case "unverified":
-		return "muted", L.SourceStatusUnverified()
 	default:
 		return "muted", L.SourceStatusUnverified()
 	}
+}
+
+// sourceStatusHint returns a calm localized explanation shown beneath a
+// provider's description when it is enabled and needs user attention.
+func sourceStatusHint(pr storage.FetchProviderRecord) (tone, hint string) {
+	if !pr.Enabled {
+		return "", ""
+	}
+	switch strings.ToLower(strings.TrimSpace(pr.HealthStatus)) {
+	case "blocked":
+		return "warn", L.SourceHintBlocked()
+	case "waiting_auth":
+		return "warn", L.SourceHintWaitingAuth()
+	case "rate_limited":
+		return "warn", L.SourceHintRateLimited()
+	case "error":
+		return "danger", L.SourceHintError()
+	default:
+		return "", ""
+	}
+}
+
+// localizedSiteLabel returns the user-facing display label for an individual
+// site inside a multi-site provider group (never exposing "amane").
+func localizedSiteLabel(sp fetch.SiteSpec) string {
+	if sp.ID == "amane_official" {
+		return L.SourceSiteOfficialStudios()
+	}
+	return sp.Label
+}
+
+// siteStatusMeta maps one individual site's observed status to a statusPill
+// tone and localized label.
+func siteStatusMeta(st fetch.SiteStatus, hasStatus bool, authMode string, hasKey bool) (tone, label string) {
+	if !hasStatus || st.Status == "" {
+		if authMode == fetch.SiteAuthAPIKey && !hasKey {
+			return "muted", L.SourceStatusNotConfigured()
+		}
+		return "muted", L.SourceStatusUnverified()
+	}
+	switch st.Status {
+	case "ready":
+		if st.LatencyMs > 0 {
+			return "ok", fmt.Sprintf("%s · %d ms", L.SourceStatusReady(), st.LatencyMs)
+		}
+		return "ok", L.SourceStatusReady()
+	case "blocked":
+		return "warn", L.SourceStatusBlocked()
+	case "waiting_auth":
+		return "warn", L.SourceStatusWaitingAuth()
+	case "rate_limited":
+		return "warn", L.SourceStatusRateLimited()
+	case "not_configured":
+		return "muted", L.SourceStatusNotConfigured()
+	case "error":
+		return "danger", L.SourceStatusError()
+	default:
+		return "muted", L.SourceStatusUnverified()
+	}
+}
+
+// activeFetchTask returns the first currently running fetch TaskRecord, if any.
+func (a *App) activeFetchTask() *storage.TaskRecord {
+	for i := range a.tasks {
+		if strings.EqualFold(a.tasks[i].Kind, "fetch") && strings.EqualFold(a.tasks[i].Status, "running") {
+			return &a.tasks[i]
+		}
+	}
+	return nil
 }
 
 // sourceGroupFor assigns a provider record to one of the four UI groups:
@@ -1439,6 +1547,18 @@ func (a *App) sourcesPage() {
 		}
 	}
 
+	activeFetch := a.activeFetchTask()
+	fetchBusy := st.srcFetchBusy || activeFetch != nil
+
+	sitesByGroup := fetch.SiteSpecsByGroup()
+	siteStatuses := st.srcSiteStatuses
+	if a.node != nil {
+		if live := a.node.ListFetchSiteStatuses(); len(live) > 0 {
+			siteStatuses = live
+			st.srcSiteStatuses = live
+		}
+	}
+
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icGlobe).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
 		title: L.SourcesTitle(),
@@ -1450,12 +1570,9 @@ func (a *App) sourcesPage() {
 				label:    L.SourcesCheckConn(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: st.srcChecking || a.node == nil,
+				disabled: st.srcChecking || fetchBusy || a.node == nil,
 				onClick: func() {
-					a.Refresh()
-					if curLib != nil && isCustomScope {
-						a.loadLibraryFetchProviders(curLib.LibraryID)
-					}
+					a.runCheckSources(fetchLibID, curLib != nil && isCustomScope)
 				},
 			})
 			btn(p, btnOpts{
@@ -1464,11 +1581,9 @@ func (a *App) sourcesPage() {
 				label:    L.SourcesFetchMissing(),
 				variant:  btnPrimary,
 				small:    true,
-				disabled: len(a.libraries) == 0 || a.node == nil,
+				disabled: len(a.libraries) == 0 || a.node == nil || fetchBusy || st.srcChecking,
 				onClick: func() {
-					lid := fetchLibID
-					mode := fetchMode
-					a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, lid, mode) })
+					a.runSourcesFetch(fetchLibID, fetchMode)
 				},
 			})
 		},
@@ -1528,8 +1643,17 @@ func (a *App) sourcesPage() {
 		case "people":
 			return grp == "people"
 		case "setup":
-			hasKey := a.node != nil && a.node.HasFetchCredential(pr.ProviderID)
-			return (pr.AccessMode == "api_key" && !hasKey) || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "error"
+			sites := sitesByGroup[pr.ProviderID]
+			if len(sites) > 0 {
+				for _, sp := range sites {
+					if sp.AuthMode == fetch.SiteAuthAPIKey && (a.node == nil || !a.node.HasFetchCredential(sp.ID)) {
+						return true
+					}
+				}
+			} else if pr.AccessMode == "api_key" && (a.node == nil || !a.node.HasFetchCredential(pr.ProviderID)) {
+				return true
+			}
+			return pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "blocked" || pr.HealthStatus == "error" || pr.HealthStatus == "rate_limited"
 		default:
 			return true
 		}
@@ -1673,12 +1797,71 @@ func (a *App) sourcesPage() {
 				ui.Text(L.SourcesOrderHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			})
 
-			if a.fetchCredNotice != "" {
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
-					s.Background(p.successBg),
+			// Live fetch progress bar or connection-check spinner.
+			if fetchBusy {
+				detail := L.SourcesSubtitle()
+				pct := float64(-1)
+				countText := ""
+				var cancelFn func()
+				if activeFetch != nil {
+					if activeFetch.Detail != "" {
+						detail = storage.RedactLog(activeFetch.Detail)
+					}
+					pct = float64(activeFetch.ProgressPct)
+					countText = fmt.Sprintf("%d%%", activeFetch.ProgressPct)
+					tid := activeFetch.TaskID
+					if a.node != nil && tid != "" {
+						cancelFn = func() {
+							a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
+						}
+					}
+				}
+				scanBar(p, "src-scan-bar", L.SourcesFetchBarTitle(), detail, countText, pct, func() {
+					a.navigateTo(pageTasks)
+				}, cancelFn)
+			} else if st.srcChecking {
+				ui.Row().Key("src-checking-bar").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
+					s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+					s.Align(s.Center), s.Gap(8),
 				).Children(func() {
-					ui.Text(a.fetchCredNotice).Style(s.FontSize(fontSmall), s.TextColor(p.success))
+					ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(p.accent))
+					ui.Text(L.SourcesChecking()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				})
+			}
+
+			noticeText := st.srcNotice
+			noticeTone := st.srcNoticeTone
+			if noticeText == "" && a.fetchCredNotice != "" {
+				noticeText = a.fetchCredNotice
+				noticeTone = "ok"
+			}
+			if noticeText != "" {
+				bg, fg, brd, ic := p.successBg, p.success, s.Transparent, icCircleCheck
+				if noticeTone == "warn" || noticeTone == "danger" {
+					bg, fg, brd, ic = p.warnBg, p.warn, p.warnBorder, icAlertTriangle
+				}
+				ui.Row().Key("src-notice").Style(
+					s.Width(s.Fill), s.Padding(9, 12), s.Radius(radiusCtl),
+					s.Background(bg), s.BorderWidth(1), s.BorderColor(brd),
+					s.Align(s.Center), s.Gap(8),
+				).Children(func() {
+					ui.Icon(ic).Style(s.Width(14), s.Height(14), s.TextColor(fg), s.NoShrink(true))
+					ui.Text(noticeText).Style(s.FontSize(fontSmall), s.TextColor(fg), s.Grow(1))
+					if noticeTone == "warn" || noticeTone == "danger" {
+						btn(p, btnOpts{
+							key:     "src-notice-tasks",
+							label:   L.NavTasks(),
+							variant: btnGhost,
+							small:   true,
+							onClick: func() { a.navigateTo(pageTasks) },
+						})
+					}
+					a.iconBtn("src-notice-close", icClose, L.ActionCancel(), false, a.act(func() {
+						st.srcNotice = ""
+						st.srcNoticeTone = ""
+						a.fetchCredNotice = ""
+					}))
 				})
 			}
 
@@ -1688,8 +1871,22 @@ func (a *App) sourcesPage() {
 					name := localizedProviderName(pr.ProviderID, pr.Name)
 					desc := localizedSourceDesc(pr)
 					caps := localizedSourceCaps(pr.Capabilities)
-					stTone, stLbl := sourceStatusMeta(pr)
-					hasKey := a.node != nil && a.node.HasFetchCredential(pr.ProviderID)
+					sites := sitesByGroup[pr.ProviderID]
+					stTone, stLbl := sourceStatusMeta(pr, sites, siteStatuses)
+					hintTone, hintText := sourceStatusHint(pr)
+					expanded := st.srcExpanded[pr.ProviderID]
+
+					hasGroupKey := a.node != nil && a.node.HasFetchCredential(pr.ProviderID)
+					hasAnySiteKey := hasGroupKey
+					hasRequiredSiteKey := false
+					for _, sp := range sites {
+						if a.node != nil && a.node.HasFetchCredential(sp.ID) {
+							hasAnySiteKey = true
+						}
+						if sp.AuthMode == fetch.SiteAuthAPIKey {
+							hasRequiredSiteKey = true
+						}
+					}
 
 					ui.Column().Key("src-row-" + pr.ProviderID).Style(s.Width(s.Fill)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
@@ -1708,11 +1905,18 @@ func (a *App) sourcesPage() {
 											ui.Text(caps).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.muted), s.NoWrap(true))
 										})
 									}
-									if pr.AccessMode == "api_key" && hasKey {
+									if hasAnySiteKey {
 										statusPill(p, "ok", L.FetchKeyBadge())
 									}
 								})
 								ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+								if hintText != "" {
+									hCol := p.warn
+									if hintTone == "danger" {
+										hCol = p.danger
+									}
+									ui.Text(hintText).Style(s.FontSize(11.5), s.TextColor(hCol))
+								}
 							})
 
 							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
@@ -1781,18 +1985,34 @@ func (a *App) sourcesPage() {
 									})
 									elDn.Label(L.FetchMoveDown()).Tooltip(L.FetchMoveDown())
 								}
-								if pr.AccessMode == "api_key" {
+								// Multi-site groups never use a single shared API key; clicking
+								// expands the drawer so each site gets its own independent key.
+								if len(sites) > 0 && hasRequiredSiteKey {
+									pid := pr.ProviderID
 									btn(p, btnOpts{
-										key:     "src-key-" + pr.ProviderID,
+										key:     "src-key-grp-" + pid,
 										icon:    icKey,
 										label:   L.SourcesSetApiKey(),
 										variant: btnDefault,
 										small:   true,
 										onClick: a.act(func() {
-											if a.fetchCredProv == pr.ProviderID {
+											st.srcExpanded[pid] = !expanded
+										}),
+									})
+								}
+								if len(sites) == 0 && pr.AccessMode == "api_key" {
+									pid := pr.ProviderID
+									btn(p, btnOpts{
+										key:     "src-key-" + pid,
+										icon:    icKey,
+										label:   L.SourcesSetApiKey(),
+										variant: btnDefault,
+										small:   true,
+										onClick: a.act(func() {
+											if a.fetchCredProv == pid {
 												a.fetchCredProv = ""
 											} else {
-												a.fetchCredProv = pr.ProviderID
+												a.fetchCredProv = pid
 												a.fetchEndpointPrv = ""
 												a.fetchCredKey.Set("")
 											}
@@ -1800,24 +2020,25 @@ func (a *App) sourcesPage() {
 									})
 								}
 								if sourceGroupFor(pr) == "custom" {
+									pid := pr.ProviderID
 									btn(p, btnOpts{
-										key:     "src-ep-" + pr.ProviderID,
+										key:     "src-ep-" + pid,
 										label:   L.FetchCustomEndpoint(),
 										variant: btnDefault,
 										small:   true,
 										onClick: a.act(func() {
-											if a.fetchEndpointPrv == pr.ProviderID {
+											if a.fetchEndpointPrv == pid {
 												a.fetchEndpointPrv = ""
 											} else {
-												a.fetchEndpointPrv = pr.ProviderID
+												a.fetchEndpointPrv = pid
 												a.fetchCredProv = ""
 												a.fetchEndpointIn.Set(pr.EndpointURL)
 											}
 										}),
 									})
-									if pr.ProviderID != "custom" {
+									if pid != "custom" {
 										btn(p, btnOpts{
-											key:     "src-del-" + pr.ProviderID,
+											key:     "src-del-" + pid,
 											icon:    icTrash,
 											label:   L.ActionRemove(),
 											variant: btnDanger,
@@ -1826,15 +2047,34 @@ func (a *App) sourcesPage() {
 												if a.node == nil {
 													return
 												}
-												pid := pr.ProviderID
 												a.async(func() {
 													if err := a.node.DeleteCustomFetchProvider(a.ctx, pid); err != nil {
-														a.later(func() { a.fetchCredNotice = uiErr(err) })
+														a.later(func() {
+															st.srcNotice = uiErr(err)
+															st.srcNoticeTone = "warn"
+														})
 													}
 												})
 											},
 										})
 									}
+								}
+								if len(sites) > 0 {
+									pid := pr.ProviderID
+									chev := icChevronR
+									if expanded {
+										chev = icChevronDown
+									}
+									expBtn := btn(p, btnOpts{
+										key:     "src-exp-" + pid,
+										icon:    chev,
+										variant: btnGhost,
+										small:   true,
+										onClick: a.act(func() {
+											st.srcExpanded[pid] = !expanded
+										}),
+									})
+									expBtn.Label(L.SourcesChooseSites()).Tooltip(L.SourcesChooseSites())
 								}
 								toggleSwitch("src-tog-"+pr.ProviderID, pr.Enabled, false, func(nextVal bool) {
 									if isCustomScope {
@@ -1848,61 +2088,89 @@ func (a *App) sourcesPage() {
 										}
 										saveCustomOverrides(next)
 									} else if a.node != nil {
-										a.async(func() { _ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, nextVal, pr.Priority) })
+										pid := pr.ProviderID
+										prio := pr.Priority
+										a.async(func() {
+											if err := a.node.UpdateFetchProvider(a.ctx, pid, nextVal, prio); err != nil {
+												a.later(func() {
+													st.srcNotice = uiErr(err)
+													st.srcNoticeTone = "warn"
+												})
+											}
+										})
 									}
 								}).Label(name)
 							})
 						})
 
-						if a.fetchCredProv == pr.ProviderID {
-							ui.Row().Style(
-								s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Align(s.Center),
-								s.Background(p.pane),
+						// Expandable per-site breakdown with independent status & credentials.
+						if len(sites) > 0 && expanded {
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+							ui.Column().Key("src-sites-"+pr.ProviderID).Style(
+								s.Width(s.Fill), s.Background(p.pane),
 							).Children(func() {
-								ui.TextInput(a.fetchCredKey).Placeholder(L.FetchCredPlaceholder()).Password(true).Key("src-cred-in").Style(s.Grow(1))
-								btn(p, btnOpts{
-									key:     "src-cred-save",
-									label:   L.ActionSave(),
-									variant: btnPrimary,
-									small:   true,
-									onClick: func() {
-										if a.node == nil {
-											return
-										}
-										secret := strings.TrimSpace(a.fetchCredKey.Peek())
-										pid := pr.ProviderID
-										pname := name
-										a.fetchCredKey.Set("")
-										a.fetchCredProv = ""
-										a.async(func() {
-											if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
-												a.later(func() { a.fetchCredNotice = uiErr(err) })
-												return
+								for si, spec := range sites {
+									sp := spec
+									sLabel := localizedSiteLabel(sp)
+									sHasKey := a.node != nil && a.node.HasFetchCredential(sp.ID)
+									sStat, sHasStat := siteStatuses[sp.ID]
+									sTone, sStatLbl := siteStatusMeta(sStat, sHasStat, sp.AuthMode, sHasKey)
+									authLbl := L.SourceAuthNone()
+									btnLbl := L.SourcesSetApiKey()
+									switch sp.AuthMode {
+									case fetch.SiteAuthAPIKey:
+										authLbl = L.SourceAuthAPIKey()
+										btnLbl = L.SourcesSetApiKey()
+									case fetch.SiteAuthOptionalCookie:
+										authLbl = L.SourceAuthOptionalCookie()
+										btnLbl = L.SourceSetCookie()
+									}
+									if si > 0 {
+										ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+									}
+									ui.Row().Key("src-site-"+sp.ID).Style(
+										s.Width(s.Fill), s.Padding(9, 16, 9, 40), s.Gap(10), s.Align(s.Center),
+									).Children(func() {
+										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+											ui.Text(sLabel).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
+											if sHasKey {
+												statusPill(p, "ok", L.FetchKeyBadge())
+											} else {
+												ui.Box().Style(s.Padding(2, 7), s.Radius(999), s.Background(p.tileBg)).Children(func() {
+													ui.Text(authLbl).Style(s.FontSize(10.5), s.TextColor(p.muted), s.NoWrap(true))
+												})
 											}
-											msg := L.FetchKeySaved()
-											if a.node.SecretsBackedByOS() {
-												msg = L.FetchKeySavedOS()
-											}
-											a.later(func() { a.fetchCredNotice = pname + ": " + msg })
 										})
-									},
-								})
-								btn(p, btnOpts{
-									key:     "src-cred-clear",
-									label:   L.FetchClearKey(),
-									variant: btnDefault,
-									small:   true,
-									onClick: func() {
-										if a.node == nil {
-											return
+										statusPill(p, sTone, sStatLbl)
+										if sp.AuthMode != fetch.SiteAuthNone {
+											sid := sp.ID
+											btn(p, btnOpts{
+												key:     "src-key-" + sid,
+												icon:    icKey,
+												label:   btnLbl,
+												variant: btnDefault,
+												small:   true,
+												onClick: a.act(func() {
+													if a.fetchCredProv == sid {
+														a.fetchCredProv = ""
+													} else {
+														a.fetchCredProv = sid
+														a.fetchEndpointPrv = ""
+														a.fetchCredKey.Set("")
+													}
+												}),
+											})
 										}
-										pid := pr.ProviderID
-										a.fetchCredKey.Set("")
-										a.fetchCredProv = ""
-										a.async(func() { _ = a.node.DeleteFetchCredential(a.ctx, pid) })
-									},
-								})
+									})
+									if a.fetchCredProv == sp.ID {
+										a.renderCredentialEditor(p, st, sp.ID, sLabel)
+									}
+								}
 							})
+						}
+
+						if len(sites) == 0 && a.fetchCredProv == pr.ProviderID {
+							a.renderCredentialEditor(p, st, pr.ProviderID, name)
 						}
 						if a.fetchEndpointPrv == pr.ProviderID {
 							ui.Row().Style(
@@ -1924,7 +2192,10 @@ func (a *App) sourcesPage() {
 										a.fetchEndpointPrv = ""
 										a.async(func() {
 											if err := a.node.SetFetchProviderEndpoint(a.ctx, pid, ep); err != nil {
-												a.later(func() { a.fetchCredNotice = uiErr(err) })
+												a.later(func() {
+													st.srcNotice = uiErr(err)
+													st.srcNoticeTone = "warn"
+												})
 											}
 										})
 									},
@@ -1947,10 +2218,10 @@ func (a *App) sourcesPage() {
 				})
 			}
 
-			// Group 2: Online catalogs.
+			// Group 2: Online catalogs (no shared-key claim; every site has its own credential).
 			if len(onlineProvs) > 0 {
 				ui.Column().Style(s.Width(s.Fill)).Children(func() {
-					sectionGroupHeader(p, L.SourcesGroupOnline(), "", L.SourcesKeysSharedHint(), nil)
+					sectionGroupHeader(p, L.SourcesGroupOnline(), "", "", nil)
 					rows := make([]func(), 0, len(onlineProvs))
 					for i, pr := range onlineProvs {
 						rows = append(rows, renderProviderRow(pr, onlineProvs, i, true, nil, "", false))
@@ -2091,8 +2362,175 @@ func (a *App) sourcesPage() {
 	})
 }
 
+// renderCredentialEditor renders an inline password input bound strictly to
+// credID (a single site ID or custom provider ID) with Save and Clear actions.
+func (a *App) renderCredentialEditor(p *palette, st *manageOpsState, credID, displayName string) {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+	ui.Row().Key("src-cred-row-"+credID).Style(
+		s.Width(s.Fill), s.Padding(10, 16, 10, 40), s.Gap(8), s.Align(s.Center),
+		s.Background(p.pane),
+	).Children(func() {
+		ui.Text(displayName).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.NoWrap(true))
+		ui.TextInput(a.fetchCredKey).Placeholder(L.FetchCredPlaceholder()).Password(true).Key("src-cred-in-"+credID).Style(s.Grow(1), s.MinWidth(160))
+		btn(p, btnOpts{
+			key:     "src-cred-save-" + credID,
+			label:   L.ActionSave(),
+			variant: btnPrimary,
+			small:   true,
+			onClick: func() {
+				if a.node == nil {
+					return
+				}
+				secret := strings.TrimSpace(a.fetchCredKey.Peek())
+				pid := credID
+				pname := displayName
+				a.fetchCredKey.Set("")
+				a.fetchCredProv = ""
+				a.async(func() {
+					if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
+						a.later(func() {
+							st.srcNotice = uiErr(err)
+							st.srcNoticeTone = "warn"
+						})
+						return
+					}
+					msg := L.FetchKeySaved()
+					if a.node.SecretsBackedByOS() {
+						msg = L.FetchKeySavedOS()
+					}
+					a.later(func() {
+						a.fetchCredNotice = ""
+						st.srcNotice = pname + ": " + msg
+						st.srcNoticeTone = "ok"
+					})
+				})
+			},
+		})
+		btn(p, btnOpts{
+			key:     "src-cred-clear-" + credID,
+			label:   L.FetchClearKey(),
+			variant: btnDefault,
+			small:   true,
+			onClick: func() {
+				if a.node == nil {
+					return
+				}
+				pid := credID
+				a.fetchCredKey.Set("")
+				a.fetchCredProv = ""
+				a.async(func() {
+					if err := a.node.DeleteFetchCredential(a.ctx, pid); err != nil {
+						a.later(func() {
+							st.srcNotice = uiErr(err)
+							st.srcNoticeTone = "warn"
+						})
+					}
+				})
+			},
+		})
+	})
+}
+
+// runCheckSources probes every currently enabled metadata provider for libID
+// off the UI thread, updates per-site statuses, and posts a localized summary.
+func (a *App) runCheckSources(libID identity.LibraryID, customScope bool) {
+	if a.node == nil {
+		return
+	}
+	st := a.getManageState()
+	st.srcChecking = true
+	st.srcNotice = ""
+	st.srcNoticeTone = ""
+	a.fetchCredNotice = ""
+	a.changed()
+	a.async(func() {
+		results, err := a.node.CheckFetchProviders(a.ctx, libID)
+		statuses := a.node.ListFetchSiteStatuses()
+		a.later(func() {
+			st.srcChecking = false
+			st.srcSiteStatuses = statuses
+			if err != nil {
+				st.srcNotice = uiErr(err)
+				st.srcNoticeTone = "warn"
+				a.Refresh()
+				return
+			}
+			total, ready := 0, 0
+			for _, r := range results {
+				if !r.Enabled || r.ProviderID == "local" {
+					continue
+				}
+				total++
+				if r.Status == "ready" {
+					ready++
+				}
+			}
+			if total == 0 {
+				st.srcNotice = L.SourcesCheckNoneEnabled()
+				st.srcNoticeTone = "warn"
+			} else {
+				st.srcNotice = L.SourcesCheckSummary(ready, total)
+				if ready == total {
+					st.srcNoticeTone = "ok"
+				} else {
+					st.srcNoticeTone = "warn"
+				}
+			}
+			a.Refresh()
+			if libID != "" && customScope {
+				a.loadLibraryFetchProviders(libID)
+			}
+		})
+	})
+}
+
+// runSourcesFetch executes RunFetchMissing for libID off the UI thread while
+// tracking progress via activeFetchTask and reporting a localized result banner.
+func (a *App) runSourcesFetch(libID identity.LibraryID, mode string) {
+	if a.node == nil {
+		return
+	}
+	st := a.getManageState()
+	st.srcFetchBusy = true
+	st.srcNotice = ""
+	st.srcNoticeTone = ""
+	a.fetchCredNotice = ""
+	a.changed()
+	a.async(func() {
+		res, err := a.node.RunFetchMissing(a.ctx, libID, mode)
+		statuses := a.node.ListFetchSiteStatuses()
+		a.later(func() {
+			st.srcFetchBusy = false
+			st.srcSiteStatuses = statuses
+			switch {
+			case err != nil && !errors.Is(err, context.Canceled):
+				st.srcNotice = uiErr(err)
+				st.srcNoticeTone = "warn"
+			case err != nil:
+				st.srcNotice = ""
+				st.srcNoticeTone = ""
+			case res.ProcessedWorks == 0:
+				st.srcNotice = L.SourcesFetchEmpty()
+				st.srcNoticeTone = "warn"
+			default:
+				msg := L.SourcesFetchSummary(res.ProcessedWorks, res.UpdatedWorks, res.ConflictsFound)
+				if len(res.PausedSources) > 0 {
+					msg += " · " + L.SourcesFetchIssueHint(len(res.PausedSources))
+				}
+				st.srcNotice = msg
+				if res.UpdatedWorks > 0 && len(res.PausedSources) == 0 && res.ConflictsFound == 0 {
+					st.srcNoticeTone = "ok"
+				} else {
+					st.srcNoticeTone = "warn"
+				}
+			}
+			a.Refresh()
+		})
+	})
+}
+
 // saveSourcesLibrarySettings persists per-library fetch settings and stores any
-// error in a.fetchCredNotice.
+// error in st.srcNotice.
 func (a *App) saveSourcesLibrarySettings(lib storage.Library, onDone func()) {
 	if a.node == nil || lib.LibraryID == "" {
 		return

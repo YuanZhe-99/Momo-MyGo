@@ -40,11 +40,20 @@ without modifying any source system.
   3×3 tiled contact sheets, crops the center cell `(w/3, h/3, 2w/3, 2h/3)` in pure Go
   (JPEG/PNG/GIF). Imports performer avatars from `generated/avatars/performer-<id>.img` (literal
   `.img` extension; MIME detected from magic bytes with `.img.ct` sidecar fallback, or
-  `avatar-thumbs/*.webp`; never confused with `<asset_id>.jpg` 160×160 video-frame crops). Supports
+  `avatar-thumbs/*.webp`; never confused with `<asset_id>.jpg` 160×160 video-frame crops). Imports
+  studio logos from `generated/logos/` (matching Peach's Unicode `logo_key` rule, selecting the
+  largest bitmap variant across `<key>.logo.img`, `<key>.img`, `<key>.icon.img`, or
+  `.png`/`.jpg`/`.webp`/`.gif`, with `generated/avatars/studio-<id>.img` fallback) into
+  `studios.logo_asset` — the repository never bundles third-party studio logo assets. Supports
   optional secondary synopsis fallback from `sources/library-metadata/<code>-<source>.json`.
 
 ## Jellyfin REST connector
 
+- **Connection test (`TestJellyfin` / `POST /api/v1/migrate/jellyfin/test`):** Verifies server
+  reachability (best-effort `GET /System/Info/Public`), resolves the user, and checks read-only
+  item access (`Limit=0&EnableTotalRecordCount=true`) returning `ServerName`, `ItemCount`, and
+  `FavoritesCount` (or structured `ErrJellyfinAccessDenied` / `ErrJellyfinUserLookupDenied` /
+  `ErrJellyfinUserNotFound` / `ErrInvalidJellyfinURL`) without persisting tokens.
 - **Username → UUID lookup:** If `JellyfinOptions.UserID` is not a 32-hex UUID (ignoring `-`),
   resolves it via `GET /Users` with `X-Emby-Token` (falling back to `GET /Users/Me` on `401`/`403`;
   returns `ErrJellyfinUserLookupDenied` or `ErrJellyfinUserNotFound` on failure). Tokens stay in
@@ -63,6 +72,12 @@ without modifying any source system.
   `os.Stat` (non-directory). Stage 1 `external_identities` lookup is gated on the same live set so
   offline or deleted-from-disk entries never leak into an import. Matching runs across
   `external_id`, `content_hash`, `root_mapping`, `namespace_code`, and `unique_basename`.
+- **Per-source import options (`SourceImportOptions`):** `Request.PeachOptions` and
+  `Request.JellyfinOptions` let callers toggle `Metadata`, `Covers`, `Entities`, `Favorites`, and
+  `Progress` independently per source (for example, importing metadata/covers from Peach while
+  importing only favorites from Jellyfin). When Jellyfin imports only favorites, pagination passes
+  `IsFavorite=true` and disables timeline-mismatch holds for Jellyfin rows. Legacy top-level
+  `Import*` booleans remain supported when both per-source structs are omitted.
 - **Structured preview rows & timeline protection:** `PreviewRow` keeps `Code` empty for codeless
   items (never leaking internal `UNM:...` keys) and populates `Title`, `MatchedBy`, `PeachFlags`
   (`metadata`, `cover`, `performers`, `tags`, `categories`, `favorite`, `rating`, `progress`), and a

@@ -44,6 +44,23 @@ func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"sources": items})
 }
 
+func (s *Server) handleCheckSources(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		LibraryID identity.LibraryID `json:"libraryId"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
+	if body.LibraryID != "" && !identity.ValidID(string(body.LibraryID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	results, err := s.node.CheckFetchProviders(r.Context(), body.LibraryID)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
 func (s *Server) handleUpdateSource(w http.ResponseWriter, r *http.Request) {
 	pid := r.PathValue("providerID")
 	var body struct {

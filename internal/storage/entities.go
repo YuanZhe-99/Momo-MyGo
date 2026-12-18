@@ -36,12 +36,14 @@ type EntityItem struct {
 	WorkCount   int      `json:"workCount"`
 }
 
-// WorkRelations holds resolved entity names and tags linked to a Work.
+// WorkRelations holds resolved entity names, optional studio logo asset, and
+// tags linked to a Work.
 type WorkRelations struct {
-	StudioName string          `json:"studioName"`
-	SeriesName string          `json:"seriesName"`
-	Performers []EntitySummary `json:"performers"`
-	Tags       []EntitySummary `json:"tags"`
+	StudioName      string          `json:"studioName"`
+	StudioLogoAsset string          `json:"studioLogoAsset,omitempty"`
+	SeriesName      string          `json:"seriesName"`
+	Performers      []EntitySummary `json:"performers"`
+	Tags            []EntitySummary `json:"tags"`
 }
 
 // WorkFilter configures full-text search and entity facet filtering across
@@ -71,7 +73,7 @@ func (s *Store) GetWorkRelations(ctx context.Context, mediaID identity.MediaID) 
 		return rel, err
 	}
 	if studioID != "" {
-		_ = s.mediaDB.QueryRowContext(ctx, `SELECT name FROM studios WHERE studio_id = ?`, studioID).Scan(&rel.StudioName)
+		_ = s.mediaDB.QueryRowContext(ctx, `SELECT name, COALESCE(logo_asset, '') FROM studios WHERE studio_id = ?`, studioID).Scan(&rel.StudioName, &rel.StudioLogoAsset)
 	}
 	if seriesID != "" {
 		_ = s.mediaDB.QueryRowContext(ctx, `SELECT name FROM series WHERE series_id = ?`, seriesID).Scan(&rel.SeriesName)
@@ -140,6 +142,53 @@ func (s *Store) SetPerformerAvatarByName(ctx context.Context, name, assetName st
 	return n > 0, nil
 }
 
+// GetStudioLogoAsset returns the existing logo_asset basename and existence flag
+// for a studio matched case-insensitively by name or recorded alias.
+func (s *Store) GetStudioLogoAsset(ctx context.Context, name string) (string, bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false, nil
+	}
+	var asset string
+	err := s.mediaDB.QueryRowContext(ctx, `
+		SELECT COALESCE(logo_asset, '')
+		FROM studios
+		WHERE LOWER(TRIM(name)) = LOWER(?)
+		   OR studio_id IN (SELECT entity_id FROM entity_aliases WHERE entity_kind = 'studio' AND LOWER(TRIM(alias)) = LOWER(?))
+		LIMIT 1`, name, name).Scan(&asset)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return asset, true, nil
+}
+
+// SetStudioLogoByName attaches a local asset filename (inside assets/) to an
+// existing studio matched case-insensitively by name or alias.
+// Inputs: ctx, studio display name, basename assetName (no separators), and overwrite flag.
+// Returns: true if a studio row was updated, or an error.
+func (s *Store) SetStudioLogoByName(ctx context.Context, name, assetName string, overwrite bool) (bool, error) {
+	name = strings.TrimSpace(name)
+	assetName = strings.TrimSpace(assetName)
+	if name == "" || assetName == "" || strings.ContainsAny(assetName, `/\`) || filepath.Base(assetName) != assetName {
+		return false, nil
+	}
+	res, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE studios
+		SET logo_asset = ?
+		WHERE (logo_asset = '' OR ? = 1)
+		  AND (LOWER(TRIM(name)) = LOWER(?)
+		       OR studio_id IN (SELECT entity_id FROM entity_aliases WHERE entity_kind = 'studio' AND LOWER(TRIM(alias)) = LOWER(?)))`,
+		assetName, boolInt(overwrite), name, name)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // ListEntities returns paginated entities of kind (performer, studio, series,
 // tag) with work counts and recorded aliases.
 func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, offset int) ([]EntityItem, int, error) {
@@ -163,12 +212,12 @@ func (s *Store) ListEntities(ctx context.Context, kind, query string, limit, off
 			LIMIT ? OFFSET ?`
 	case EntityStudio:
 		countSQL = `SELECT COUNT(DISTINCT st.studio_id) FROM studios st LEFT JOIN entity_aliases a ON a.entity_kind='studio' AND a.entity_id=st.studio_id WHERE (? = '' OR LOWER(st.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)`
-		listSQL = `SELECT st.studio_id, st.name, '', COUNT(DISTINCT w.media_id) AS cnt
+		listSQL = `SELECT st.studio_id, st.name, COALESCE(st.logo_asset, ''), COUNT(DISTINCT w.media_id) AS cnt
 			FROM studios st
 			LEFT JOIN works w ON w.studio_id = st.studio_id
 			LEFT JOIN entity_aliases a ON a.entity_kind='studio' AND a.entity_id=st.studio_id
 			WHERE (? = '' OR LOWER(st.name) LIKE ? OR LOWER(COALESCE(a.alias,'')) LIKE ?)
-			GROUP BY st.studio_id, st.name
+			GROUP BY st.studio_id, st.name, st.logo_asset
 			ORDER BY cnt DESC, st.name ASC
 			LIMIT ? OFFSET ?`
 	case EntitySeries:

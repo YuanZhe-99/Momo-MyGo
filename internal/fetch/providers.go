@@ -23,11 +23,13 @@ import (
 
 // Provider error classifications matching PLAN.md §6.2.
 var (
-	ErrNotFound      = errors.New("fetch: not found")
-	ErrUnauthorized  = errors.New("fetch: authorization required or rejected")
-	ErrRateLimited   = errors.New("fetch: rate limited")
-	ErrLayoutChanged = errors.New("fetch: unexpected upstream structure")
-	ErrNamespaceSkip = errors.New("fetch: namespace not handled by provider")
+	ErrNotFound          = errors.New("fetch: not found")
+	ErrUnauthorized      = errors.New("fetch: authorization required or rejected")
+	ErrMissingCredential = fmt.Errorf("%w: credential not configured", ErrUnauthorized)
+	ErrAccessBlocked     = errors.New("fetch: access blocked or verification required")
+	ErrRateLimited       = errors.New("fetch: rate limited")
+	ErrLayoutChanged     = errors.New("fetch: unexpected upstream structure")
+	ErrNamespaceSkip     = errors.New("fetch: namespace not handled by provider")
 )
 
 // AmaneOfficialMakers lists the 29 official manufacturer keys verified in
@@ -61,6 +63,7 @@ type Candidate struct {
 	ReleaseDate      string            `json:"releaseDate"`
 	Synopsis         string            `json:"synopsis"`
 	CoverURL         string            `json:"coverUrl"`
+	StudioLogoURL    string            `json:"studioLogoUrl,omitempty"`
 	Performers       []string          `json:"performers"`
 	PerformerAvatars map[string]string `json:"performerAvatars,omitempty"`
 	Tags             []string          `json:"tags"`
@@ -171,7 +174,7 @@ func DefaultProviders() []storage.FetchProviderRecord {
 			AccessMode:   "api_key",
 			Enabled:      false,
 			Priority:     60,
-			HealthStatus: "waiting_auth",
+			HealthStatus: "disabled",
 		},
 		{
 			ProviderID:   "people",
@@ -395,7 +398,7 @@ func (p *GraphQLProvider) resolveAPIKey() string {
 func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
 	apiKey := p.resolveAPIKey()
 	if apiKey == "" {
-		return Candidate{}, ErrUnauthorized
+		return Candidate{}, ErrMissingCredential
 	}
 	if p.Endpoint == "" || q.Code == "" {
 		return Candidate{}, ErrNotFound

@@ -24,6 +24,8 @@ import (
 	"strings"
 	"unicode"
 
+	_ "golang.org/x/image/webp"
+
 	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 )
 
@@ -54,6 +56,11 @@ type peachThumbEntry struct {
 	name    string
 }
 
+type peachLogoEntry struct {
+	path        string
+	variantRank int // 0=.logo, 1=bare, 2=.icon
+}
+
 type peachAssetIndex struct {
 	rootPath          string
 	generatedDir      string
@@ -65,12 +72,15 @@ type peachAssetIndex struct {
 	coverThumbs       map[string][]peachThumbEntry
 	posters           map[string]string
 	avatars           map[string]string
+	studioAvatars     map[string]string
 	avatarThumbs      map[string][]peachThumbEntry
+	logos             map[string][]peachLogoEntry
 	watermarkDecision map[string]bool
 	coverCount        int
 	frontCoverCount   int
 	posterCount       int
 	avatarCount       int
+	logoCount         int
 }
 
 // buildPeachAssetIndex scans Peach's generated/ artwork directories once using
@@ -88,7 +98,9 @@ func buildPeachAssetIndex(ctx context.Context, rootPath, generatedDir string) (*
 		coverThumbs:       map[string][]peachThumbEntry{},
 		posters:           map[string]string{},
 		avatars:           map[string]string{},
+		studioAvatars:     map[string]string{},
 		avatarThumbs:      map[string][]peachThumbEntry{},
+		logos:             map[string][]peachLogoEntry{},
 		watermarkDecision: map[string]bool{},
 	}
 	if generatedDir == "" {
@@ -138,10 +150,13 @@ func buildPeachAssetIndex(ctx context.Context, rootPath, generatedDir string) (*
 		return nil, err
 	}
 	if dir := safeSub("avatars"); dir != "" {
-		indexAvatarDir(dir, idx.avatars)
+		indexAvatarDir(dir, idx.avatars, idx.studioAvatars)
 	}
 	if dir := safeSub("avatar-thumbs"); dir != "" {
 		indexThumbDir(dir, idx.avatarThumbs, true)
+	}
+	if dir := safeSub("logos"); dir != "" {
+		idx.logoCount = indexLogoDir(dir, idx.logos)
 	}
 
 	// Count unique performer/creator avatar keys across avatars/ and avatar-thumbs/.
@@ -300,7 +315,7 @@ func indexPosterDir(dir string, dst map[string]string) int {
 	return count
 }
 
-func indexAvatarDir(dir string, dst map[string]string) {
+func indexAvatarDir(dir string, dst, studioDst map[string]string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -311,9 +326,18 @@ func indexAvatarDir(dir string, dst map[string]string) {
 			continue
 		}
 		low := strings.ToLower(name)
-		// Strictly read performer-<id>.img and creator-<id>.img; ignore
-		// <asset_id>.jpg 160x160 video-frame crops.
+		// Strictly read performer-<id>.img, creator-<id>.img, and studio-<id>.img;
+		// ignore <asset_id>.jpg 160x160 video-frame crops.
 		if !strings.HasSuffix(low, ".img") {
+			continue
+		}
+		if strings.HasPrefix(low, "studio-") {
+			if studioDst != nil {
+				key := strings.TrimSuffix(low, ".img")
+				if key != "" {
+					studioDst[key] = filepath.Join(dir, name)
+				}
+			}
 			continue
 		}
 		if !strings.HasPrefix(low, "performer-") && !strings.HasPrefix(low, "creator-") {
@@ -324,6 +348,73 @@ func indexAvatarDir(dir string, dst map[string]string) {
 			dst[key] = filepath.Join(dir, name)
 		}
 	}
+}
+
+// peachLogoKey matches Peach's previews.logo_key rule: keep Unicode letters,
+// numbers, underscores, and hyphens; replace other runes with '_'; cap at 60 runes.
+func peachLogoKey(studio string) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range studio {
+		if count >= 60 {
+			break
+		}
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+		count++
+	}
+	return b.String()
+}
+
+func indexLogoDir(dir string, dst map[string][]peachLogoEntry) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") || isIgnoredPeachFilename(name) {
+			continue
+		}
+		low := strings.ToLower(name)
+		var stem string
+		if strings.HasSuffix(low, ".img") {
+			stem = name[:len(name)-len(".img")]
+		} else if ext := filepath.Ext(name); imageExtRank(ext) > 0 {
+			stem = strings.TrimSuffix(name, ext)
+		} else {
+			continue
+		}
+		variantRank := 1
+		lowStem := strings.ToLower(stem)
+		if strings.HasSuffix(lowStem, ".logo") {
+			stem = stem[:len(stem)-len(".logo")]
+			variantRank = 0
+		} else if strings.HasSuffix(lowStem, ".icon") {
+			stem = stem[:len(stem)-len(".icon")]
+			variantRank = 2
+		}
+		key := strings.ToLower(strings.TrimSpace(stem))
+		if key == "" {
+			continue
+		}
+		dst[key] = append(dst[key], peachLogoEntry{
+			path:        filepath.Join(dir, name),
+			variantRank: variantRank,
+		})
+	}
+	for k := range dst {
+		sort.Slice(dst[k], func(i, j int) bool {
+			if dst[k][i].variantRank != dst[k][j].variantRank {
+				return dst[k][i].variantRank < dst[k][j].variantRank
+			}
+			return dst[k][i].path < dst[k][j].path
+		})
+	}
+	return len(dst)
 }
 
 func imageExtRank(ext string) int {
@@ -660,10 +751,80 @@ func importPeachCover(ctx context.Context, idx *peachAssetIndex, pr *PeachRecord
 // generated/avatars/<kind>-<id>.img (or avatar-thumbs/*.webp fallback) into
 // assetsDir, detecting MIME from magic bytes with .img.ct sidecar fallback.
 func importPeachAvatar(ctx context.Context, idx *peachAssetIndex, ref PeachEntityRef, assetsDir string) (string, bool, error) {
+	return importPeachEntityBitmap(ctx, idx, idx.resolveAvatarCandidates(ref), "avatar", assetsDir)
+}
+
+// importPeachStudioLogo copies a studio logo from Peach's generated/logos/
+// (matching Peach's logo_key naming across studioName and aliases, picking the
+// highest-pixel-area bitmap variant first) or generated/avatars/studio-<id>.img
+// fallback into assetsDir. Never reads SVG/HTML sidecars or bundled app files.
+func importPeachStudioLogo(ctx context.Context, idx *peachAssetIndex, names, studioIDs []string, assetsDir string) (string, bool, error) {
 	if idx == nil || assetsDir == "" {
 		return "", false, nil
 	}
-	for _, src := range idx.resolveAvatarCandidates(ref) {
+	seenPath := map[string]bool{}
+	var entries []peachLogoEntry
+	addName := func(raw string) {
+		k := strings.ToLower(peachLogoKey(strings.TrimSpace(raw)))
+		if k == "" {
+			return
+		}
+		for _, ent := range idx.logos[k] {
+			if !seenPath[ent.path] {
+				seenPath[ent.path] = true
+				entries = append(entries, ent)
+			}
+		}
+	}
+	for _, n := range names {
+		addName(n)
+	}
+	// Rank candidates by pixel area descending (matching Peach's _largest_logo),
+	// then variantRank (.logo < bare < .icon), then path.
+	type scored struct {
+		path        string
+		area        int
+		variantRank int
+	}
+	list := make([]scored, 0, len(entries))
+	for _, ent := range entries {
+		area := 0
+		if f, err := os.Open(ent.path); err == nil {
+			if cfg, _, cerr := image.DecodeConfig(f); cerr == nil && cfg.Width > 0 && cfg.Height > 0 {
+				area = cfg.Width * cfg.Height
+			}
+			_ = f.Close()
+		}
+		list = append(list, scored{path: ent.path, area: area, variantRank: ent.variantRank})
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].area != list[j].area {
+			return list[i].area > list[j].area
+		}
+		if list[i].variantRank != list[j].variantRank {
+			return list[i].variantRank < list[j].variantRank
+		}
+		return list[i].path < list[j].path
+	})
+	candidates := make([]string, 0, len(list)+len(studioIDs))
+	for _, sc := range list {
+		candidates = append(candidates, sc.path)
+	}
+	for _, sid := range studioIDs {
+		k := "studio-" + strings.ToLower(strings.TrimSpace(sid))
+		if p, ok := idx.studioAvatars[k]; ok && !seenPath[p] {
+			seenPath[p] = true
+			candidates = append(candidates, p)
+		}
+	}
+	return importPeachEntityBitmap(ctx, idx, candidates, "logo", assetsDir)
+}
+
+func importPeachEntityBitmap(ctx context.Context, idx *peachAssetIndex, candidates []string, prefix, assetsDir string) (string, bool, error) {
+	if idx == nil || assetsDir == "" {
+		return "", false, nil
+	}
+	for _, src := range candidates {
 		if err := ctx.Err(); err != nil {
 			return "", false, err
 		}
@@ -690,7 +851,7 @@ func importPeachAvatar(ctx context.Context, idx *peachAssetIndex, ref PeachEntit
 		if ext == "" {
 			continue
 		}
-		name, created, werr := writeAssetBytes(assetsDir, "avatar", ext, data)
+		name, created, werr := writeAssetBytes(assetsDir, prefix, ext, data)
 		if werr == nil {
 			return name, created, nil
 		}

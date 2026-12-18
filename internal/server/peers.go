@@ -78,6 +78,15 @@ func (s *Server) handlePeerPermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	perm.NodeID = nid
 	perm.LibraryID = lid
+	if perm.SyncMode != "" {
+		saved, err := s.node.SetPeerLibrarySyncMode(r.Context(), lid, nid, perm.SyncMode, perm.RemoteLibraryID, perm.CanAV1)
+		if err != nil {
+			writeSyncError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, saved)
+		return
+	}
 	if err := s.node.SetPeerLibraryPermission(r.Context(), perm); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return

@@ -20,6 +20,26 @@ type PlaybackSession struct {
 	StreamURL string             `json:"streamUrl,omitempty"`
 }
 
+const peerRTTCacheTTL = 5 * time.Minute
+
+func (n *Node) getPeerRTTTime(peerID identity.NodeID) time.Time {
+	n.peerRTTMu.Lock()
+	defer n.peerRTTMu.Unlock()
+	if n.peerRTTAt == nil {
+		return time.Time{}
+	}
+	return n.peerRTTAt[peerID]
+}
+
+func (n *Node) setPeerRTTTime(peerID identity.NodeID, at time.Time) {
+	n.peerRTTMu.Lock()
+	if n.peerRTTAt == nil {
+		n.peerRTTAt = map[identity.NodeID]time.Time{}
+	}
+	n.peerRTTAt[peerID] = at
+	n.peerRTTMu.Unlock()
+}
+
 // StreamManager returns the node's ephemeral loopback stream ticket manager.
 func (n *Node) StreamManager() *streaming.Manager { return n.streams }
 
@@ -67,6 +87,7 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 				EditionLabel:       ed.Label,
 				CutKind:            ed.CutKind,
 				FileID:             f.FileID,
+				FileRole:           f.FileRole,
 				NodeID:             cfg.NodeID,
 				NodeName:           cfg.DisplayName,
 				IsLocal:            true,
@@ -105,12 +126,19 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 				continue
 			}
 			rtt := p.LastRTTMs
-			if rtt <= 0 {
+			now := n.clock().UTC()
+			lastAt := n.getPeerRTTTime(p.NodeID)
+			if lastAt.IsZero() && !p.LastSeenAt.IsZero() {
+				lastAt = p.LastSeenAt.UTC()
+			}
+			stale := lastAt.IsZero() || now.Sub(lastAt) >= peerRTTCacheTTL
+			if rtt <= 0 || stale {
 				rtt = int(time.Since(start).Milliseconds())
 				if rtt < 1 {
 					rtt = 1
 				}
 				_ = n.store.SetPeerRTT(ctx, p.NodeID, rtt)
+				n.setPeerRTTTime(p.NodeID, now)
 			}
 			if editionID != "" && !hasTargetEd {
 				for _, ed := range remote.Editions {
@@ -169,6 +197,20 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 	}
 
 	return resolver.ResolveCandidatesWithCaps(raw, policy, localCanTranscode, caps), nil
+}
+
+// ResolveFailoverWithCaps re-resolves surviving playback sources for mediaID
+// after failedNodeID drops, applying explicit caller decoder capabilities caps.
+// Automatic timestamp resume is permitted only when the surviving candidate
+// belongs to activeEdition or passes identity.SameTimeline.
+// Inputs: ctx, mediaID, failedNodeID, activeEdition, routing policy, and caps.
+// Returns: resolver.FailoverDecision or an error.
+func (n *Node) ResolveFailoverWithCaps(ctx context.Context, mediaID identity.MediaID, failedNodeID identity.NodeID, activeEdition identity.Edition, policy string, caps resolver.ClientCaps) (resolver.FailoverDecision, error) {
+	cands, err := n.ResolvePlaybackSourcesWithCaps(ctx, mediaID, "", policy, caps)
+	if err != nil {
+		return resolver.FailoverDecision{}, err
+	}
+	return resolver.ResolveFailoverWithCaps(cands, failedNodeID, activeEdition, policy, streaming.CanLiveTranscode(), caps), nil
 }
 
 // OpenPlaybackSession prepares either a direct local file path or a short-lived

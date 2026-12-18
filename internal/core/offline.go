@@ -85,7 +85,7 @@ func (n *Node) SaveEditionOffline(ctx context.Context, mediaID identity.MediaID,
 	if err := os.MkdirAll(offlineDir, 0o700); err != nil {
 		return "", err
 	}
-	cli := peer.NewPinnedHTTPClient(n.peerID, chosen.peerRec.CertSHA256, 5*time.Minute)
+	cli := peer.NewPinnedStreamingHTTPClient(n.peerID, chosen.peerRec.CertSHA256, 30*time.Second)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+chosen.peerRec.Address+"/peer/v1/files/"+string(chosen.fileID)+"/stream", nil)
 	if err != nil {
 		return "", err

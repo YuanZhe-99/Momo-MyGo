@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
@@ -283,6 +285,42 @@ func (n *Node) SetFetchFieldPriority(ctx context.Context, field string, provider
 	return nil
 }
 
+// ListLibraryFetchProviders returns per-library metadata Fetch provider
+// overrides used when the library's fetch_source_scope is "custom".
+func (n *Node) ListLibraryFetchProviders(ctx context.Context, libraryID identity.LibraryID) ([]storage.LibraryFetchProvider, error) {
+	return n.store.ListLibraryFetchProviders(ctx, libraryID)
+}
+
+// ReplaceLibraryFetchProviders replaces all per-library Fetch provider
+// overrides for libraryID, advances policy_rev, and notifies sync peers.
+func (n *Node) ReplaceLibraryFetchProviders(ctx context.Context, libraryID identity.LibraryID, providers []storage.LibraryFetchProvider) error {
+	if err := n.store.ReplaceLibraryFetchProviders(ctx, libraryID, providers); err != nil {
+		return err
+	}
+	n.bumpLibraryPolicyRev(ctx, libraryID)
+	n.notifyPeersIfReady(ctx, libraryID, "policy")
+	n.notify()
+	return nil
+}
+
+// ListLibraryFetchFieldPriorities returns per-library per-field provider
+// preference overrides for libraryID.
+func (n *Node) ListLibraryFetchFieldPriorities(ctx context.Context, libraryID identity.LibraryID) (map[string][]string, error) {
+	return n.store.ListLibraryFetchFieldPriorities(ctx, libraryID)
+}
+
+// SetLibraryFetchFieldPriority updates the per-library preferred provider order
+// for field on libraryID, advances policy_rev, and notifies sync peers.
+func (n *Node) SetLibraryFetchFieldPriority(ctx context.Context, libraryID identity.LibraryID, field string, providers []string) error {
+	if err := n.store.SetLibraryFetchFieldPriority(ctx, libraryID, field, providers); err != nil {
+		return err
+	}
+	n.bumpLibraryPolicyRev(ctx, libraryID)
+	n.notifyPeersIfReady(ctx, libraryID, "policy")
+	n.notify()
+	return nil
+}
+
 func normalizeFetchMode(mode string) string {
 	switch strings.TrimSpace(mode) {
 	case "", "missing", "fill_missing":
@@ -344,7 +382,7 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 	})
 	n.notify()
 
-	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, libraryID)
 	defer cleanup()
 
 	res := fetch.BatchResult{BatchID: string(identity.NewFileID())}
@@ -352,6 +390,10 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 		res.BatchID = opts.BatchID
 	}
 	opts.BatchID = res.BatchID
+	if opts.LibraryID == "" && libraryID != "" {
+		opts.LibraryID = libraryID
+	}
+	var lastNotify time.Time
 	for i, mid := range ids {
 		if err := n.waitIfTaskPaused(taskCtx, task.TaskID); err != nil {
 			_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", (i*100)/max(len(ids), 1), "")
@@ -373,6 +415,10 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 		}
 		pct := ((i + 1) * 100) / max(len(ids), 1)
 		_ = n.store.UpdateTask(ctx, task.TaskID, "running", fmt.Sprintf("%d / %d works", i+1, len(ids)), pct, "")
+		if now := time.Now(); i+1 == len(ids) || now.Sub(lastNotify) >= 200*time.Millisecond {
+			lastNotify = now
+			n.notify()
+		}
 	}
 
 	finalStatus := "completed"
@@ -382,6 +428,9 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 	summary := fmt.Sprintf("Processed %d · Updated %d · Conflicts %d", res.ProcessedWorks, res.UpdatedWorks, res.ConflictsFound)
 	_ = n.store.UpdateTask(ctx, task.TaskID, finalStatus, summary, 100, strings.Join(res.LogLines, "\n"))
 	n.notify()
+	if res.UpdatedWorks > 0 && libraryID != "" {
+		n.notifyPeersIfReady(ctx, libraryID, "metadata")
+	}
 	if res.UpdatedWorks > 0 || res.ConflictsFound > 0 {
 		n.emitTaskNotification("fetch", task.Title, finalStatus, res.UpdatedWorks)
 	}
@@ -400,6 +449,15 @@ func (n *Node) UndoFetchBatch(ctx context.Context, batchID string) error {
 // ListReviewItems returns pending (or all) items waiting for user confirmation.
 func (n *Node) ListReviewItems(ctx context.Context, status string, limit int) ([]storage.ReviewItem, error) {
 	return n.store.ListReviewItems(ctx, status, limit)
+}
+
+// ListReviewItemsByLibrary returns review items scoped to libraryID (or all
+// libraries when libraryID is empty).
+func (n *Node) ListReviewItemsByLibrary(ctx context.Context, libraryID identity.LibraryID, status string, limit int) ([]storage.ReviewItem, error) {
+	if libraryID == "" {
+		return n.store.ListReviewItems(ctx, status, limit)
+	}
+	return n.store.ListReviewItemsByLibrary(ctx, libraryID, status, limit)
 }
 
 // ResolveReviewItem applies the user's chosen field values to the work,
@@ -475,14 +533,18 @@ func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan)
 		Status:    "running",
 		LibraryID: string(lib.LibraryID),
 	})
-	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, lib.LibraryID)
 	defer cleanup()
 	batch, err := organize.ApplyPlan(taskCtx, n.store, plan, false)
 	if err != nil {
-		_ = n.store.UpdateTask(context.Background(), task.TaskID, "failed", err.Error(), 100, err.Error())
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, "failed", storage.RedactLog(err.Error()), -1, err.Error())
 		n.notify()
 		n.emitTaskNotification("organize", task.Title, "failed", batch.MovedCount)
 		return batch, err
+	}
+	if batch.MovedCount > 0 {
+		n.recordOrganizeOpsWithWatcher(ctx, batch.BatchID, false)
+		n.notifyPeersIfReady(ctx, lib.LibraryID, "files")
 	}
 	tStatus := "completed"
 	if batch.FailedCount > 0 {
@@ -510,9 +572,23 @@ func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identit
 		LibraryName: plan.LibraryName,
 		Template:    plan.Template,
 	}
+	hasSyncPeer := false
+	if perms, perr := n.store.ListLibraryPeerPermissions(ctx, libraryID); perr == nil {
+		for _, p := range perms {
+			if p.SyncMode == storage.SyncModeSync {
+				hasSyncPeer = true
+				break
+			}
+		}
+	}
 	for _, it := range plan.Items {
 		if it.Status != "ready" {
 			continue
+		}
+		if hasSyncPeer {
+			if smf, serr := n.store.GetSyncMediaFile(ctx, it.FileID); serr == nil && smf.PathRev > 0 {
+				continue
+			}
 		}
 		w, werr := n.store.GetWork(ctx, it.MediaID)
 		if werr != nil || w.Namespace == "local" || strings.TrimSpace(w.Code) == "" || w.ReviewState == "pending" {
@@ -546,13 +622,72 @@ func (n *Node) ListOrganizeBatches(ctx context.Context, libraryID identity.Libra
 	return n.store.ListOrganizeBatches(ctx, string(libraryID), limit)
 }
 
-// UndoOrganizeBatch reverses a committed organize batch using its recovery journal.
+// UndoOrganizeBatch reverses a committed organize batch using its recovery journal,
+// suppresses watcher feedback on moved paths, and notifies sync peers.
 func (n *Node) UndoOrganizeBatch(ctx context.Context, batchID string) error {
+	var libID identity.LibraryID
+	if batches, err := n.store.ListOrganizeBatches(ctx, "", 200); err == nil {
+		for _, b := range batches {
+			if b.BatchID == batchID {
+				libID = identity.LibraryID(b.LibraryID)
+				break
+			}
+		}
+	}
 	if err := organize.UndoBatch(ctx, n.store, batchID); err != nil {
 		return err
 	}
+	n.recordOrganizeOpsWithWatcher(ctx, batchID, true)
+	if libID != "" {
+		n.notifyPeersIfReady(ctx, libID, "files")
+	}
 	n.notify()
 	return nil
+}
+
+func (n *Node) recordOrganizeOpsWithWatcher(ctx context.Context, batchID string, undone bool) {
+	if batchID == "" {
+		return
+	}
+	n.mu.RLock()
+	w := n.watcher
+	n.mu.RUnlock()
+	if w == nil {
+		return
+	}
+	ops, err := n.store.ListOrganizeOps(ctx, batchID)
+	if err != nil {
+		return
+	}
+	for _, op := range ops {
+		srcAbs := filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel))
+		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
+		if !undone {
+			if op.Stage != "done" && op.Stage != "db_committed" && op.Status != "moved" {
+				continue
+			}
+			w.Forget(srcAbs)
+			w.RecordKnown(dstAbs)
+			for _, c := range op.CompanionsMoved {
+				w.Forget(filepath.Join(op.SrcRoot, filepath.FromSlash(c.SrcRel)))
+				w.RecordKnown(filepath.Join(op.DstRoot, filepath.FromSlash(c.DstRel)))
+			}
+		} else {
+			if op.Stage != "undone" && op.Status != "undone" {
+				continue
+			}
+			w.Forget(dstAbs)
+			w.RecordKnown(srcAbs)
+			comps := op.CompanionsMoved
+			if len(comps) == 0 {
+				comps = op.Companions
+			}
+			for _, c := range comps {
+				w.Forget(filepath.Join(op.DstRoot, filepath.FromSlash(c.DstRel)))
+				w.RecordKnown(filepath.Join(op.SrcRoot, filepath.FromSlash(c.SrcRel)))
+			}
+		}
+	}
 }
 
 // ListTasks returns recent Task Center jobs.
@@ -561,6 +696,10 @@ func (n *Node) ListTasks(ctx context.Context, limit int) ([]storage.TaskRecord, 
 }
 
 func (n *Node) registerTask(parent context.Context, taskID string) (context.Context, func()) {
+	return n.registerTaskForLibrary(parent, taskID, "")
+}
+
+func (n *Node) registerTaskForLibrary(parent context.Context, taskID string, libraryID identity.LibraryID) (context.Context, func()) {
 	if taskID == "" {
 		return parent, func() {}
 	}
@@ -569,15 +708,51 @@ func (n *Node) registerTask(parent context.Context, taskID string) (context.Cont
 	if n.taskCancels == nil {
 		n.taskCancels = map[string]context.CancelFunc{}
 	}
+	if n.taskLibs == nil {
+		n.taskLibs = map[string]identity.LibraryID{}
+	}
 	n.taskCancels[taskID] = cancel
+	if libraryID != "" {
+		n.taskLibs[taskID] = libraryID
+	}
 	n.taskMu.Unlock()
 	return tctx, func() {
 		cancel()
 		n.taskMu.Lock()
 		delete(n.taskCancels, taskID)
 		delete(n.taskPaused, taskID)
+		delete(n.taskLibs, taskID)
 		n.taskMu.Unlock()
 	}
+}
+
+func (n *Node) cancelLibraryTasks(libraryID identity.LibraryID) {
+	if libraryID == "" {
+		return
+	}
+	n.taskMu.Lock()
+	var cancels []context.CancelFunc
+	for tid, lid := range n.taskLibs {
+		if lid == libraryID {
+			if fn := n.taskCancels[tid]; fn != nil {
+				cancels = append(cancels, fn)
+			}
+			delete(n.taskPaused, tid)
+		}
+	}
+	n.taskMu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+}
+
+func (n *Node) isTaskPaused(taskID string) bool {
+	if taskID == "" {
+		return false
+	}
+	n.taskMu.Lock()
+	defer n.taskMu.Unlock()
+	return n.taskPaused[taskID]
 }
 
 func (n *Node) waitIfTaskPaused(ctx context.Context, taskID string) error {
@@ -607,7 +782,7 @@ func (n *Node) PauseTask(ctx context.Context, taskID string) error {
 	}
 	n.taskPaused[taskID] = true
 	n.taskMu.Unlock()
-	if err := n.store.UpdateTask(ctx, taskID, "paused", "Paused", 0, ""); err != nil {
+	if err := n.store.UpdateTask(ctx, taskID, "paused", "Paused", -1, ""); err != nil {
 		return err
 	}
 	n.notify()
@@ -619,7 +794,7 @@ func (n *Node) ResumeTask(ctx context.Context, taskID string) error {
 	n.taskMu.Lock()
 	delete(n.taskPaused, taskID)
 	n.taskMu.Unlock()
-	if err := n.store.UpdateTask(ctx, taskID, "running", "Resumed", 0, ""); err != nil {
+	if err := n.store.UpdateTask(ctx, taskID, "running", "Resumed", -1, ""); err != nil {
 		return err
 	}
 	n.notify()
@@ -636,7 +811,7 @@ func (n *Node) CancelTask(ctx context.Context, taskID string) error {
 	if cancel != nil {
 		cancel()
 	}
-	if err := n.store.UpdateTask(ctx, taskID, "cancelled", "Cancelled", 0, ""); err != nil {
+	if err := n.store.UpdateTask(ctx, taskID, "cancelled", "Cancelled", -1, ""); err != nil {
 		return err
 	}
 	n.notify()
@@ -652,17 +827,93 @@ func (n *Node) ClearFinishedTasks(ctx context.Context) error {
 	return nil
 }
 
+// DiscoverPeach inspects a Peach Data directory, database folder, or ledger.db
+// file read-only and returns discovered profiles, libraries, counts, and hints.
+// Inputs: ctx and inputPath.
+// Returns: PeachDiscovery summary or a migrate error.
+func (n *Node) DiscoverPeach(ctx context.Context, inputPath string) (migrate.PeachDiscovery, error) {
+	return migrate.DiscoverPeach(ctx, inputPath)
+}
+
 // PreviewMigration computes a read-only unified Peach + Jellyfin + Local
 // migration preview without modifying any database or source system.
 func (n *Node) PreviewMigration(ctx context.Context, req migrate.Request) (migrate.PreviewReport, error) {
 	return migrate.Preview(ctx, n.store, req)
 }
 
-// ApplyMigration runs the idempotent unified migration and notifies subscribers.
+// ApplyMigration runs the idempotent unified migration tracked as a Task Center
+// job with throttled progress updates, cancellation support, and completion
+// notification.
 func (n *Node) ApplyMigration(ctx context.Context, req migrate.Request) (migrate.PreviewReport, storage.ImportBatch, error) {
-	rep, batch, err := migrate.Apply(ctx, n.store, req)
+	task, _ := n.store.CreateTask(ctx, storage.TaskRecord{
+		Kind:      "import",
+		Title:     "Import",
+		Detail:    "Starting import",
+		Status:    "running",
+		LibraryID: string(req.TargetLibraryID),
+	})
+	n.notify()
+
+	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, req.TargetLibraryID)
+	defer cleanup()
+
+	userOnProgress := req.OnProgress
+	var progMu sync.Mutex
+	lastPhase := ""
+	lastCurrent := 0
+	var lastUpdate time.Time
+
+	req.OnProgress = func(u migrate.ProgressUpdate) {
+		if task.TaskID != "" {
+			if n.isTaskPaused(task.TaskID) {
+				_ = n.waitIfTaskPaused(taskCtx, task.TaskID)
+				if taskCtx.Err() != nil {
+					return
+				}
+			}
+			now := time.Now()
+			progMu.Lock()
+			delta := u.Current - lastCurrent
+			if delta < 0 {
+				delta = -delta
+			}
+			shouldEmit := u.Phase != lastPhase || u.Phase == "done" || u.Percent >= 100 ||
+				delta >= 25 || now.Sub(lastUpdate) >= 250*time.Millisecond
+			if shouldEmit {
+				lastPhase = u.Phase
+				lastCurrent = u.Current
+				lastUpdate = now
+			}
+			progMu.Unlock()
+			if shouldEmit && !n.isTaskPaused(task.TaskID) {
+				detail := fmt.Sprintf("%s · %d / %d", u.Phase, u.Current, u.Total)
+				_ = n.store.UpdateTask(context.Background(), task.TaskID, "running", detail, u.Percent, "")
+				n.notify()
+			}
+		}
+		if userOnProgress != nil {
+			userOnProgress(u)
+		}
+	}
+
+	rep, batch, err := migrate.Apply(taskCtx, n.store, req)
 	if err != nil {
+		status := "failed"
+		if errors.Is(err, context.Canceled) || errors.Is(taskCtx.Err(), context.Canceled) {
+			status = "cancelled"
+		}
+		if task.TaskID != "" {
+			_ = n.store.UpdateTask(context.Background(), task.TaskID, status, storage.RedactLog(err.Error()), -1, err.Error())
+		}
+		n.notify()
 		return rep, batch, err
+	}
+	if task.TaskID != "" {
+		detail := fmt.Sprintf("Matched %d · Conflicts %d · Unmatched %d", rep.MatchedCount, rep.ConflictCount, rep.UnmatchedCount)
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, "completed", detail, 100, "")
+	}
+	if req.TargetLibraryID != "" && rep.MatchedCount > 0 {
+		n.notifyPeersIfReady(ctx, req.TargetLibraryID, "metadata")
 	}
 	n.notify()
 	return rep, batch, nil

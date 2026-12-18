@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
@@ -19,6 +20,15 @@ type RemoteWorkerCap struct {
 	Report optimizer.ProbeReport `json:"report"`
 }
 
+// DeviceAV1Settings carries partial updates to device-local AV1 optimizer
+// hardware and scheduling settings persisted in node.json (never synced).
+type DeviceAV1Settings struct {
+	MaxThreads   *int  `json:"maxThreads,omitempty"`
+	OnlyOnAC     *bool `json:"onlyOnAc,omitempty"`
+	OnlyWhenIdle *bool `json:"onlyWhenIdle,omitempty"`
+	MinFreeGB    *int  `json:"minFreeGb,omitempty"`
+}
+
 func isHardwareAV1Encoder(enc string) bool {
 	switch strings.ToLower(strings.TrimSpace(enc)) {
 	case "av1_nvenc", "av1_qsv", "av1_amf":
@@ -28,10 +38,138 @@ func isHardwareAV1Encoder(enc string) bool {
 	}
 }
 
-// ProbeAV1Encoders probes real synthetic AV1 encoding capabilities and VMAF/SSIM
-// filter support on the local machine.
+// ProbeAV1Encoders returns cached synthetic AV1 encoding capabilities and
+// VMAF/SSIM filter support on the local machine, probing on first call.
 func (n *Node) ProbeAV1Encoders(ctx context.Context) optimizer.ProbeReport {
-	return optimizer.ProbeEncoders(ctx, "")
+	n.probeMu.Lock()
+	if n.probeCached {
+		rep := n.probeReport
+		n.probeMu.Unlock()
+		return rep
+	}
+	n.probeMu.Unlock()
+	return n.ProbeAV1EncodersForce(ctx)
+}
+
+// ProbeAV1EncodersForce re-runs synthetic AV1 encoder probing regardless of
+// cached state and updates the node's cached report when ctx is not cancelled.
+func (n *Node) ProbeAV1EncodersForce(ctx context.Context) optimizer.ProbeReport {
+	rep := optimizer.ProbeEncoders(ctx, "")
+	if ctx == nil || ctx.Err() == nil {
+		n.probeMu.Lock()
+		n.probeReport = rep
+		n.probeCached = true
+		n.probeMu.Unlock()
+	}
+	return rep
+}
+
+func (n *Node) preferredAV1Encoder() string {
+	n.probeMu.Lock()
+	if n.probeCached {
+		pref := n.probeReport.Preferred
+		n.probeMu.Unlock()
+		return pref
+	}
+	n.probeMu.Unlock()
+	base := n.bgCtx
+	if base == nil {
+		base = context.Background()
+	}
+	pctx, cancel := context.WithTimeout(base, 5*time.Second)
+	defer cancel()
+	return n.ProbeAV1Encoders(pctx).Preferred
+}
+
+// UpdateDeviceAV1Settings updates device-local AV1 optimizer knobs in node.json
+// (thread cap, AC-only, idle-only, and minimum free disk space).
+// Inputs: in, partial DeviceAV1Settings where non-nil fields are applied.
+// Returns: the saved normalized NodeConfig or an error.
+func (n *Node) UpdateDeviceAV1Settings(in DeviceAV1Settings) (config.NodeConfig, error) {
+	n.mu.Lock()
+	cfg := n.cfg
+	if in.MaxThreads != nil {
+		t := *in.MaxThreads
+		if t < 0 {
+			t = 0
+		}
+		cfg.AV1MaxThreads = t
+	}
+	if in.OnlyOnAC != nil {
+		cfg.AV1OnlyOnAC = *in.OnlyOnAC
+	}
+	if in.OnlyWhenIdle != nil {
+		cfg.AV1OnlyWhenIdle = *in.OnlyWhenIdle
+	}
+	if in.MinFreeGB != nil {
+		g := *in.MinFreeGB
+		if g <= 0 {
+			g = config.DefaultAV1MinFreeGB
+		}
+		cfg.AV1MinFreeGB = g
+	}
+	cfg.AV1DeviceMigrated = true
+	if err := config.Save(n.dir, cfg); err != nil {
+		n.mu.Unlock()
+		return config.NodeConfig{}, err
+	}
+	n.cfg = cfg
+	n.mu.Unlock()
+	n.notify()
+	return cfg, nil
+}
+
+// backfillAV1DeviceConfig performs a one-time migration of legacy per-library
+// device-local AV1 knobs (max_threads, only_on_ac, only_when_idle, min_free_gb)
+// from optimizer_policies into node.json, setting AV1DeviceMigrated = true.
+func (n *Node) backfillAV1DeviceConfig(ctx context.Context) {
+	cfg := n.Config()
+	if cfg.AV1DeviceMigrated {
+		return
+	}
+	maxThreads := cfg.AV1MaxThreads
+	onlyAC := cfg.AV1OnlyOnAC
+	onlyIdle := cfg.AV1OnlyWhenIdle
+	minFree := cfg.AV1MinFreeGB
+	sawCustomMinFree := false
+
+	if libs, err := n.store.ListLibraries(ctx); err == nil {
+		for _, lib := range libs {
+			pol, perr := n.store.GetOptimizerPolicy(ctx, lib.LibraryID)
+			if perr != nil || pol.UpdatedAt.IsZero() {
+				continue
+			}
+			if maxThreads == 0 && pol.MaxThreads > 0 {
+				maxThreads = pol.MaxThreads
+			}
+			if pol.OnlyOnAC {
+				onlyAC = true
+			}
+			if pol.OnlyWhenIdle {
+				onlyIdle = true
+			}
+			if pol.MinFreeGB > 0 && pol.MinFreeGB != config.DefaultAV1MinFreeGB {
+				if !sawCustomMinFree || pol.MinFreeGB > minFree {
+					minFree = pol.MinFreeGB
+					sawCustomMinFree = true
+				}
+			}
+		}
+	}
+
+	n.mu.Lock()
+	next := n.cfg
+	next.AV1MaxThreads = maxThreads
+	next.AV1OnlyOnAC = onlyAC
+	next.AV1OnlyWhenIdle = onlyIdle
+	if minFree > 0 {
+		next.AV1MinFreeGB = minFree
+	}
+	next.AV1DeviceMigrated = true
+	if err := config.Save(n.dir, next); err == nil {
+		n.cfg = next
+	}
+	n.mu.Unlock()
 }
 
 // GetOptimizerPolicy returns the permanent AV1 optimization policy for libID.
@@ -39,12 +177,21 @@ func (n *Node) GetOptimizerPolicy(ctx context.Context, libID identity.LibraryID)
 	return n.store.GetOptimizerPolicy(ctx, libID)
 }
 
-// UpsertOptimizerPolicy updates per-library AV1 optimization policy settings.
+// UpsertOptimizerPolicy updates per-library AV1 optimization policy settings,
+// advances policy_rev so synced peers adopt library-scoped changes, and
+// notifies subscribers.
 func (n *Node) UpsertOptimizerPolicy(ctx context.Context, p storage.OptimizerPolicy) (storage.OptimizerPolicy, error) {
+	if cur, err := n.store.GetOptimizerPolicy(ctx, p.LibraryID); err == nil && p.PolicyRev <= cur.PolicyRev {
+		if rev, rerr := n.store.NextLamport(ctx, cur.PolicyRev); rerr == nil {
+			p.PolicyRev = rev
+			p.PolicyNode = n.Config().NodeID
+		}
+	}
 	out, err := n.store.UpsertOptimizerPolicy(ctx, p)
 	if err != nil {
 		return storage.OptimizerPolicy{}, err
 	}
+	n.notifyPeersIfReady(ctx, out.LibraryID, "policy")
 	n.notify()
 	return out, nil
 }
@@ -138,18 +285,18 @@ func (n *Node) OptimizeWorkEligible(ctx context.Context, libID identity.LibraryI
 	return n.optimizeEligible(ctx, libID, mediaID, maxFiles, false)
 }
 
-func (n *Node) shouldDeferBackgroundOpt(pol storage.OptimizerPolicy) bool {
+func (n *Node) shouldDeferBackgroundOpt(cfg config.NodeConfig) bool {
 	if n.IsPlaybackActive() {
 		return true
 	}
-	if !pol.OnlyOnAC && !pol.OnlyWhenIdle {
+	if !cfg.AV1OnlyOnAC && !cfg.AV1OnlyWhenIdle {
 		return false
 	}
 	snap := n.resourceSnapshot()
-	if pol.OnlyOnAC && snap.OnBattery {
+	if cfg.AV1OnlyOnAC && snap.OnBattery {
 		return true
 	}
-	if pol.OnlyWhenIdle && snap.IdleTime < 5*time.Minute {
+	if cfg.AV1OnlyWhenIdle && snap.IdleTime < 5*time.Minute {
 		return true
 	}
 	return false
@@ -163,27 +310,47 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 	if !pol.Enabled {
 		return nil, errors.New("core: AV1 auto-optimizer is disabled for this library")
 	}
-	if background && n.shouldDeferBackgroundOpt(pol) {
+	cfg := n.Config()
+	if background && n.shouldDeferBackgroundOpt(cfg) {
 		return nil, nil
 	}
-	rep := optimizer.ProbeEncoders(ctx, "")
+	rep := n.ProbeAV1Encoders(ctx)
+	maxThreads := cfg.EffectiveAV1MaxThreads()
 	chosenEncoder := ""
 	var localVerify optimizer.Runner
 	if rep.FFmpegFound && rep.Preferred != "" {
-		chosenEncoder = rep.Preferred
 		localVerify = optimizer.FFmpegRunner{
 			FFmpegBin:  rep.FFmpegPath,
 			HasLibVMAF: rep.HasLibVMAF,
 			HasSSIM:    rep.HasSSIM,
-			MaxThreads: pol.MaxThreads,
+			BitDepth10: rep.EncoderBitDepth10(rep.Preferred),
+			MaxThreads: maxThreads,
+		}
+		if pol.EncodeLocally {
+			chosenEncoder = rep.Preferred
+		}
+	} else if rep.FFmpegFound {
+		localVerify = optimizer.FFmpegRunner{
+			FFmpegBin:  rep.FFmpegPath,
+			HasLibVMAF: rep.HasLibVMAF,
+			HasSSIM:    rep.HasSSIM,
+			MaxThreads: maxThreads,
 		}
 	}
 	var remotePeer *storage.PairedPeer
 	var workerNodeID identity.NodeID
-	if pol.AllowRemoteWorkers && (chosenEncoder == "" || !isHardwareAV1Encoder(chosenEncoder)) {
+	useRemote := pol.AllowRemoteWorkers || len(pol.WorkerNodeIDs) > 0
+	if useRemote && (chosenEncoder == "" || !isHardwareAV1Encoder(chosenEncoder)) {
+		allowedWorkers := map[identity.NodeID]bool{}
+		for _, wid := range pol.WorkerNodeIDs {
+			allowedWorkers[wid] = true
+		}
 		workers, _ := n.ListRemoteAV1Workers(ctx)
 		for i := range workers {
 			w := workers[i]
+			if len(allowedWorkers) > 0 && !allowedWorkers[w.Peer.NodeID] {
+				continue
+			}
 			if chosenEncoder == "" || (isHardwareAV1Encoder(w.Report.Preferred) && !isHardwareAV1Encoder(chosenEncoder)) {
 				p := w.Peer
 				remotePeer = &p
@@ -203,10 +370,7 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 		return nil, err
 	}
 	var eligible []identity.MediaFile
-	minFreeBytes := uint64(0)
-	if pol.MinFreeGB > 0 {
-		minFreeBytes = uint64(pol.MinFreeGB) << 30
-	}
+	minFreeBytes := uint64(cfg.EffectiveAV1MinFreeGB()) << 30
 	for _, root := range lib.Roots {
 		if minFreeBytes > 0 {
 			if free, ferr := optimizer.FreeDiskBytes(root); ferr == nil && free < minFreeBytes {
@@ -215,7 +379,7 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 		}
 		files, _ := n.store.ListLibraryRootFiles(ctx, lib.LibraryID, root)
 		for _, mf := range files {
-			if !mf.Available || strings.EqualFold(mf.VideoCodec, "av1") {
+			if !mf.Available || strings.EqualFold(mf.VideoCodec, "av1") || strings.EqualFold(mf.VideoCodec, "av01") {
 				continue
 			}
 			if onlyMedia != "" && mf.MediaID != onlyMedia {
@@ -251,7 +415,7 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 		LibraryID: string(lib.LibraryID),
 	})
 	n.notify()
-	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, lib.LibraryID)
 	defer cleanup()
 
 	var jobs []storage.OptimizerJob
@@ -264,10 +428,12 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 			n.notify()
 			return jobs, err
 		}
-		if background && n.shouldDeferBackgroundOpt(pol) {
+		cfg = n.Config()
+		if background && n.shouldDeferBackgroundOpt(cfg) {
 			deferred = true
 			break
 		}
+		minFreeBytes = uint64(cfg.EffectiveAV1MinFreeGB()) << 30
 		if minFreeBytes > 0 {
 			if free, ferr := optimizer.FreeDiskBytes(mf.RootPath); ferr == nil && free < minFreeBytes {
 				deferred = true
@@ -277,12 +443,19 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 		var runner optimizer.Runner
 		if remotePeer != nil {
 			runner = &optimizer.RemoteRunner{
-				LocalID:     n.peerID,
-				Remote:      *remotePeer,
-				LocalVerify: localVerify,
+				LocalID:       n.peerID,
+				Remote:        *remotePeer,
+				LocalVerify:   localVerify,
+				MinSavingsPct: pol.MinSavingsPct,
 			}
 		} else {
-			runner = localVerify
+			runner = optimizer.FFmpegRunner{
+				FFmpegBin:  rep.FFmpegPath,
+				HasLibVMAF: rep.HasLibVMAF,
+				HasSSIM:    rep.HasSSIM,
+				BitDepth10: rep.EncoderBitDepth10(chosenEncoder),
+				MaxThreads: cfg.EffectiveAV1MaxThreads(),
+			}
 		}
 		job, jerr := optimizer.OptimizeFileWithOptions(taskCtx, n.store, runner, pol, mf, mf.MediaID, chosenEncoder, workerNodeID, archiveFn)
 		if jerr != nil && errors.Is(taskCtx.Err(), context.Canceled) {
@@ -301,6 +474,7 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 		jobs = append(jobs, job)
 		pct := ((i + 1) * 100) / len(eligible)
 		_ = n.store.UpdateTask(ctx, task.TaskID, "running", fmt.Sprintf("%d / %d files · %d completed", i+1, len(eligible), completed), pct, "")
+		n.notify()
 	}
 
 	finalStatus := "completed"
@@ -313,6 +487,9 @@ func (n *Node) optimizeEligible(ctx context.Context, libID identity.LibraryID, o
 	}
 	_ = n.store.UpdateTask(ctx, task.TaskID, finalStatus, detail, 100, "")
 	n.notify()
+	if completed > 0 {
+		n.notifyPeersIfReady(ctx, libID, "files")
+	}
 	if completed > 0 || failed > 0 {
 		n.emitTaskNotification("av1", task.Title, finalStatus, completed)
 	}

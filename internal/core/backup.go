@@ -61,7 +61,7 @@ func (n *Node) RunBackupRule(ctx context.Context, ruleID string) (int, error) {
 		LibraryID: string(target.LibraryID),
 	})
 	n.notify()
-	taskCtx, cleanup := n.registerTask(ctx, task.TaskID)
+	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, target.LibraryID)
 	defer cleanup()
 	if err := n.waitIfTaskPaused(taskCtx, task.TaskID); err != nil {
 		_ = n.store.UpdateTask(context.Background(), task.TaskID, "cancelled", "Cancelled by user", 0, "")

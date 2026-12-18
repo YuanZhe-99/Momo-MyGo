@@ -31,10 +31,11 @@ var ErrWeakAPIToken = errors.New("server: MOMO_API_TOKEN must be at least 32 pri
 
 // Server serves Momo MyGo's /api/v1 endpoints backed by core.Node.
 type Server struct {
-	node  *core.Node
-	token string
-	srv   *http.Server
-	ln    net.Listener
+	node         *core.Node
+	token        string
+	srv          *http.Server
+	ln           net.Listener
+	sseKeepalive time.Duration
 }
 
 // New creates a versioned API Server with a fresh random 256-bit bearer token.
@@ -80,7 +81,16 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/status", s.handleStatus)
 	mux.HandleFunc("GET /api/v1/libraries", s.handleListLibraries)
 	mux.HandleFunc("POST /api/v1/libraries", s.handleCreateLibrary)
+	mux.HandleFunc("PATCH /api/v1/libraries/{libraryID}", s.handleUpdateLibrary)
+	mux.HandleFunc("DELETE /api/v1/libraries/{libraryID}", s.handleDeleteLibrary)
+	mux.HandleFunc("PUT /api/v1/libraries/{libraryID}/template", s.handleSaveLibraryTemplate)
+	mux.HandleFunc("POST /api/v1/libraries/{libraryID}/roots", s.handleAddLibraryRoot)
+	mux.HandleFunc("DELETE /api/v1/libraries/{libraryID}/roots", s.handleRemoveLibraryRoot)
 	mux.HandleFunc("PATCH /api/v1/libraries/{libraryID}/policy", s.handleLibraryPolicy)
+	mux.HandleFunc("GET /api/v1/libraries/{libraryID}/fetch-providers", s.handleListLibraryFetchProviders)
+	mux.HandleFunc("PUT /api/v1/libraries/{libraryID}/fetch-providers", s.handleReplaceLibraryFetchProviders)
+	mux.HandleFunc("GET /api/v1/libraries/{libraryID}/fetch-field-priorities", s.handleListLibraryFetchFieldPriorities)
+	mux.HandleFunc("PUT /api/v1/libraries/{libraryID}/fetch-field-priorities/{field}", s.handleSetLibraryFetchFieldPriority)
 	mux.HandleFunc("POST /api/v1/scan", s.handleScanAll)
 	mux.HandleFunc("POST /api/v1/libraries/{libraryID}/scan", s.handleScanLibrary)
 	mux.HandleFunc("POST /api/v1/libraries/{libraryID}/nfo/export", s.handleExportLibraryNFOs)
@@ -95,6 +105,7 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("PUT /api/v1/fetch/field-priorities/{field}", s.handleSetFieldPriority)
 	mux.HandleFunc("POST /api/v1/fetch", s.handleRunFetch)
 	mux.HandleFunc("POST /api/v1/fetch/work", s.handleRunFetchWork)
+	mux.HandleFunc("POST /api/v1/fetch/batches/{batchID}/undo", s.handleUndoFetchBatch)
 	mux.HandleFunc("GET /api/v1/review", s.handleListReview)
 	mux.HandleFunc("POST /api/v1/review/{reviewID}/resolve", s.handleResolveReview)
 	mux.HandleFunc("POST /api/v1/organize/plan", s.handleOrganizePlan)
@@ -106,6 +117,7 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("POST /api/v1/tasks/{taskID}/resume", s.handleResumeTask)
 	mux.HandleFunc("POST /api/v1/tasks/{taskID}/cancel", s.handleCancelTask)
 	mux.HandleFunc("POST /api/v1/tasks/clear", s.handleClearTasks)
+	mux.HandleFunc("POST /api/v1/migrate/peach/discover", s.handleDiscoverPeach)
 	mux.HandleFunc("POST /api/v1/import/preview", s.handleImportPreview)
 	mux.HandleFunc("POST /api/v1/import/apply", s.handleImportApply)
 	mux.HandleFunc("GET /api/v1/import/batches", s.handleImportBatches)
@@ -121,6 +133,17 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/catalog", s.handleCatalog)
 	mux.HandleFunc("GET /api/v1/entities", s.handleListEntities)
 	mux.HandleFunc("POST /api/v1/entities/merge", s.handleMergeEntities)
+	mux.HandleFunc("POST /api/v1/entities/aliases", s.handleAddEntityAlias)
+	mux.HandleFunc("GET /api/v1/history", s.handleListHistory)
+	mux.HandleFunc("DELETE /api/v1/history", s.handleDeleteHistory)
+	mux.HandleFunc("DELETE /api/v1/history/{eventID}", s.handleDeleteHistory)
+	mux.HandleFunc("GET /api/v1/favorites", s.handleListFavorites)
+	mux.HandleFunc("GET /api/v1/lists", s.handleListCustomLists)
+	mux.HandleFunc("POST /api/v1/lists", s.handleCreateCustomList)
+	mux.HandleFunc("DELETE /api/v1/lists", s.handleDeleteCustomList)
+	mux.HandleFunc("DELETE /api/v1/lists/{listID}", s.handleDeleteCustomList)
+	mux.HandleFunc("POST /api/v1/lists/{listID}/items", s.handleAddCustomListItem)
+	mux.HandleFunc("DELETE /api/v1/lists/{listID}/items/{mediaID}", s.handleRemoveCustomListItem)
 	mux.HandleFunc("GET /api/v1/works/{mediaID}", s.handleWorkDetail)
 	mux.HandleFunc("GET /api/v1/works/{mediaID}/sources", s.handleWorkSources)
 	mux.HandleFunc("POST /api/v1/playback/sessions", s.handlePlaybackSession)
@@ -156,7 +179,10 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/optimizer/recoveries", s.handleOptimizerRecoveries)
 	mux.HandleFunc("POST /api/v1/optimizer/run", s.handleOptimizerRun)
 	mux.HandleFunc("POST /api/v1/optimizer/restore/{recoveryID}", s.handleOptimizerRestore)
+	mux.HandleFunc("GET /api/v1/optimizer/device-settings", s.handleOptimizerDeviceSettings)
+	mux.HandleFunc("PUT /api/v1/optimizer/device-settings", s.handleOptimizerDeviceSettings)
 	mux.HandleFunc("POST /api/v1/optimizer/purge-expired", s.handleOptimizerPurgeExpired)
+	s.registerSyncRoutes(mux)
 	mux.HandleFunc("GET /api/v1/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 
@@ -282,15 +308,37 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
 	size, _ := strconv.Atoi(q.Get("pageSize"))
-	if q.Get("studioId") != "" || q.Get("performerId") != "" || q.Get("seriesId") != "" || q.Get("tagId") != "" {
+	nodeID := identity.NodeID(strings.TrimSpace(q.Get("nodeId")))
+	if nodeID != "" && !identity.ValidID(string(nodeID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid nodeId")
+		return
+	}
+	libID := identity.LibraryID(strings.TrimSpace(q.Get("libraryId")))
+	if libID != "" && !identity.ValidID(string(libID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	videoCodec := strings.TrimSpace(q.Get("videoCodec"))
+	availParam := strings.TrimSpace(q.Get("availableOnly"))
+	availableOnly := availParam == "1" || strings.EqualFold(availParam, "true")
+	localNode := s.node.Config().NodeID
+	hasFacets := q.Get("studioId") != "" || q.Get("performerId") != "" || q.Get("seriesId") != "" || q.Get("tagId") != ""
+	if (hasFacets || videoCodec != "") && (nodeID == "" || nodeID == localNode) {
+		var libIDs []identity.LibraryID
+		if libID != "" {
+			libIDs = []identity.LibraryID{libID}
+		}
 		res, err := s.node.SearchWorks(r.Context(), storage.WorkFilter{
-			Query:       q.Get("q"),
-			StudioID:    q.Get("studioId"),
-			PerformerID: q.Get("performerId"),
-			SeriesID:    q.Get("seriesId"),
-			TagID:       q.Get("tagId"),
-			Page:        page,
-			PageSize:    size,
+			Query:         q.Get("q"),
+			LibraryIDs:    libIDs,
+			StudioID:      q.Get("studioId"),
+			PerformerID:   q.Get("performerId"),
+			SeriesID:      q.Get("seriesId"),
+			TagID:         q.Get("tagId"),
+			VideoCodec:    videoCodec,
+			AvailableOnly: availableOnly,
+			Page:          page,
+			PageSize:      size,
 		})
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -300,14 +348,37 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.node.ListCatalogPage(r.Context(), storage.CatalogQuery{
-		Scope:    q.Get("scope"),
-		Query:    q.Get("q"),
-		Page:     page,
-		PageSize: size,
+		Scope:     q.Get("scope"),
+		NodeID:    nodeID,
+		LibraryID: libID,
+		Query:     q.Get("q"),
+		Page:      page,
+		PageSize:  size,
 	})
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if availableOnly || videoCodec != "" {
+		filtered := make([]core.CatalogSummary, 0, len(res.Items))
+		wantCodec := strings.ToLower(videoCodec)
+		for _, it := range res.Items {
+			if availableOnly && !it.LocalAvailable && it.OnlinePeerCount == 0 {
+				continue
+			}
+			if wantCodec != "" {
+				c := strings.ToLower(strings.TrimSpace(it.VideoCodec))
+				isAV1 := (wantCodec == "av1" || wantCodec == "av01") && (it.HasAV1 || c == "av1" || c == "av01")
+				if !isAV1 && c != wantCodec {
+					continue
+				}
+			}
+			filtered = append(filtered, it)
+		}
+		res.Items = filtered
+		if res.Page == 1 && len(filtered) < res.Size {
+			res.Total = len(filtered)
+		}
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -571,12 +642,22 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprint(w, "event: ready\ndata: {\"protocolVersion\":1}\n\n")
 	flusher.Flush()
 
+	keepalive := s.sseKeepalive
+	if keepalive <= 0 {
+		keepalive = 25 * time.Second
+	}
+	ticker := time.NewTicker(keepalive)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ch:
 			_, _ = fmt.Fprint(w, "event: changed\ndata: {\"type\":\"changed\"}\n\n")
+			flusher.Flush()
+		case <-ticker.C:
+			_, _ = fmt.Fprint(w, ": keepalive\n\n")
 			flusher.Flush()
 		}
 	}
@@ -589,5 +670,5 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+	writeJSON(w, status, map[string]string{"error": storage.RedactLog(msg)})
 }

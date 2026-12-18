@@ -3,12 +3,20 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
 func (s *Server) handleOptimizerEncoders(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	force := q.Get("force") == "1" || strings.EqualFold(q.Get("force"), "true") || q.Get("refresh") == "1" || strings.EqualFold(q.Get("refresh"), "true")
+	if force {
+		writeJSON(w, http.StatusOK, s.node.ProbeAV1EncodersForce(r.Context()))
+		return
+	}
 	writeJSON(w, http.StatusOK, s.node.ProbeAV1Encoders(r.Context()))
 }
 
@@ -23,6 +31,10 @@ func (s *Server) handleOptimizerWorkers(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleOptimizerPolicy(w http.ResponseWriter, r *http.Request) {
 	libID := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(libID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
 	if r.Method == http.MethodGet {
 		pol, err := s.node.GetOptimizerPolicy(r.Context(), libID)
 		if err != nil {
@@ -33,7 +45,7 @@ func (s *Server) handleOptimizerPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var pol storage.OptimizerPolicy
-	if err := json.NewDecoder(r.Body).Decode(&pol); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&pol); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -46,8 +58,50 @@ func (s *Server) handleOptimizerPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) handleOptimizerDeviceSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		cfg := s.node.Config()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"maxThreads":   cfg.EffectiveAV1MaxThreads(),
+			"onlyOnAc":     cfg.AV1OnlyOnAC,
+			"onlyWhenIdle": cfg.AV1OnlyWhenIdle,
+			"minFreeGb":    cfg.EffectiveAV1MinFreeGB(),
+		})
+		return
+	}
+	var in core.DeviceAV1Settings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid device settings payload")
+		return
+	}
+	cfg, err := s.node.UpdateDeviceAV1Settings(in)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"maxThreads":   cfg.EffectiveAV1MaxThreads(),
+		"onlyOnAc":     cfg.AV1OnlyOnAC,
+		"onlyWhenIdle": cfg.AV1OnlyWhenIdle,
+		"minFreeGb":    cfg.EffectiveAV1MinFreeGB(),
+	})
+}
+
 func (s *Server) handleOptimizerJobs(w http.ResponseWriter, r *http.Request) {
-	jobs, err := s.node.ListOptimizerJobs(r.Context(), 50)
+	lid := identity.LibraryID(strings.TrimSpace(r.URL.Query().Get("libraryId")))
+	if lid != "" && !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	var (
+		jobs []storage.OptimizerJob
+		err  error
+	)
+	if lid != "" {
+		jobs, err = s.node.Store().ListOptimizerJobsByLibrary(r.Context(), lid, 50)
+	} else {
+		jobs, err = s.node.ListOptimizerJobs(r.Context(), 50)
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -56,7 +110,20 @@ func (s *Server) handleOptimizerJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOptimizerRecoveries(w http.ResponseWriter, r *http.Request) {
-	recs, err := s.node.ListOptimizerRecoveries(r.Context())
+	lid := identity.LibraryID(strings.TrimSpace(r.URL.Query().Get("libraryId")))
+	if lid != "" && !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	var (
+		recs []storage.OptimizerRecovery
+		err  error
+	)
+	if lid != "" {
+		recs, err = s.node.Store().ListActiveOptimizerRecoveriesByLibrary(r.Context(), lid)
+	} else {
+		recs, err = s.node.ListOptimizerRecoveries(r.Context())
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -69,8 +136,12 @@ func (s *Server) handleOptimizerRun(w http.ResponseWriter, r *http.Request) {
 		LibraryID identity.LibraryID `json:"libraryId"`
 		MaxFiles  int                `json:"maxFiles"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if !identity.ValidID(string(body.LibraryID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
 		return
 	}
 	jobs, err := s.node.OptimizeLibraryEligible(r.Context(), body.LibraryID, body.MaxFiles)
@@ -82,7 +153,11 @@ func (s *Server) handleOptimizerRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOptimizerRestore(w http.ResponseWriter, r *http.Request) {
-	recID := r.PathValue("recoveryID")
+	recID := strings.TrimSpace(r.PathValue("recoveryID"))
+	if !identity.ValidID(recID) {
+		writeJSONError(w, http.StatusBadRequest, "invalid recoveryId")
+		return
+	}
 	if err := s.node.RestoreOptimizedOriginal(r.Context(), recID); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return

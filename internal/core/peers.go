@@ -160,6 +160,7 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 	}
 	_ = n.store.TouchPeerSeen(ctx, peerNodeID, "")
 	_ = n.store.SetPeerRTT(ctx, peerNodeID, rttMs)
+	n.setPeerRTTTime(peerNodeID, n.clock().UTC())
 	_ = n.store.SetPeerOnline(ctx, peerNodeID, true)
 	n.notify()
 	return rttMs, nil
@@ -170,6 +171,9 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 // assets (both in assets/ and cache/covers/), offline cache files originating
 // from peerNodeID, and orphaned peer-originated user data.
 func (n *Node) RevokePeer(ctx context.Context, peerNodeID identity.NodeID) error {
+	if n.peersync != nil {
+		n.peersync.OnPeerRevoked(ctx, peerNodeID)
+	}
 	if cachedFiles, err := n.store.DeleteOfflineCacheFilesForOrigin(ctx, peerNodeID); err == nil {
 		for _, pair := range cachedFiles {
 			parts := strings.SplitN(pair, "\x00", 2)
@@ -224,19 +228,24 @@ func (n *Node) RefreshPeerAddresses(ctx context.Context) int {
 	return updated
 }
 
-// SyncCycle runs one maintenance round: purges expired caches and AV1 recovery
+// SyncCycle runs one maintenance round: purges expired caches and recovery
 // entries, refreshes discovered LAN addresses, reconciles paired peer catalogs,
+// runs the symmetric peer sync engine (never auto-resuming paused_warning),
 // runs bidirectional user-data sync for online peers with CanSyncUserdata
 // enabled, and triggers any elapsed scheduled backup rules.
 func (n *Node) SyncCycle(ctx context.Context) {
 	_, _ = n.store.PurgeExpiredCaches(ctx)
 	_, _, _ = n.PurgeExpiredOptimizerRecoveries(ctx)
+	if n.peersync != nil {
+		_, _, _ = n.peersync.PurgeExpiredRecoveries(ctx)
+	}
 	n.RefreshPeerAddresses(ctx)
 	peers, err := n.store.ListPairedPeers(ctx)
 	if err != nil || len(peers) == 0 {
 		return
 	}
 	_, _ = n.SyncAllPeers(ctx)
+	_ = n.runPeerSyncCycle(ctx)
 	for _, p := range peers {
 		if !p.CanSyncUserdata || p.Address == "" {
 			continue

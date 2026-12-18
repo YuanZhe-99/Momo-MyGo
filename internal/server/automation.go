@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -186,6 +187,88 @@ func (s *Server) handleSetFieldPriority(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleUndoFetchBatch(w http.ResponseWriter, r *http.Request) {
+	bid := strings.TrimSpace(r.PathValue("batchID"))
+	if bid == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid batchId")
+		return
+	}
+	if err := s.node.UndoFetchBatch(r.Context(), bid); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleListLibraryFetchProviders(w http.ResponseWriter, r *http.Request) {
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	items, err := s.node.ListLibraryFetchProviders(r.Context(), lid)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"providers": items})
+}
+
+func (s *Server) handleReplaceLibraryFetchProviders(w http.ResponseWriter, r *http.Request) {
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	var body struct {
+		Providers []storage.LibraryFetchProvider `json:"providers"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid library fetch providers payload")
+		return
+	}
+	if err := s.node.ReplaceLibraryFetchProviders(r.Context(), lid, body.Providers); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleListLibraryFetchFieldPriorities(w http.ResponseWriter, r *http.Request) {
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	if !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	prios, err := s.node.ListLibraryFetchFieldPriorities(r.Context(), lid)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"priorities": prios})
+}
+
+func (s *Server) handleSetLibraryFetchFieldPriority(w http.ResponseWriter, r *http.Request) {
+	lid := identity.LibraryID(r.PathValue("libraryID"))
+	field := strings.TrimSpace(r.PathValue("field"))
+	if !identity.ValidID(string(lid)) || field == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId or field")
+		return
+	}
+	var body struct {
+		Providers []string `json:"providers"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid field priority payload")
+		return
+	}
+	if err := s.node.SetLibraryFetchFieldPriority(r.Context(), lid, field, body.Providers); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleRunFetchWork(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		LibraryID      identity.LibraryID `json:"libraryId"`
@@ -221,7 +304,12 @@ func (s *Server) handleListReview(w http.ResponseWriter, r *http.Request) {
 	if status == "" {
 		status = "pending"
 	}
-	items, err := s.node.ListReviewItems(r.Context(), status, 100)
+	lid := identity.LibraryID(strings.TrimSpace(r.URL.Query().Get("libraryId")))
+	if lid != "" && !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	items, err := s.node.ListReviewItemsByLibrary(r.Context(), lid, status, 100)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return

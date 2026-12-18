@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"mime"
@@ -22,7 +23,9 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peersync"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/safefs"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
@@ -51,30 +54,44 @@ type TaskNotifier func(kind, title, status string, count int)
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu             sync.RWMutex
-	dir            string
-	cfg            config.NodeConfig
-	store          *storage.Store
-	fetchEng       *fetch.Engine
-	peerID         peer.Identity
-	peerSrv        *peer.Server
-	discovery      *peer.Discovery
-	streams        *streaming.Manager
-	secrets        *platform.SecretStore
-	taskNotifier   TaskNotifier
-	resourceProbe  func() ResourceSnapshot
-	playbackActive bool
-	clock          func() time.Time
-	bgCtx          context.Context
-	bgCancel       context.CancelFunc
-	watcher        *watcher.Watcher
-	optAutoMu      sync.Mutex
-	optAutoRunning map[identity.LibraryID]bool
-	taskMu         sync.Mutex
-	taskCancels    map[string]context.CancelFunc
-	taskPaused     map[string]bool
-	subSeq         uint64
-	subs           map[uint64]func()
+	mu              sync.RWMutex
+	dir             string
+	cfg             config.NodeConfig
+	store           *storage.Store
+	fetchEng        *fetch.Engine
+	peerID          peer.Identity
+	peerSrv         *peer.Server
+	peersync        *peersync.Engine
+	discovery       *peer.Discovery
+	streams         *streaming.Manager
+	secrets         *platform.SecretStore
+	taskNotifier    TaskNotifier
+	resourceProbe   func() ResourceSnapshot
+	playbackActive  bool
+	clock           func() time.Time
+	bgCtx           context.Context
+	bgCancel        context.CancelFunc
+	watcher         *watcher.Watcher
+	syncWakeMu      sync.Mutex
+	syncWakeClosed  bool
+	syncWakePending map[identity.LibraryID]bool
+	syncWakeWg      sync.WaitGroup
+	syncOpMu        sync.Mutex
+	scanMu          sync.Mutex
+	scanLocks       map[identity.LibraryID]*sync.Mutex
+	peerRTTMu       sync.Mutex
+	peerRTTAt       map[identity.NodeID]time.Time
+	probeMu         sync.Mutex
+	probeCached     bool
+	probeReport     optimizer.ProbeReport
+	optAutoMu       sync.Mutex
+	optAutoRunning  map[identity.LibraryID]bool
+	taskMu          sync.Mutex
+	taskCancels     map[string]context.CancelFunc
+	taskPaused      map[string]bool
+	taskLibs        map[string]identity.LibraryID
+	subSeq          uint64
+	subs            map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -91,6 +108,7 @@ type NodeStatus struct {
 	TotalPeers          int             `json:"totalPeers"`
 	OnlinePeers         int             `json:"onlinePeers"`
 	ReviewPending       int             `json:"reviewPending"`
+	SyncWarnings        int             `json:"syncWarnings"`
 }
 
 // CreateLibraryInput specifies a new local library to register.
@@ -212,52 +230,28 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		_ = st.Close()
 		return nil, err
 	}
-	n := &Node{
-		dir:            dir,
-		cfg:            cfg,
-		store:          st,
-		fetchEng:       fe,
-		peerID:         pid,
-		streams:        streaming.NewManager(pid),
-		clock:          clock,
-		optAutoRunning: map[identity.LibraryID]bool{},
-		taskCancels:    map[string]context.CancelFunc{},
-		taskPaused:     map[string]bool{},
-		subs:           map[uint64]func(){},
-	}
-	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
-	n.peerSrv.SetCanTranscodeFunc(func() bool {
-		_, err := exec.LookPath("ffmpeg")
-		return err == nil
-	})
-	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
-	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
-	backup.RegisterPeerRoutes(n.peerSrv, st, n.ResolveLocalStreamFile)
-	optimizer.MountWorkerRoutesWithRunner(n.peerSrv, st, filepath.Join(dir, "cache", "av1-worker"), n.ProbeAV1Encoders, func(rep optimizer.ProbeReport) optimizer.Runner {
-		return optimizer.FFmpegRunner{
-			FFmpegBin:  rep.FFmpegPath,
-			HasLibVMAF: rep.HasLibVMAF,
-			HasSSIM:    rep.HasSSIM,
-		}
-	})
-	n.peerSrv.RegisterManageRoute(n.handleInboundManageTrigger)
-	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
-	if cfg.RemoteAccessEnabled {
-		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {
-			_ = n.discovery.Start(ctx)
-		}
-	}
-	// Reconcile any interrupted file-safety journals, deleted offline files,
-	// media.db <-> catalog.db drift from a prior crash, and expired caches.
-	optimizer.RecoverInterrupted(ctx, st)
-	organize.RecoverInterrupted(ctx, st)
-	n.ReconcileOfflineCache(ctx)
-	_, _ = st.ReconcileCatalog(ctx)
-	_, _ = st.PurgeExpiredCaches(ctx)
-	_, _, _ = optimizer.PurgeExpiredRecoveries(ctx, st)
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	n.bgCtx = bgCtx
-	n.bgCancel = bgCancel
+	n := &Node{
+		dir:             dir,
+		cfg:             cfg,
+		store:           st,
+		fetchEng:        fe,
+		peerID:          pid,
+		streams:         streaming.NewManager(pid),
+		clock:           clock,
+		bgCtx:           bgCtx,
+		bgCancel:        bgCancel,
+		syncWakePending: map[identity.LibraryID]bool{},
+		scanLocks:       map[identity.LibraryID]*sync.Mutex{},
+		peerRTTAt:       map[identity.NodeID]time.Time{},
+		optAutoRunning:  map[identity.LibraryID]bool{},
+		taskCancels:     map[string]context.CancelFunc{},
+		taskPaused:      map[string]bool{},
+		taskLibs:        map[string]identity.LibraryID{},
+		subs:            map[uint64]func(){},
+	}
+	n.backfillAV1DeviceConfig(ctx)
+	cfg = n.Config()
 	n.watcher = watcher.New(st, 15*time.Second, 2, func(wctx context.Context, libID identity.LibraryID) {
 		if _, err := n.ScanLibrary(wctx, libID); err != nil {
 			return
@@ -274,6 +268,59 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 			n.triggerAutoOptimize(libID)
 		}
 	})
+	n.peersync = peersync.NewEngine(peersync.Options{
+		Store:            st,
+		LocalID:          pid,
+		Config:           n.Config,
+		Clock:            clock,
+		IsPlaybackActive: n.IsPlaybackActive,
+		CoverAssetPath:   n.CoverAssetPath,
+		SyncUserdata:     n.syncUserdataForPeer,
+		OnNotify:         n.onPeerSyncNotify,
+		OnWarning:        n.onPeerSyncWarning,
+		OnFileMutated:    n.onPeerSyncFileMutated,
+		OnStateChanged:   n.notify,
+	})
+	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
+	n.peerSrv.SetDeviceKind(peer.DefaultDeviceKind())
+	n.peerSrv.SetPreferredAV1EncoderFunc(n.preferredAV1Encoder)
+	n.peerSrv.SetCanTranscodeFunc(func() bool {
+		_, err := exec.LookPath("ffmpeg")
+		return err == nil
+	})
+	n.peerSrv.RegisterCatalogRoutes(n.CoverAssetPath)
+	n.peerSrv.RegisterStreamRoute(n.ResolveLocalStreamFile)
+	n.peersync.RegisterPeerRoutes(n.peerSrv)
+	backup.RegisterPeerRoutes(n.peerSrv, st, n.ResolveLocalStreamFile)
+	optimizer.MountWorkerRoutesWithOptions(n.peerSrv, st, filepath.Join(dir, "cache", "av1-worker"), n.ProbeAV1Encoders, func(rep optimizer.ProbeReport) optimizer.Runner {
+		return optimizer.FFmpegRunner{
+			FFmpegBin:  rep.FFmpegPath,
+			HasLibVMAF: rep.HasLibVMAF,
+			HasSSIM:    rep.HasSSIM,
+			BitDepth10: rep.EncoderBitDepth10(rep.Preferred),
+			MaxThreads: n.Config().EffectiveAV1MaxThreads(),
+		}
+	}, optimizer.WorkerOptions{
+		MaxThreads: cfg.EffectiveAV1MaxThreads(),
+	})
+	n.peerSrv.RegisterManageRoute(n.handleInboundManageTrigger)
+	n.discovery = peer.NewDiscovery(pid, cfg.DisplayName, peer.DefaultDiscoveryPort, n.peerSrv.Addr)
+	// Clean zombie tasks, reconcile interrupted file-safety journals, deleted
+	// offline files, media.db <-> catalog.db drift, and expired caches before
+	// accepting peer requests. Startup never auto-resumes paused sync guards.
+	_, _ = st.CleanupStaleRunningTasks(ctx, "interrupted")
+	optimizer.RecoverInterrupted(ctx, st)
+	organize.RecoverInterrupted(ctx, st)
+	_ = n.peersync.Startup(ctx)
+	n.ReconcileOfflineCache(ctx)
+	_, _ = st.ReconcileCatalog(ctx)
+	_, _ = st.PurgeExpiredCaches(ctx)
+	_, _, _ = optimizer.PurgeExpiredRecoveries(ctx, st)
+	if cfg.RemoteAccessEnabled {
+		if err := n.peerSrv.Start(cfg.PeerListenAddr); err == nil {
+			_ = n.discovery.Start(ctx)
+		}
+	}
 	go n.watcher.Run(bgCtx)
 	go n.runBackgroundSyncLoop(bgCtx)
 	return n, nil
@@ -282,6 +329,9 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 // Close stops background tasks, cancels in-flight task contexts, closes stream
 // transports and peer networking, and closes the node's databases.
 func (n *Node) Close() error {
+	n.syncWakeMu.Lock()
+	n.syncWakeClosed = true
+	n.syncWakeMu.Unlock()
 	if n.bgCancel != nil {
 		n.bgCancel()
 	}
@@ -294,6 +344,7 @@ func (n *Node) Close() error {
 	}
 	n.taskCancels = map[string]context.CancelFunc{}
 	n.taskPaused = map[string]bool{}
+	n.taskLibs = map[string]identity.LibraryID{}
 	n.taskMu.Unlock()
 	for _, fn := range cancels {
 		fn()
@@ -309,6 +360,7 @@ func (n *Node) Close() error {
 		_ = n.peerSrv.Stop(shutCtx)
 		cancel()
 	}
+	n.syncWakeWg.Wait()
 	return n.store.Close()
 }
 
@@ -447,6 +499,7 @@ func (n *Node) Status(ctx context.Context) (NodeStatus, error) {
 		TotalPeers:          peers.TotalPeers,
 		OnlinePeers:         peers.OnlinePeers,
 		ReviewPending:       pending,
+		SyncWarnings:        n.countSyncWarnings(ctx),
 	}, nil
 }
 
@@ -637,13 +690,17 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 				remoteNeedsHydrate = append(remoteNeedsHydrate, it.MediaID)
 			}
 		}
+		code := it.Code
+		if code == "" && hasLocal {
+			code = w.Code
+		}
 		if title == "" {
-			title = it.Code
+			title = code
 		}
 		out = append(out, CatalogSummary{
 			MediaID:          it.MediaID,
 			Namespace:        it.Namespace,
-			Code:             it.Code,
+			Code:             code,
 			Title:            title,
 			StudioName:       studio,
 			CoverAsset:       w.CoverAsset,
@@ -725,6 +782,7 @@ func (n *Node) SetFieldLock(ctx context.Context, mediaID identity.MediaID, field
 	if err := n.store.SetFieldLock(ctx, mediaID, field, locked); err != nil {
 		return err
 	}
+	n.notifyPeersForMedia(ctx, mediaID, "metadata")
 	n.notify()
 	return nil
 }
@@ -827,29 +885,187 @@ func (n *Node) ResolveLocalStreamFile(ctx context.Context, fileID identity.FileI
 	return realFile, ct, nil
 }
 
-// ScanLibrary runs an incremental scan of one registered local library.
-// Inputs: ctx and libraryID.
-// Returns: ScanReport or an error if the library does not exist or scanning fails.
-// Side effects: updates media.db, catalog.db, caches companion posters, and notifies subscribers.
-func (n *Node) ScanLibrary(ctx context.Context, libraryID identity.LibraryID) (scanner.ScanReport, error) {
-	libs, err := n.store.ListLibraries(ctx)
-	if err != nil {
-		return scanner.ScanReport{}, err
+// libraryScanLock returns the per-library mutex serializing concurrent scans
+// and deletion of libraryID so the watcher and manual scans never race.
+func (n *Node) libraryScanLock(libraryID identity.LibraryID) *sync.Mutex {
+	n.scanMu.Lock()
+	defer n.scanMu.Unlock()
+	if n.scanLocks == nil {
+		n.scanLocks = map[identity.LibraryID]*sync.Mutex{}
 	}
-	for _, lib := range libs {
-		if lib.LibraryID == libraryID {
-			rep, err := scanner.ScanLibrary(ctx, n.store, lib)
-			if err != nil {
-				return rep, err
-			}
-			n.notify()
-			return rep, nil
-		}
+	lk, ok := n.scanLocks[libraryID]
+	if !ok {
+		lk = &sync.Mutex{}
+		n.scanLocks[libraryID] = lk
 	}
-	return scanner.ScanReport{}, fmt.Errorf("core: library %q not found", libraryID)
+	return lk
 }
 
-// ScanAllLibraries incrementally scans every registered local library in order.
+func (n *Node) isOfflineCacheLibrary(lib storage.Library) bool {
+	offlineDir := filepath.Clean(filepath.Join(n.dir, "cache", "offline"))
+	for _, r := range lib.Roots {
+		if filepath.Clean(r) == offlineDir {
+			return true
+		}
+	}
+	return false
+}
+
+// ScanLibrary runs a fast-hash-first incremental scan of one registered local
+// library, serialized by a per-library mutex and tracked in Task Center with
+// throttled progress updates, cancellation, and #21 root-guard wiring.
+// Inputs: ctx and libraryID.
+// Returns: ScanReport or an error if the library does not exist or scanning fails.
+// Side effects: updates media.db, catalog.db, tasks, caches companion posters,
+// trips sync library guards on unhealthy/mass-deleted roots, and notifies subscribers.
+func (n *Node) ScanLibrary(ctx context.Context, libraryID identity.LibraryID) (scanner.ScanReport, error) {
+	return n.scanLibraryWithHash(ctx, libraryID, false)
+}
+
+// ScanLibraryFullHash runs an incremental scan of libraryID computing full
+// streaming SHA-256 hashes for new, changed, or unhashed files.
+// Inputs: ctx and libraryID.
+// Returns: ScanReport or an error.
+func (n *Node) ScanLibraryFullHash(ctx context.Context, libraryID identity.LibraryID) (scanner.ScanReport, error) {
+	return n.scanLibraryWithHash(ctx, libraryID, true)
+}
+
+func (n *Node) scanLibraryWithHash(ctx context.Context, libraryID identity.LibraryID, computeFullHash bool) (scanner.ScanReport, error) {
+	if _, err := n.store.GetLibrary(ctx, libraryID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return scanner.ScanReport{}, fmt.Errorf("core: library %q not found", libraryID)
+		}
+		return scanner.ScanReport{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return scanner.ScanReport{}, err
+	}
+
+	lk := n.libraryScanLock(libraryID)
+	lk.Lock()
+	defer lk.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return scanner.ScanReport{}, err
+	}
+	lib, err := n.store.GetLibrary(ctx, libraryID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return scanner.ScanReport{}, fmt.Errorf("core: library %q not found", libraryID)
+		}
+		return scanner.ScanReport{}, err
+	}
+
+	task, _ := n.store.CreateTask(ctx, storage.TaskRecord{
+		Kind:      "scan",
+		Title:     "Scan · " + lib.Name,
+		Detail:    "Discovering files",
+		Status:    "running",
+		LibraryID: string(libraryID),
+	})
+	n.notify()
+
+	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, libraryID)
+	defer cleanup()
+
+	var progMu sync.Mutex
+	lastPhase := ""
+	lastPct := -1
+	var lastUpdate time.Time
+
+	rep, err := scanner.ScanLibraryWithOptions(taskCtx, n.store, lib, scanner.ScanOptions{
+		ComputeFullHash:  computeFullHash,
+		ProgressInterval: 250 * time.Millisecond,
+		Now:              n.clock,
+		OnProgress: func(p scanner.ScanProgress) {
+			if task.TaskID == "" {
+				return
+			}
+			if n.isTaskPaused(task.TaskID) {
+				_ = n.waitIfTaskPaused(taskCtx, task.TaskID)
+				if taskCtx.Err() != nil {
+					return
+				}
+			}
+			now := time.Now()
+			progMu.Lock()
+			changed := p.Phase != lastPhase || p.Phase == scanner.PhaseDone ||
+				(p.Percent != lastPct && now.Sub(lastUpdate) >= 200*time.Millisecond)
+			if changed {
+				lastPhase = p.Phase
+				lastPct = p.Percent
+				lastUpdate = now
+			}
+			progMu.Unlock()
+			if !changed || n.isTaskPaused(task.TaskID) {
+				return
+			}
+			detail := fmt.Sprintf("%s · %d / %d", p.Phase, p.Done, p.Total)
+			_ = n.store.UpdateTask(context.Background(), task.TaskID, "running", detail, p.Percent, "")
+			n.notify()
+		},
+		OnRootGuard: func(root string, h safefs.RootHealth, expected, missing int) {
+			if n.peersync == nil {
+				return
+			}
+			rootHash := h.RootHash
+			if rootHash == "" {
+				rootHash = hashRootPath(root)
+			}
+			gctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if prev, found, gerr := n.store.GetSyncLibraryGuard(gctx, libraryID); gerr == nil && found &&
+				prev.Paused && prev.Reason == h.Reason && prev.DetailCode == h.DetailCode && prev.ObservedMissing == missing {
+				return
+			}
+			_, _ = n.peersync.TripLibraryGuard(gctx, libraryID, h.Reason, h.DetailCode, "", rootHash, expected, missing)
+		},
+	})
+	if err != nil {
+		status := "failed"
+		if errors.Is(err, context.Canceled) || errors.Is(taskCtx.Err(), context.Canceled) {
+			status = "cancelled"
+		}
+		if task.TaskID != "" {
+			_ = n.store.UpdateTask(context.Background(), task.TaskID, status, storage.RedactLog(err.Error()), -1, err.Error())
+		}
+		n.notify()
+		return rep, err
+	}
+
+	status := "completed"
+	if rep.SkippedErrors > 0 || rep.GuardedRoots > 0 {
+		status = "needs_attention"
+	}
+	var logLines []string
+	for i, se := range rep.Errors {
+		if i >= 20 {
+			logLines = append(logLines, fmt.Sprintf("... and %d more errors", len(rep.Errors)-20))
+			break
+		}
+		if se.RelPath != "" {
+			logLines = append(logLines, filepath.Base(se.RelPath)+": "+se.Message)
+		} else {
+			logLines = append(logLines, se.Message)
+		}
+	}
+	detail := fmt.Sprintf("Scanned %d · Added %d · Updated %d", rep.ScannedFiles, rep.AddedWorks, rep.UpdatedWorks)
+	if rep.GuardedRoots > 0 {
+		detail += fmt.Sprintf(" · Guarded roots %d", rep.GuardedRoots)
+	}
+	if task.TaskID != "" {
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, status, detail, 100, strings.Join(logLines, "\n"))
+	}
+	n.notify()
+	if rep.AddedWorks > 0 || rep.UpdatedWorks > 0 || rep.TombstonesEmitted > 0 {
+		n.notifyPeersIfReady(ctx, libraryID, "files")
+	}
+	return rep, nil
+}
+
+// ScanAllLibraries incrementally scans every registered user library in order,
+// skipping the managed offline cache library. Each library runs under its own
+// scan mutex and Task Center job.
 // Returns: aggregated ScanReport or an error.
 func (n *Node) ScanAllLibraries(ctx context.Context) (scanner.ScanReport, error) {
 	libs, err := n.store.ListLibraries(ctx)
@@ -858,13 +1074,18 @@ func (n *Node) ScanAllLibraries(ctx context.Context) (scanner.ScanReport, error)
 	}
 	var total scanner.ScanReport
 	for _, lib := range libs {
-		rep, err := scanner.ScanLibrary(ctx, n.store, lib)
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		if n.isOfflineCacheLibrary(lib) {
+			continue
+		}
+		rep, err := n.ScanLibrary(ctx, lib.LibraryID)
 		if err != nil {
 			return total, err
 		}
 		total.Add(rep)
 	}
-	n.notify()
 	return total, nil
 }
 
@@ -1000,6 +1221,7 @@ func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, i
 	}
 	// Publish updated MetadataRevision to catalog.db so paired peers refresh cached summaries.
 	_ = n.store.PublishWorkCatalogRevision(ctx, mediaID)
+	n.notifyPeersForMedia(ctx, mediaID, "metadata")
 	detail, err := n.GetWorkDetail(ctx, mediaID)
 	if err != nil {
 		return WorkDetail{}, err

@@ -1,5 +1,14 @@
 # 版本历史
 
+## 0.1.2 · 2026-12-18
+
+2026-12-18 发布 `v0.1.2` — 修复导入（Jellyfin 连接测试/收起/按来源独立开关）、来源（诚实状态/真实探测/按站点独立凭据）与零内置厂牌 Logo 支持（`internal/version` 与 `mygo.json` 升级至 `0.1.2`）：
+- **导入与 Jellyfin 交互：** 新增只读 `TestJellyfin`（`POST /api/v1/migrate/jellyfin/test`），补齐**测试连接**、**清除**、**完成**按钮、内联状态提示、折叠后状态徽章及基于 SHA-256 指纹的过期失效；修复填写 Jellyfin URL（或添加文件夹映射）后无法收起的缺陷。新增按来源独立的 `SourceImportOptions`（`Request.PeachOptions` / `Request.JellyfinOptions`，兼容旧版顶层 `Import*` 字段）；Jellyfin 默认仅开启收藏与观看进度，仅开启收藏时自动附带 `IsFavorite=true` 且不触发时长不匹配挂起。
+- **来源与 Fetch 修复：** 将 `ErrAccessBlocked`（HTTP `403`/`451` 与反爬/CAPTCHA 页 → `blocked`）与 `ErrUnauthorized`（`401` 或被拒绝的 API 密钥）及 `ErrMissingCredential` 分离，并将 `SourceStatusWaitingAuth` 改为「需要凭据」。修复 `ChainProvider` 中单个受阻/未配置成员污染整组及单次 HTTP 超时中止其余来源的问题；启动时自动清理 `v0.1.0`/`v0.1.1` 遗留在公开分组与 `western` 上的旧 `waiting_auth`。移除跨库共享密钥提示与 `western` 统一密钥输入框；所有多站点分组支持展开查看各站点状态并按站点独立配置密钥/Cookie（`stashdb`、`theporndb`、`dmm`、`javbus`、`javdb`、`mgstage`、`instagram`、`custom*`）。以受限并发 `CheckProviders`（`POST /api/v1/sources/check`）替换「检查连接」空实现，为「补齐缺失」补齐实时进度条、运行中禁用、结果/异常提示条与行内本地化原因说明。
+- **厂牌 Logo（零内置资源）：** 新增增量零清空 `media.db` v11 迁移（`studios.logo_asset`），接入 `GetWorkRelations`、`ListEntities(studio)`、作品详情页及单库元数据快照导出/导入（修复 SQLite `ON CONFLICT` 前缺少 `WHERE true` 的语法问题）。支持从 `Peach Data/generated/logos/`（Unicode `logo_key`、选取最大像素面积位图）与 `generated/avatars/studio-<id>.img` 导入，并在 Fetch 时下载 JSON-LD `brand.logo` / `publisher.logo`。
+- **本地化、设计稿、文档与验证：** 四语言 ARB 更新至 1,127 条，同步更新 `design/Fetch.html`、`design/Import.html` 与镜像 `doc/{en-us,zh-cn}/` 文档；已在 Windows 11 ARM64 通过 `gofmt`、`git diff --check`、三平台 `go vet`（`windows`/`darwin`/`linux`）、`mygo vet`、`mygo i18n check -generated`、`checkdocs`、`CGO_ENABLED=0 go test -count=1 ./...`（24/24 含测试包）、无头 `ui.NewTester` 截图复核与隐私审计。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.1 · 2026-12-18
 
 2026-12-18 发布 `v0.1.1` — `v0.1.0` 发布后全面重构与重设计（`#1–#24`，基于 `v0.1.0` 共 19 个提交；`internal/version` 与 `mygo.json` 升级至 `0.1.1`）：

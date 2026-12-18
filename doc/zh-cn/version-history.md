@@ -1,5 +1,16 @@
 # 版本历史
 
+## 0.1.5 · 2026-12-18
+
+2026-12-18 发布 `v0.1.5` — 已有文件番号自动无损重识别、整理缺番号防改名守卫、手动编辑番号、本台设备改名、本机快照清理与撤权串流 CI 修复（`internal/version` 与 `mygo.json` 升级至 `0.1.5`；零数据库架构迁移）：
+- **已有文件无损重识别与整理防丢番号守卫：** 新增 `Store.ReassignWorkIdentity`（事务内经 `PRAGMA defer_foreign_keys = ON` 保留原 `edition_id` 与 `file_id`，迁移/合并 `works`、`field_locks`、`work_field_revs`、关联实体、`external_identities`、`review_items`、`fetch_provenance`、`backup_copies`、`optimizer_*`，刷新 `works_fts`/`catalog.db`，并通过 `RemapUserdataIDs` 保留 `userdata.db`）以及 `code`/`num` 锁定名规范化。在 `core.Open` 中新增启动纯数据库 `Store.ReidentifyUncodedWorks`（跳过 `pending` 与已锁定 `"code"` 的作品）。修复 `scanner` 使无番号且未锁定 `"code"` 的作品不再因存在无冲突伴随 `.nfo` 或 `review_state == "reviewed"` 而跳过，在重命名文件重关联（`tryRelinkMovedFile`）后立即重识别，并通过 `identity.ParseCodeFromRelPath` 沿祖先目录向上回退；重识别时若存在剪辑/特性标记同步升级 `"Original"` 版本标签。扩展 `identity` 解析支持 Unicode 连字符（`‐`、`‑`、`‒`、`―`、`−`）、紧邻后缀（`SUBS`/`SUB`/`ENG`/`JPN`/`JP`/`HEVC`/`AVC`/`RAW`/`HQ`/`SD`/`CD1..9`/`PART1..9`/`PT1..9`）、`SKY-HD-123`（`SKYHD-123`）、`HEYZO_HD_1234` 与更长字母段 `C0930-`/`H0930-`/`H4610-`。新增 `organize.ReasonMissingCode`，当路径模板包含 `{Code}` 且作品无番号时，`PlanLibrary` 标为 `skipped_conflict` 保留原文件名，并在前端预览显示专属本地化提示。
+- **手动编辑番号：** 在 `EditWorkInput` / `EditWorkMetadata` 新增 `Code`、`ClearCode` 与 `ErrInvalidCode`（HTTP `400`），经 `ParseCode` 标准化并支持未命中内置规则的自定义大写番号，勾选 `LockEdited` 时锁定 `"code"`，并无损迁移 `MediaID`。在 `workEditForm` 增加 `ed-code` 输入框（`MediaID` 变更时自动切换 `selectedWork` 并在失败时回显错误），同时在 `renderWorkDetailsCard` 补充 `番号` 行与字段锁。
+- **本台设备名称可修改：** 为 `peer.Server` 与 `peer.Discovery` 增加互斥保护的 `SetDisplayName` / `DisplayName`，新增 `Store.UpdatePeerDisplayName`、`Node.SetDisplayName`（1–64 个可见字符，持久化至 `node.json`）与 `PUT /api/v1/device/name`。`ProbePeer` 改用 `PingPeerInfo`，仅经已认证的双向 TLS 1.3 刷新 `paired_peers.display_name`（不信任未认证 UDP 广播）。更新 `App.machineName()` 与 `navShape.deviceName`，并在**设置 → 通用**（可搜索）与**设备**页本机卡片提供内联改名。
+- **本机快照清理：** 新增严格受限的 `updater.DeleteBackup` 与 `updater.PruneBackups`（仅限 `<dataDir>` 下单段 `upgrade-backup-*` 目录，经 `safefs.PathWithinRoot` 校验，拒绝符号链接与路径穿越）、`Node.DeleteLocalDBSnapshot` / `PruneLocalDBSnapshots`、`DELETE /api/v1/backup/snapshots/{name}`、`POST /api/v1/backup/snapshots/prune`，并在**设置 → 更新与诊断**提供二次确认的**删除**与**清理旧快照**按钮。
+- **撤权串流响应头竞态修复（CI）：** 修复 `internal/streaming/streamer.go` 中 `proxyRemoteRange` 在 `cli.Do(req)` 返回 `(resp, nil)` 后未再次检查 `ctx.Err()` 的问题，避免并发撤权时仍写入 `200 OK`（`TestRevokePeerDuringHeaderWaitCancelsImmediately`）。
+- **本地化、文档与验证：** 四语言 ARB 新增 15 条（共 1,213 条/语言），同步更新镜像 `doc/{en-us,zh-cn}/{identity-and-storage,library-and-playback,architecture,version-history}.md`，补充永久回归测试（`TestPlanLibrarySkipsMissingCodeWhenTemplateUsesCode`、`TestReidentifyExistingFilesPreservesDataAndManualCodeEdit`、`TestSetDisplayNameAndSnapshotCleanup`、`TestCodeEditDeviceRenameOrganizeGuardAndSnapshotCleanupUI` 及扩充的 `TestParseCodeUncensoredLeakAndAttachedSuffixes`），并在 Windows 11 ARM64 通过 `gofmt`、`git diff --check`、`checkdocs`、`mygo vet`、`mygo i18n check -generated`、三平台 `CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go test -count=1 ./...`（24/24 含测试包）、`internal/streaming`（`-count=5`）与 `internal/version`。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.4 · 2026-12-18
 
 2026-12-18 发布 `v0.1.4` — 重做待审核前后并排对比与全选/全不选，新增后台自动 Fetch、速度级别、人工放行验证码与单作品 Fetch，并增强番号与类型识别（`internal/version` 与 `mygo.json` 升级至 `0.1.4`；零数据库架构迁移）：

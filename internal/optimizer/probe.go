@@ -44,6 +44,18 @@ type ProbeReport struct {
 	ProbedAtUnix    int64               `json:"probedAtUnix"`
 }
 
+// EncoderBitDepth10 reports whether the probed encoder matching name is
+// available and verified for 10-bit encoding.
+// Returns: true only when name is present in Encoders with Available and BitDepth10 set.
+func (r ProbeReport) EncoderBitDepth10(name string) bool {
+	for _, e := range r.Encoders {
+		if e.Name == name {
+			return e.Available && e.BitDepth10
+		}
+	}
+	return false
+}
+
 type encoderSpec struct {
 	name    string
 	display string

@@ -37,18 +37,19 @@ var ErrWorkerSkipped = errors.New("optimizer: remote worker skipped encode")
 
 // workerJobRequest is the JSON body for POST /peer/v1/av1/jobs.
 type workerJobRequest struct {
-	DedupKey   string `json:"dedupKey"`
-	Encoder    string `json:"encoder"`
-	Profile    string `json:"profile"`
-	OrigBytes  int64  `json:"origBytes"`
-	OrigSHA256 string `json:"origSha256"`
-	Ext        string `json:"ext"`
+	DedupKey      string `json:"dedupKey"`
+	Encoder       string `json:"encoder"`
+	Profile       string `json:"profile"`
+	MinSavingsPct int    `json:"minSavingsPct,omitempty"`
+	OrigBytes     int64  `json:"origBytes"`
+	OrigSHA256    string `json:"origSha256"`
+	Ext           string `json:"ext"`
 }
 
 // workerJobStatus is the JSON response for GET /peer/v1/av1/jobs/{jobID}.
 type workerJobStatus struct {
 	JobID          string      `json:"jobId"`
-	Status         string      `json:"status"` // waiting_input, running, completed, failed, cancelled
+	Status         string      `json:"status"` // waiting_input, running, completed, skipped, failed, cancelled
 	Encoder        string      `json:"encoder"`
 	Trial          TrialResult `json:"trial,omitempty"`
 	OutBytes       int64       `json:"outBytes,omitempty"`
@@ -68,14 +69,24 @@ type managedWorkerJob struct {
 	status     workerJobStatus
 	cancel     context.CancelFunc
 	leaseUntil time.Time
+	leaseTimer *time.Timer
+}
+
+// WorkerOptions configures optional device-local settings for the distributed
+// AV1 worker HTTP endpoints.
+type WorkerOptions struct {
+	MaxThreads    int           // if > 0, caps/sets FFmpegRunner.MaxThreads on inbound jobs
+	LeaseDuration time.Duration // if > 0, overrides the default 30-minute renewable lease
 }
 
 type workerPool struct {
-	store    *storage.Store
-	workDir  string
-	probeFn  func(context.Context) ProbeReport
-	runnerFn func(ProbeReport) Runner
-	sem      chan struct{}
+	store         *storage.Store
+	workDir       string
+	probeFn       func(context.Context) ProbeReport
+	runnerFn      func(ProbeReport) Runner
+	maxThreads    int
+	leaseDuration time.Duration
+	sem           chan struct{}
 
 	mu      sync.Mutex
 	jobs    map[string]*managedWorkerJob
@@ -83,7 +94,8 @@ type workerPool struct {
 }
 
 // MountWorkerRoutes registers the mutual-TLS 1.3 AV1 capability query endpoint
-// on srv. For full distributed remote encoding, use MountWorkerRoutesWithRunner.
+// on srv. For full distributed remote encoding, use MountWorkerRoutesWithRunner
+// or MountWorkerRoutesWithOptions.
 func MountWorkerRoutes(srv *peer.Server, store *storage.Store, probeFn func(context.Context) ProbeReport) {
 	MountWorkerRoutesWithRunner(srv, store, "", probeFn, nil)
 }
@@ -92,6 +104,7 @@ func MountWorkerRoutes(srv *peer.Server, store *storage.Store, probeFn func(cont
 // AV1 worker endpoints (capabilities, job create with dedup, input upload,
 // lease-renewing status poll, verified output download, and cancel/cleanup).
 // Every route is strictly gated by can_av1 = 1 on peer_library_permissions.
+// Side effects: removes leftover job temp directories inside workDir on startup.
 func MountWorkerRoutesWithRunner(
 	srv *peer.Server,
 	store *storage.Store,
@@ -99,14 +112,33 @@ func MountWorkerRoutesWithRunner(
 	probeFn func(context.Context) ProbeReport,
 	runnerFn func(ProbeReport) Runner,
 ) {
+	MountWorkerRoutesWithOptions(srv, store, workDir, probeFn, runnerFn, WorkerOptions{})
+}
+
+// MountWorkerRoutesWithOptions registers the distributed AV1 worker routes with
+// explicit device-local options (such as MaxThreads and LeaseDuration) and
+// cleans any stale staging directories left in workDir from prior runs.
+func MountWorkerRoutesWithOptions(
+	srv *peer.Server,
+	store *storage.Store,
+	workDir string,
+	probeFn func(context.Context) ProbeReport,
+	runnerFn func(ProbeReport) Runner,
+	opts WorkerOptions,
+) {
+	if workDir != "" {
+		cleanWorkerTempDirs(workDir)
+	}
 	wp := &workerPool{
-		store:    store,
-		workDir:  workDir,
-		probeFn:  probeFn,
-		runnerFn: runnerFn,
-		sem:      make(chan struct{}, defaultWorkerConcurrent),
-		jobs:     map[string]*managedWorkerJob{},
-		byDedup:  map[string]string{},
+		store:         store,
+		workDir:       workDir,
+		probeFn:       probeFn,
+		runnerFn:      runnerFn,
+		maxThreads:    opts.MaxThreads,
+		leaseDuration: opts.LeaseDuration,
+		sem:           make(chan struct{}, defaultWorkerConcurrent),
+		jobs:          map[string]*managedWorkerJob{},
+		byDedup:       map[string]string{},
 	}
 	srv.HandleAuthenticated("GET /peer/v1/av1/capabilities", wp.handleCapabilities)
 	srv.HandleAuthenticated("POST /peer/v1/av1/jobs", wp.handleCreateJob)
@@ -114,6 +146,91 @@ func MountWorkerRoutesWithRunner(
 	srv.HandleAuthenticated("GET /peer/v1/av1/jobs/{jobID}", wp.handleGetJob)
 	srv.HandleAuthenticated("GET /peer/v1/av1/jobs/{jobID}/output", wp.handleDownloadOutput)
 	srv.HandleAuthenticated("DELETE /peer/v1/av1/jobs/{jobID}", wp.handleDeleteJob)
+}
+
+func cleanWorkerTempDirs(workDir string) {
+	clean := filepath.Clean(strings.TrimSpace(workDir))
+	if clean == "" || clean == "." || filepath.Dir(clean) == clean {
+		return
+	}
+	entries, err := os.ReadDir(clean)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsDir() {
+			continue
+		}
+		target := filepath.Join(clean, entry.Name())
+		if _, perr := safefs.PathWithinRoot(clean, target); perr != nil {
+			continue
+		}
+		_ = os.RemoveAll(target)
+	}
+}
+
+func (wp *workerPool) lease() time.Duration {
+	if wp.leaseDuration > 0 {
+		return wp.leaseDuration
+	}
+	return defaultWorkerLease
+}
+
+func (wp *workerPool) extendLeaseLocked(job *managedWorkerJob, now time.Time) {
+	d := wp.lease()
+	job.leaseUntil = now.Add(d)
+	job.status.LeaseExpiresAt = job.leaseUntil.Unix()
+	if job.leaseTimer != nil {
+		job.leaseTimer.Reset(d)
+	}
+}
+
+func (wp *workerPool) onLeaseExpired(jobID string) {
+	wp.mu.Lock()
+	job, ok := wp.jobs[jobID]
+	if !ok {
+		wp.mu.Unlock()
+		return
+	}
+	now := time.Now().UTC()
+	if now.Before(job.leaseUntil) {
+		if job.leaseTimer != nil {
+			job.leaseTimer.Reset(time.Until(job.leaseUntil))
+		}
+		wp.mu.Unlock()
+		return
+	}
+	cancel := job.cancel
+	if job.status.Status == "running" {
+		job.status.Status = "cancelled"
+		job.status.Error = "lease expired"
+	}
+	wp.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func applyWorkerMaxThreads(runner Runner, maxThreads int) Runner {
+	if runner == nil || maxThreads <= 0 {
+		return runner
+	}
+	switch r := runner.(type) {
+	case FFmpegRunner:
+		if r.MaxThreads <= 0 || r.MaxThreads > maxThreads {
+			r.MaxThreads = maxThreads
+		}
+		return r
+	case *FFmpegRunner:
+		if r != nil && (r.MaxThreads <= 0 || r.MaxThreads > maxThreads) {
+			cp := *r
+			cp.MaxThreads = maxThreads
+			return &cp
+		}
+		return r
+	default:
+		return runner
+	}
 }
 
 func (wp *workerPool) authorizeCaller(w http.ResponseWriter, r *http.Request) (storage.PairedPeer, bool) {
@@ -139,6 +256,10 @@ func (wp *workerPool) authorizeCaller(w http.ResponseWriter, r *http.Request) (s
 func (wp *workerPool) reapExpiredLocked(now time.Time) {
 	for id, job := range wp.jobs {
 		if now.After(job.leaseUntil) {
+			if job.leaseTimer != nil {
+				job.leaseTimer.Stop()
+				job.leaseTimer = nil
+			}
 			if job.cancel != nil {
 				job.cancel()
 			}
@@ -187,18 +308,22 @@ func (wp *workerPool) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Ext = ext
 	if req.DedupKey == "" {
-		sum := sha256.Sum256([]byte(strings.ToLower(req.OrigSHA256) + "|" + req.Encoder + "|" + req.Profile))
+		rawKey := strings.ToLower(req.OrigSHA256) + "|" + req.Encoder + "|" + req.Profile
+		if req.MinSavingsPct > 0 {
+			rawKey += fmt.Sprintf("|%d", req.MinSavingsPct)
+		}
+		sum := sha256.Sum256([]byte(rawKey))
 		req.DedupKey = hex.EncodeToString(sum[:16])
 	}
 
 	now := time.Now().UTC()
+	lease := wp.lease()
 	wp.mu.Lock()
 	wp.reapExpiredLocked(now)
 	dKey := string(caller.NodeID) + ":" + req.DedupKey
 	if existingID, found := wp.byDedup[dKey]; found {
-		if existing, ok := wp.jobs[existingID]; ok && existing.status.Status != "failed" && existing.status.Status != "cancelled" {
-			existing.leaseUntil = now.Add(defaultWorkerLease)
-			existing.status.LeaseExpiresAt = existing.leaseUntil.Unix()
+		if existing, ok := wp.jobs[existingID]; ok && existing.status.Status != "failed" && existing.status.Status != "cancelled" && existing.status.Status != "skipped" {
+			wp.extendLeaseLocked(existing, now)
 			st := existing.status
 			wp.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
@@ -221,12 +346,12 @@ func (wp *workerPool) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		dir:        jobDir,
 		inputPath:  filepath.Join(jobDir, "input."+ext),
 		outputPath: filepath.Join(jobDir, "output.mkv"),
-		leaseUntil: now.Add(defaultWorkerLease),
+		leaseUntil: now.Add(lease),
 		status: workerJobStatus{
 			JobID:          jobID,
 			Status:         "waiting_input",
 			Encoder:        req.Encoder,
-			LeaseExpiresAt: now.Add(defaultWorkerLease).Unix(),
+			LeaseExpiresAt: now.Add(lease).Unix(),
 		},
 	}
 	wp.jobs[jobID] = job
@@ -282,12 +407,32 @@ func (wp *workerPool) handleUploadInput(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	jobCtx, cancel := context.WithTimeout(context.Background(), defaultWorkerLease)
+	jobCtx, cancel := context.WithCancel(context.Background())
+	lease := wp.lease()
 	wp.mu.Lock()
+	cur, stillExists := wp.jobs[jobID]
+	if !stillExists || cur != job || job.status.Status != "waiting_input" {
+		st := workerJobStatus{}
+		if stillExists {
+			st = cur.status
+		}
+		wp.mu.Unlock()
+		cancel()
+		if !stillExists {
+			http.Error(w, "job not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(st)
+		return
+	}
 	job.cancel = cancel
 	job.status.Status = "running"
-	job.leaseUntil = time.Now().UTC().Add(defaultWorkerLease)
+	job.leaseUntil = time.Now().UTC().Add(lease)
 	job.status.LeaseExpiresAt = job.leaseUntil.Unix()
+	job.leaseTimer = time.AfterFunc(lease, func() {
+		wp.onLeaseExpired(jobID)
+	})
 	st := job.status
 	wp.mu.Unlock()
 
@@ -300,10 +445,15 @@ func (wp *workerPool) handleUploadInput(w http.ResponseWriter, r *http.Request) 
 func (wp *workerPool) executeJob(ctx context.Context, job *managedWorkerJob) {
 	defer func() {
 		wp.mu.Lock()
-		if job.cancel != nil {
-			job.cancel()
+		if job.leaseTimer != nil {
+			job.leaseTimer.Stop()
+			job.leaseTimer = nil
 		}
+		cancel := job.cancel
 		wp.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
 	}()
 	select {
 	case wp.sem <- struct{}{}:
@@ -325,38 +475,63 @@ func (wp *workerPool) executeJob(ctx context.Context, job *managedWorkerJob) {
 		wp.setJobError(job, "failed", "no working AV1 encoder available on worker")
 		return
 	}
-	runner := wp.runnerFn(rep)
+	runner := applyWorkerMaxThreads(wp.runnerFn(rep), wp.maxThreads)
 	if runner == nil {
 		wp.setJobError(job, "failed", "worker runner unavailable")
 		return
 	}
+	failOrCancel := func(err error) {
+		if ctx.Err() != nil {
+			wp.setJobError(job, "cancelled", "lease expired or cancelled")
+			return
+		}
+		wp.setJobError(job, "failed", err.Error())
+	}
 	trial, err := runner.TrialEncodeAndEvaluate(ctx, job.inputPath, enc, job.req.Profile, job.req.OrigBytes)
 	if err != nil {
-		wp.setJobError(job, "failed", err.Error())
+		failOrCancel(err)
+		return
+	}
+	if ok, reason := checkTrialGate(job.req.Profile, trial, job.req.MinSavingsPct, job.req.MinSavingsPct > 0); !ok {
+		_ = os.Remove(job.inputPath)
+		wp.mu.Lock()
+		if job.status.Status != "cancelled" {
+			job.leaseUntil = time.Now().UTC().Add(wp.lease())
+			job.status.Status = "skipped"
+			job.status.Encoder = enc
+			job.status.Trial = trial
+			job.status.Error = storage.RedactLog(reason)
+			job.status.LeaseExpiresAt = job.leaseUntil.Unix()
+		}
+		wp.mu.Unlock()
 		return
 	}
 	if err := runner.FullEncode(ctx, job.inputPath, job.outputPath, enc, job.req.Profile); err != nil {
-		wp.setJobError(job, "failed", err.Error())
+		failOrCancel(err)
 		return
 	}
 	if err := runner.VerifyDecode(ctx, job.outputPath); err != nil {
-		wp.setJobError(job, "failed", err.Error())
+		failOrCancel(err)
 		return
 	}
 	info, err := os.Stat(job.outputPath)
 	if err != nil {
-		wp.setJobError(job, "failed", err.Error())
+		failOrCancel(err)
 		return
 	}
 	outSHA, err := probe.HashFile(ctx, job.outputPath)
 	if err != nil {
-		wp.setJobError(job, "failed", err.Error())
+		failOrCancel(err)
 		return
 	}
 	_ = os.Remove(job.inputPath)
 
 	wp.mu.Lock()
-	job.leaseUntil = time.Now().UTC().Add(defaultWorkerLease)
+	if job.status.Status == "cancelled" {
+		wp.mu.Unlock()
+		return
+	}
+	job.leaseUntil = time.Now().UTC().Add(wp.lease())
 	job.status.Status = "completed"
 	job.status.Encoder = enc
 	job.status.Trial = trial
@@ -368,6 +543,10 @@ func (wp *workerPool) executeJob(ctx context.Context, job *managedWorkerJob) {
 
 func (wp *workerPool) setJobError(job *managedWorkerJob, status, msg string) {
 	wp.mu.Lock()
+	if job.status.Status == "cancelled" && status != "cancelled" {
+		wp.mu.Unlock()
+		return
+	}
 	job.status.Status = status
 	job.status.Error = storage.RedactLog(msg)
 	wp.mu.Unlock()
@@ -386,8 +565,7 @@ func (wp *workerPool) handleGetJob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "job not found", http.StatusNotFound)
 		return
 	}
-	job.leaseUntil = time.Now().UTC().Add(defaultWorkerLease)
-	job.status.LeaseExpiresAt = job.leaseUntil.Unix()
+	wp.extendLeaseLocked(job, time.Now().UTC())
 	st := job.status
 	wp.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -445,6 +623,10 @@ func (wp *workerPool) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
 	wp.mu.Lock()
 	job, exists := wp.jobs[jobID]
 	if exists && job.owner == caller.NodeID {
+		if job.leaseTimer != nil {
+			job.leaseTimer.Stop()
+			job.leaseTimer = nil
+		}
 		if job.cancel != nil {
 			job.cancel()
 		}
@@ -493,10 +675,11 @@ func CanUseRemoteAV1(ctx context.Context, store *storage.Store, peerNodeID ident
 // an authorized peer node over pinned mutual TLS 1.3 with deduplication, lease
 // renewal, and mandatory SHA-256 verification on both upload and download.
 type RemoteRunner struct {
-	LocalID      peer.Identity
-	Remote       storage.PairedPeer
-	PollInterval time.Duration
-	LocalVerify  Runner // optional local FFmpegRunner used to re-verify downloaded output
+	LocalID       peer.Identity
+	Remote        storage.PairedPeer
+	PollInterval  time.Duration
+	MinSavingsPct int    // optional minimum estimated savings enforced by the worker's trial gate
+	LocalVerify   Runner // optional local FFmpegRunner used to re-verify downloaded output
 
 	mu         sync.Mutex
 	lastJobID  string
@@ -539,19 +722,24 @@ func (rr *RemoteRunner) TrialEncodeAndEvaluate(ctx context.Context, srcPath, enc
 	if err != nil {
 		return TrialResult{}, err
 	}
-	sum := sha256.Sum256([]byte(strings.ToLower(origSHA) + "|" + encoder + "|" + profile))
+	rawKey := strings.ToLower(origSHA) + "|" + encoder + "|" + profile
+	if rr.MinSavingsPct > 0 {
+		rawKey += fmt.Sprintf("|%d", rr.MinSavingsPct)
+	}
+	sum := sha256.Sum256([]byte(rawKey))
 	dedupKey := hex.EncodeToString(sum[:16])
 
 	cli := peer.NewPinnedHTTPClient(rr.LocalID, rr.Remote.CertSHA256, 0)
 	base := "https://" + rr.Remote.Address
 
 	payload, _ := json.Marshal(workerJobRequest{
-		DedupKey:   dedupKey,
-		Encoder:    encoder,
-		Profile:    profile,
-		OrigBytes:  origBytes,
-		OrigSHA256: origSHA,
-		Ext:        filepath.Ext(srcPath),
+		DedupKey:      dedupKey,
+		Encoder:       encoder,
+		Profile:       profile,
+		MinSavingsPct: rr.MinSavingsPct,
+		OrigBytes:     origBytes,
+		OrigSHA256:    origSHA,
+		Ext:           filepath.Ext(srcPath),
 	})
 	cReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/peer/v1/av1/jobs", bytes.NewReader(payload))
 	if err != nil {
@@ -627,6 +815,12 @@ func (rr *RemoteRunner) TrialEncodeAndEvaluate(ctx context.Context, srcPath, enc
 			rr.lastSrcKey = dedupKey
 			rr.mu.Unlock()
 			return st.Trial, nil
+		case "skipped":
+			rr.mu.Lock()
+			rr.lastJobID = st.JobID
+			rr.mu.Unlock()
+			rr.Close()
+			return st.Trial, fmt.Errorf("%w: %s", ErrWorkerSkipped, st.Error)
 		case "failed", "cancelled":
 			return TrialResult{}, fmt.Errorf("optimizer: remote worker %s: %s", st.Status, st.Error)
 		}

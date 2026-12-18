@@ -374,7 +374,7 @@ func TestUserdataSyncOver500FilteredOpsAndPermissionExpansionReauth(t *testing.T
 	// 1. Emit 520 ops on mLater (unshared -> entire first 500-row page filtered out!), then 1 op on mShared.
 	_, _ = stA.SetFavorite(ctx, mLater, true, 5, "EarlySecretNote")
 	for i := 0; i < 519; i++ {
-		_, _ = stA.RecordEditionProgress(ctx, mLater, edL.EditionID, int64((i+1)*10), 60000, false)
+		_, _ = stA.RecordEditionProgressWithOpts(ctx, mLater, edL.EditionID, int64((i+1)*10), 60000, false, storage.EditionProgressOptions{ForceFlush: true})
 	}
 	_, _ = stA.SetFavorite(ctx, mShared, true, 4, "After520Filtered")
 

@@ -21,11 +21,18 @@ const (
 	ModeFillMissing = "missing"
 	ModeFields      = "fields"
 	ModeFullRefresh = "full"
+
+	// FetchSourceScopeDefault uses the global fetch provider and field-priority tables.
+	FetchSourceScopeDefault = "default"
+	// FetchSourceScopeCustom overlays per-library provider and field-priority overrides.
+	FetchSourceScopeCustom = "custom"
 )
 
 // FetchOptions configures a single FetchWorkWithOptions execution, supporting
-// fill-missing, targeted field refresh, full refresh, and single-provider retry.
+// fill-missing, targeted field refresh, full refresh, per-library overrides
+// (when LibraryID is non-empty), and single-provider retry.
 type FetchOptions struct {
+	LibraryID      identity.LibraryID
 	Mode           string
 	Fields         []string
 	OnlyProviderID string
@@ -44,13 +51,17 @@ type BatchResult struct {
 }
 
 type workSnapshot struct {
-	Title       string   `json:"title"`
-	StudioName  string   `json:"studioName"`
-	SeriesName  string   `json:"seriesName"`
-	ReleaseDate string   `json:"releaseDate"`
-	Synopsis    string   `json:"synopsis"`
-	Performers  []string `json:"performers"`
-	Tags        []string `json:"tags"`
+	Title           string   `json:"title"`
+	TranslatedTitle string   `json:"translatedTitle"`
+	StudioName      string   `json:"studioName"`
+	PublisherID     string   `json:"publisherId"`
+	SeriesName      string   `json:"seriesName"`
+	ReleaseDate     string   `json:"releaseDate"`
+	Synopsis        string   `json:"synopsis"`
+	CoverAsset      string   `json:"coverAsset"`
+	Performers      []string `json:"performers"`
+	Tags            []string `json:"tags"`
+	HasExtended     bool     `json:"hasExtended,omitempty"`
 }
 
 // Engine orchestrates registered metadata providers with TTL caching, lock
@@ -113,10 +124,10 @@ func NewEngine(ctx context.Context, store *storage.Store) (*Engine, error) {
 		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, identity.NamespaceUncensored: true},
 		Members: []Provider{
 			&R18DevProvider{Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "")) }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm", "general")},
+			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return formatDMMCID(s, "") }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm", "general")},
 			&StructuredHTMLProvider{ProviderID: "avbase", Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim},
 			&StructuredHTMLProvider{ProviderID: "javbus", Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus", "general")},
-			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`), Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb", "general")},
+			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`), VerifyCodeMatch: true, Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb", "general")},
 		},
 	})
 	e.Register(&ChainProvider{
@@ -300,14 +311,28 @@ func (e *Engine) FetchWork(ctx context.Context, mediaID identity.MediaID, mode, 
 }
 
 // FetchWorkWithOptions runs Fetch for mediaID using explicit refresh mode,
-// optional targeted field list (ModeFields), and optional single-provider retry
-// (OnlyProviderID, bypassing cached misses/hits for that provider).
+// optional per-library source/field-priority overrides and default fetch_mode
+// (when opts.LibraryID is set), optional targeted field list (ModeFields), and
+// optional single-provider retry (OnlyProviderID, bypassing cached misses/hits
+// and paused health status for that provider).
 func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.MediaID, opts FetchOptions) (updated bool, conflict bool, logs []string, err error) {
+	if err := ctx.Err(); err != nil {
+		return false, false, nil, err
+	}
 	batchID := opts.BatchID
 	if batchID == "" {
 		batchID = string(identity.NewFileID())
 	}
-	mode := opts.Mode
+	mode := strings.TrimSpace(opts.Mode)
+	useCustomLibScope := false
+	if opts.LibraryID != "" {
+		if lib, lerr := e.store.GetLibrary(ctx, opts.LibraryID); lerr == nil {
+			if mode == "" && strings.TrimSpace(lib.FetchMode) != "" {
+				mode = strings.TrimSpace(lib.FetchMode)
+			}
+			useCustomLibScope = strings.EqualFold(strings.TrimSpace(lib.FetchSourceScope), FetchSourceScopeCustom)
+		}
+	}
 	if mode == "" {
 		mode = ModeFillMissing
 	}
@@ -332,6 +357,9 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 	locked := map[string]bool{}
 	for _, f := range locksList {
 		locked[f] = true
+		if cf := storage.CanonicalFieldLockName(f); cf != "" {
+			locked[cf] = true
+		}
 	}
 	files, _ := e.store.ListMediaFiles(ctx, mediaID)
 	var filePath, rootPath string
@@ -341,16 +369,49 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 			primaryLibID = mf.LibraryID
 		}
 		if mf.Available {
-			rootPath = mf.RootPath
-			filePath = mf.RootPath + "/" + mf.RelPath
-			primaryLibID = mf.LibraryID
-			break
+			if opts.LibraryID != "" && mf.LibraryID == opts.LibraryID {
+				rootPath = mf.RootPath
+				filePath = mf.RootPath + "/" + mf.RelPath
+				primaryLibID = mf.LibraryID
+				break
+			}
+			if filePath == "" {
+				rootPath = mf.RootPath
+				filePath = mf.RootPath + "/" + mf.RelPath
+				primaryLibID = mf.LibraryID
+			}
 		}
 	}
 
-	recs, err := e.store.ListFetchProviders(ctx)
+	globalRecs, err := e.store.ListFetchProviders(ctx)
 	if err != nil {
 		return false, false, nil, err
+	}
+	globalByID := make(map[string]storage.FetchProviderRecord, len(globalRecs))
+	recs := make([]storage.FetchProviderRecord, len(globalRecs))
+	for i, r := range globalRecs {
+		globalByID[r.ProviderID] = r
+		recs[i] = r
+	}
+	if useCustomLibScope {
+		if overrides, oerr := e.store.ListLibraryFetchProviders(ctx, opts.LibraryID); oerr == nil && len(overrides) > 0 {
+			ovByID := make(map[string]storage.LibraryFetchProvider, len(overrides))
+			for _, ov := range overrides {
+				ovByID[ov.ProviderID] = ov
+			}
+			for i := range recs {
+				if ov, ok := ovByID[recs[i].ProviderID]; ok {
+					recs[i].Enabled = ov.Enabled
+					recs[i].Priority = ov.Priority
+				}
+			}
+			sort.SliceStable(recs, func(i, j int) bool {
+				if recs[i].Priority != recs[j].Priority {
+					return recs[i].Priority < recs[j].Priority
+				}
+				return recs[i].ProviderID < recs[j].ProviderID
+			})
+		}
 	}
 
 	perfs := make([]string, 0, len(rel.Performers))
@@ -370,12 +431,22 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 
 	var candidates []Candidate
 	for _, rec := range recs {
+		if err := ctx.Err(); err != nil {
+			return false, false, logs, err
+		}
 		if opts.OnlyProviderID != "" {
 			if rec.ProviderID != opts.OnlyProviderID {
 				continue
 			}
-		} else if !rec.Enabled {
-			continue
+		} else {
+			if !rec.Enabled {
+				continue
+			}
+			switch rec.HealthStatus {
+			case "paused", "rate_limited", "waiting_auth":
+				logs = append(logs, fmt.Sprintf("[fetch] %s %s skipped (%s)", w.Code, rec.ProviderID, rec.HealthStatus))
+				continue
+			}
 		}
 		e.mu.RLock()
 		prov, ok := e.providers[rec.ProviderID]
@@ -406,7 +477,14 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 		cand, lookupErr := prov.Lookup(ctx, q)
 		latMs := int(time.Since(start).Milliseconds())
 
+		globalRec := globalByID[rec.ProviderID]
 		if lookupErr != nil {
+			if errors.Is(lookupErr, context.Canceled) || errors.Is(lookupErr, context.DeadlineExceeded) {
+				return false, false, logs, lookupErr
+			}
+			if cerr := ctx.Err(); cerr != nil {
+				return false, false, logs, cerr
+			}
 			switch {
 			case errors.Is(lookupErr, ErrNamespaceSkip), errors.Is(lookupErr, ErrNotFound):
 				_ = e.store.PutFetchCache(ctx, storage.FetchCacheEntry{
@@ -415,13 +493,13 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 				}, 6*time.Hour)
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s no match", w.Code, rec.ProviderID))
 			case errors.Is(lookupErr, ErrUnauthorized):
-				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, rec.Enabled, rec.Priority, "waiting_auth", latMs, lookupErr.Error())
+				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "waiting_auth", latMs, lookupErr.Error())
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s paused: authorization required", w.Code, rec.ProviderID))
 			case errors.Is(lookupErr, ErrRateLimited):
-				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, rec.Enabled, rec.Priority, "rate_limited", latMs, lookupErr.Error())
+				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "rate_limited", latMs, lookupErr.Error())
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s rate limited; other sources continue", w.Code, rec.ProviderID))
 			case errors.Is(lookupErr, ErrLayoutChanged):
-				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, rec.Enabled, rec.Priority, "paused", latMs, lookupErr.Error())
+				_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "paused", latMs, lookupErr.Error())
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s paused: unexpected structure", w.Code, rec.ProviderID))
 			default:
 				logs = append(logs, fmt.Sprintf("[fetch] %s %s transient error: %s", w.Code, rec.ProviderID, storage.RedactLog(lookupErr.Error())))
@@ -429,7 +507,7 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 			continue
 		}
 
-		_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, rec.Enabled, rec.Priority, "ready", latMs, "")
+		_ = e.store.UpdateFetchProvider(ctx, rec.ProviderID, globalRec.Enabled, globalRec.Priority, "ready", latMs, "")
 		rawCand, _ := json.Marshal(cand)
 		_ = e.store.PutFetchCache(ctx, storage.FetchCacheEntry{
 			CacheKey: cacheKey, MediaID: mediaID, ProviderID: prov.ID(),
@@ -446,8 +524,8 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 		return false, false, logs, nil
 	}
 
-	// Detect field-level disagreements across enabled providers.
-	conflictFields := detectConflicts(candidates)
+	// Detect field-level disagreements across enabled providers, skipping locked fields.
+	conflictFields := detectConflicts(candidates, locked)
 	if len(conflictFields) > 0 {
 		revCands := make([]storage.ReviewCandidate, 0, len(candidates)+1)
 		revCands = append(revCands, storage.ReviewCandidate{
@@ -462,8 +540,13 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 				Fields:     c.FieldMap(),
 			})
 		}
+		reviewLibID := opts.LibraryID
+		if reviewLibID == "" {
+			reviewLibID = primaryLibID
+		}
 		_, _ = e.store.UpsertReviewItem(ctx, storage.ReviewItem{
 			MediaID:    mediaID,
+			LibraryID:  reviewLibID,
 			Kind:       "fetch_conflict",
 			Summary:    fmt.Sprintf("Providers disagree on %s", strings.Join(conflictFields, ", ")),
 			Candidates: revCands,
@@ -488,7 +571,18 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 	var applied []string
 	winProvider := candidates[0].ProviderID
 
-	fieldPriorities, _ := e.store.ListFetchFieldPriorities(ctx)
+	rawFieldPriorities, _ := e.store.ListFetchFieldPriorities(ctx)
+	fieldPriorities := make(map[string][]string, len(rawFieldPriorities))
+	for k, v := range rawFieldPriorities {
+		fieldPriorities[storage.CanonicalFieldLockName(k)] = v
+	}
+	if useCustomLibScope {
+		if libFP, fperr := e.store.ListLibraryFetchFieldPriorities(ctx, opts.LibraryID); fperr == nil {
+			for k, v := range libFP {
+				fieldPriorities[storage.CanonicalFieldLockName(k)] = v
+			}
+		}
+	}
 	orderedForField := func(field string) []Candidate {
 		canon := storage.CanonicalFieldLockName(field)
 		prefs := fieldPriorities[canon]
@@ -637,7 +731,8 @@ func (e *Engine) FetchWorkWithOptions(ctx context.Context, mediaID identity.Medi
 }
 
 // UndoBatch restores the pre-fetch metadata snapshot for every work touched in
-// batchID, leaving user-locked fields untouched.
+// batchID, explicitly clearing unlocked fields that were originally empty while
+// leaving user-locked fields untouched.
 func (e *Engine) UndoBatch(ctx context.Context, batchID string) error {
 	rows, err := e.store.ListFetchProvenanceByBatch(ctx, batchID)
 	if err != nil {
@@ -655,20 +750,53 @@ func (e *Engine) UndoBatch(ctx context.Context, batchID string) error {
 		if err != nil {
 			continue
 		}
+		appliedSet := map[string]bool{}
+		for _, f := range r.AppliedFields {
+			if cf := storage.CanonicalFieldLockName(f); cf != "" {
+				appliedSet[cf] = true
+			}
+		}
+		var clearFields []string
+		maybeClear := func(field, prevVal string, extended bool) {
+			if prevVal != "" {
+				return
+			}
+			if len(appliedSet) > 0 {
+				if !appliedSet[field] {
+					return
+				}
+			} else if extended && !snap.HasExtended {
+				return
+			}
+			clearFields = append(clearFields, field)
+		}
+		maybeClear("title", snap.Title, false)
+		maybeClear("translated_title", snap.TranslatedTitle, true)
+		maybeClear("studio", snap.StudioName, false)
+		maybeClear("publisher", snap.PublisherID, true)
+		maybeClear("series", snap.SeriesName, false)
+		maybeClear("release_date", snap.ReleaseDate, false)
+		maybeClear("synopsis", snap.Synopsis, false)
+		maybeClear("cover", snap.CoverAsset, true)
+
 		_, err = e.store.UpsertWork(ctx, storage.WorkMetadataUpdate{
-			MediaID:      r.MediaID,
-			Namespace:    w.Namespace,
-			Code:         w.Code,
-			Title:        snap.Title,
-			StudioName:   snap.StudioName,
-			SeriesName:   snap.SeriesName,
-			ReleaseDate:  snap.ReleaseDate,
-			Synopsis:     snap.Synopsis,
-			Performers:   snap.Performers,
-			ReplacePerfs: true,
-			Tags:         snap.Tags,
-			ReplaceTags:  true,
-			Source:       storage.SourceFetch, // still respects user field locks
+			MediaID:         r.MediaID,
+			Namespace:       w.Namespace,
+			Code:            w.Code,
+			Title:           snap.Title,
+			TranslatedTitle: snap.TranslatedTitle,
+			StudioName:      snap.StudioName,
+			PublisherID:     snap.PublisherID,
+			SeriesName:      snap.SeriesName,
+			ReleaseDate:     snap.ReleaseDate,
+			Synopsis:        snap.Synopsis,
+			CoverAsset:      snap.CoverAsset,
+			Performers:      snap.Performers,
+			ReplacePerfs:    len(appliedSet) == 0 || appliedSet["performers"],
+			Tags:            snap.Tags,
+			ReplaceTags:     len(appliedSet) == 0 || appliedSet["tags"],
+			ClearFields:     clearFields,
+			Source:          storage.SourceFetch, // still respects user field locks
 		})
 		if err != nil {
 			return err
@@ -678,23 +806,52 @@ func (e *Engine) UndoBatch(ctx context.Context, batchID string) error {
 	return e.store.MarkFetchProvenanceUndone(ctx, batchID)
 }
 
-func detectConflicts(cands []Candidate) []string {
+func detectConflicts(cands []Candidate, locked map[string]bool) []string {
 	if len(cands) < 2 {
 		return nil
 	}
+	canonLocked := make(map[string]bool, len(locked))
+	for k, v := range locked {
+		if !v {
+			continue
+		}
+		canonLocked[k] = true
+		if cf := storage.CanonicalFieldLockName(k); cf != "" {
+			canonLocked[cf] = true
+		}
+	}
+	isLocked := func(field string) bool {
+		return canonLocked[field] || canonLocked[storage.CanonicalFieldLockName(field)]
+	}
 	checks := map[string]map[string]bool{
+		"title":        {},
+		"series":       {},
 		"release_date": {},
 		"studio":       {},
 		"performers":   {},
 	}
 	for _, c := range cands {
-		if v := strings.TrimSpace(c.ReleaseDate); v != "" {
-			checks["release_date"][v] = true
+		if !isLocked("title") {
+			if v := strings.TrimSpace(c.Title); v != "" {
+				checks["title"][strings.ToLower(v)] = true
+			}
 		}
-		if v := strings.TrimSpace(c.Studio); v != "" {
-			checks["studio"][strings.ToLower(v)] = true
+		if !isLocked("series") {
+			if v := strings.TrimSpace(c.Series); v != "" {
+				checks["series"][strings.ToLower(v)] = true
+			}
 		}
-		if len(c.Performers) > 0 && !(c.ProviderID == "people" && c.Title == "") {
+		if !isLocked("release_date") {
+			if v := strings.TrimSpace(c.ReleaseDate); v != "" {
+				checks["release_date"][v] = true
+			}
+		}
+		if !isLocked("studio") {
+			if v := strings.TrimSpace(c.Studio); v != "" {
+				checks["studio"][strings.ToLower(v)] = true
+			}
+		}
+		if !isLocked("performers") && len(c.Performers) > 0 && !(c.ProviderID == "people" && c.Title == "") {
 			cp := append([]string(nil), c.Performers...)
 			sort.Strings(cp)
 			checks["performers"][strings.ToLower(strings.Join(cp, ","))] = true
@@ -720,13 +877,17 @@ func snapshotWork(w identity.Work, rel storage.WorkRelations) workSnapshot {
 		tags = append(tags, t.Name)
 	}
 	return workSnapshot{
-		Title:       w.Title,
-		StudioName:  rel.StudioName,
-		SeriesName:  rel.SeriesName,
-		ReleaseDate: w.ReleaseDate,
-		Synopsis:    w.Synopsis,
-		Performers:  perfs,
-		Tags:        tags,
+		Title:           w.Title,
+		TranslatedTitle: w.TranslatedTitle,
+		StudioName:      rel.StudioName,
+		PublisherID:     w.PublisherID,
+		SeriesName:      rel.SeriesName,
+		ReleaseDate:     w.ReleaseDate,
+		Synopsis:        w.Synopsis,
+		CoverAsset:      w.CoverAsset,
+		Performers:      perfs,
+		Tags:            tags,
+		HasExtended:     true,
 	}
 }
 

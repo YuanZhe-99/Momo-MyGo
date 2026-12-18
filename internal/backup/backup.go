@@ -805,12 +805,15 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 	hasMore := false
 	scanned := 0
 	for len(filtered) < limit {
-		batch, err := r.store.UserdataOpsSince(req.Context(), cursor, 500)
+		batch, nextSeq, batchHasMore, err := r.store.UserdataOpsSinceExcluding(req.Context(), caller.NodeID, cursor, 500)
 		if err != nil {
 			http.Error(w, "oplog query failed", http.StatusInternalServerError)
 			return
 		}
 		if len(batch) == 0 {
+			if nextSeq > cursor {
+				cursor = nextSeq
+			}
 			hasMore = false
 			break
 		}
@@ -822,17 +825,23 @@ func (r *receiver) handleUserdataOps(w http.ResponseWriter, req *http.Request) {
 			if opAuthorizedForPeer(req.Context(), r.store, caller.NodeID, allowedLibs, op, true) {
 				filtered = append(filtered, op)
 				if len(filtered) >= limit {
-					if i+1 < len(batch) || len(batch) == 500 {
+					if i+1 < len(batch) || batchHasMore {
 						hasMore = true
+					} else if nextSeq > cursor {
+						cursor = nextSeq
 					}
 					break
 				}
 			}
 		}
-		if len(batch) < 500 {
+		if len(filtered) >= limit {
 			break
 		}
-		if len(filtered) >= limit {
+		if nextSeq > cursor {
+			cursor = nextSeq
+		}
+		if !batchHasMore {
+			hasMore = false
 			break
 		}
 		if scanned >= maxUserdataScanPerPage {
@@ -954,11 +963,14 @@ func PushUserdataToPeer(ctx context.Context, store *storage.Store, localID peer.
 	}
 
 	for {
-		ops, err := store.UserdataOpsSince(ctx, cursor, 500)
+		ops, nextSeq, batchHasMore, err := store.UserdataOpsSinceExcluding(ctx, remote.NodeID, cursor, 500)
 		if err != nil {
 			return totalApplied, err
 		}
 		if len(ops) == 0 {
+			if nextSeq > cursor {
+				cursor = nextSeq
+			}
 			if err := flush(cursor, true); err != nil {
 				return totalApplied, err
 			}
@@ -977,7 +989,10 @@ func PushUserdataToPeer(ctx context.Context, store *storage.Store, localID peer.
 				}
 			}
 		}
-		if len(ops) < 500 {
+		if nextSeq > cursor {
+			cursor = nextSeq
+		}
+		if !batchHasMore {
 			if err := flush(cursor, true); err != nil {
 				return totalApplied, err
 			}

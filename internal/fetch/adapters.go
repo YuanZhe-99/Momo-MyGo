@@ -86,9 +86,25 @@ func (l *HostRateLimiter) Wait(ctx context.Context, host string) error {
 	}
 }
 
+const (
+	defaultMetadataMaxBytes  = 2 << 20
+	gfriendsMetadataMaxBytes = 32 << 20
+)
+
 func doMetadataGET(ctx context.Context, cli *http.Client, lim *HostRateLimiter, rawURL string, headers map[string]string) ([]byte, error) {
+	return doMetadataGETWithLimit(ctx, cli, lim, rawURL, headers, defaultMetadataMaxBytes)
+}
+
+// doMetadataGETWithLimit fetches rawURL over HTTP(S) with per-host rate limiting,
+// honest error classification, and an upper cap of maxBytes on the response body.
+// Inputs: ctx, optional cli and lim, rawURL, optional headers, and maxBytes (>0).
+// Returns: response bytes (up to maxBytes) or a classified fetch error.
+func doMetadataGETWithLimit(ctx context.Context, cli *http.Client, lim *HostRateLimiter, rawURL string, headers map[string]string, maxBytes int64) ([]byte, error) {
 	if cli == nil {
 		cli = NewSafeHTTPClient(10 * time.Second)
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultMetadataMaxBytes
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -124,7 +140,7 @@ func doMetadataGET(ctx context.Context, cli *http.Client, lim *HostRateLimiter, 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("fetch: http %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 }
 
 func isChallengePage(body string) bool {
@@ -444,7 +460,8 @@ type StructuredHTMLProvider struct {
 	CodeTransform     func(string) string
 	SearchLinkPattern *regexp.Regexp // optional submatch[1] to follow from a search results page to a detail page
 	DecodeEUCJP       bool
-	QueryPerformer    bool // when true, look up q.Performers[0] instead of q.Code
+	QueryPerformer    bool // when true, iterate all q.Performers instead of q.Code
+	VerifyCodeMatch   bool // when true, reject search-to-detail hits whose parseable code mismatches q.Code
 	RequireHeader     bool // when true, return ErrUnauthorized unless HeaderFn supplies credentials
 	Namespaces        map[string]bool
 	StudioHint        string
@@ -484,17 +501,100 @@ func (p *StructuredHTMLProvider) SupportsNamespace(ns string) bool {
 	return p.Namespaces[normFetchNS(ns)]
 }
 
+// Lookup fetches and parses structured HTML metadata for q.Code, or iterates
+// every distinct performer in q.Performers when QueryPerformer is true.
+// Returns: normalized Candidate or a classified fetch error.
 func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
 	if p.URLTemplate == "" {
 		return Candidate{}, ErrNotFound
 	}
-	lookupCode := strings.TrimSpace(q.Code)
-	if p.QueryPerformer {
-		if len(q.Performers) == 0 || strings.TrimSpace(q.Performers[0]) == "" {
-			return Candidate{}, ErrNotFound
-		}
-		lookupCode = strings.TrimSpace(q.Performers[0])
+	var hdrs map[string]string
+	if p.HeaderFn != nil {
+		hdrs = p.HeaderFn()
 	}
+	if p.RequireHeader && len(hdrs) == 0 {
+		return Candidate{}, ErrUnauthorized
+	}
+	conf := p.Confidence
+	if conf <= 0 {
+		conf = 0.85
+	}
+	if p.QueryPerformer {
+		seen := map[string]bool{}
+		avatars := map[string]string{}
+		var matched []string
+		var firstAvatar string
+		var lastErr error = ErrNotFound
+		for _, rawPerf := range q.Performers {
+			if err := ctx.Err(); err != nil {
+				return Candidate{}, err
+			}
+			perf := strings.TrimSpace(rawPerf)
+			if perf == "" {
+				continue
+			}
+			key := strings.ToLower(perf)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			cand, err := p.lookupSingle(ctx, perf, hdrs, true)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return Candidate{}, err
+				}
+				if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrRateLimited) {
+					if len(matched) == 0 {
+						return Candidate{}, err
+					}
+					break
+				}
+				if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNamespaceSkip) {
+					lastErr = err
+				}
+				continue
+			}
+			matched = append(matched, perf)
+			if cand.CoverURL != "" {
+				avatars[perf] = cand.CoverURL
+				if firstAvatar == "" {
+					firstAvatar = cand.CoverURL
+				}
+			}
+		}
+		if len(matched) == 0 {
+			return Candidate{}, lastErr
+		}
+		return Candidate{
+			ProviderID:       p.ProviderID,
+			ExternalID:       matched[0],
+			Confidence:       conf,
+			CoverURL:         firstAvatar,
+			Performers:       matched,
+			PerformerAvatars: avatars,
+		}, nil
+	}
+	cand, err := p.lookupSingle(ctx, strings.TrimSpace(q.Code), hdrs, false)
+	if err != nil {
+		return Candidate{}, err
+	}
+	if cand.Studio == "" {
+		cand.Studio = p.StudioHint
+	}
+	cand.ProviderID = p.ProviderID
+	cand.Confidence = conf
+	return cand, nil
+}
+
+func formatTemplateURL(tmpl, value string) string {
+	escaped := url.PathEscape(value)
+	if ph := strings.Index(tmpl, "%s"); ph >= 0 && strings.IndexByte(tmpl[:ph], '?') >= 0 {
+		escaped = url.QueryEscape(value)
+	}
+	return fmt.Sprintf(tmpl, escaped)
+}
+
+func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode string, hdrs map[string]string, isPerformer bool) (Candidate, error) {
 	if lookupCode == "" {
 		return Candidate{}, ErrNotFound
 	}
@@ -504,14 +604,7 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 			return Candidate{}, ErrNamespaceSkip
 		}
 	}
-	var hdrs map[string]string
-	if p.HeaderFn != nil {
-		hdrs = p.HeaderFn()
-	}
-	if p.RequireHeader && len(hdrs) == 0 {
-		return Candidate{}, ErrUnauthorized
-	}
-	rawURL := fmt.Sprintf(p.URLTemplate, url.PathEscape(lookupCode))
+	rawURL := formatTemplateURL(p.URLTemplate, lookupCode)
 	body, err := doMetadataGET(ctx, p.Client, p.Limiter, rawURL, hdrs)
 	if err != nil {
 		return Candidate{}, err
@@ -520,53 +613,131 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 	if isChallengePage(page) {
 		return Candidate{}, ErrUnauthorized
 	}
+	parsePage := func(doc string) (Candidate, error) {
+		cand, hadParseErr := parseStructuredHTMLWithStatus(doc)
+		if !isPerformer && cand.Title == "" {
+			if hadParseErr {
+				return Candidate{}, fmt.Errorf("%w: malformed structured metadata", ErrLayoutChanged)
+			}
+			return Candidate{}, ErrNotFound
+		}
+		if isPerformer && cand.Title == "" && cand.CoverURL == "" {
+			if hadParseErr {
+				return Candidate{}, fmt.Errorf("%w: malformed structured metadata", ErrLayoutChanged)
+			}
+			return Candidate{}, ErrNotFound
+		}
+		cand.ExternalID = lookupCode
+		return cand, nil
+	}
 	// Multi-step search-to-detail resolution for catalogs whose entry point is
 	// a search listing page (e.g. JavDB, AVSOX, minnano-av).
 	if p.SearchLinkPattern != nil {
-		if m := p.SearchLinkPattern.FindStringSubmatch(page); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
-			if baseU, berr := url.Parse(rawURL); berr == nil {
-				if refU, rerr := url.Parse(html.UnescapeString(strings.TrimSpace(m[1]))); rerr == nil {
-					detailU := baseU.ResolveReference(refU)
-					if (detailU.Scheme == "http" || detailU.Scheme == "https") && strings.EqualFold(detailU.Host, baseU.Host) {
-						dBody, derr := doMetadataGET(ctx, p.Client, p.Limiter, detailU.String(), hdrs)
-						if derr != nil {
-							return Candidate{}, derr
-						}
-						page = decodeHTMLBytes(dBody, p.DecodeEUCJP)
-						if isChallengePage(page) {
-							return Candidate{}, ErrUnauthorized
-						}
-					}
-				}
-			}
-		} else {
+		matches := p.SearchLinkPattern.FindAllStringSubmatch(page, 20)
+		if len(matches) == 0 {
 			return Candidate{}, ErrNotFound
 		}
-	}
-	cand := parseStructuredHTML(page)
-	if cand.Title == "" && !p.QueryPerformer {
-		return Candidate{}, fmt.Errorf("%w: no structured title", ErrLayoutChanged)
-	}
-	if p.QueryPerformer && cand.Title == "" && cand.CoverURL == "" {
-		return Candidate{}, ErrNotFound
-	}
-	if cand.Studio == "" && !p.QueryPerformer {
-		cand.Studio = p.StudioHint
-	}
-	if p.QueryPerformer {
-		if cand.CoverURL != "" {
-			cand.PerformerAvatars = map[string]string{lookupCode: cand.CoverURL}
+		maxCandidates := 1
+		if p.VerifyCodeMatch && !isPerformer {
+			maxCandidates = 5
 		}
-		cand.Performers = []string{lookupCode}
-		cand.Title = ""
+		baseU, berr := url.Parse(rawURL)
+		if berr != nil {
+			return Candidate{}, ErrNotFound
+		}
+		seenLinks := map[string]bool{}
+		var lastErr error = ErrNotFound
+		tried := 0
+		for _, m := range matches {
+			if len(m) < 2 || strings.TrimSpace(m[1]) == "" {
+				continue
+			}
+			refU, rerr := url.Parse(html.UnescapeString(strings.TrimSpace(m[1])))
+			if rerr != nil {
+				continue
+			}
+			detailU := baseU.ResolveReference(refU)
+			if (detailU.Scheme != "http" && detailU.Scheme != "https") || !strings.EqualFold(detailU.Host, baseU.Host) {
+				continue
+			}
+			target := detailU.String()
+			if seenLinks[target] {
+				continue
+			}
+			seenLinks[target] = true
+			tried++
+			if tried > maxCandidates {
+				break
+			}
+			dBody, derr := doMetadataGET(ctx, p.Client, p.Limiter, target, hdrs)
+			if derr != nil {
+				if !errors.Is(derr, ErrNotFound) {
+					lastErr = derr
+				}
+				if errors.Is(derr, ErrUnauthorized) || errors.Is(derr, ErrRateLimited) || ctx.Err() != nil {
+					return Candidate{}, derr
+				}
+				continue
+			}
+			dPage := decodeHTMLBytes(dBody, p.DecodeEUCJP)
+			if isChallengePage(dPage) {
+				return Candidate{}, ErrUnauthorized
+			}
+			cand, perr := parsePage(dPage)
+			if perr != nil {
+				if !errors.Is(perr, ErrNotFound) {
+					lastErr = perr
+				}
+				continue
+			}
+			if p.VerifyCodeMatch && !isPerformer && !detailMatchesRequestedCode(dPage, cand.Title, lookupCode) {
+				continue
+			}
+			return cand, nil
+		}
+		return Candidate{}, lastErr
 	}
-	cand.ProviderID = p.ProviderID
-	cand.ExternalID = lookupCode
-	cand.Confidence = p.Confidence
-	if cand.Confidence <= 0 {
-		cand.Confidence = 0.85
+	return parsePage(page)
+}
+
+func detailMatchesRequestedCode(page, title, requestedCode string) bool {
+	want := identity.ParseCode(strings.ReplaceAll(requestedCode, "/", " "))
+	if !want.Matched {
+		return true
 	}
-	return cand, nil
+	checkKV := func(re *regexp.Regexp, limit int) (matched bool, ok bool) {
+		for _, m := range re.FindAllStringSubmatch(page, limit) {
+			if len(m) < 3 {
+				continue
+			}
+			k := strings.ToLower(strings.TrimRight(stripHTMLText(m[1]), ":： "))
+			switch {
+			case k == "id", k == "code", k == "dvd id",
+				strings.Contains(k, "番號"), strings.Contains(k, "番号"),
+				strings.Contains(k, "識別碼"), strings.Contains(k, "识别码"),
+				strings.Contains(k, "品番"):
+				v := stripHTMLText(m[2])
+				got := identity.ParseCode(strings.ReplaceAll(v, "/", " "))
+				if got.Matched {
+					return strings.EqualFold(got.Code, want.Code), true
+				}
+			}
+		}
+		return false, false
+	}
+	if m, ok := checkKV(rePanelBlockKV, 48); ok {
+		return m
+	}
+	if m, ok := checkKV(reTableKV, 64); ok {
+		return m
+	}
+	if m, ok := checkKV(reSpanHeaderKV, 48); ok {
+		return m
+	}
+	if got := identity.ParseCode(strings.ReplaceAll(title, "/", " ")); got.Matched {
+		return strings.EqualFold(got.Code, want.Code)
+	}
+	return true
 }
 
 func decodeHTMLBytes(raw []byte, forceEUCJP bool) string {
@@ -600,10 +771,17 @@ var (
 )
 
 func parseStructuredHTML(page string) Candidate {
+	cand, _ := parseStructuredHTMLWithStatus(page)
+	return cand
+}
+
+func parseStructuredHTMLWithStatus(page string) (Candidate, bool) {
 	var cand Candidate
+	hadParseErr := false
 	for _, m := range reJSONLD.FindAllStringSubmatch(page, 4) {
 		var obj map[string]any
 		if json.Unmarshal([]byte(strings.TrimSpace(m[1])), &obj) != nil {
+			hadParseErr = true
 			continue
 		}
 		if cand.Title == "" {
@@ -657,7 +835,9 @@ func parseStructuredHTML(page string) Candidate {
 		}
 	}
 	if m := reNextData.FindStringSubmatch(page); len(m) == 2 {
-		mergeNextDataCandidate(&cand, strings.TrimSpace(m[1]))
+		if !mergeNextDataCandidate(&cand, strings.TrimSpace(m[1])) {
+			hadParseErr = true
+		}
 	}
 	applyMeta := func(key, val string) {
 		key = strings.ToLower(strings.TrimSpace(key))
@@ -684,7 +864,7 @@ func parseStructuredHTML(page string) Candidate {
 		applyMeta(m[2], m[1])
 	}
 	parseSiteDOMMetadata(&cand, page)
-	return cand
+	return cand, hadParseErr
 }
 
 func stripHTMLText(raw string) string {
@@ -769,7 +949,8 @@ func parseSiteDOMMetadata(cand *Candidate, page string) {
 
 // mergeNextDataCandidate extracts work fields from Next.js __NEXT_DATA__
 // payloads (matching Peach sources/avbase.py pageProps.work structure).
-func mergeNextDataCandidate(cand *Candidate, rawJSON string) {
+// Returns: false when rawJSON is not valid JSON.
+func mergeNextDataCandidate(cand *Candidate, rawJSON string) bool {
 	var root struct {
 		Props struct {
 			PageProps struct {
@@ -798,8 +979,11 @@ func mergeNextDataCandidate(cand *Candidate, rawJSON string) {
 			} `json:"pageProps"`
 		} `json:"props"`
 	}
-	if json.Unmarshal([]byte(rawJSON), &root) != nil || root.Props.PageProps.Work == nil {
-		return
+	if json.Unmarshal([]byte(rawJSON), &root) != nil {
+		return false
+	}
+	if root.Props.PageProps.Work == nil {
+		return true
 	}
 	w := root.Props.PageProps.Work
 	if cand.Title == "" {
@@ -834,6 +1018,7 @@ func mergeNextDataCandidate(cand *Candidate, rawJSON string) {
 			}
 		}
 	}
+	return true
 }
 
 // AmaneOfficialProvider routes standard catalog codes to their matching
@@ -858,11 +1043,11 @@ var AmanePrefixToMaker = map[string]string{
 	"MMND": "MIMAN", "MKON": "MKO_LABO",
 	"MIDV": "MOODYZ", "MIDE": "MOODYZ", "MIRD": "MOODYZ", "MIAB": "MOODYZ", "MIMK": "MOODYZ",
 	"MUDR": "MUKU", "MUKD": "MUKU", "MVSD": "MVG", "MVBD": "MVG",
-	"NHDTB": "NANPA_JAPAN", "MEYD": "OPPAI", "PPPD": "OPPAI", "PPPE": "OPPAI",
+	"NHDTB": "NANPA_JAPAN", "PPPD": "OPPAI", "PPPE": "OPPAI",
 	"OPUD": "OPERA", "OPBD": "OPERA",
 	"PRED": "PREMIUM_BEAUTY", "PRTD": "PREMIUM_BEAUTY",
 	"RKI": "ROOKIE", "SSIS": "S1", "SSNI": "S1", "SNIS": "S1", "SONE": "S1",
-	"MEYD2": "TAMEIKEGORO", "T28": "TOSATSU", "VEC": "V", "WAAA": "WANZ_FACTORY", "WANZ": "WANZ_FACTORY",
+	"MEYD": "TAMEIKEGORO", "MEYD2": "TAMEIKEGORO", "T28": "TOSATSU", "VEC": "V", "WAAA": "WANZ_FACTORY", "WANZ": "WANZ_FACTORY",
 }
 
 func (p *AmaneOfficialProvider) ID() string      { return "amane_official" }
@@ -871,26 +1056,116 @@ func (p *AmaneOfficialProvider) SupportsNamespace(ns string) bool {
 	return normFetchNS(ns) == identity.NamespaceStandard
 }
 
+// resolveAmanePrefix matches code against AmanePrefixToMaker without stripping
+// digits embedded inside known studio prefixes (e.g. T28, MEYD2).
+// Inputs: raw or canonical catalog code.
+// Returns: matched prefix key, amane manufacturer key, and domain (or empty strings).
+func resolveAmanePrefix(code string) (prefix, makerKey, domain string) {
+	upper := strings.ToUpper(strings.TrimSpace(code))
+	if upper == "" {
+		return "", "", ""
+	}
+	if idx := strings.IndexAny(upper, "-_ "); idx > 0 {
+		cand := upper[:idx]
+		if key, ok := AmanePrefixToMaker[cand]; ok {
+			return cand, key, AmaneMakerDomains[key]
+		}
+		return "", "", ""
+	}
+	bestPrefix := ""
+	bestKey := ""
+	for k, key := range AmanePrefixToMaker {
+		if !strings.HasPrefix(upper, k) {
+			continue
+		}
+		if len(upper) > len(k) && (upper[len(k)] < '0' || upper[len(k)] > '9') {
+			continue
+		}
+		if len(k) > len(bestPrefix) || (len(k) == len(bestPrefix) && k < bestPrefix) {
+			bestPrefix = k
+			bestKey = key
+		}
+	}
+	if bestKey == "" {
+		return "", "", ""
+	}
+	return bestPrefix, bestKey, AmaneMakerDomains[bestKey]
+}
+
+// formatDMMCID formats a catalog code into DMM/amane lowercase CID form with
+// the numeric sequence zero-padded to at least 5 digits (e.g. SSIS-001 -> ssis00001).
+// Inputs: code and optional knownPrefix (preserving digits inside prefixes like T28).
+// Returns: lowercase CID string, or empty string if code is blank.
+func formatDMMCID(code, knownPrefix string) string {
+	s := strings.ToLower(strings.TrimSpace(code))
+	if s == "" {
+		return ""
+	}
+	padDigits := func(prefix, rest string) (string, bool) {
+		rest = strings.TrimLeft(rest, "-_ ")
+		n := 0
+		for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+			n++
+		}
+		if n == 0 {
+			return "", false
+		}
+		digits := rest[:n]
+		if len(digits) < 5 {
+			digits = strings.Repeat("0", 5-len(digits)) + digits
+		}
+		tail := strings.NewReplacer("-", "", "_", "", " ", "").Replace(rest[n:])
+		return prefix + digits + tail, true
+	}
+	kp := strings.ToLower(strings.TrimSpace(knownPrefix))
+	if kp != "" && strings.HasPrefix(s, kp) {
+		if out, ok := padDigits(kp, s[len(kp):]); ok {
+			return out
+		}
+	}
+	if idx := strings.IndexAny(s, "-_ "); idx > 0 {
+		if out, ok := padDigits(s[:idx], s[idx+1:]); ok {
+			return out
+		}
+	}
+	if idx := strings.LastIndexAny(s, "-_ "); idx > 0 {
+		p := strings.NewReplacer("-", "", "_", "", " ", "").Replace(s[:idx])
+		if out, ok := padDigits(p, s[idx+1:]); ok {
+			return out
+		}
+	}
+	if kp == "" {
+		if ap, _, _ := resolveAmanePrefix(s); ap != "" {
+			apLow := strings.ToLower(ap)
+			if out, ok := padDigits(apLow, s[len(apLow):]); ok {
+				return out
+			}
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' && i > 0 {
+			if out, ok := padDigits(s[:i], s[i:]); ok {
+				return out
+			}
+			break
+		}
+	}
+	return strings.NewReplacer("-", "", "_", "", " ", "").Replace(s)
+}
+
 // ResolveMaker returns the verified amane manufacturer key and official domain
 // for code, or ("", "") if code's prefix does not map to a known amane maker.
 func (p *AmaneOfficialProvider) ResolveMaker(code string) (makerKey, domain string) {
-	prefix := strings.ToUpper(strings.TrimSpace(code))
-	if idx := strings.IndexAny(prefix, "-_ 0123456789"); idx > 0 {
-		prefix = prefix[:idx]
-	}
-	key, ok := AmanePrefixToMaker[prefix]
-	if !ok {
-		return "", ""
-	}
-	return key, AmaneMakerDomains[key]
+	_, makerKey, domain = resolveAmanePrefix(code)
+	return makerKey, domain
 }
 
 func (p *AmaneOfficialProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
-	makerKey, domain := p.ResolveMaker(q.Code)
+	prefix, makerKey, domain := resolveAmanePrefix(q.Code)
 	if domain == "" {
 		return Candidate{}, ErrNamespaceSkip
 	}
-	cid := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(q.Code), "-", ""))
+	cid := formatDMMCID(q.Code, prefix)
 	if cid == "" {
 		return Candidate{}, ErrNotFound
 	}
@@ -943,7 +1218,7 @@ func (p *GfriendsProvider) loadIndex(ctx context.Context) (map[string]string, er
 	}
 	p.mu.Unlock()
 
-	body, err := doMetadataGET(ctx, p.Client, p.Limiter, p.IndexURL, nil)
+	body, err := doMetadataGETWithLimit(ctx, p.Client, p.Limiter, p.IndexURL, nil, gfriendsMetadataMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -956,9 +1231,9 @@ func (p *GfriendsProvider) loadIndex(ctx context.Context) (map[string]string, er
 	idx := make(map[string]string, 1024)
 	for folder, entries := range tree.Content {
 		for name, file := range entries {
-			key := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(name, ".jpg")))
+			key := strings.ToLower(strings.TrimSpace(stripImageExt(strings.TrimSpace(name))))
 			if key != "" {
-				idx[key] = "/Content/" + url.PathEscape(folder) + "/" + file
+				idx[key] = "/Content/" + url.PathEscape(folder) + "/" + escapeGfriendsFile(file)
 			}
 		}
 	}
@@ -1131,6 +1406,31 @@ var AmaneMakerDomains = map[string]string{
 	"TOSATSU":        "tosatsu.jp",
 	"V":              "v-av.com",
 	"WANZ_FACTORY":   "wanz-factory.com",
+}
+
+func stripImageExt(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".webp":
+		return name[:len(name)-len(filepath.Ext(name))]
+	default:
+		return name
+	}
+}
+
+func escapeGfriendsFile(file string) string {
+	filePath, rawQuery, hasQuery := strings.Cut(file, "?")
+	segs := strings.Split(filePath, "/")
+	for i, seg := range segs {
+		if unesc, err := url.PathUnescape(seg); err == nil {
+			seg = unesc
+		}
+		segs[i] = url.PathEscape(seg)
+	}
+	out := strings.Join(segs, "/")
+	if hasQuery {
+		out += "?" + rawQuery
+	}
+	return out
 }
 
 func firstNonEmpty(vals ...string) string {

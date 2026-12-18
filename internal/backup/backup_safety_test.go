@@ -373,7 +373,7 @@ func TestUserdataSyncAuthScopeAndPaginationOver500(t *testing.T) {
 
 	// 3. Generate 500 progress ops + 501st op setting favorite on B, then push B -> A!
 	for i := 0; i < 500; i++ {
-		_, _ = stB.RecordEditionProgress(ctx, mShared, edS.EditionID, int64(i*10), 60000, false)
+		_, _ = stB.RecordEditionProgressWithOpts(ctx, mShared, edS.EditionID, int64(i*10), 60000, false, storage.EditionProgressOptions{ForceFlush: true})
 	}
 	_, _ = stB.SetFavorite(ctx, mShared, true, 4, "Op501")
 	peerAOnB, _ = stB.GetPairedPeer(ctx, idA.NodeID)

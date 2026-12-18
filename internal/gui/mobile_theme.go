@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"hash/fnv"
 	"strings"
 	"time"
@@ -83,6 +84,8 @@ type mobileColors struct {
 	OnErrorContainer s.Color
 }
 
+// argbToColor converts a packed 0xAARRGGBB Android Material You integer into an
+// s.Color value.
 func argbToColor(v uint32) s.Color {
 	return s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), float32(uint8(v>>24))/255)
 }
@@ -207,6 +210,8 @@ func resolveMobileColorsForAccent(dark bool, pal androidhost.MaterialPalette, ac
 	}
 }
 
+// mobileUITheme clones base and maps Material 3 tonal tokens from mc onto the
+// MyGo widget theme fields.
 func mobileUITheme(base *ui.Theme, mc mobileColors) *ui.Theme {
 	r := *base
 	r.Background = mc.Surface
@@ -351,23 +356,32 @@ func m3OutlinedBtn(mc mobileColors, key string, icon *ui.SVG, label string, fg s
 }
 
 // m3FilterChip renders a Material 3 filter/choice chip with an optional leading
-// icon (or checkmark when active) and Ink ripple.
+// icon (or checkmark when active), real Disabled semantics, and Ink ripple.
+// Inputs: palette mc, stable widget key, optional icon, label, and active/disabled flags.
+// Returns: the configured button element.
 func m3FilterChip(mc mobileColors, key string, icon *ui.SVG, label string, active, disabled bool) ui.Element {
 	bg, fg, border := mc.SurfaceContainerLow, mc.OnSurfaceVariant, mc.OutlineVariant.Alpha(0.7)
 	var borderW float32 = 1
-	if active {
-		bg, fg = mc.SecondaryContainer, mc.OnSecondaryContainer
+	switch {
+	case disabled && active:
+		bg = mc.OnSurface.Alpha(0.12)
+		fg = mc.OnSurface.Alpha(0.38)
 		borderW = 0
 		border = s.Transparent
-	} else if disabled {
+	case disabled:
 		bg = mc.SurfaceContainerLow
 		fg = mc.OnSurface.Alpha(0.38)
 		border = mc.OutlineVariant.Alpha(0.35)
+	case active:
+		bg, fg = mc.SecondaryContainer, mc.OnSecondaryContainer
+		borderW = 0
+		border = s.Transparent
 	}
-	b := ui.ButtonBase().Key(key).Label(label).Checked(active).Style(
+	b := ui.ButtonBase().Key(key).Label(label).Checked(active).Disabled(disabled).Style(
 		s.Height(34), s.Padding(0, 13), s.NoShrink(true),
 		s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 		s.Background(bg), s.BorderWidth(borderW), s.BorderColor(border),
+		s.Disabled(s.Opacity(1)),
 		m3Morph(mobileChipRadius),
 	)
 	mobile.Ink(b)
@@ -389,17 +403,20 @@ func m3FilterChip(mc mobileColors, key string, icon *ui.SVG, label string, activ
 }
 
 // m3ActionTile renders a 48 dp Material 3 Expressive rounded action tile with a
-// leading icon and single-line ellipsis label for 2-column action grids.
+// leading icon, real Disabled semantics, and single-line ellipsis label for
+// 2-column action grids.
+// Inputs: palette mc, stable widget key, icon, label, and tonal/disabled flags.
+// Returns: the configured button element.
 func m3ActionTile(mc mobileColors, key string, icon *ui.SVG, label string, tonal, disabled bool) ui.Element {
 	attrs := []s.Attr{
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48),
 		s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Start),
-		s.Overflow(s.Clip), m3Morph(mobileTileRadius),
+		s.Overflow(s.Clip), s.Disabled(s.Opacity(0.52)), m3Morph(mobileTileRadius),
 	}
 	iconFg, textFg := mc.Primary, mc.OnSurface
 	switch {
 	case disabled:
-		attrs = append(attrs, s.Background(mc.SurfaceContainer), s.Opacity(0.52))
+		attrs = append(attrs, s.Background(mc.SurfaceContainer))
 		iconFg, textFg = mc.OnSurfaceVariant, mc.OnSurfaceVariant
 	case tonal:
 		attrs = append(attrs, s.Background(mc.SecondaryContainer))
@@ -407,7 +424,7 @@ func m3ActionTile(mc mobileColors, key string, icon *ui.SVG, label string, tonal
 	default:
 		attrs = append(attrs, s.Background(mc.SurfaceContainerHigh))
 	}
-	b := ui.ButtonBase().Key(key).Label(label).Style(attrs...)
+	b := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).Style(attrs...)
 	mobile.Ink(b)
 	b.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(9)).Children(func() {
@@ -435,10 +452,13 @@ func m3SectionLabel(mc mobileColors, title string) {
 	)
 }
 
-// m3Segmented renders a Material 3 SegmentedButton pill with leading checkmark
-// and Ink ripples, matching Kyokai's segmented filters.
-func m3Segmented(mc mobileColors, key string, selected int, onChange func(int), labels ...string) {
-	sel := ui.NewSignal(selected)
+// m3Segmented renders a Material 3 SegmentedButton pill backed by syncedSignal
+// so external state changes update the selected segment without triggering
+// spurious onChange callbacks or recreating the control.
+// Inputs: palette mc, stable widget key, reactive selected reader (must read at
+// least one reactive source), optional onChange handler, and segment labels.
+func m3Segmented(mc mobileColors, key string, selected func() int, onChange func(int), labels ...string) {
+	sel := syncedSignal(selected)
 	parts := ui.SegmentedBase(sel)
 	track := parts.Group.Key(key).Style(
 		s.Width(s.Fill), s.Height(40), s.Radius(20),
@@ -447,7 +467,9 @@ func m3Segmented(mc mobileColors, key string, selected int, onChange func(int), 
 		s.Overflow(s.Clip),
 	).OnChange(func() {
 		if onChange != nil {
-			onChange(sel.Peek())
+			if v := sel.Peek(); v != ui.Untrack(selected) {
+				onChange(v)
+			}
 		}
 	})
 	track.Children(func() {
@@ -456,7 +478,7 @@ func m3Segmented(mc mobileColors, key string, selected int, onChange func(int), 
 				ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(mc.OutlineVariant.Alpha(0.55)))
 			}
 			idx := i
-			seg := parts.Segment().Style(
+			seg := parts.Segment().Label(label).Style(
 				s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill),
 				s.Padding(0, 8), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 				s.Checked(s.Background(mc.SecondaryContainer)),
@@ -489,20 +511,22 @@ func m3Segmented(mc mobileColors, key string, selected int, onChange func(int), 
 	})
 }
 
-// m3Switch renders Material's animated Switch widget with haptics and notifies
-// onChange whenever toggled.
-func m3Switch(key string, on bool, label string, onChange func(bool)) {
-	sig := ui.NewSignal(on)
-	mobile.Switch(sig, label).Key(key)
+// m3Switch renders Material's animated Switch widget backed by syncedSignal so
+// external state changes update the control immediately without firing onChange.
+// Inputs: stable widget key, reactive on reader (must read at least one reactive
+// source), accessible label, and optional onChange callback.
+// Returns: the underlying switch element.
+func m3Switch(key string, on func() bool, label string, onChange func(bool)) ui.Element {
+	sig := syncedSignal(on)
+	sw := mobile.Switch(sig, label).Key(key)
 	if onChange != nil {
-		cur := on
 		ui.Watch(sig.Get, func(v, _ bool) {
-			if v != cur {
-				cur = v
+			if v != ui.Untrack(on) {
 				onChange(v)
 			}
 		})
 	}
+	return sw
 }
 
 // m3TextField renders a borderless TextInput hosted inside a styled Material 3
@@ -546,7 +570,7 @@ func m3TextField(mc mobileColors, key string, sig *ui.Signal[string], icon *ui.S
 		)
 		if isSearch {
 			ui.Show(func() bool { return sig.Get() != "" }, func() {
-				clr := ui.ButtonBase().Key(key+"-clr").Label(L.ActionCancel()).Style(
+				clr := ui.ButtonBase().Key(key+"-clr").Label(L.ActionClear()).Style(
 					s.Width(28), s.Height(28), s.Radius(14), s.NoShrink(true),
 					s.Align(s.Center), s.Justify(s.Center),
 				).OnClick(func() {
@@ -600,6 +624,78 @@ func m3PosterTone(code string) s.Color {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(code))
 	return posterPalettes[int(h.Sum32())%len(posterPalettes)]
+}
+
+// m3ScanBar renders a Material 3 inline scan progress banner with a spinner,
+// title, optional detail line, and determinate progress meter when pct is in
+// [0, 100]. Pass pct < 0 for an indeterminate scan.
+func m3ScanBar(mc mobileColors, key, title, subtitle string, pct int) {
+	ui.Column().Key(key).Style(
+		s.Width(s.Fill), s.Padding(12, 14), s.Gap(8),
+		s.Radius(18), s.Background(mc.PrimaryContainer.Alpha(0.7)),
+		s.BorderWidth(1), s.BorderColor(mc.Primary.Alpha(0.22)),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+			ui.Spinner().Style(s.Width(16), s.Height(16), s.TextColor(mc.OnPrimaryContainer), s.NoShrink(true))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(title).Style(
+					s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnPrimaryContainer),
+					s.SingleLine(true), s.Ellipsis("…"),
+				)
+				if subtitle != "" {
+					ui.Text(subtitle).Style(
+						s.FontSize(12), s.TextColor(mc.OnPrimaryContainer.Alpha(0.82)),
+						s.SingleLine(true), s.Ellipsis("…"),
+					)
+				}
+			})
+			if pct >= 0 {
+				clamped := max(0, min(100, pct))
+				ui.Text(fmt.Sprintf("%d%%", clamped)).Style(
+					s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"),
+					s.TextColor(mc.OnPrimaryContainer), s.NoWrap(true), s.NoShrink(true),
+				)
+			}
+		})
+		if pct >= 0 {
+			clamped := max(0, min(100, pct))
+			ui.Meter(float64(clamped), 0, 100, &ui.MeterLevels{NormalColor: mc.Primary}).Label(title).Style(
+				s.Width(s.Fill), s.Height(5), s.Radius(3), s.Background(mc.OnPrimaryContainer.Alpha(0.16)),
+			)
+		}
+	})
+}
+
+// m3SyncWarningBanner renders a Material 3 error-container warning card for
+// paused library-sync warnings, with an optional action button (e.g. Devices).
+func m3SyncWarningBanner(mc mobileColors, key, title, body, actionLabel string, onAction func()) {
+	ui.Column().Key(key).Style(
+		s.Width(s.Fill), s.Padding(12, 14), s.Gap(8),
+		s.Radius(18), s.Background(mc.ErrorContainer),
+		s.BorderWidth(1), s.BorderColor(mc.Error.Alpha(0.28)),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(10)).Children(func() {
+			ui.Icon(icShieldAlert).Style(s.Width(19), s.Height(19), s.TextColor(mc.OnErrorContainer), s.NoShrink(true))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(700), s.TextColor(mc.OnErrorContainer))
+				if body != "" {
+					ui.Text(body).Style(s.FontSize(12), s.TextColor(mc.OnErrorContainer.Alpha(0.88)))
+				}
+			})
+		})
+		if actionLabel != "" && onAction != nil {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+				btn := ui.ButtonBase().Key(key+"-act").Label(actionLabel).Style(
+					s.Height(32), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center),
+					s.Overflow(s.Clip), s.Background(mc.OnErrorContainer.Alpha(0.14)), m3Morph(16),
+				).OnClick(onAction)
+				mobile.Ink(btn)
+				btn.Children(func() {
+					ui.Text(actionLabel).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(mc.OnErrorContainer), s.NoWrap(true))
+				})
+			})
+		}
+	})
 }
 
 // m3EmptyState renders a centered editorial empty state with a tinted circular

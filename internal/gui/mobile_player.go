@@ -3,6 +3,7 @@ package gui
 import (
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -12,9 +13,27 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/androidhost"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/streaming"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
+const (
+	// mobileAutoSaveInterval throttles local progress writes while playing.
+	mobileAutoSaveInterval = 20 * time.Second
+	// mobilePeerPushInterval throttles background peer userdata pushes while playing.
+	mobilePeerPushInterval = 60 * time.Second
+)
+
+// now returns the current instant from ms.nowFn (when injected by tests) or time.Now.
+func (ms *mobileState) now() time.Time {
+	if ms != nil && ms.nowFn != nil {
+		return ms.nowFn()
+	}
+	return time.Now()
+}
+
+// ensureMobileExo lazily constructs and subscribes to the Android Media3
+// ExoPlayer view once per app session.
 func (a *App) ensureMobileExo() androidhost.ExoPlayerView {
 	ms := a.ensureMobile()
 	if ms.exo != nil {
@@ -27,31 +46,54 @@ func (a *App) ensureMobileExo() androidhost.ExoPlayerView {
 	ms.exo = v
 	ms.exoSub = v.WatchPlayback(func(upd androidhost.PlaybackUpdate) {
 		a.later(func() {
-			ms.playState = upd
-			if ms.seekSig != nil && upd.DurationMs > 0 {
-				frac := float64(upd.PositionMs) / float64(upd.DurationMs)
-				if frac < 0 {
-					frac = 0
-				} else if frac > 1 {
-					frac = 1
-				}
-				ms.seekSig.Set(frac)
-			}
-			if upd.Error != "" && upd.Error != ms.lastFailErr && ms.activeCand != nil {
-				ms.lastFailErr = upd.Error
-				if a.tryMobileFailover(*ms.activeCand, upd.PositionMs) {
-					return
-				}
-			}
-			if upd.PositionMs > 0 && time.Since(ms.lastSaveAt) >= 5*time.Second && a.playerMediaID != "" && a.playerEdID != "" {
-				ms.lastSaveAt = time.Now()
-				a.mobileSaveProgress(a.playerMediaID, a.playerEdID, upd.PositionMs, upd.DurationMs)
-			}
+			a.handleMobilePlaybackUpdate(upd)
 		})
 	})
 	return ms.exo
 }
 
+// handleMobilePlaybackUpdate applies a live ExoPlayer state tick on the UI
+// thread, handles failover on playback error, and saves progress only when
+// actively playing (every mobileAutoSaveInterval), transitioning to paused, or
+// newly reaching completion (>= 95%). Paused steady-state ticks are skipped.
+func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
+	ms := a.ensureMobile()
+	prevPlaying := ms.wasPlaying
+	ms.playState = upd
+	ms.wasPlaying = upd.Playing
+	if ms.seekSig != nil && upd.DurationMs > 0 {
+		frac := float64(upd.PositionMs) / float64(upd.DurationMs)
+		if frac < 0 {
+			frac = 0
+		} else if frac > 1 {
+			frac = 1
+		}
+		ms.seekSig.Set(frac)
+	}
+	if upd.Error != "" && upd.Error != ms.lastFailErr && ms.activeCand != nil {
+		ms.lastFailErr = upd.Error
+		if a.tryMobileFailover(*ms.activeCand, upd.PositionMs) {
+			return
+		}
+	}
+	if a.playerMediaID == "" || a.playerEdID == "" || upd.PositionMs <= 0 {
+		return
+	}
+	completed := upd.DurationMs > 0 && float64(upd.PositionMs)/float64(upd.DurationMs) >= 0.95
+	justPaused := prevPlaying && !upd.Playing
+	justCompleted := completed && (!ms.hasSavedProg || !ms.lastSavedComp || ms.lastSavedEd != a.playerEdID)
+	if justPaused || justCompleted {
+		a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, upd.PositionMs, upd.DurationMs, true)
+		return
+	}
+	if upd.Playing && (ms.lastSaveAt.IsZero() || ms.now().Sub(ms.lastSaveAt) >= mobileAutoSaveInterval) {
+		a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, upd.PositionMs, upd.DurationMs, false)
+	}
+}
+
+// mobileSaveProgressNow flushes the current mobile playback position and pushes
+// userdata to peers immediately (used on pause, back navigation, close, and
+// Android backgrounding), updating ms.lastSaveAt and skipping duplicate writes.
 func (a *App) mobileSaveProgressNow() {
 	if a.mobile == nil || a.playerMediaID == "" || a.playerEdID == "" {
 		return
@@ -60,17 +102,68 @@ func (a *App) mobileSaveProgressNow() {
 	if st.PositionMs <= 0 {
 		return
 	}
-	a.mobileSaveProgress(a.playerMediaID, a.playerEdID, st.PositionMs, st.DurationMs)
+	a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, st.PositionMs, st.DurationMs, true)
 }
 
+// mobileSaveProgress persists edition progress via Node.UpdateEditionProgress
+// with throttled peer pushes (at most every mobilePeerPushInterval).
 func (a *App) mobileSaveProgress(mid identity.MediaID, edID identity.EditionID, posMs, durMs int64) {
+	a.mobileSaveProgressWithPush(mid, edID, posMs, durMs, false)
+}
+
+// mobileSaveProgressWithPush deduplicates identical (edID, posMs, completed)
+// saves, routes writes through a.node.UpdateEditionProgress, updates
+// ms.lastSaveAt, and pushes userdata to peers only when forcePush is true, the
+// edition newly completes, or at least mobilePeerPushInterval has elapsed.
+func (a *App) mobileSaveProgressWithPush(mid identity.MediaID, edID identity.EditionID, posMs, durMs int64, forcePush bool) {
 	if a.node == nil || posMs <= 0 {
 		return
 	}
+	ms := a.ensureMobile()
+	now := ms.now()
 	completed := durMs > 0 && float64(posMs)/float64(durMs) >= 0.95
+	sameAsLast := ms.hasSavedProg && ms.lastSavedEd == edID && ms.lastSavedPos == posMs && ms.lastSavedComp == completed
+	newlyCompleted := completed && (!ms.hasSavedProg || !ms.lastSavedComp || ms.lastSavedEd != edID)
+	shouldPush := forcePush || newlyCompleted || ms.lastPushAt.IsZero() || now.Sub(ms.lastPushAt) >= mobilePeerPushInterval
+	pushFn := ms.pushUserdataFn
+
+	if sameAsLast {
+		if shouldPush && ms.pushDirty {
+			ms.lastSaveAt = now
+			ms.lastPushAt = now
+			ms.pushDirty = false
+			a.async(func() {
+				if pushFn != nil {
+					pushFn(a.ctx)
+				} else {
+					_, _ = a.node.PushUserdataAllPeers(a.ctx)
+				}
+			})
+		}
+		return
+	}
+
+	ms.lastSaveAt = now
+	ms.lastSavedEd = edID
+	ms.lastSavedPos = posMs
+	ms.lastSavedComp = completed
+	ms.hasSavedProg = true
+	doPush := shouldPush
+	if doPush {
+		ms.lastPushAt = now
+		ms.pushDirty = false
+	} else {
+		ms.pushDirty = true
+	}
 	a.async(func() {
-		_, _ = a.node.Store().RecordEditionProgress(a.ctx, mid, edID, posMs, durMs, completed)
-		_, _ = a.node.PushUserdataAllPeers(a.ctx)
+		_, err := a.node.UpdateEditionProgress(a.ctx, mid, edID, posMs, durMs, completed)
+		if err == nil && doPush {
+			if pushFn != nil {
+				pushFn(a.ctx)
+			} else {
+				_, _ = a.node.PushUserdataAllPeers(a.ctx)
+			}
+		}
 	})
 }
 
@@ -112,6 +205,12 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 	ms.playing = true
 	ms.playErr = ""
 	ms.hudHidden = false
+	ms.wasPlaying = false
+	ms.hasSavedProg = false
+	ms.pushDirty = false
+	now := ms.now()
+	ms.lastSaveAt = now
+	ms.lastPushAt = now
 	a.changed()
 
 	a.async(func() {
@@ -163,7 +262,7 @@ func (a *App) tryMobileFailover(failed resolver.Candidate, posMs int64) bool {
 		CutKind:    failed.CutKind,
 		DurationMs: failed.DurationMs,
 	}
-	dec := resolver.ResolveFailover(remaining, failed.NodeID, activeEd, resolver.PolicyBestOverall, false)
+	dec := resolver.ResolveFailoverWithCaps(remaining, failed.NodeID, activeEd, resolver.PolicyBestOverall, streaming.CanLiveTranscode(), ms.clientCaps())
 	if dec.Candidate == nil {
 		return false
 	}
@@ -190,34 +289,88 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 	ui.Box().Key("mob-player").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Background(mobilePlayerBg),
 	).Children(func() {
-		// Layer 1: Media3 ExoPlayer native surface. Keyed strictly on whether
-		// ms.exo has been initialized (false -> true once) so it swaps from the
-		// loading placeholder without ever tearing down the surface on ticks.
+		// Layer 1: Media3 ExoPlayer native surface. Once ms.exo is attached, the
+		// key locks to {hasExo: true} so the native surface is never torn down on
+		// ticks or metadata changes; while nil, the placeholder reacts to updates.
+		type stageKey struct {
+			hasExo   bool
+			hasAV1HW bool
+			nodeName string
+			codec    string
+			code     string
+			title    string
+			blur     bool
+			lang     string
+		}
 		ui.Box().Key("mob-video-stage").Style(
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 			s.Justify(s.Center), s.Align(s.Center), s.Background(mobilePlayerBg),
 		).OnClick(a.act(func() {
 			ms.hudHidden = !ms.hudHidden
+			if ms.hudHidden {
+				ms.modeOpen = false
+				ms.tracksOpen = false
+			}
 		})).Children(func() {
-			a.region(func() any { return ms.exo != nil }, func() {
+			c := ui.Current()
+			show(a, func() stageKey {
 				if ms.exo != nil {
+					return stageKey{hasExo: true}
+				}
+				var nodeName, codec, code, title string
+				if ms.activeCand != nil {
+					nodeName = ms.activeCand.NodeName
+					codec = ms.activeCand.VideoCodec
+				}
+				if a.workDetail != nil {
+					code = a.workDetail.Work.Code
+					title = a.workDetail.Work.Title
+				}
+				return stageKey{
+					hasExo:   false,
+					hasAV1HW: ms.hasAV1Hardware(),
+					nodeName: nodeName,
+					codec:    codec,
+					code:     code,
+					title:    title,
+					blur:     a.prefs.PrivacyBlur,
+					lang:     a.effectiveLanguage(c),
+				}
+			}, func(sk stageKey) {
+				if sk.hasExo && ms.exo != nil {
 					ui.NativeView(ms.exo).Key("mob-exo-native").Style(s.Width(s.Fill), s.Height(s.Fill))
 					return
 				}
-				// Subtle dark theatrical stage before ExoPlayer attaches or in headless tests.
+				// Subtle dark theatrical stage before the native video attaches or in headless tests.
+				heading := L.PlayerTitle()
+				if rawCode := strings.TrimSpace(sk.code); rawCode != "" {
+					heading = rawCode
+				} else if sk.blur {
+					heading = L.PrivacyHiddenTitle()
+				} else {
+					heading = displayTitle(sk.title, "", L.PlayerTitle())
+				}
 				ui.Column().Style(
 					s.Align(s.Center), s.Justify(s.Center), s.Gap(4),
 					s.MarginTop(110), s.Padding(12, 20), s.Radius(14),
 					s.Background(s.RGBA(255, 255, 255, 0.05)),
 					s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)),
 				).Children(func() {
-					ui.Text("MEDIA3 / EXOPLAYER").Style(s.FontSize(12), s.FontWeight(700), s.TextColor(s.RGBA(255, 255, 255, 0.84)))
+					ui.Text(heading).Style(
+						s.FontSize(13), s.FontWeight(700), s.TextColor(s.RGBA(255, 255, 255, 0.78)),
+						s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(280),
+					)
 					info := L.MobAV1SWFallback()
-					if ms.hasAV1Hardware() {
+					if sk.hasAV1HW {
 						info = L.MobAV1HWReady()
 					}
-					if ms.activeCand != nil {
-						info = ms.activeCand.NodeName + " · " + m3CodecLabel(ms.activeCand.VideoCodec) + " · " + info
+					if sk.nodeName != "" {
+						parts := []string{sk.nodeName}
+						if cl := m3CodecLabel(sk.codec); cl != "" {
+							parts = append(parts, cl)
+						}
+						parts = append(parts, info)
+						info = strings.Join(parts, " · ")
 					}
 					ui.Text(info).Style(s.FontSize(11.5), s.TextColor(s.RGBA(255, 255, 255, 0.56)), s.TextAlign(s.Center))
 				})
@@ -226,39 +379,81 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 
 		// Layer 2: Reactive translucent HUD overlays.
 		type hudKey struct {
-			hidden     bool
-			playing    bool
-			posSec     int64
-			durSec     int64
-			err        string
-			streamMode string
-			modeOpen   bool
-			locked     bool
-			tracksOpen bool
-			trackCount int
-			landscape  bool
-			rateIdx    int
+			hidden      bool
+			playing     bool
+			posSec      int64
+			durSec      int64
+			err         string
+			streamMode  string
+			modeOpen    bool
+			locked      bool
+			tracksOpen  bool
+			trackCount  int
+			landscape   bool
+			rateIdx     int
+			blur        bool
+			detailID    identity.MediaID
+			detailCode  string
+			detailTitle string
+			candNode    identity.NodeID
+			candFile    identity.FileID
+			candCodec   string
+			candHeight  int
+			srcCount    int
+			hasAV1HW    bool
+			lang        string
+			hasExo      bool
 		}
-		a.region(func() any {
+		c := ui.Current()
+		show(a, func() hudKey {
 			errMsg := ms.playErr
 			if errMsg == "" {
 				errMsg = ms.playState.Error
 			}
-			return hudKey{
-				hidden:     ms.hudHidden,
-				playing:    ms.playState.Playing,
-				posSec:     ms.playState.PositionMs / 500,
-				durSec:     ms.playState.DurationMs / 1000,
-				err:        errMsg,
-				streamMode: ms.streamMode,
-				modeOpen:   ms.modeOpen,
-				locked:     ms.lockControl,
-				tracksOpen: ms.tracksOpen,
-				trackCount: len(ms.tracks),
-				landscape:  ms.landscape,
-				rateIdx:    a.playerRateIdx,
+			var detID identity.MediaID
+			var detCode, detTitle string
+			if a.workDetail != nil {
+				detID = a.workDetail.Work.MediaID
+				detCode = a.workDetail.Work.Code
+				detTitle = a.workDetail.Work.Title
 			}
-		}, func() {
+			var candNode identity.NodeID
+			var candFile identity.FileID
+			var candCodec string
+			var candHeight int
+			if ms.activeCand != nil {
+				candNode = ms.activeCand.NodeID
+				candFile = ms.activeCand.FileID
+				candCodec = ms.activeCand.VideoCodec
+				candHeight = ms.activeCand.Height
+			}
+			return hudKey{
+				hidden:      ms.hudHidden,
+				playing:     ms.playState.Playing,
+				posSec:      ms.playState.PositionMs / 500,
+				durSec:      ms.playState.DurationMs / 1000,
+				err:         errMsg,
+				streamMode:  ms.streamMode,
+				modeOpen:    ms.modeOpen,
+				locked:      ms.lockControl,
+				tracksOpen:  ms.tracksOpen,
+				trackCount:  len(ms.tracks),
+				landscape:   ms.landscape,
+				rateIdx:     a.playerRateIdx,
+				blur:        a.prefs.PrivacyBlur,
+				detailID:    detID,
+				detailCode:  detCode,
+				detailTitle: detTitle,
+				candNode:    candNode,
+				candFile:    candFile,
+				candCodec:   candCodec,
+				candHeight:  candHeight,
+				srcCount:    len(ms.sources),
+				hasAV1HW:    ms.hasAV1Hardware(),
+				lang:        a.effectiveLanguage(c),
+				hasExo:      ms.exo != nil,
+			}
+		}, func(hk hudKey) {
 			if ms.hudHidden && ms.playErr == "" && ms.playState.Error == "" {
 				return
 			}
@@ -271,19 +466,24 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					s.Background(scrimTop),
 				).Children(func() {
 					m3IconBtn("mob-pl-back", icArrowLeft, L.ActionBack(), white, frost).OnClick(a.mobileBack)
-					code := ""
+					heading := L.PlayerTitle()
 					sub := ""
 					if a.workDetail != nil {
-						code = a.workDetail.Work.Code
-						if !a.prefs.PrivacyBlur && a.workDetail.Work.Title != code {
-							sub = a.workDetail.Work.Title
+						rawCode := strings.TrimSpace(a.workDetail.Work.Code)
+						rawTitle := strings.TrimSpace(a.workDetail.Work.Title)
+						if rawCode != "" {
+							heading = rawCode
+							if !a.prefs.PrivacyBlur && rawTitle != "" && rawTitle != rawCode {
+								sub = rawTitle
+							}
+						} else if a.prefs.PrivacyBlur {
+							heading = L.PrivacyHiddenTitle()
+						} else {
+							heading = displayTitle(rawTitle, "", L.PlayerTitle())
 						}
 					}
-					if code == "" {
-						code = L.PlayerTitle()
-					}
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(code).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(white), s.SingleLine(true))
+						ui.Text(heading).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(white), s.SingleLine(true), s.Ellipsis("…"))
 						if sub != "" {
 							ui.Text(sub).Style(s.FontSize(12), s.TextColor(s.RGBA(255, 255, 255, 0.72)), s.SingleLine(true), s.Ellipsis("…"))
 						}
@@ -298,28 +498,46 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						badge = L.MobCellular480p()
 						dotCol = s.Hex("#FBBF24")
 					default:
-						if ms.hasAV1Hardware() {
-							badge = L.MobDirectPlay() + " · AV1 HW"
+						if cl := m3CodecLabel(hk.candCodec); cl != "" {
+							badge += " · " + cl
 						}
 					}
-					ui.Row().Style(
-						s.Height(28), s.Padding(0, 10), s.Gap(6), s.Align(s.Center),
+					badgeBtn := ui.ButtonBase().Key("mpl-badge").Label(badge).Tooltip(L.PlayerQualityAndSource()).Style(
+						s.Height(28), s.Padding(0, 10), s.Align(s.Center), s.Justify(s.Center),
 						s.Radius(mobilePillRadius), s.Background(s.RGBA(255, 255, 255, 0.14)),
-					).Children(func() {
-						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol))
-						ui.Text(badge).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(white), s.NoWrap(true))
+						s.Overflow(s.Clip), s.NoShrink(true),
+					).OnClick(a.act(func() {
+						ms.modeOpen = !ms.modeOpen
+						if ms.modeOpen {
+							ms.tracksOpen = false
+						}
+					}))
+					mobile.Ink(badgeBtn)
+					badgeBtn.Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dotCol))
+							ui.Text(badge).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(white), s.NoWrap(true))
+						})
 					})
 				})
 
 				// Center transport controls (-10s, Play/Pause, +10s), positioned between
 				// top and bottom HUD bars so neither overlay's hit-testing is shadowed.
+				centerBot := float32(124)
+				if ms.modeOpen || ms.tracksOpen {
+					centerBot = 224
+				}
 				ui.Row().Key("mob-pl-center").Style(
-					s.Position(s.Absolute), s.Top(68), s.Right(0), s.Bottom(188), s.Left(0),
+					s.Position(s.Absolute), s.Top(68), s.Right(0), s.Bottom(centerBot), s.Left(0),
 					s.Justify(s.Center), s.Align(s.Center), s.Gap(28),
 				).OnClick(a.act(func() {
 					ms.hudHidden = !ms.hudHidden
+					if ms.hudHidden {
+						ms.modeOpen = false
+						ms.tracksOpen = false
+					}
 				})).Children(func() {
-					rew := ui.ButtonBase().Key("mpl-rew").Label(L.PlayerSeekBack()).Tooltip(L.PlayerSeekBack()).Style(
+					rew := ui.ButtonBase().Key("mpl-rew").Label(L.PlayerRewind10()).Tooltip(L.PlayerRewind10()).Style(
 						s.Width(50), s.Height(50), s.Background(s.RGBA(9, 10, 15, 0.56)),
 						s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)),
 						s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), m3Morph(25),
@@ -334,11 +552,11 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					})
 					mobile.Ink(rew)
 					rew.Children(func() {
-						ui.Icon(icSkipBack).Style(s.Width(22), s.Height(22), s.TextColor(white))
+						ui.Icon(icRewind10).Style(s.Width(24), s.Height(24), s.TextColor(white))
 					})
 
 					ppIcon := icPlayFilled
-					ppLbl := L.ActionPlay()
+					ppLbl := L.PlayerPlay()
 					if ms.playState.Playing {
 						ppIcon = icPause
 						ppLbl = L.PlayerPause()
@@ -362,7 +580,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						ui.Icon(ppIcon).Style(s.Width(28), s.Height(28), s.TextColor(mc.OnPrimary))
 					})
 
-					fwd := ui.ButtonBase().Key("mpl-fwd").Label(L.PlayerSeekForward()).Tooltip(L.PlayerSeekForward()).Style(
+					fwd := ui.ButtonBase().Key("mpl-fwd").Label(L.PlayerForward10()).Tooltip(L.PlayerForward10()).Style(
 						s.Width(50), s.Height(50), s.Background(s.RGBA(9, 10, 15, 0.56)),
 						s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)),
 						s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), m3Morph(25),
@@ -373,12 +591,12 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					})
 					mobile.Ink(fwd)
 					fwd.Children(func() {
-						ui.Icon(icSkipForward).Style(s.Width(22), s.Height(22), s.TextColor(white))
+						ui.Icon(icForward10).Style(s.Width(24), s.Height(24), s.TextColor(white))
 					})
 				})
 			}
 
-			// Bottom HUD overlay: drawers, interactive seek slider, timecodes, and utility buttons.
+			// Bottom HUD overlay: compact drawers, interactive seek slider, timecodes, and utility icon bar.
 			ui.Column().Key("mob-pl-bot").Style(
 				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
 				s.Padding(12, 16, 14, 16), s.Gap(10), s.Background(scrimBot),
@@ -404,7 +622,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							s.Radius(16), s.Background(s.RGBA(255, 255, 255, 0.12)),
 						).Children(func() {
 							ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-								playerPill("mtrk-sub-off", L.MobSubtitles()+": "+L.MobTrackOff(), false, mc, func() {
+								playerPill("mtrk-sub-off", L.PlayerSubtitles()+": "+L.MobTrackOff(), false, mc, func() {
 									if ms.exo != nil {
 										ms.exo.SelectTrack("subtitle", -1)
 									}
@@ -415,7 +633,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 									t := tr
 									prefix := L.MobAudioTrack()
 									if t.Kind == "subtitle" {
-										prefix = L.MobSubtitles()
+										prefix = L.PlayerSubtitles()
 									}
 									playerPill(fmt.Sprintf("mtrk-%d", i), prefix+": "+t.Label, t.Selected, mc, func() {
 										if ms.exo != nil {
@@ -429,40 +647,63 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						})
 					}
 
-					// Stream mode switcher strip (never edits original).
-					ui.Column().Key("mpl-modes").Style(
-						s.Width(s.Fill), s.Padding(10, 12), s.Gap(8),
-						s.Radius(16), s.Background(s.RGBA(255, 255, 255, 0.10)),
-					).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-							ui.Text(L.MobStreamMode()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(white), s.Grow(1))
-							ui.Text(L.MobNeverEditsOrig()).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.65)))
-						})
-						ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-							for _, m := range []struct {
-								id, lbl, mode string
-								height        int
-							}{
-								{"direct", L.MobDirectPlay(), resolver.ModeDirectPlay, 0},
-								{"720p", L.MobLive720p(), resolver.ModeLiveTranscode, 720},
-								{"480p", L.MobCellular480p(), resolver.ModeLiveTranscode, 480},
-							} {
-								opt := m
-								playerPill("msm-"+opt.id, opt.lbl, ms.streamMode == opt.id, mc, func() {
-									ms.streamMode = opt.id
-									if ms.activeCand != nil {
-										c := *ms.activeCand
-										c.Mode = opt.mode
-										c.MaxHeight = opt.height
-										c.MaxBitrateKbps = 0
-										a.startMobilePlaybackAt(c, ms.playState.PositionMs)
-									} else {
-										a.changed()
+					// Compact quality & source menu toggled via the top pill or sliders button.
+					if ms.modeOpen {
+						ui.Column().Key("mpl-modes").Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Gap(8),
+							s.Radius(16), s.Background(s.RGBA(255, 255, 255, 0.12)),
+						).Children(func() {
+							ui.Text(L.PlayerQuality()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(s.RGBA(255, 255, 255, 0.78)))
+							ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+								for _, m := range []struct {
+									id, lbl, mode string
+									height        int
+								}{
+									{"direct", L.MobDirectPlay(), resolver.ModeDirectPlay, 0},
+									{"720p", L.MobLive720p(), resolver.ModeLiveTranscode, 720},
+									{"480p", L.MobCellular480p(), resolver.ModeLiveTranscode, 480},
+								} {
+									opt := m
+									playerPill("msm-"+opt.id, opt.lbl, ms.streamMode == opt.id, mc, func() {
+										ms.streamMode = opt.id
+										ms.modeOpen = false
+										if ms.activeCand != nil {
+											cand := *ms.activeCand
+											cand.Mode = opt.mode
+											cand.MaxHeight = opt.height
+											cand.MaxBitrateKbps = 0
+											a.startMobilePlaybackAt(cand, ms.playState.PositionMs)
+										} else {
+											a.changed()
+										}
+									})
+								}
+							})
+							var edSources []resolver.Candidate
+							for _, cand := range ms.sources {
+								if a.playerEdID == "" || cand.EditionID == a.playerEdID {
+									edSources = append(edSources, cand)
+								}
+							}
+							if len(edSources) > 1 {
+								ui.Text(L.PlayerSource()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(s.RGBA(255, 255, 255, 0.78)))
+								ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+									for i, cand := range edSources {
+										sc := cand
+										active := ms.activeCand != nil && ms.activeCand.NodeID == sc.NodeID && ms.activeCand.FileID == sc.FileID
+										key := "mpsrc-" + string(sc.NodeID) + "-" + string(sc.FileID)
+										if sc.NodeID == "" && sc.FileID == "" {
+											key = fmt.Sprintf("mpsrc-%d", i)
+										}
+										playerPill(key, sc.NodeName, active, mc, func() {
+											ms.modeOpen = false
+											a.startMobilePlaybackAt(sc, ms.playState.PositionMs)
+										})
 									}
 								})
 							}
 						})
-					})
+					}
 
 					// Interactive seek slider.
 					ui.Slider(ms.seekSig, 0, 1).Key("mpl-seek").Label(L.PlayerTitle()).Style(
@@ -474,23 +715,37 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					})
 				}
 
-				// Timecodes & utility icon bar (speed, subtitles/audio, rotate, lock).
+				// Timecodes & utility icon bar (speed, subtitles, quality/source, rotate, lock).
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text(fmtDurationMs(ms.playState.PositionMs)).Style(
 						s.FontSize(12), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(s.RGBA(255, 255, 255, 0.85)),
 					)
 					ui.Box().Style(s.Grow(1))
 					if !ms.lockControl {
-						playerPill("mpl-spd", fmt.Sprintf("%.2gx", a.playerRates[a.playerRateIdx]), false, mc, a.act(func() {
+						rate := 1.0
+						if len(a.playerRates) > 0 {
+							idx := a.playerRateIdx
+							if idx < 0 || idx >= len(a.playerRates) {
+								idx = 0
+							}
+							rate = a.playerRates[idx]
+						}
+						playerPill("mpl-spd", fmt.Sprintf("%.2g×", rate), false, mc, a.act(func() {
+							if len(a.playerRates) == 0 {
+								return
+							}
 							a.playerRateIdx = (a.playerRateIdx + 1) % len(a.playerRates)
 							if ms.exo != nil {
 								ms.exo.SetSpeed(a.playerRates[a.playerRateIdx])
 							}
-						}))
+						})).Tooltip(L.PlayerSpeed())
 						if ms.exo != nil {
-							playerIconBtn("mpl-trk", icSubtitles, L.MobSubtitles(), ms.tracksOpen, mc, func() {
+							playerIconBtn("mpl-trk", icSubtitles, L.PlayerSubtitles(), ms.tracksOpen, mc, func() {
 								exo := ms.exo
 								ms.tracksOpen = !ms.tracksOpen
+								if ms.tracksOpen {
+									ms.modeOpen = false
+								}
 								a.changed()
 								if ms.tracksOpen && exo != nil {
 									a.async(func() {
@@ -500,6 +755,12 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 								}
 							})
 						}
+						playerIconBtn("mpl-mode", icSliders, L.PlayerQualityAndSource(), ms.modeOpen, mc, a.act(func() {
+							ms.modeOpen = !ms.modeOpen
+							if ms.modeOpen {
+								ms.tracksOpen = false
+							}
+						}))
 						if ms.host != nil {
 							playerIconBtn("mpl-rot", icRotateCw, L.MobRotate(), ms.landscape, mc, a.act(func() {
 								ms.landscape = !ms.landscape
@@ -513,6 +774,10 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					}
 					playerIconBtn("mpl-lock", lockIcon, lockLbl, ms.lockControl, mc, a.act(func() {
 						ms.lockControl = !ms.lockControl
+						if ms.lockControl {
+							ms.modeOpen = false
+							ms.tracksOpen = false
+						}
 					}))
 					ui.Box().Style(s.Grow(1))
 					ui.Text(fmtDurationMs(ms.playState.DurationMs)).Style(
@@ -524,7 +789,8 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 	})
 }
 
-func playerPill(key, label string, active bool, mc mobileColors, fn func()) {
+// playerPill renders a compact translucent pill button for the mobile player HUD.
+func playerPill(key, label string, active bool, mc mobileColors, fn func()) ui.Element {
 	bg, fg := s.RGBA(255, 255, 255, 0.14), s.Hex("#FFFFFF")
 	if active {
 		bg, fg = mc.Primary, mc.OnPrimary
@@ -538,6 +804,7 @@ func playerPill(key, label string, active bool, mc mobileColors, fn func()) {
 	b.Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(fg), s.NoWrap(true))
 	})
+	return b
 }
 
 func playerIconBtn(key string, icon *ui.SVG, label string, active bool, mc mobileColors, fn func()) {
@@ -570,18 +837,45 @@ func fmtDurationMs(ms int64) string {
 	return fmt.Sprintf("%02d:%02d", m, secRem)
 }
 
+// mobileLoadSources resolves playback candidates for mid using the device's
+// MediaCodec capabilities. When the user has not explicitly picked an edition
+// and the current edition has no available file, it picks the first available
+// edition (querying across all editions if needed to discover remote sources).
 func (a *App) mobileLoadSources(mid identity.MediaID) {
 	ms := a.ensureMobile()
 	if a.node == nil || mid == "" {
 		return
 	}
 	caps := ms.clientCaps()
-	edID := a.selectedEd
+	localNodeID := a.mobLocalNodeID()
+	queryEd := a.selectedEd
+	if !ms.userPickedEd && a.workDetail != nil && a.workDetail.Work.MediaID == mid {
+		if !editionInDetail(a.workDetail, queryEd) || !editionHasAvailableFile(a.workDetail, ms.sources, queryEd) {
+			if pref := pickDefaultMobileEdition(a.workDetail, ms.sources, localNodeID); pref != "" {
+				a.selectedEd = pref
+				queryEd = pref
+			}
+			if !editionHasAvailableFile(a.workDetail, ms.sources, queryEd) {
+				queryEd = ""
+			}
+		}
+	}
 	a.async(func() {
-		cands, err := a.node.ResolvePlaybackSourcesWithCaps(a.ctx, mid, edID, "best", caps)
+		cands, err := a.node.ResolvePlaybackSourcesWithCaps(a.ctx, mid, queryEd, "best", caps)
 		a.later(func() {
-			if err == nil && a.selectedWork == mid && (edID == "" || edID == a.selectedEd) {
-				ms.sources = cands
+			if err != nil || a.selectedWork != mid {
+				return
+			}
+			if queryEd != "" && queryEd != a.selectedEd {
+				return
+			}
+			ms.sources = cands
+			if !ms.userPickedEd && a.workDetail != nil && a.workDetail.Work.MediaID == mid {
+				if !editionInDetail(a.workDetail, a.selectedEd) || !editionHasAvailableFile(a.workDetail, cands, a.selectedEd) {
+					if pref := pickDefaultMobileEdition(a.workDetail, cands, localNodeID); pref != "" {
+						a.selectedEd = pref
+					}
+				}
 			}
 		})
 	})

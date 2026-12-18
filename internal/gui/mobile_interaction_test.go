@@ -98,9 +98,12 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	}
 	shoot(t, tt, "m00-phone-welcome-en")
 
-	// 2. Navigate to Nodes tab and click Pair toggle -> form MUST appear immediately without tab switch!
-	mustClick(t, tt, L.In("en").NavNodes())
+	// 2. Navigate to Devices tab, verify Sync now is disabled before pairing, and click Pair toggle -> form MUST appear immediately without tab switch!
+	mustClick(t, tt, L.In("en").NavDevices())
 	tt.Frame()
+	if info, ok := tt.AccessNamed(L.In("en").SyncNowBtn()); !ok || !info.Disabled {
+		t.Fatalf("Sync now should be disabled with 0 paired devices: ok=%v disabled=%v", ok, info.Disabled)
+	}
 	if tt.HasText(L.In("en").PairJoinBtn()) {
 		t.Fatal("pair form should be closed initially")
 	}
@@ -125,7 +128,7 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	_ = pc.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
 		NodeID: mobNode.Config().NodeID, LibraryID: lib.LibraryID, CanBrowse: true, CanPlay: true, CanEdit: false,
 	})
-	mustClick(t, tt, L.In("en").NodesSyncNow())
+	mustClick(t, tt, L.In("en").SyncNowBtn())
 	tt.Frame()
 
 	// 4. Switch to Library -> must render 24 items (NOT empty state!) + Load more button for 26 total.
@@ -172,14 +175,20 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	ed1 := a.selectedEd
 	mustClick(t, tt, L.In("en").MobToggleFavorite())
 	tt.Frame()
-	// Remote Fetch should report Not granted (CanEdit=false).
+	// Remote Fetch must be genuinely disabled (CanEdit=false) and ignore clicks.
 	if r, ok := tt.Find(L.In("en").MobTriggerAV1()); ok && r.X+r.W > 390 {
 		t.Fatalf("remote action button overflowed 390dp phone width: %+v", r)
 	}
-	mustClick(t, tt, L.In("en").MobTriggerFetch())
+	if info, ok := tt.AccessNamed(L.In("en").MobTriggerFetch()); !ok || !info.Disabled {
+		t.Fatalf("expected unauthorized Fetch tile to be Disabled=true, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+	if info, ok := tt.AccessNamed(L.In("en").NavSync()); !ok || !info.Disabled {
+		t.Fatalf("expected unauthorized Sync tile to be Disabled=true, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+	_ = tt.Click(L.In("en").MobTriggerFetch())
 	tt.Frame()
-	if a.mobile.notice != L.In("en").MobNoPermission() {
-		t.Fatalf("expected MobNoPermission for unauthorized Fetch, got %q", a.mobile.notice)
+	if a.mobile.notice != "" {
+		t.Fatalf("disabled Fetch tile should not fire a remote trigger or notice, got %q", a.mobile.notice)
 	}
 	a.openMobileWork(w2)
 	tt.Frame()
@@ -220,16 +229,16 @@ func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
 	tt.Frame()
 
 	// Dock must stay anchored near the bottom (above 24dp gesture bar), never double-padded near top/middle.
-	rNodes, ok := tt.Find(L.In("en").NavNodes())
+	rNodes, ok := tt.Find(L.In("en").NavDevices())
 	if !ok {
-		t.Fatalf("expected floating dock Nodes tab when keyboard is hidden; texts=%v", tt.Texts())
+		t.Fatalf("expected floating dock Devices tab when keyboard is hidden; texts=%v", tt.Texts())
 	}
 	if rNodes.Y < 700 || rNodes.Y+rNodes.H > 820 {
 		t.Fatalf("floating dock misplaced with 24dp bottom inset on 844dp screen: %+v", rNodes)
 	}
 
-	// Open the Nodes tab + pair form, then simulate a 350dp Android IME keyboard.
-	mustClick(t, tt, L.In("en").NavNodes())
+	// Open the Devices tab + pair form, then simulate a 350dp Android IME keyboard.
+	mustClick(t, tt, L.In("en").NavDevices())
 	tt.Frame()
 	mustClick(t, tt, L.In("en").MobScanQRPair())
 	tt.Frame()

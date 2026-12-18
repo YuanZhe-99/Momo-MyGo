@@ -1,7 +1,11 @@
 package gui
 
 import (
+	"context"
+	"encoding/binary"
 	"fmt"
+	"hash"
+	"hash/fnv"
 	"io"
 	"path/filepath"
 	"strconv"
@@ -18,6 +22,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -64,24 +69,34 @@ type mobileState struct {
 	tracks      []androidhost.TrackInfo
 	notice      string
 
-	targetPeer  identity.NodeID
-	peerPerms   map[identity.NodeID]peer.PeerSelfPermissions
-	permRev     uint64
-	workReqSeq  uint64
-	cacheBytes  int64
-	cacheFiles  int
-	exo         androidhost.ExoPlayerView
-	exoSub      io.Closer
-	seekSig     *ui.Signal[float64]
-	playState   androidhost.PlaybackUpdate
-	activeCand  *resolver.Candidate
-	activeURL   string
-	playErr     string
-	lastFailErr string
-	failedNodes map[identity.NodeID]bool
-	lastSaveAt  time.Time
-	sources     []resolver.Candidate
-	workLists   map[string]bool
+	targetPeer     identity.NodeID
+	peerPerms      map[identity.NodeID]peer.PeerSelfPermissions
+	permRev        uint64
+	workReqSeq     uint64
+	userPickedEd   bool
+	cacheBytes     int64
+	cacheFiles     int
+	exo            androidhost.ExoPlayerView
+	exoSub         io.Closer
+	seekSig        *ui.Signal[float64]
+	playState      androidhost.PlaybackUpdate
+	activeCand     *resolver.Candidate
+	activeURL      string
+	playErr        string
+	lastFailErr    string
+	failedNodes    map[identity.NodeID]bool
+	lastSaveAt     time.Time
+	lastPushAt     time.Time
+	lastSavedEd    identity.EditionID
+	lastSavedPos   int64
+	lastSavedComp  bool
+	hasSavedProg   bool
+	pushDirty      bool
+	wasPlaying     bool
+	nowFn          func() time.Time
+	pushUserdataFn func(context.Context)
+	sources        []resolver.Candidate
+	workLists      map[string]bool
 }
 
 func (a *App) ensureMobile() *mobileState {
@@ -288,6 +303,8 @@ func (a *App) MobileView() {
 		dark    bool
 		accent  string
 		lang    string
+		effLang string
+		palette androidhost.MaterialPalette
 	}
 	show(a, func() mobShellMode {
 		sz := c.Size().Get()
@@ -298,6 +315,8 @@ func (a *App) MobileView() {
 			dark:    c.Theme().Dark,
 			accent:  a.prefs.Accent,
 			lang:    a.prefs.Language,
+			effLang: a.effectiveLanguage(c),
+			palette: ms.palette,
 		}
 	}, func(mode mobShellMode) {
 		if mode.locked {
@@ -330,6 +349,7 @@ func (a *App) mobileBack() {
 			ms.host.SetLandscape(false)
 		}
 		ms.playing = false
+		ms.modeOpen = false
 		ms.tracksOpen = false
 		ms.lockControl = false
 		ms.hudHidden = false
@@ -435,7 +455,7 @@ func (a *App) mobileTopBar(mc mobileColors, tab int) {
 	case mobTabFavorites:
 		title = L.NavFavorites()
 	case mobTabNodes:
-		title = L.NavNodes()
+		title = L.NavDevices()
 	case mobTabSettings:
 		title = L.NavSettings()
 	}
@@ -485,7 +505,7 @@ func mobileNavDests() []mobNavDest {
 	return []mobNavDest{
 		{mobTabLibrary, icFilm, L.NavLibrary()},
 		{mobTabFavorites, icHeart, L.NavFavorites()},
-		{mobTabNodes, icServer, L.NavNodes()},
+		{mobTabNodes, icServer, L.NavDevices()},
 		{mobTabSettings, icGear, L.NavSettings()},
 	}
 }
@@ -567,23 +587,32 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 	})
 }
 
+// mobileFoldableShell renders the unfolded foldable/tablet layout with a left
+// Navigation Rail and 2-pane master-detail split for Library and Favorites.
+// Notes: reads Context.SafeArea().Get() inside s.Dynamic so bar/IME inset
+// updates reflow the rail without rebuilding the shell or dropping input focus.
 func (a *App) mobileFoldableShell(mc mobileColors) {
 	c := ui.Current()
 	ms := a.ensureMobile()
-	insets := c.SafeArea().Peek()
-	railBot := insets.Bottom
-	if railBot > mobileKeyboardThreshold {
-		railBot = 0
-	}
 	ui.Row().Key("mob-fold").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Background(mc.Surface),
 	).Children(func() {
 		// Left Navigation Rail extended under system bars to match Kyokai.
 		ui.Column().Key("mob-rail").Style(
-			s.Width(mobileRailW+insets.Left), s.Height(s.Fill), s.NoShrink(true),
-			s.Margin(-insets.Top, 0, -railBot, -insets.Left),
-			s.Padding(16+insets.Top, 8, 16+railBot, 8+insets.Left),
+			s.Height(s.Fill), s.NoShrink(true),
 			s.Gap(10), s.Align(s.Center), s.Background(mc.SurfaceContainerLow),
+			s.Dynamic(func() s.Attr {
+				insets := c.SafeArea().Get()
+				railBot := insets.Bottom
+				if railBot > mobileKeyboardThreshold {
+					railBot = 0
+				}
+				return s.Of(
+					s.Width(mobileRailW+insets.Left),
+					s.Margin(-insets.Top, 0, -railBot, -insets.Left),
+					s.Padding(16+insets.Top, 8, 16+railBot, 8+insets.Left),
+				)
+			}),
 		).Role(ui.RoleTabList).Children(func() {
 			brandMark(38)
 			ui.Box().Style(s.Height(4))
@@ -641,7 +670,14 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 		show(a, func() int { return ms.tab }, func(tab int) {
 			if tab == mobTabLibrary || tab == mobTabFavorites {
 				ui.Column().Key("mob-fold-left").Style(
-					s.Width(mobileFoldLeftW), s.Height(s.Fill), s.NoShrink(true), s.MinHeight(0),
+					s.Width(func() float32 {
+						w := c.Size().Get().Width
+						if w > 0 && w < 720 {
+							return max(260, (w-mobileRailW)*0.48)
+						}
+						return mobileFoldLeftW
+					}),
+					s.Height(s.Fill), s.NoShrink(true), s.MinHeight(0),
 				).Children(func() {
 					if tab == mobTabFavorites {
 						a.mobileFavoritesTab(mc, true)
@@ -694,28 +730,30 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
 				type libKey struct {
-					nodeFilter  string
-					pairedCount int
-					count       int
-					total       int
-					page        int
-					first       identity.MediaID
-					firstTitle  string
-					last        identity.MediaID
-					selected    identity.MediaID
-					blur        bool
-					covers      int
-					favs        int
-					cols        int
+					nodeFilter   string
+					libNodeID    identity.NodeID
+					av1Only      bool
+					pairedSig    uint64
+					count        int
+					total        int
+					page         int
+					itemsSig     uint64
+					selected     identity.MediaID
+					blur         bool
+					coversLen    int
+					coversLoaded int
+					favs         int
+					cols         int
+					scanActive   bool
+					scanPct      int
+					scanLib      string
+					scanTitle    string
+					scanDetail   string
+					scanErr      string
+					warnSig      uint64
+					libsSig      uint64
 				}
 				show(a, func() libKey {
-					var f, l identity.MediaID
-					var ft string
-					if n := len(a.catalogPage.Items); n > 0 {
-						f = a.catalogPage.Items[0].MediaID
-						ft = a.catalogPage.Items[0].Title
-						l = a.catalogPage.Items[n-1].MediaID
-					}
 					cols := 2
 					if !split {
 						w := c.Size().Get().Width
@@ -725,22 +763,47 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 							cols = 3
 						}
 					}
+					sp := a.scanProgress()
 					return libKey{
-						nodeFilter:  ms.nodeFilter,
-						pairedCount: len(a.peerOverview.Paired),
-						count:       len(a.catalogPage.Items),
-						total:       a.catalogPage.Total,
-						page:        a.libraryPageNum,
-						first:       f,
-						firstTitle:  ft,
-						last:        l,
-						selected:    a.selectedWork,
-						blur:        a.prefs.PrivacyBlur,
-						covers:      len(a.coverBitmaps),
-						favs:        len(a.favorites),
-						cols:        cols,
+						nodeFilter:   ms.nodeFilter,
+						libNodeID:    a.libraryNodeID,
+						av1Only:      a.libraryAV1Only,
+						pairedSig:    a.mobPairedSig(),
+						count:        len(a.catalogPage.Items),
+						total:        a.catalogPage.Total,
+						page:         a.libraryPageNum,
+						itemsSig:     a.mobCatalogItemsSig(),
+						selected:     a.selectedWork,
+						blur:         a.prefs.PrivacyBlur,
+						coversLen:    len(a.coverBitmaps),
+						coversLoaded: a.mobCoversLoadedCount(),
+						favs:         len(a.favorites),
+						cols:         cols,
+						scanActive:   sp.Active,
+						scanPct:      sp.ProgressPct,
+						scanLib:      sp.LibraryID,
+						scanTitle:    sp.Title,
+						scanDetail:   sp.Detail,
+						scanErr:      a.scanErr,
+						warnSig:      a.mobSyncWarningsSig(),
+						libsSig:      a.mobLibrariesSig(),
 					}
 				}, func(lk libKey) {
+					// Sync pause warning banner (#21) and active scan progress bar (#7).
+					a.mobSyncWarningCard(mc, "mob-lib-warn", true)
+					if lk.scanActive {
+						a.mobActiveScanCard(mc, "mob-scan-bar", a.scanProgress())
+					}
+					if lk.scanErr != "" {
+						ui.Row().Key("mob-scan-err").Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Align(s.Center),
+							s.Radius(14), s.Background(mc.ErrorContainer),
+						).Children(func() {
+							ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(mc.OnErrorContainer), s.NoShrink(true))
+							ui.Text(lk.scanErr).Style(s.FontSize(12), s.TextColor(mc.OnErrorContainer), s.Grow(1), s.MinWidth(0))
+						})
+					}
+
 					// Wrapping/horizontal filter chips.
 					ui.ScrollView().Key("mob-chips").Style(
 						s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Gap(8),
@@ -776,7 +839,9 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 
 					items := a.catalogPage.Items
 					if len(items) == 0 {
-						if len(a.peerOverview.Paired) == 0 && ms.nodeFilter == "" && strings.TrimSpace(a.searchInput.Peek()) == "" {
+						if lk.scanActive {
+							m3EmptyState(mc, "mob-lib-scanning", icRefresh, L.ScanFirstRunTitle(a.mobLibraryName(lk.scanLib)), L.ScanFirstRunBody())
+						} else if len(a.peerOverview.Paired) == 0 && ms.nodeFilter == "" && strings.TrimSpace(a.searchInput.Peek()) == "" {
 							a.mobileWelcomeCard(mc)
 						} else {
 							m3EmptyState(mc, "mob-lib-empty", icFilm, "", L.LibraryEmpty())
@@ -884,17 +949,36 @@ func (a *App) mobileWelcomeCard(mc mobileColors) {
 	})
 }
 
+// mobPosterCard renders one portrait media card in the mobile library grid.
+// Notes: uncoded works display their real title (never a hardcoded "LOCAL"
+// placeholder) and seed synthetic poster tones with posterToneKey so cards vary.
 func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool, mc mobileColors) {
 	online := it.LocalAvailable || it.OnlinePeerCount > 0
-	code := it.Code
-	if code == "" {
-		code = "LOCAL"
-	}
-	displayTitle := it.Title
+	rawCode := strings.TrimSpace(it.Code)
+	rawTitle := strings.TrimSpace(it.Title)
+	var primary, secondary, placeholder, cardLabel string
 	if a.prefs.PrivacyBlur {
-		displayTitle = "••••••"
-	} else if strings.TrimSpace(displayTitle) == "" {
-		displayTitle = code
+		if rawCode != "" {
+			primary = rawCode
+			secondary = L.PrivacyHiddenTitle()
+			cardLabel = rawCode
+		} else {
+			primary = L.PrivacyHiddenTitle()
+			cardLabel = L.PrivacyHiddenTitle()
+		}
+	} else if rawCode != "" {
+		primary = rawCode
+		if rawTitle != "" && rawTitle != rawCode {
+			secondary = rawTitle
+		}
+		placeholder = rawCode
+		cardLabel = rawCode
+	} else {
+		shown := displayTitle(rawTitle, "", "")
+		primary = shown
+		secondary = strings.TrimSpace(it.StudioName)
+		placeholder = shown
+		cardLabel = shown
 	}
 	selected := split && a.selectedWork == it.MediaID
 	cardBg := s.Transparent
@@ -912,7 +996,7 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 		}
 	}
 	bmp := a.coverBitmapForWork(it.MediaID, it.CoverAsset)
-	card := ui.ButtonBase().Key("mpost-"+string(it.MediaID)).Label(code).Style(
+	card := ui.ButtonBase().Key("mpost-"+string(it.MediaID)).Label(cardLabel).Style(
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(cardPad, cardPad, max(cardPad, 4), cardPad),
 		s.Radius(14), s.Background(cardBg), s.BorderWidth(borderW), s.BorderColor(borderCol),
 		s.Overflow(s.Clip),
@@ -925,7 +1009,7 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 			if !online {
 				posterOpacity = 0.58
 			}
-			tone := m3PosterTone(code)
+			tone := m3PosterTone(posterToneKey(string(it.MediaID), rawTitle, rawCode))
 			posterBg := tone.Alpha(0.22)
 			if mc.Dark {
 				posterBg = tone.Alpha(0.28)
@@ -941,7 +1025,7 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 				if bmp != nil && !a.prefs.PrivacyBlur {
 					ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 				} else {
-					a.mobPosterPlaceholder(code, it.StudioName, tone, mc)
+					a.mobPosterPlaceholder(placeholder, it.StudioName, tone, mc)
 				}
 				// Top-left overlaid codec / edition / offline pills.
 				ui.Row().Style(
@@ -954,7 +1038,7 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 						)
 					}
 					if it.EditionCount > 1 {
-						ui.Textf("%d ED", it.EditionCount).Style(
+						ui.Text(L.EditionsCount(it.EditionCount)).Style(
 							s.FontSize(10), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")),
 							s.Background(s.RGBA(12, 14, 20, 0.72)), s.Padding(2, 6), s.Radius(6),
 						)
@@ -982,9 +1066,9 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 			// Clean metadata below poster (inset 6 dp horizontally to stay clear of card corner clip).
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 6), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
-					ui.Text(code).Style(
+					ui.Text(primary).Style(
 						s.FontSize(12.5), s.FontWeight(700), s.TextColor(mc.OnSurface),
-						s.FontFeatures("tnum"), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+						s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 					)
 					ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 						if it.LocalAvailable {
@@ -1001,10 +1085,12 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 						}
 					})
 				})
-				ui.Text(displayTitle).Style(
-					s.FontSize(13), s.Padding(2, 0, 1, 0), s.TextColor(mc.OnSurfaceVariant),
-					s.SingleLine(true), s.Ellipsis("…"),
-				)
+				if secondary != "" {
+					ui.Text(secondary).Style(
+						s.FontSize(13), s.Padding(2, 0, 1, 0), s.TextColor(mc.OnSurfaceVariant),
+						s.SingleLine(true), s.Ellipsis("…"),
+					)
+				}
 			})
 		})
 	})
@@ -1031,10 +1117,12 @@ func (a *App) mobPosterPlaceholder(code, studio string, tone s.Color, mc mobileC
 				return
 			}
 			ui.Icon(icFilm).Style(s.Width(24), s.Height(24), s.TextColor(tone.Alpha(0.85)))
-			ui.Text(code).Style(
-				s.FontSize(13), s.FontWeight(700), s.TextColor(mc.OnSurface.Alpha(0.85)),
-				s.SingleLine(true), s.TextAlign(s.Center),
-			)
+			if label := strings.TrimSpace(code); label != "" {
+				ui.Text(label).Style(
+					s.FontSize(13), s.FontWeight(700), s.TextColor(mc.OnSurface.Alpha(0.85)),
+					s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(s.Fill), s.TextAlign(s.Center),
+				)
+			}
 			if studio != "" {
 				ui.Text(studio).Style(
 					s.FontSize(10.5), s.TextColor(mc.OnSurfaceVariant.Alpha(0.8)),
@@ -1045,9 +1133,9 @@ func (a *App) mobPosterPlaceholder(code, studio string, tone s.Color, mc mobileC
 	})
 }
 
-func (a *App) mobMiniThumb(mid identity.MediaID, code, coverAsset string, mc mobileColors) {
+func (a *App) mobMiniThumb(mid identity.MediaID, code, title, coverAsset string, mc mobileColors) {
 	bmp := a.coverBitmapForWork(mid, coverAsset)
-	tone := m3PosterTone(code)
+	tone := m3PosterTone(posterToneKey(string(mid), title, code))
 	ui.Box().Style(
 		s.Width(48), s.Height(64), s.NoShrink(true), s.Radius(10), s.Overflow(s.Clip),
 		s.Background(tone.Alpha(0.22)), s.Align(s.Center), s.Justify(s.Center),
@@ -1066,13 +1154,14 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 	ms := a.ensureMobile()
 	ui.Column().Key("mob-fav-root").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 16, 10, 16), s.NoShrink(true)).Children(func() {
-			a.region(func() any { return ms.favSubTab }, func() {
-				m3Segmented(mc, "mob-fav-sub", ms.favSubTab, func(idx int) {
-					a.touchActivity()
-					ms.favSubTab = idx
-					a.changed()
-				}, L.NavFavorites(), L.MobHistory(), L.MobLists())
-			})
+			m3Segmented(mc, "mob-fav-sub", func() int {
+				a.rev.Get()
+				return ms.favSubTab
+			}, func(idx int) {
+				a.touchActivity()
+				ms.favSubTab = idx
+				a.changed()
+			}, L.NavFavorites(), L.MobHistory(), L.MobLists())
 		})
 
 		ui.ScrollView().Key("mob-fav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
@@ -1081,23 +1170,25 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
 				type favKey struct {
-					sub      int
-					favs     int
-					hist     int
-					lists    int
-					selList  string
-					memCount int
-					labels   int
-					covers   int
-					blur     bool
+					sub          int
+					favsSig      uint64
+					histSig      uint64
+					listsSig     uint64
+					selList      string
+					coversLen    int
+					coversLoaded int
+					blur         bool
 				}
 				show(a, func() favKey {
 					return favKey{
-						sub: ms.favSubTab, favs: len(a.favorites), hist: len(a.history),
-						lists: len(a.customLists), selList: ms.selectedLst,
-						memCount: len(ms.listMembers[ms.selectedLst]),
-						labels:   len(a.workLabels), covers: len(a.coverBitmaps),
-						blur: a.prefs.PrivacyBlur,
+						sub:          ms.favSubTab,
+						favsSig:      a.mobFavoritesSig(),
+						histSig:      a.mobHistorySig(),
+						listsSig:     a.mobListsSig(ms.selectedLst, ms.listMembers[ms.selectedLst]),
+						selList:      ms.selectedLst,
+						coversLen:    len(a.coverBitmaps),
+						coversLoaded: a.mobCoversLoadedCount(),
+						blur:         a.prefs.PrivacyBlur,
 					}
 				}, func(_ favKey) {
 					switch ms.favSubTab {
@@ -1109,28 +1200,36 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 						for i, h := range a.history {
 							mid := h.MediaID
 							lbl := a.workLabels[mid]
-							title := a.lookupTitle(mid)
+							title := a.mobWorkTitle(mid)
 							sub := fmtDurationMs(h.PositionMs)
 							if lbl.Code != "" {
 								sub = lbl.Code + " · " + sub
 							}
-							a.mobWorkListRow(fmt.Sprintf("mhist-%d", i), mid, lbl.Code, title, sub, lbl.CoverAsset, mc)
+							rowKey := "mhist-" + h.EventID
+							if h.EventID == "" {
+								rowKey = fmt.Sprintf("mhist-%d", i)
+							}
+							a.mobWorkListRow(rowKey, mid, lbl.Code, title, sub, lbl.CoverAsset, mc)
 						}
 					case mobFavSubLists:
 						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 							ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 								m3TextField(mc, "mob-new-list", a.newListName, icList, L.MobNewList(), false, false, nil)
 							})
-							m3TonalBtn(mc, "mob-create-list", icPlus, L.MobCreateList(), false).Style(s.Height(46)).OnClick(func() {
-								name := strings.TrimSpace(a.newListName.Peek())
-								if a.node == nil || name == "" {
-									return
-								}
-								a.async(func() {
-									_, _ = a.node.Store().CreateCustomList(a.ctx, name)
-									a.later(func() {
-										a.newListName.Set("")
-										a.Refresh()
+							ui.DynamicOn(func() bool {
+								return strings.TrimSpace(a.newListName.Get()) == ""
+							}, func(empty bool) {
+								m3TonalBtn(mc, "mob-create-list", icPlus, L.MobCreateList(), empty).Style(s.Height(46)).OnClick(func() {
+									name := strings.TrimSpace(a.newListName.Peek())
+									if a.node == nil || name == "" {
+										return
+									}
+									a.async(func() {
+										_, _ = a.node.Store().CreateCustomList(a.ctx, name)
+										a.later(func() {
+											a.newListName.Set("")
+											a.Refresh()
+										})
 									})
 								})
 							})
@@ -1163,7 +1262,7 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 						if ms.selectedLst != "" {
 							for _, mid := range ms.listMembers[ms.selectedLst] {
 								lbl := a.workLabels[mid]
-								a.mobWorkListRow("mlitm-"+string(mid), mid, lbl.Code, a.lookupTitle(mid), lbl.Code, lbl.CoverAsset, mc)
+								a.mobWorkListRow("mlitm-"+string(mid), mid, lbl.Code, a.mobWorkTitle(mid), lbl.Code, lbl.CoverAsset, mc)
 							}
 						}
 					default:
@@ -1185,7 +1284,7 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 									sub = lbl.Code
 								}
 							}
-							a.mobWorkListRow("mfav-"+string(fav.MediaID), fav.MediaID, lbl.Code, a.lookupTitle(fav.MediaID), sub, lbl.CoverAsset, mc)
+							a.mobWorkListRow("mfav-"+string(fav.MediaID), fav.MediaID, lbl.Code, a.mobWorkTitle(fav.MediaID), sub, lbl.CoverAsset, mc)
 						}
 					}
 				})
@@ -1203,7 +1302,7 @@ func (a *App) mobWorkListRow(key string, mid identity.MediaID, code, title, sub,
 	mobile.Ink(row)
 	row.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-			a.mobMiniThumb(mid, code, coverAsset, mc)
+			a.mobMiniThumb(mid, code, title, coverAsset, mc)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
 				if sub != "" {
@@ -1223,38 +1322,32 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
-				// 1. Connected PC nodes card.
+				// 1. Sync pause warning banner + connected devices card.
 				type peerListKey struct {
-					paired int
-					online int
-					first  string
-					works  int
-					disc   int
-					perm   uint64
-					udMask uint64
+					paired    int
+					online    int
+					pairedSig uint64
+					perm      uint64
+					warnSig   uint64
+					libsSig   uint64
 				}
 				show(a, func() peerListKey {
-					on, works := 0, 0
-					var udMask uint64
-					first := ""
-					for i, p := range a.peerOverview.Paired {
-						if i == 0 {
-							first = p.DisplayName
-						}
+					on := 0
+					for _, p := range a.peerOverview.Paired {
 						if p.Online {
 							on++
 						}
-						if p.CanSyncUserdata && i < 64 {
-							udMask |= 1 << uint(i)
-						}
-						works += p.SyncedWorks
 					}
 					return peerListKey{
-						paired: len(a.peerOverview.Paired), online: on, first: first,
-						works: works, disc: len(a.peerOverview.Discovered), perm: ms.permRev,
-						udMask: udMask,
+						paired:    len(a.peerOverview.Paired),
+						online:    on,
+						pairedSig: a.mobPairedSig(),
+						perm:      ms.permRev,
+						warnSig:   a.mobSyncWarningsSig(),
+						libsSig:   a.mobLibrariesSig(),
 					}
 				}, func(pk peerListKey) {
+					a.mobSyncWarningCard(mc, "mob-nodes-warn", false)
 					m3Card(mc, "mob-nodes-card").Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
@@ -1272,7 +1365,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									})
 								}
 							})
-							m3TonalBtn(mc, "mob-sync-all", icRefresh, L.NodesSyncNow(), false).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
+							m3TonalBtn(mc, "mob-sync-all", icSync, L.SyncNowBtn(), pk.paired == 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
 								a.async(func() {
 									if a.node != nil {
 										_, _ = a.node.SyncAllPeers(a.ctx)
@@ -1310,10 +1403,15 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									tileBg, tileFg = mc.Success.Alpha(0.16), mc.Success
 									rowOpacity = 1
 								}
-								meta := peerNode.Platform + " · " + L.ExploreWorksCount(peerNode.SyncedWorks)
-								if peerNode.LastRTTMs > 0 {
-									meta += fmt.Sprintf(" · %d ms", peerNode.LastRTTMs)
+								var metaParts []string
+								if plat := mobPlatformLabel(peerNode.Platform); plat != "" {
+									metaParts = append(metaParts, plat)
 								}
+								metaParts = append(metaParts, L.ExploreWorksCount(peerNode.SyncedWorks))
+								if peerNode.LastRTTMs > 0 {
+									metaParts = append(metaParts, fmt.Sprintf("%d ms", peerNode.LastRTTMs))
+								}
+								meta := strings.Join(metaParts, " · ")
 								ui.Column().Key("mp-"+string(peerNode.NodeID)).Style(
 									s.Width(s.Fill), s.Padding(12), s.Gap(8),
 									s.Radius(16), s.Background(mc.SurfaceContainer), s.Opacity(rowOpacity),
@@ -1323,13 +1421,13 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											s.Width(40), s.Height(40), s.Radius(12), s.NoShrink(true),
 											s.Background(tileBg), s.Align(s.Center), s.Justify(s.Center),
 										).Children(func() {
-											ui.Icon(icMonitor).Style(s.Width(20), s.Height(20), s.TextColor(tileFg))
+											ui.Icon(mobPlatformIcon(peerNode.Platform)).Style(s.Width(20), s.Height(20), s.TextColor(tileFg))
 										})
 										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-											ui.Text(peerNode.DisplayName).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true))
-											ui.Text(meta).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true))
+											ui.Text(peerNode.DisplayName).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
+											ui.Text(meta).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
 										})
-										m3OutlinedBtn(mc, "mp-rev-"+string(peerNode.NodeID), nil, L.NodesRevoke(), mc.Error).Style(s.Height(32), s.Padding(0, 12)).OnClick(func() {
+										m3OutlinedBtn(mc, "mp-rev-"+string(peerNode.NodeID), nil, L.ActionRemove(), mc.Error).Style(s.Height(32), s.Padding(0, 12)).OnClick(func() {
 											a.async(func() {
 												if a.node != nil {
 													_ = a.node.RevokePeer(a.ctx, peerNode.NodeID)
@@ -1356,7 +1454,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 												badges = appendUniqueStr(badges, L.NodesPermEdit())
 											}
 											if lp.CanBackup {
-												badges = appendUniqueStr(badges, L.NodesPermBackup())
+												badges = appendUniqueStr(badges, L.NavSync())
 											}
 											if lp.CanAV1 {
 												badges = appendUniqueStr(badges, L.NodesPermAV1())
@@ -1376,7 +1474,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											})
 										}
 									}
-									// Explicit local opt-in for symmetric P0-1 user-data sync with this PC.
+									// Explicit local opt-in for symmetric user-data sync with this device.
 									ui.Row().Style(
 										s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4),
 									).Children(func() {
@@ -1384,11 +1482,19 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											s.FontSize(12.5), s.FontWeight(500), s.TextColor(mc.OnSurface),
 											s.Grow(1), s.MinWidth(0),
 										)
-										m3Switch("mp-ud-"+string(peerNode.NodeID), peerNode.CanSyncUserdata, L.NodesPermUserdata(), func(next bool) {
+										pid := peerNode.NodeID
+										m3Switch("mp-ud-"+string(pid), func() bool {
+											a.rev.Get()
+											for _, p := range a.peerOverview.Paired {
+												if p.NodeID == pid {
+													return p.CanSyncUserdata
+												}
+											}
+											return false
+										}, L.NodesPermUserdata(), func(next bool) {
 											if a.node == nil {
 												return
 											}
-											pid := peerNode.NodeID
 											a.async(func() {
 												if err := a.node.SetPeerUserdataPermission(a.ctx, pid, next); err == nil && next {
 													_, _ = a.node.SyncUserdataAllPeers(a.ctx)
@@ -1453,8 +1559,8 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					})
 				})
 
-				// 3. Discovered LAN nodes.
-				a.region(func() any { return len(a.peerOverview.Discovered) }, func() {
+				// 3. Discovered LAN devices.
+				a.region(func() any { return a.mobDiscoveredSig() }, func() {
 					if len(a.peerOverview.Discovered) == 0 {
 						return
 					}
@@ -1466,12 +1572,12 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								s.Width(s.Fill), s.Padding(10, 12), s.Align(s.Center), s.Gap(10),
 								s.Radius(14), s.Background(mc.SurfaceContainer),
 							).Children(func() {
-								ui.Icon(icMonitor).Style(s.Width(18), s.Height(18), s.TextColor(mc.Primary))
+								ui.Icon(mobPlatformIcon(disc.Platform)).Style(s.Width(18), s.Height(18), s.TextColor(mc.Primary))
 								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-									ui.Text(disc.DisplayName).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true))
-									ui.Text(disc.PeerAddr).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true))
+									ui.Text(disc.DisplayName).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
+									ui.Text(disc.PeerAddr).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
 								})
-								m3TonalBtn(mc, "md-use-"+string(disc.NodeID), nil, L.PairJoinBtn(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
+								m3TonalBtn(mc, "md-use-"+string(disc.NodeID), nil, L.DevicesConnectBtn(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
 									a.pairJoinAddr.Set(disc.PeerAddr)
 									ms.pairOpen = true
 								}))
@@ -1480,10 +1586,10 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					})
 				})
 
-				// 4. Privacy & offline cache quick card (matching design/Mobile.html Phone 4).
+				// 4. Privacy & offline downloads quick card (matching design/Mobile.html Phone 4).
 				a.region(func() any { return [3]any{a.prefs.Lock.Enabled, ms.cacheBytes, ms.cacheFiles} }, func() {
 					m3Card(mc, "mob-nodes-priv").Children(func() {
-						ui.Text(L.MobCacheTitle()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
+						ui.Text(L.MobOfflineDownloads()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(4, 0)).Children(func() {
 							ui.Box().Style(
 								s.Width(36), s.Height(36), s.Radius(10), s.NoShrink(true),
@@ -1495,13 +1601,15 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								ui.Text(L.MobBiometricLock()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
 								ui.Text(L.MobLockOnBg()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
 							})
-							m3Switch("mob-nd-lock", a.prefs.Lock.Enabled, L.MobBiometricLock(), func(_ bool) {
+							m3Switch("mob-nd-lock", func() bool {
+								a.rev.Get()
+								return a.prefs.Lock.Enabled
+							}, L.MobBiometricLock(), func(_ bool) {
 								ms.tab = mobTabSettings
 								a.changed()
 							})
 						})
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
-						cacheStr := fmt.Sprintf("%s · %d", fmtBytes(ms.cacheBytes), ms.cacheFiles)
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(4, 0)).Children(func() {
 							ui.Box().Style(
 								s.Width(36), s.Height(36), s.Radius(10), s.NoShrink(true),
@@ -1510,10 +1618,10 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								ui.Icon(icHardDrive).Style(s.Width(18), s.Height(18), s.TextColor(mc.OnSurfaceVariant))
 							})
 							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-								ui.Text(L.MobCacheStats()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-								ui.Text(cacheStr).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
+								ui.Text(L.MobSavedOfflineCount(fmtBytes(ms.cacheBytes))).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface))
+								ui.Text(L.MobVideosOfflineCount(ms.cacheFiles)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
 							})
-							m3TonalBtn(mc, "mob-nd-clear", icTrash, L.MobTapToClear(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(func() {
+							m3TonalBtn(mc, "mob-nd-clear", icTrash, L.MobTapToClear(), ms.cacheBytes <= 0).Style(s.Height(34), s.Padding(0, 12)).OnClick(func() {
 								a.mobileClearCache()
 							})
 						})
@@ -1526,7 +1634,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 
 func (a *App) mobileClearCache() {
 	ms := a.ensureMobile()
-	if a.node == nil {
+	if a.node == nil || ms.cacheBytes <= 0 {
 		return
 	}
 	a.async(func() {
@@ -1563,31 +1671,36 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 							} {
 								opt := o
 								m3FilterChip(mc, opt.key, nil, opt.lbl, a.prefs.Language == opt.val, false).OnClick(func() {
-									a.setLanguage(opt.val)
+									a.chooseLanguage(opt.val)
 								})
 							}
 						})
 
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
 						ui.Text(L.SettingsTheme()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						themeIdx := 0
-						if a.prefs.Theme == "light" {
-							themeIdx = 1
-						} else if a.prefs.Theme == "dark" {
-							themeIdx = 2
-						}
-						m3Segmented(mc, "mth-seg", themeIdx, func(idx int) {
+						m3Segmented(mc, "mth-seg", func() int {
+							a.rev.Get()
+							if a.prefs.Theme == "light" {
+								return 1
+							}
+							if a.prefs.Theme == "dark" {
+								return 2
+							}
+							return 0
+						}, func(idx int) {
 							vals := []string{"system", "light", "dark"}
 							a.setTheme(vals[idx])
 						}, L.SettingsThemeSystem(), L.SettingsThemeLight(), L.SettingsThemeDark())
 
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
 						ui.Text(L.SettingsAccent()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						accIdx := 0
-						if a.prefs.Accent == accentPeach {
-							accIdx = 1
-						}
-						m3Segmented(mc, "macc-seg", accIdx, func(idx int) {
+						m3Segmented(mc, "macc-seg", func() int {
+							a.rev.Get()
+							if a.prefs.Accent == accentPeach {
+								return 1
+							}
+							return 0
+						}, func(idx int) {
 							if idx == 1 {
 								a.setAccent(accentPeach)
 							} else {
@@ -1629,7 +1742,10 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 									a.lockErr = ""
 								}))
 							}
-							m3Switch("mst-lock-sw", a.prefs.Lock.Enabled, L.SettingsAppLock(), func(_ bool) {
+							m3Switch("mst-lock-sw", func() bool {
+								a.rev.Get()
+								return a.prefs.Lock.Enabled
+							}, L.SettingsAppLock(), func(_ bool) {
 								a.lockSetupFirst.Set("")
 								a.lockSetupConfirm.Set("")
 								a.lockSetupErr = ""
@@ -1668,15 +1784,24 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 							})
 						}
 
-						a.mobSwitchRow(mc, "mst-blur", icEye, L.SettingsPrivacyBlur(), a.prefs.PrivacyBlur, func(_ bool) {
+						a.mobSwitchRow(mc, "mst-blur", icEye, L.SettingsPrivacyBlur(), func() bool {
+							a.rev.Get()
+							return a.prefs.PrivacyBlur
+						}, func(_ bool) {
 							a.togglePrivacy()
 						})
-						a.mobSwitchRow(mc, "mst-hide-hist", icHistory, L.SettingsHideHistory(), a.prefs.Lock.HideHistoryHome, func(v bool) {
+						a.mobSwitchRow(mc, "mst-hide-hist", icHistory, L.SettingsHideHistory(), func() bool {
+							a.rev.Get()
+							return a.prefs.Lock.HideHistoryHome
+						}, func(v bool) {
 							pr := a.prefs
 							pr.Lock.HideHistoryHome = v
 							a.savePrefs(pr)
 						})
-						a.mobSwitchRow(mc, "mst-blur-start", icEyeOff, L.LockBlurOnStart(), a.prefs.Lock.BlurOnStart, func(v bool) {
+						a.mobSwitchRow(mc, "mst-blur-start", icEyeOff, L.LockBlurOnStart(), func() bool {
+							a.rev.Get()
+							return a.prefs.Lock.BlurOnStart
+						}, func(v bool) {
 							pr := a.prefs
 							pr.Lock.BlurOnStart = v
 							a.savePrefs(pr)
@@ -1684,21 +1809,24 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
 						ui.Text(L.LockIdleMinutes()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						idleIdx := 0
-						switch a.prefs.Lock.IdleMinutes {
-						case 5:
-							idleIdx = 1
-						case 15:
-							idleIdx = 2
-						case 30:
-							idleIdx = 3
-						}
-						m3Segmented(mc, "midle-seg", idleIdx, func(idx int) {
-							mins := []int{0, 5, 15, 30}
+						m3Segmented(mc, "midle-seg", func() int {
+							a.rev.Get()
+							switch a.prefs.Lock.IdleMinutes {
+							case 1:
+								return 0
+							case 5:
+								return 1
+							case 15, 30:
+								return 2
+							default:
+								return 3
+							}
+						}, func(idx int) {
+							mins := []int{1, 5, 15, 0}
 							pr := a.prefs
 							pr.Lock.IdleMinutes = mins[idx]
 							a.savePrefs(pr)
-						}, L.LockIdleOff(), "5m", "15m", "30m")
+						}, L.IdleLock1Min(), L.IdleLock5Min(), L.IdleLock15Min(), L.IdleLockNever())
 
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4)).Children(func() {
 							ui.Icon(icShield).Style(s.Width(15), s.Height(15), s.TextColor(mc.Success))
@@ -1708,17 +1836,16 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 				})
 
 				// Offline cache card.
-				m3SectionLabel(mc, L.MobCacheTitle())
+				m3SectionLabel(mc, L.MobOfflineDownloads())
 				a.region(func() any { return [2]any{ms.cacheBytes, ms.cacheFiles} }, func() {
 					m3Card(mc, "mob-cache-card").Children(func() {
-						cacheStr := fmt.Sprintf("%s · %d", fmtBytes(ms.cacheBytes), ms.cacheFiles)
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 							ui.Icon(icHardDrive).Style(s.Width(20), s.Height(20), s.TextColor(mc.OnSurfaceVariant))
 							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-								ui.Text(L.MobCacheStats()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-								ui.Text(cacheStr).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
+								ui.Text(L.MobSavedOfflineCount(fmtBytes(ms.cacheBytes))).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface))
+								ui.Text(L.MobVideosOfflineCount(ms.cacheFiles)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
 							})
-							m3TonalBtn(mc, "mob-clear-cache", icTrash, L.MobTapToClear(), false).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
+							m3TonalBtn(mc, "mob-clear-cache", icTrash, L.MobTapToClear(), ms.cacheBytes <= 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
 								a.mobileClearCache()
 							})
 						})
@@ -1764,7 +1891,7 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 	})
 }
 
-func (a *App) mobSwitchRow(mc mobileColors, key string, icon *ui.SVG, label string, on bool, onChange func(bool)) {
+func (a *App) mobSwitchRow(mc mobileColors, key string, icon *ui.SVG, label string, on func() bool, onChange func(bool)) {
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(2, 0)).Children(func() {
 		ui.Icon(icon).Style(s.Width(19), s.Height(19), s.TextColor(mc.OnSurfaceVariant))
@@ -1776,51 +1903,79 @@ func (a *App) mobSwitchRow(mc mobileColors, key string, icon *ui.SVG, label stri
 func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 	ms := a.ensureMobile()
 	type detKey struct {
-		workID     identity.MediaID
-		edID       identity.EditionID
-		hasDetail  bool
-		title      string
-		fav        bool
-		rating     int
-		eds        int
-		srcCount   int
-		firstMode  string
-		firstFile  identity.FileID
-		targetPeer identity.NodeID
-		permRev    uint64
-		listRev    int
-		customLen  int
-		decCount   int
-		covers     int
-		blur       bool
-		notice     string
+		workID       identity.MediaID
+		edID         identity.EditionID
+		detailID     identity.MediaID
+		code         string
+		title        string
+		synopsis     string
+		coverAsset   string
+		coverLoaded  bool
+		fav          bool
+		rating       int
+		edSig        uint64
+		fileSig      uint64
+		relSig       uint64
+		srcSig       uint64
+		pairedSig    uint64
+		targetPeer   identity.NodeID
+		permRev      uint64
+		workListsSig uint64
+		decCount     int
+		hasAV1HW     bool
+		userPickedEd bool
+		blur         bool
+		notice       string
 	}
 	show(a, func() detKey {
-		var title, firstMode string
-		var fav bool
-		var rating, eds int
-		if a.workDetail != nil {
-			title = a.workDetail.Work.Title
-			fav = a.workDetail.Favorite.Favored
-			rating = a.workDetail.Favorite.Rating
-			eds = len(a.workDetail.Editions)
-		}
-		var firstFile identity.FileID
-		if len(ms.sources) > 0 {
-			firstMode = ms.sources[0].Mode
-			firstFile = ms.sources[0].FileID
+		var detID identity.MediaID
+		var code, title, synopsis, coverAsset string
+		var coverLoaded, fav bool
+		var rating int
+		var edSig, fileSig, relSig uint64
+		if det := a.workDetail; det != nil {
+			detID = det.Work.MediaID
+			code = det.Work.Code
+			title = det.Work.Title
+			synopsis = det.Work.Synopsis
+			coverAsset = det.Work.CoverAsset
+			coverLoaded = a.mobCoverLoaded(det.Work.MediaID, det.Work.CoverAsset)
+			fav = det.Favorite.Favored
+			rating = det.Favorite.Rating
+			edSig = mobHashEditions(det.Editions)
+			fileSig = mobHashFiles(det.Files)
+			relSig = mobHashRelations(det.Relations)
 		}
 		return detKey{
-			workID: a.selectedWork, edID: a.selectedEd, hasDetail: a.workDetail != nil,
-			title: title, fav: fav, rating: rating, eds: eds,
-			srcCount: len(ms.sources), firstMode: firstMode, firstFile: firstFile,
-			targetPeer: ms.targetPeer, permRev: ms.permRev,
-			listRev: len(ms.workLists), customLen: len(a.customLists),
-			decCount: len(ms.decoders), covers: len(a.coverBitmaps),
-			blur: a.prefs.PrivacyBlur, notice: ms.notice,
+			workID:       a.selectedWork,
+			edID:         a.selectedEd,
+			detailID:     detID,
+			code:         code,
+			title:        title,
+			synopsis:     synopsis,
+			coverAsset:   coverAsset,
+			coverLoaded:  coverLoaded,
+			fav:          fav,
+			rating:       rating,
+			edSig:        edSig,
+			fileSig:      fileSig,
+			relSig:       relSig,
+			srcSig:       mobHashSources(ms.sources),
+			pairedSig:    a.mobPairedSig(),
+			targetPeer:   ms.targetPeer,
+			permRev:      ms.permRev,
+			workListsSig: a.mobWorkListsSig(ms.workLists),
+			decCount:     len(ms.decoders),
+			hasAV1HW:     ms.hasAV1Hardware(),
+			userPickedEd: ms.userPickedEd,
+			blur:         a.prefs.PrivacyBlur,
+			notice:       ms.notice,
 		}
 	}, func(_ detKey) {
 		det := a.workDetail
+		if det != nil && a.selectedWork != "" && det.Work.MediaID != a.selectedWork {
+			det = nil
+		}
 		ui.Column().Key("mob-detail-root").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			if showBack {
 				ui.Row().Key("mob-det-top").Style(
@@ -1829,13 +1984,19 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 					s.Background(mc.Surface),
 				).Children(func() {
 					m3IconBtn("mob-det-back", icArrowLeft, L.ActionBack(), mc.OnSurface, mc.SurfaceContainer).OnClick(a.mobileBack)
-					code := ""
+					heading := L.WorkDetailsTitle()
 					if det != nil {
-						code = det.Work.Code
+						if rawCode := strings.TrimSpace(det.Work.Code); rawCode != "" {
+							heading = rawCode
+						} else if a.prefs.PrivacyBlur {
+							heading = L.PrivacyHiddenTitle()
+						} else {
+							heading = displayTitle(det.Work.Title, "", L.WorkDetailsTitle())
+						}
 					}
-					ui.Text(code).Style(
+					ui.Text(heading).Style(
 						s.FontSize(19), s.FontWeight(700), s.FontFeatures("tnum"),
-						s.TextColor(mc.OnSurface), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+						s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 					)
 					if det != nil {
 						a.mobFavIconBtn(det, mc)
@@ -1850,12 +2011,14 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 						return
 					}
 
-					// Active edition & resume state.
+					// Active edition & resume state (prefer first edition with an available file
+					// unless the user explicitly selected another edition for this work).
+					localNodeID := a.mobLocalNodeID()
 					activeEdID := a.selectedEd
 					var activeResumeMs int64
 					if len(det.Editions) > 0 {
-						if activeEdID == "" {
-							activeEdID = det.Editions[0].Edition.EditionID
+						if !editionInDetail(det, activeEdID) || (!ms.userPickedEd && !editionHasAvailableFile(det, ms.sources, activeEdID)) {
+							activeEdID = pickDefaultMobileEdition(det, ms.sources, localNodeID)
 						}
 						for _, ed := range det.Editions {
 							if ed.Edition.EditionID == activeEdID && !ed.Progress.Completed && ed.Progress.PositionMs > 0 {
@@ -1865,14 +2028,13 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 					}
 
 					// Hero row matching design/Mobile.html Phone 2.
-					title := det.Work.Title
+					title := displayTitle(det.Work.Title, det.Work.Code, L.WorkDetailsTitle())
 					if a.prefs.PrivacyBlur {
-						title = "••••••"
-					} else if strings.TrimSpace(title) == "" {
-						title = det.Work.Code
+						title = L.PrivacyHiddenTitle()
 					}
 					bmp := a.coverBitmapForWork(det.Work.MediaID, det.Work.CoverAsset)
-					tone := m3PosterTone(det.Work.Code)
+					tone := m3PosterTone(posterToneKey(string(det.Work.MediaID), det.Work.Title, det.Work.Code))
+					placeholder := displayTitle(det.Work.Code, det.Work.Title, "")
 					m3Card(mc, "mob-det-hero").Style(s.Padding(14)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Start)).Children(func() {
 							ui.Box().Style(
@@ -1883,7 +2045,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 								if bmp != nil && !a.prefs.PrivacyBlur {
 									ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 								} else {
-									a.mobPosterPlaceholder(det.Work.Code, det.Relations.StudioName, tone, mc)
+									a.mobPosterPlaceholder(placeholder, det.Relations.StudioName, tone, mc)
 								}
 							})
 
@@ -1957,6 +2119,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 												lbl += " (" + fmtDurationMs(ed.Progress.PositionMs) + ")"
 											}
 											m3FilterChip(mc, "med-pill-"+string(e.EditionID), nil, lbl, activeEdID == e.EditionID, false).Style(s.Height(28), s.Padding(0, 10)).OnClick(func() {
+												ms.userPickedEd = true
 												a.selectedEd = e.EditionID
 												a.mobileLoadSources(det.Work.MediaID)
 												a.changed()
@@ -2038,7 +2201,11 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 								sub = codecLbl + " · " + sub
 							}
 							modeLbl := m3DeliveryModeLabel(c.Mode)
-							row := ui.ButtonBase().Key(fmt.Sprintf("msrc-%d", i)).Label(c.NodeName+" "+modeLbl).Style(
+							srcKey := "msrc-" + string(c.NodeID) + "-" + string(c.FileID)
+							if c.NodeID == "" && c.FileID == "" {
+								srcKey = fmt.Sprintf("msrc-%d", i)
+							}
+							row := ui.ButtonBase().Key(srcKey).Label(c.NodeName+" "+modeLbl).Style(
 								s.Width(s.Fill), s.Padding(10, 12), s.Background(mc.SurfaceContainer),
 								s.Overflow(s.Clip), m3Morph(14),
 							).OnClick(func() { a.startMobilePlayback(c) })
@@ -2081,7 +2248,11 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 								ui.Text(L.MobPerformers()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSurface))
 								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 									for i, pf := range det.Relations.Performers {
-										ui.Text(pf.Name).Key(fmt.Sprintf("mpf-%d", i)).Style(
+										pfKey := "mpf-" + pf.ID
+										if pf.ID == "" {
+											pfKey = fmt.Sprintf("mpf-%d", i)
+										}
+										ui.Text(pf.Name).Key(pfKey).Style(
 											s.FontSize(12), s.FontWeight(500), s.TextColor(mc.OnSecondaryContainer),
 											s.Background(mc.SecondaryContainer), s.Padding(4, 10), s.Radius(mobilePillRadius),
 										)
@@ -2092,7 +2263,11 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 								ui.Text(L.MobTags()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSurface))
 								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 									for i, tg := range det.Relations.Tags {
-										ui.Text(tg.Name).Key(fmt.Sprintf("mtg-%d", i)).Style(
+										tgKey := "mtg-" + tg.ID
+										if tg.ID == "" {
+											tgKey = fmt.Sprintf("mtg-%d", i)
+										}
+										ui.Text(tg.Name).Key(tgKey).Style(
 											s.FontSize(12), s.TextColor(mc.OnSurfaceVariant),
 											s.Background(mc.SurfaceContainer), s.Padding(4, 10), s.Radius(mobilePillRadius),
 										)
@@ -2133,15 +2308,23 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 						})
 					}
 
-					// Remote PC actions card: 2-column M3 icon action tile grid.
+					// Remote device actions card: 2-column M3 icon action tile grid.
 					m3Card(mc, "mob-remote-act").Children(func() {
 						ui.Text(L.MobRemoteActions()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(mc.OnSurface))
 						targetPeer, targetLib := a.resolveMobileActionTarget(det)
-						if len(a.peerOverview.Paired) > 1 {
+						hasPaired := len(a.peerOverview.Paired) > 0
+						hasRemoteSource := false
+						for _, cand := range edSources {
+							if !cand.IsLocal {
+								hasRemoteSource = true
+								break
+							}
+						}
+						if hasPaired {
 							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 								for _, pr := range a.peerOverview.Paired {
 									pp := pr
-									m3FilterChip(mc, "mtp-"+string(pp.NodeID), nil, pp.DisplayName, targetPeer == pp.NodeID, false).OnClick(a.act(func() {
+									m3FilterChip(mc, "mtp-"+string(pp.NodeID), nil, pp.DisplayName, targetPeer == pp.NodeID, false).Style(s.MaxWidth(220)).OnClick(a.act(func() {
 										ms.targetPeer = pp.NodeID
 									}))
 								}
@@ -2168,7 +2351,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 											if err != nil {
 												ms.notice = uiErr(err)
 											} else {
-												ms.notice = L.MobSaveOffline()
+												ms.notice = L.MobSaveOffline() + " · " + L.TaskStatusCompleted()
 											}
 											a.mobileRefreshCacheStats()
 											a.mobileLoadSources(mid)
@@ -2179,23 +2362,36 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 							},
 							{key: "mact-fetch", lbl: L.MobTriggerFetch(), action: "fetch", icon: icRefresh},
 							{key: "mact-org", lbl: L.MobTriggerOrganize(), action: "organize", icon: icFolderTree},
-							{key: "mact-bak", lbl: L.MobTriggerBackup(), action: "backup", icon: icArchive},
+							{key: "mact-bak", lbl: L.NavSync(), action: "backup", icon: icSync},
 							{key: "mact-av1", lbl: L.MobTriggerAV1(), action: "av1", icon: icZap},
 						}
 						renderTile := func(spec actSpec) {
 							disabled := false
+							tip := ""
 							if spec.action != "" {
-								known, allowed := ms.canRunRemoteAction(targetPeer, targetLib, spec.action)
-								disabled = known && !allowed
+								if !hasPaired || targetPeer == "" {
+									disabled = true
+									tip = L.DevicesNoDevices()
+								} else {
+									known, allowed := ms.canRunRemoteAction(targetPeer, targetLib, spec.action)
+									disabled = !known || !allowed
+									if known && !allowed {
+										tip = L.MobNoPermission()
+									}
+								}
+							} else if spec.key == "mact-off" {
+								disabled = !hasPaired || !hasRemoteSource
 							}
-							m3ActionTile(mc, spec.key, spec.icon, spec.lbl, spec.tonal, disabled).OnClick(func() {
-								if spec.fn != nil {
-									spec.fn()
+							tile := m3ActionTile(mc, spec.key, spec.icon, spec.lbl, spec.tonal, disabled)
+							if tip != "" {
+								tile.Tooltip(tip)
+							}
+							tile.OnClick(func() {
+								if disabled {
 									return
 								}
-								if disabled {
-									ms.notice = L.MobNoPermission()
-									a.changed()
+								if spec.fn != nil {
+									spec.fn()
 									return
 								}
 								a.triggerMobileRemoteAction(targetPeer, targetLib, spec.action, det.Work.MediaID)
@@ -2302,7 +2498,7 @@ func (a *App) triggerMobileRemoteAction(targetPeer identity.NodeID, targetLib id
 			if err != nil {
 				ms.notice = uiErr(err)
 			} else {
-				ms.notice = resp.Summary
+				ms.notice = mobRemoteActionNotice(action, resp)
 			}
 		})
 	})
@@ -2346,6 +2542,7 @@ func (a *App) openMobileWork(mid identity.MediaID) {
 	if a.selectedWork != mid {
 		a.selectedEd = ""
 		a.workDetail = nil
+		ms.userPickedEd = false
 		ms.sources = nil
 		ms.workLists = map[string]bool{}
 		ms.targetPeer = ""
@@ -2388,4 +2585,494 @@ func appendUniqueStr(s []string, v string) []string {
 		}
 	}
 	return append(s, v)
+}
+
+// mobLocalNodeID returns the local node's NodeID, or empty when no node is bound.
+func (a *App) mobLocalNodeID() identity.NodeID {
+	if a.node == nil {
+		return ""
+	}
+	return a.node.Config().NodeID
+}
+
+// mobLibraryName resolves a library display name by ID, falling back to the
+// sole configured library name or the generic localized Library label.
+func (a *App) mobLibraryName(id string) string {
+	for _, lib := range a.libraries {
+		if string(lib.LibraryID) == id && strings.TrimSpace(lib.Name) != "" {
+			return lib.Name
+		}
+	}
+	if id == "" && len(a.libraries) == 1 && strings.TrimSpace(a.libraries[0].Name) != "" {
+		return a.libraries[0].Name
+	}
+	return L.NavLibrary()
+}
+
+// mobWorkTitle resolves a user-facing title for mid from workLabels or the
+// active catalog page, honoring PrivacyBlur and avoiding the NavLibrary fallback.
+func (a *App) mobWorkTitle(mid identity.MediaID) string {
+	if lbl, ok := a.workLabels[mid]; ok {
+		if t := strings.TrimSpace(lbl.Title); t != "" {
+			if a.prefs.PrivacyBlur {
+				return L.PrivacyHiddenTitle()
+			}
+			return t
+		}
+		if c := strings.TrimSpace(lbl.Code); c != "" {
+			return c
+		}
+	}
+	for _, it := range a.catalogPage.Items {
+		if it.MediaID == mid {
+			if t := strings.TrimSpace(it.Title); t != "" {
+				if a.prefs.PrivacyBlur {
+					return L.PrivacyHiddenTitle()
+				}
+				return t
+			}
+			if c := strings.TrimSpace(it.Code); c != "" {
+				return c
+			}
+		}
+	}
+	if a.prefs.PrivacyBlur {
+		return L.PrivacyHiddenTitle()
+	}
+	return L.WorkDetailsTitle()
+}
+
+// mobPlatformLabel maps a Go/peer platform string (e.g. "windows/arm64") to its
+// localized user-facing OS label.
+func mobPlatformLabel(platform string) string {
+	base := strings.ToLower(strings.TrimSpace(platform))
+	if i := strings.IndexByte(base, '/'); i >= 0 {
+		base = base[:i]
+	}
+	switch base {
+	case "windows":
+		return L.PlatformWindows()
+	case "darwin", "macos":
+		return L.PlatformMacOS()
+	case "linux":
+		return L.PlatformLinux()
+	case "android":
+		return L.PlatformAndroid()
+	default:
+		return humanizeToken(base)
+	}
+}
+
+// mobPlatformIcon returns a representative device icon for a peer platform.
+func mobPlatformIcon(platform string) *ui.SVG {
+	base := strings.ToLower(strings.TrimSpace(platform))
+	if i := strings.IndexByte(base, '/'); i >= 0 {
+		base = base[:i]
+	}
+	switch base {
+	case "darwin", "macos":
+		return icLaptop
+	case "android":
+		return icSmartphone
+	default:
+		return icMonitor
+	}
+}
+
+// mobRemoteActionNotice converts a remote management trigger response into a
+// localized, redacted user notice instead of surfacing raw English resp.Summary.
+func mobRemoteActionNotice(action string, resp peer.ManageTriggerResponse) string {
+	act := strings.ToLower(strings.TrimSpace(action))
+	if act == "" {
+		act = strings.ToLower(strings.TrimSpace(resp.Action))
+	}
+	if act == "backup" && strings.Contains(strings.ToLower(resp.Summary), "no enabled backup rules") {
+		return L.BackupNoRules()
+	}
+	var label string
+	switch act {
+	case "fetch":
+		label = L.MobTriggerFetch()
+	case "organize":
+		label = L.MobTriggerOrganize()
+	case "backup":
+		label = L.NavSync()
+	case "av1":
+		label = L.MobTriggerAV1()
+	default:
+		label = L.MobRemoteActions()
+	}
+	if resp.Accepted {
+		return label + " · " + L.TaskStatusCompleted()
+	}
+	return label + " · " + L.TaskStatusFailed()
+}
+
+// mobSyncWarningText returns a localized explanation for a paused sync warning,
+// falling back to a redacted message or the generic sync pause warning body.
+func mobSyncWarningText(w syncWarningItem) string {
+	switch strings.ToLower(strings.TrimSpace(w.Kind)) {
+	case "library_removed":
+		return L.SyncReasonLibraryRemoved()
+	case "root_missing":
+		return L.SyncReasonRootMissing()
+	case "root_not_directory":
+		return L.SyncReasonRootNotDirectory()
+	case "root_no_roots":
+		return L.SyncReasonRootNoRoots()
+	case "root_io_error":
+		return L.SyncReasonRootIOError()
+	case "root_marker_mismatch":
+		return L.SyncReasonRootMarkerMismatch()
+	case "root_permission":
+		return L.SyncReasonRootPermission()
+	case "root_empty_mount":
+		return L.SyncReasonRootEmptyMount()
+	case "mass_delete_guard":
+		return L.SyncPauseWarnBody()
+	}
+	if msg := strings.TrimSpace(storage.RedactLog(w.Message)); msg != "" {
+		return msg
+	}
+	return L.SyncPauseWarnBody()
+}
+
+// mobSyncWarningCard renders the #21 paused-sync warning banner when one or
+// more sync warnings are active.
+func (a *App) mobSyncWarningCard(mc mobileColors, key string, showDevicesAction bool) {
+	if len(a.syncWarnings) == 0 {
+		return
+	}
+	first := a.syncWarnings[0]
+	title := L.SyncStatePausedWarning()
+	if len(a.syncWarnings) == 1 && first.LibraryID != "" {
+		title = L.SyncPauseWarnTitle(a.mobLibraryName(first.LibraryID))
+	}
+	body := mobSyncWarningText(first)
+	if len(a.syncWarnings) > 1 {
+		body = fmt.Sprintf("%s (+%d)", body, len(a.syncWarnings)-1)
+	}
+	var actionLbl string
+	var onAction func()
+	if showDevicesAction {
+		actionLbl = L.NavDevices()
+		onAction = func() { a.selectMobileTab(mobTabNodes) }
+	}
+	m3SyncWarningBanner(mc, key, title, body, actionLbl, onAction)
+}
+
+// mobActiveScanCard renders the active scan progress banner inside the mobile
+// library tab using Material 3 tokens and localized copy.
+func (a *App) mobActiveScanCard(mc mobileColors, key string, sp scanProgress) {
+	title := L.ScanFindingFiles()
+	if sp.LibraryID != "" {
+		title = L.ScanRunningTitle(a.mobLibraryName(sp.LibraryID))
+	} else if len(a.libraries) == 1 && strings.TrimSpace(a.libraries[0].Name) != "" {
+		title = L.ScanRunningTitle(a.libraries[0].Name)
+	}
+	sub := strings.TrimSpace(storage.RedactLog(sp.Detail))
+	if sub == "" && sp.ProgressPct > 0 {
+		sub = L.ScanReadingInfo()
+	}
+	m3ScanBar(mc, key, title, sub, sp.ProgressPct)
+}
+
+// editionInDetail reports whether edID is non-empty and belongs to det.
+func editionInDetail(det *core.WorkDetail, edID identity.EditionID) bool {
+	if det == nil || edID == "" {
+		return false
+	}
+	for _, ed := range det.Editions {
+		if ed.Edition.EditionID == edID {
+			return true
+		}
+	}
+	return false
+}
+
+// editionHasAvailableFile reports whether edID currently has at least one
+// available local/remote MediaFile in det or an online playback candidate in sources.
+func editionHasAvailableFile(det *core.WorkDetail, sources []resolver.Candidate, edID identity.EditionID) bool {
+	if edID == "" {
+		return false
+	}
+	if det != nil {
+		for _, f := range det.Files {
+			if f.EditionID == edID && f.Available {
+				return true
+			}
+		}
+	}
+	for _, c := range sources {
+		if c.EditionID == edID && (c.IsLocal || c.Online) {
+			return true
+		}
+	}
+	return false
+}
+
+// pickDefaultMobileEdition selects the initial edition for a Work Detail view,
+// preferring the first edition with an available local file, then the first
+// edition with an available remote file or online candidate, and falling back
+// to det.Editions[0] when no edition has an available file yet.
+func pickDefaultMobileEdition(det *core.WorkDetail, sources []resolver.Candidate, localNodeID identity.NodeID) identity.EditionID {
+	if det == nil || len(det.Editions) == 0 {
+		return ""
+	}
+	localAvail := map[identity.EditionID]bool{}
+	remoteAvail := map[identity.EditionID]bool{}
+	for _, f := range det.Files {
+		if !f.Available {
+			continue
+		}
+		if localNodeID == "" || f.NodeID == "" || f.NodeID == localNodeID {
+			localAvail[f.EditionID] = true
+		} else {
+			remoteAvail[f.EditionID] = true
+		}
+	}
+	for _, c := range sources {
+		if c.IsLocal {
+			localAvail[c.EditionID] = true
+		} else if c.Online {
+			remoteAvail[c.EditionID] = true
+		}
+	}
+	for _, ed := range det.Editions {
+		if localAvail[ed.Edition.EditionID] {
+			return ed.Edition.EditionID
+		}
+	}
+	for _, ed := range det.Editions {
+		if remoteAvail[ed.Edition.EditionID] {
+			return ed.Edition.EditionID
+		}
+	}
+	return det.Editions[0].Edition.EditionID
+}
+
+// mobCoverLoaded reports whether a non-nil decoded bitmap is already cached for
+// mediaID/assetName, so nil-to-bitmap swaps trigger reactive rebuilds even when
+// len(a.coverBitmaps) stays unchanged.
+func (a *App) mobCoverLoaded(mediaID identity.MediaID, assetName string) bool {
+	key := assetName
+	if key == "" {
+		if mediaID == "" {
+			return false
+		}
+		key = "remote:" + string(mediaID)
+	}
+	return a.coverBitmaps[key] != nil
+}
+
+// mobCoversLoadedCount returns the number of non-nil decoded cover bitmaps.
+func (a *App) mobCoversLoadedCount() int {
+	n := 0
+	for _, bmp := range a.coverBitmaps {
+		if bmp != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func mobHashStr(h hash.Hash64, v string) {
+	var buf [8]byte
+	binary.LittleEndian.PutUint64(buf[:], uint64(len(v)))
+	_, _ = h.Write(buf[:])
+	_, _ = h.Write([]byte(v))
+}
+
+func mobHashInt(h hash.Hash64, v int64) {
+	var buf [8]byte
+	binary.LittleEndian.PutUint64(buf[:], uint64(v))
+	_, _ = h.Write(buf[:])
+}
+
+func mobHashBool(h hash.Hash64, v bool) {
+	if v {
+		_, _ = h.Write([]byte{1})
+	} else {
+		_, _ = h.Write([]byte{0})
+	}
+}
+
+func (a *App) mobHashWorkLabel(h hash.Hash64, mid identity.MediaID) {
+	lbl, ok := a.workLabels[mid]
+	mobHashBool(h, ok)
+	if ok {
+		mobHashStr(h, lbl.Code)
+		mobHashStr(h, lbl.Title)
+		mobHashStr(h, lbl.CoverAsset)
+	}
+	mobHashBool(h, a.mobCoverLoaded(mid, lbl.CoverAsset))
+}
+
+func (a *App) mobPairedSig() uint64 {
+	h := fnv.New64a()
+	for _, p := range a.peerOverview.Paired {
+		mobHashStr(h, string(p.NodeID))
+		mobHashStr(h, p.DisplayName)
+		mobHashStr(h, p.Platform)
+		mobHashBool(h, p.Online)
+		mobHashInt(h, int64(p.SyncedWorks))
+		mobHashInt(h, int64(p.LastRTTMs))
+		mobHashBool(h, p.CanSyncUserdata)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobDiscoveredSig() uint64 {
+	h := fnv.New64a()
+	for _, d := range a.peerOverview.Discovered {
+		mobHashStr(h, string(d.NodeID))
+		mobHashStr(h, d.DisplayName)
+		mobHashStr(h, d.PeerAddr)
+		mobHashStr(h, d.Platform)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobLibrariesSig() uint64 {
+	h := fnv.New64a()
+	for _, lib := range a.libraries {
+		mobHashStr(h, string(lib.LibraryID))
+		mobHashStr(h, lib.Name)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobSyncWarningsSig() uint64 {
+	h := fnv.New64a()
+	for _, w := range a.syncWarnings {
+		mobHashStr(h, w.ID)
+		mobHashStr(h, w.LibraryID)
+		mobHashStr(h, w.PeerID)
+		mobHashStr(h, w.Kind)
+		mobHashStr(h, w.Message)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobCatalogItemsSig() uint64 {
+	h := fnv.New64a()
+	for _, it := range a.catalogPage.Items {
+		mobHashStr(h, string(it.MediaID))
+		mobHashStr(h, it.Code)
+		mobHashStr(h, it.Title)
+		mobHashStr(h, it.StudioName)
+		mobHashStr(h, it.CoverAsset)
+		mobHashBool(h, it.LocalAvailable)
+		mobHashInt(h, int64(it.OnlinePeerCount))
+		mobHashInt(h, int64(it.EditionCount))
+		mobHashBool(h, it.HasAV1)
+		mobHashBool(h, it.Favored)
+		mobHashInt(h, int64(it.Rating))
+		mobHashBool(h, a.mobCoverLoaded(it.MediaID, it.CoverAsset))
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobFavoritesSig() uint64 {
+	h := fnv.New64a()
+	for _, f := range a.favorites {
+		mobHashStr(h, string(f.MediaID))
+		mobHashInt(h, int64(f.Rating))
+		a.mobHashWorkLabel(h, f.MediaID)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobHistorySig() uint64 {
+	h := fnv.New64a()
+	for _, entry := range a.history {
+		mobHashStr(h, entry.EventID)
+		mobHashStr(h, string(entry.MediaID))
+		mobHashStr(h, string(entry.EditionID))
+		mobHashInt(h, entry.PositionMs)
+		mobHashInt(h, entry.PlayedAt.Unix())
+		a.mobHashWorkLabel(h, entry.MediaID)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobListsSig(selected string, members []identity.MediaID) uint64 {
+	h := fnv.New64a()
+	for _, lst := range a.customLists {
+		mobHashStr(h, lst.ListID)
+		mobHashStr(h, lst.Name)
+	}
+	mobHashStr(h, selected)
+	for _, mid := range members {
+		mobHashStr(h, string(mid))
+		a.mobHashWorkLabel(h, mid)
+	}
+	return h.Sum64()
+}
+
+func (a *App) mobWorkListsSig(workLists map[string]bool) uint64 {
+	h := fnv.New64a()
+	for _, lst := range a.customLists {
+		mobHashStr(h, lst.ListID)
+		mobHashStr(h, lst.Name)
+		mobHashBool(h, workLists[lst.ListID])
+	}
+	return h.Sum64()
+}
+
+func mobHashEditions(eds []core.EditionDetail) uint64 {
+	h := fnv.New64a()
+	for _, ed := range eds {
+		mobHashStr(h, string(ed.Edition.EditionID))
+		mobHashStr(h, ed.Edition.Label)
+		mobHashInt(h, ed.Edition.DurationMs)
+		mobHashInt(h, ed.Progress.PositionMs)
+		mobHashBool(h, ed.Progress.Completed)
+	}
+	return h.Sum64()
+}
+
+func mobHashFiles(files []identity.MediaFile) uint64 {
+	h := fnv.New64a()
+	for _, f := range files {
+		mobHashStr(h, string(f.FileID))
+		mobHashStr(h, string(f.EditionID))
+		mobHashStr(h, string(f.NodeID))
+		mobHashStr(h, string(f.LibraryID))
+		mobHashBool(h, f.Available)
+		mobHashStr(h, f.VideoCodec)
+		mobHashInt(h, int64(f.PartNumber))
+	}
+	return h.Sum64()
+}
+
+func mobHashRelations(rel storage.WorkRelations) uint64 {
+	h := fnv.New64a()
+	mobHashStr(h, rel.StudioName)
+	mobHashStr(h, rel.SeriesName)
+	for _, pf := range rel.Performers {
+		mobHashStr(h, pf.ID)
+		mobHashStr(h, pf.Name)
+	}
+	for _, tg := range rel.Tags {
+		mobHashStr(h, tg.ID)
+		mobHashStr(h, tg.Name)
+	}
+	return h.Sum64()
+}
+
+func mobHashSources(sources []resolver.Candidate) uint64 {
+	h := fnv.New64a()
+	for _, c := range sources {
+		mobHashStr(h, string(c.NodeID))
+		mobHashStr(h, c.NodeName)
+		mobHashStr(h, string(c.EditionID))
+		mobHashStr(h, string(c.FileID))
+		mobHashStr(h, c.Mode)
+		mobHashBool(h, c.IsLocal)
+		mobHashBool(h, c.Online)
+		mobHashStr(h, c.VideoCodec)
+		mobHashInt(h, int64(c.RTTMs))
+	}
+	return h.Sum64()
 }

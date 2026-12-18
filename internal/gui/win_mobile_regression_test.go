@@ -125,7 +125,10 @@ func TestWindowsAndMobileCrossPlatformRegressions(t *testing.T) {
 	ttm.SetLocale("en")
 	ttm.Frame()
 	if !ttm.HasText(L.In("en").NodesPermUserdata()) {
-		t.Fatal("mobile Nodes card missing Sync user data opt-in switch")
+		t.Fatal("mobile Devices card missing Sync personal data opt-in switch")
+	}
+	if ttm.HasText("windows/arm64") || !ttm.HasText(L.In("en").PlatformWindows()) {
+		t.Fatalf("mobile Devices card should display localized Windows platform label; texts=%v", ttm.Texts())
 	}
 	mustClick(t, ttm, L.In("en").NodesPermUserdata())
 	ttm.Frame()

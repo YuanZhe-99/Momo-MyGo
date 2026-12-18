@@ -1,7 +1,7 @@
 {
   "@@locale": "en",
   "mygo.appName": "Momo MyGo",
-  "mygo.appDescription": "Local-first private media manager with peer-to-peer libraries",
+  "mygo.appDescription": "Private media manager for your local and synced libraries",
   "AppTitle": "Momo MyGo",
   "ThisPC": "This PC",
   "ThisMac": "This Mac",
@@ -19,17 +19,17 @@
   "NavOrganize": "Organize",
   "NavSources": "Sources",
   "NavImport": "Import",
-  "NavBackup": "Backup",
+  "NavBackup": "Sync",
   "NavOptimizer": "AV1 Optimize",
-  "NavSectionNodes": "Nodes",
-  "NavNodes": "Nodes",
+  "NavSectionNodes": "Devices",
+  "NavNodes": "Devices",
   "NavTasks": "Tasks",
   "NavSettings": "Settings",
   "NavCollapseSidebar": "Hide sidebar",
   "NavExpandSidebar": "Show sidebar",
   "NavAddLibrary": "Add library",
-  "NavPrivacyBlur": "Blur covers and titles",
-  "NavPrivacyShow": "Show covers and titles",
+  "NavPrivacyBlur": "Blur covers & titles",
+  "NavPrivacyShow": "Show covers & titles",
   "NavAppearance": "Switch appearance",
   "StatusLocalOnly": "Local only",
   "StatusRemoteOff": "Remote access off",
@@ -48,9 +48,9 @@
       }
     }
   },
-  "StatGlobalCatalog": "Global catalog",
+  "StatGlobalCatalog": "Library",
   "StatDeduplicated": "Deduplicated",
-  "StatLocalWorks": "{count, plural, =0 {No local works} one {# local work} other {# local works}}",
+  "StatLocalWorks": "{count, plural, =0 {No works on this device} one {# on this device} other {# on this device}}",
   "@StatLocalWorks": {
     "placeholders": {
       "count": {
@@ -58,7 +58,7 @@
       }
     }
   },
-  "StatPeerNodes": "Peer nodes",
+  "StatPeerNodes": "Devices",
   "StatPeersSummary": "{online} of {total} online",
   "@StatPeersSummary": {
     "placeholders": {
@@ -71,8 +71,8 @@
     }
   },
   "StatLibraries": "Libraries",
-  "StatLibrariesSub": "Local disks and mounted NAS",
-  "StatReviewQueue": "Review queue",
+  "StatLibrariesSub": "Local drives and mounted NAS",
+  "StatReviewQueue": "Review",
   "StatReviewPending": "{count, plural, =0 {All clear} one {# item waiting} other {# items waiting}}",
   "@StatReviewPending": {
     "placeholders": {
@@ -84,16 +84,16 @@
   "HomeContinueWatching": "Continue watching",
   "HomeRecentlyAdded": "Recently added",
   "HomeEmptyTitle": "Your local library is ready",
-  "HomeEmptyBody": "Add a folder on this machine or a mounted NAS path to start indexing. Remote access stays off until you enable it.",
+  "HomeEmptyBody": "Add a folder on this device or a mounted NAS folder to start indexing. Remote access stays off until you turn it on.",
   "ActionAddLibrary": "Add library",
   "ActionOpenSettings": "Open settings",
   "ActionBack": "Back",
   "ActionCancel": "Cancel",
   "ActionCreate": "Create library",
-  "ActionSkipSetup": "Open app without adding yet",
+  "ActionSkipSetup": "Skip for now",
   "ActionPlay": "Play",
   "ActionPopOutPlayer": "Pop out window",
-  "ActionDockPlayer": "Return to main pane",
+  "ActionDockPlayer": "Return to main window",
   "ActionLockTitle": "Lock title",
   "ActionUnlockTitle": "Unlock title",
   "ActionFavorite": "Favorite",
@@ -103,9 +103,9 @@
   "ScopeRemote": "Remote",
   "ViewGrid": "Grid",
   "ViewList": "List",
-  "SearchPlaceholder": "Search by code...",
+  "SearchPlaceholder": "Search titles, codes, cast, studios…",
   "LibraryEmpty": "No works match the current filter.",
-  "PrivacyHiddenTitle": "Hidden in privacy mode",
+  "PrivacyHiddenTitle": "Hidden",
   "EditionsCount": "{count, plural, =0 {No editions} one {# edition} other {# editions}}",
   "@EditionsCount": {
     "placeholders": {
@@ -118,28 +118,28 @@
   "WorkDetailFiles": "Media files",
   "WorkDetailLocked": "Locked",
   "WorkDetailNoProgress": "Not started",
-  "WorkDetailEditionHint": "Playback progress belongs to each edition separately.",
+  "WorkDetailEditionHint": "Playback progress is saved separately for each edition.",
   "PlayerTitle": "Player",
-  "PlayerSubtitle": "Direct Play ready · Live transcoding never modifies originals",
-  "PlayerNoMedia": "Select a work edition with an available media file to start playback.",
+  "PlayerSubtitle": "Ready to play",
+  "PlayerNoMedia": "Select an available edition to start playing.",
   "SetupTitle": "Welcome to Momo MyGo",
-  "SetupSubtitle": "Local-first private media management. Your files stay on your disks and remote access starts turned off.",
+  "SetupSubtitle": "Choose a folder to add your first library. Everything stays on this device until you connect another.",
   "SetupLibNameLabel": "Library name",
-  "SetupLibNameDefault": "Local Media",
-  "SetupRootLabel": "Folder path",
-  "SetupModeLabel": "Library mode",
+  "SetupLibNameDefault": "Main Library",
+  "SetupRootLabel": "Folder",
+  "SetupModeLabel": "How should Momo MyGo handle files in this library?",
   "SetupModeIndex": "Index only (Recommended)",
-  "SetupModeIndexDesc": "Reads your folders without moving or renaming any files.",
-  "SetupModeOrganize": "Organize with Dry Run",
-  "SetupModeOrganizeDesc": "Applies path templates only after preview, conflict checks, and undo logging.",
-  "SetupErrorPath": "Choose an existing folder on this machine.",
-  "SectionUpcoming": "Ready for upcoming workflow",
-  "UpcomingDesc": "This destination is wired into the native shell and backed by the node's databases. Its automation engine lands in a following v0.1.0 workflow.",
-  "NodesLocalCard": "This node runs both client and server locally. Remote access is turned off by default.",
+  "SetupModeIndexDesc": "Browse and play without moving or renaming any files.",
+  "SetupModeOrganize": "Organize files",
+  "SetupModeOrganizeDesc": "Rename and sort files using a template. You always preview before anything moves.",
+  "SetupErrorPath": "Choose an existing folder on this device.",
+  "SectionUpcoming": "Coming soon",
+  "UpcomingDesc": "This section isn't available yet.",
+  "NodesLocalCard": "Everything stays on this device. Remote access is off until you turn it on.",
   "FavoritesEmpty": "No favorite works yet.",
   "HistoryEmpty": "No playback history recorded yet.",
   "SettingsGeneral": "General",
-  "SettingsPrivacy": "Privacy and Diagnostics",
+  "SettingsPrivacy": "Privacy & lock",
   "SettingsLanguage": "Language",
   "SettingsLangSystem": "Follow system",
   "SettingsTheme": "Appearance",
@@ -147,18 +147,18 @@
   "SettingsThemeLight": "Light",
   "SettingsThemeDark": "Dark",
   "SettingsAccent": "Accent color",
-  "SettingsAccentSystem": "Follow system",
+  "SettingsAccentSystem": "System",
   "SettingsAccentPeach": "Momo Peach",
-  "SettingsNavLayout": "Navigation layout",
+  "SettingsNavLayout": "Navigation",
   "SettingsNavSidebar": "Sidebar",
   "SettingsNavRail": "Rail",
   "SettingsNavTabs": "Top tabs",
-  "SettingsPlayerMode": "Player default",
-  "SettingsPlayerPane": "Main pane",
+  "SettingsPlayerMode": "Player window",
+  "SettingsPlayerPane": "In main window",
   "SettingsPlayerWindow": "Separate window",
   "SettingsCloseQuits": "Quit when closing the window",
-  "SettingsPrivacyBlur": "Blur covers and hide titles",
-  "SettingsZeroTelemetry": "Zero telemetry. No usage data leaves this node.",
+  "SettingsPrivacyBlur": "Blur covers & titles",
+  "SettingsZeroTelemetry": "No usage data is collected. Everything stays on this device.",
   "SettingsDiagnostics": "Diagnostics",
   "SettingsDiagVersion": "Version {version} · Protocol v{protocol}",
   "@SettingsDiagVersion": {
@@ -181,7 +181,7 @@
   },
   "SettingsDiagDB": "Databases: catalog.db, media.db, userdata.db",
   "TrayOpen": "Open Momo MyGo",
-  "TrayPrivacy": "Toggle privacy blur",
+  "TrayPrivacy": "Blur covers & titles",
   "TrayQuit": "Quit Momo MyGo",
   "ActionScanNow": "Scan now",
   "ActionScanning": "Scanning…",
@@ -219,7 +219,7 @@
   "ExploreTabStudios": "Studios",
   "ExploreTabSeries": "Series",
   "ExploreTabTags": "Tags",
-  "ExploreEmpty": "No entries in this category yet. Scan a library to index NFO metadata.",
+  "ExploreEmpty": "Nothing here yet. Scan a library to fill in this list.",
   "ExploreWorksCount": "{count} works",
   "@ExploreWorksCount": {
     "placeholders": {
@@ -239,33 +239,33 @@
   "WorkTags": "Tags",
   "WorkSynopsis": "Synopsis",
   "WorkRating": "Rating",
-  "ActionEditMetadata": "Edit metadata",
+  "ActionEditMetadata": "Edit info",
   "ActionSave": "Save",
   "ActionExportNFO": "Export NFO",
   "ActionOverwriteNFO": "Overwrite NFO",
-  "NFOExported": "NFO saved beside the media file.",
-  "NFOExistsHint": "An NFO file already exists beside this media file.",
-  "WorkLockEdited": "Lock edited fields against Fetch",
+  "NFOExported": "Saved NFO beside the video.",
+  "NFOExistsHint": "An NFO file already exists beside this video.",
+  "WorkLockEdited": "Lock edited fields when refreshing",
   "PlayerPlay": "Play",
   "PlayerPause": "Pause",
-  "PlayerSeekBack": "-10s",
-  "PlayerSeekForward": "+10s",
+  "PlayerSeekBack": "Back 10s",
+  "PlayerSeekForward": "Forward 10s",
   "PlayerMute": "Mute",
   "PlayerUnmute": "Unmute",
-  "PlayerPiP": "Picture in Picture",
+  "PlayerPiP": "Picture-in-Picture",
   "PlayerFullscreen": "Fullscreen",
   "PlayerExternal": "External player",
-  "PlayerLoadError": "Could not open media in the built-in player. Try the external player.",
-  "ReviewTitle": "Review queue",
-  "ReviewSubtitle": "Locked fields stay protected",
+  "PlayerLoadError": "Couldn't play this video in the built-in player. Try opening it in an external player.",
+  "ReviewTitle": "Review",
+  "ReviewSubtitle": "Pick the values you want to keep. Locked fields stay unchanged.",
   "ReviewEmpty": "No items waiting for review.",
   "ReviewApply": "Apply & lock",
   "ReviewDismiss": "Dismiss",
   "OrganizeTitle": "Organize",
-  "OrganizeSubtitle": "Path templates, Dry Run preview, safe moves & undo",
-  "OrganizeTemplateLabel": "Path template",
-  "OrganizeRunDryRun": "Run Dry Run",
-  "OrganizeApplyMoves": "Apply safe moves",
+  "OrganizeSubtitle": "Rename and move files into folders matching your template after previewing",
+  "OrganizeTemplateLabel": "Folder & filename template",
+  "OrganizeRunDryRun": "Preview changes",
+  "OrganizeApplyMoves": "Apply changes",
   "OrganizeReadyCount": "Ready to move",
   "OrganizeCrossVolCount": "Cross-volume",
   "OrganizeConflictCount": "Conflicts skipped",
@@ -273,123 +273,123 @@
   "OrganizeRecentBatches": "Recent batches · undoable",
   "OrganizeUndoBatch": "Undo batch",
   "OrganizeBatchUndone": "Undone",
-  "OrganizeConflictProtected": "Existing files are never overwritten by default.",
-  "SourcesTitle": "Fetch & sources",
-  "SourcesSubtitle": "Authorized metadata sources · Peach full compatibility matrix",
+  "OrganizeConflictProtected": "If a file with the same name already exists, it's skipped automatically. Every batch can be undone.",
+  "SourcesTitle": "Sources",
+  "SourcesSubtitle": "Choose where Momo MyGo looks up titles, covers, and cast",
   "SourcesFetchMissing": "Fetch missing",
-  "SourcesFullRefresh": "Full refresh",
-  "SourcesTermsTitle": "Metadata only — within each source's terms",
-  "SourcesTermsBody": "Fetches catalog metadata for media you own. No downloads, resource searches, or access-control bypassing.",
+  "SourcesFullRefresh": "Replace unlocked",
+  "SourcesTermsTitle": "Catalog info only",
+  "SourcesTermsBody": "Looks up titles, covers, and details for media already in your libraries.",
   "SourcesEnabled": "Enabled",
   "SourcesDisabled": "Disabled",
-  "TasksTitle": "Task center",
-  "TasksSubtitle": "Scan, Fetch, and Organize activity",
+  "TasksTitle": "Tasks",
+  "TasksSubtitle": "Scans, sync, info updates, and AV1 optimization",
   "TasksClearFinished": "Clear finished",
   "TasksEmpty": "No background tasks recorded yet.",
   "TasksFilterAll": "All",
   "TasksFilterRunning": "Running",
   "TasksFilterAttention": "Needs attention",
-  "TasksFilterDone": "Completed",
-  "TasksRedactedHint": "Logs automatically redact credentials, tokens, and private paths.",
-  "ImportTitle": "Import & migration",
-  "ImportSubtitle": "Read-only, idempotent merge of Peach, Jellyfin & local files",
-  "ImportReadOnlyPill": "Read-only to sources",
-  "ImportPreviewBtn": "Preview matches",
+  "TasksFilterDone": "Done",
+  "TasksRedactedHint": "Exported logs omit keys, tokens, and private paths.",
+  "ImportTitle": "Import",
+  "ImportSubtitle": "Bring in titles, covers, categories, favorites, and watch history",
+  "ImportReadOnlyPill": "Source files aren't changed",
+  "ImportPreviewBtn": "Preview import",
   "ImportApplyBtn": "Import matched works",
-  "ImportPeachPath": "Peach SQLite database path",
-  "ImportJellyfinURL": "Jellyfin server URL",
-  "ImportJellyfinUser": "Jellyfin User ID",
-  "ImportJellyfinToken": "Jellyfin API token (not saved)",
-  "ImportFieldMetadata": "Titles, studio, performers & tags",
+  "ImportPeachPath": "Peach Data folder",
+  "ImportJellyfinURL": "Server address",
+  "ImportJellyfinUser": "Username or user ID",
+  "ImportJellyfinToken": "API key",
+  "ImportFieldMetadata": "Titles, studios, series & dates",
   "ImportFieldFavorites": "Favorites & ratings",
-  "ImportFieldProgress": "Progress (matching editions only)",
-  "ImportTimelineGuard": "Timeline protection: playback progress applies only when duration matches the local edition; differing cuts go to Review.",
-  "ImportStatMatched": "Auto-matched works",
-  "ImportStatConflicts": "Conflicts to review",
-  "ImportStatUnmatched": "Unmatched records",
+  "ImportFieldProgress": "Watch history & playback position",
+  "ImportTimelineGuard": "Applied only when the video length matches your local file.",
+  "ImportStatMatched": "Ready to import",
+  "ImportStatConflicts": "Needs review",
+  "ImportStatUnmatched": "No local file found",
   "ImportStatDuplicates": "Duplicates created",
   "ImportRecentBatches": "Recent import batches",
-  "NodesSubtitle": "Every PC is a complete node · lightweight index shared on trust",
-  "NodesAllowPeers": "Allow paired peers",
-  "NodesPairDevice": "Pair a device",
-  "NodesSyncNow": "Sync index now",
-  "NodesPairedDevices": "Paired devices",
-  "NodesNoPeers": "No paired devices yet. Enable remote access and pair another PC to form a global library.",
+  "NodesSubtitle": "Connect computers and phones to sync or stream your libraries",
+  "NodesAllowPeers": "Allow connections",
+  "NodesPairDevice": "Connect device",
+  "NodesSyncNow": "Sync now",
+  "NodesPairedDevices": "Connected devices",
+  "NodesNoPeers": "No other devices connected yet. Allow connections to add a computer or phone.",
   "NodesTestConn": "Test connection",
-  "NodesRevoke": "Revoke",
-  "NodesPermissionsTitle": "Library permissions",
+  "NodesRevoke": "Remove",
+  "NodesPermissionsTitle": "Library access",
   "NodesPermBrowse": "Browse",
   "NodesPermPlay": "Play",
   "NodesPermEdit": "Edit",
-  "NodesPermBackup": "Backup",
+  "NodesPermBackup": "Sync",
   "NodesPermAV1": "AV1",
   "NodesPermFiles": "Files",
-  "NodesFileIDHint": "Remote access uses FileIDs only — never raw disk paths.",
-  "PairDialogTitle": "Pair another PC or phone",
-  "PairDialogSubtitle": "Devices trust each other only after pairing. Nothing is shared until you choose library permissions.",
+  "NodesFileIDHint": "Folder paths on your disks are never shared with other devices.",
+  "PairDialogTitle": "Connect a device",
+  "PairDialogSubtitle": "After connecting, choose which libraries to share in Sync or Devices.",
   "PairNewCode": "New code",
-  "PairCodeHint": "Single-use 6-digit code · expires in 5 minutes",
-  "PairJoinAddr": "Peer address (host:port) or momo://pair URI",
-  "PairJoinCode": "6-digit pairing code",
-  "PairJoinBtn": "Pair now",
-  "PairDiscoveredTitle": "Discovered on local network",
-  "BackupTitle": "Backup & sync",
-  "BackupSubtitle": "Selective multi-node backup · restore verification · user state sync",
-  "BackupBannerTitle": "Backup is not mirroring",
-  "BackupBannerDesc": "Deleting a file at the source never deletes its backup copy. Every transferred file is SHA-256 verified before it counts as backed up.",
-  "BackupStatIndex": "Lightweight index",
-  "BackupStatUserdata": "User data sync",
-  "BackupStatCopies": "Verified copies",
-  "BackupStatDrill": "Last restore drill",
-  "BackupRulesTitle": "Per-library backup rules",
-  "BackupAddRule": "Add backup rule",
-  "BackupRunNow": "Run now",
-  "BackupRunDrill": "Run restore drill",
-  "BackupSyncUserdata": "Sync user data",
-  "BackupNoRules": "No backup rules configured yet. Pair a PC and add a selective rule to back up favorites, metadata, or full libraries.",
-  "BackupDrillPassed": "Passed",
-  "BackupDrillPending": "Not run yet",
-  "BackupPolicyTitle": "User data sync policy",
-  "BackupPolicyDesc": "Favorites (including explicit removals), ratings, lists, and per-edition progress sync via logical op-log — never assuming clocks agree or taking blind max progress on rewatches.",
-  "OptTitle": "AV1 Optimizer",
-  "OptSubtitle": "Verified permanent AV1 encoding · strictly separate from live playback transcoding",
-  "OptScanEligible": "Scan eligible",
-  "OptProbeEncoders": "Probe encoders",
-  "OptPipelineTitle": "5-stage verified AV1 pipeline",
-  "OptPipelineDesc": "Analyze → Trial encode → VMAF/SSIM & ≥20% savings gate → Full encode → Decode verify & recovery-area commit.",
-  "OptPolicyTitle": "Library optimization policy",
-  "OptAutoEnable": "Auto-optimize this library",
-  "OptAutoEnableDesc": "Off by default for new libraries; single works can lock Original",
-  "OptProfile": "Quality profile",
-  "OptProfileVisual": "Visual first",
+  "PairCodeHint": "One-time 6-digit code · expires in 5 minutes",
+  "PairJoinAddr": "Device address or pairing link",
+  "PairJoinCode": "6-digit code",
+  "PairJoinBtn": "Connect now",
+  "PairDiscoveredTitle": "Nearby on your network",
+  "BackupTitle": "Sync",
+  "BackupSubtitle": "Keep selected libraries in sync across your devices",
+  "BackupBannerTitle": "Synced libraries stay identical",
+  "BackupBannerDesc": "Videos, folder organization, info, covers, and watch history stay matched across synced computers. Deleted files move to recovery first.",
+  "BackupStatIndex": "Library catalog",
+  "BackupStatUserdata": "Personal data",
+  "BackupStatCopies": "Synced files",
+  "BackupStatDrill": "Last check",
+  "BackupRulesTitle": "Sync rules",
+  "BackupAddRule": "Add rule",
+  "BackupRunNow": "Sync now",
+  "BackupRunDrill": "Verify files",
+  "BackupSyncUserdata": "Sync personal data",
+  "BackupNoRules": "No sync rules configured yet. Connect another computer to start syncing a library.",
+  "BackupDrillPassed": "Verified",
+  "BackupDrillPending": "Not checked yet",
+  "BackupPolicyTitle": "Personal data sync",
+  "BackupPolicyDesc": "Favorites, ratings, custom lists, and per-edition watch progress sync automatically across your connected devices.",
+  "OptTitle": "AV1 Optimize",
+  "OptSubtitle": "Shrink videos with AV1 while keeping originals in recovery",
+  "OptScanEligible": "Find videos",
+  "OptProbeEncoders": "Re-check",
+  "OptPipelineTitle": "Automatic quality check",
+  "OptPipelineDesc": "Checks each video, encodes a short sample, confirms quality and space savings, then saves the new file while keeping the original in recovery.",
+  "OptPolicyTitle": "Library rules",
+  "OptAutoEnable": "Auto-optimize",
+  "OptAutoEnableDesc": "Off by default for new libraries; you can keep individual originals.",
+  "OptProfile": "Quality",
+  "OptProfileVisual": "High",
   "OptProfileBalanced": "Balanced",
   "OptProfileArchival": "Archival",
-  "OptReplaceMode": "Original file handling",
+  "OptReplaceMode": "Original files",
   "OptModeReplace": "Replace",
-  "OptModeKeepBoth": "Keep Both",
+  "OptModeKeepBoth": "Keep both",
   "OptModeArchive": "Archive",
-  "OptEncodersTitle": "Detected AV1 encoders",
-  "OptRecoveryTitle": "Recovery area",
-  "OptRecoveryEmpty": "No originals waiting in the recovery area.",
+  "OptEncodersTitle": "Available encoder",
+  "OptRecoveryTitle": "Recovery",
+  "OptRecoveryEmpty": "No originals waiting in recovery.",
   "OptRestore": "Restore",
   "OptRecentJobs": "Recent optimization jobs",
-  "OptNoJobs": "No AV1 optimization jobs yet. Enable a library policy and click Scan eligible.",
+  "OptNoJobs": "No AV1 optimization jobs yet. Turn on Auto-optimize or click Find videos.",
   "LockTitle": "Momo MyGo is locked",
-  "LockSubtitle": "Enter your PIN to view your library. Background sync and scheduled backups stay safe.",
+  "LockSubtitle": "Enter your PIN to continue. Sync continues in the background while locked.",
   "LockUnlock": "Unlock",
   "LockWrongPIN": "Incorrect PIN. Try again.",
   "LockCooldown": "Too many failed attempts. Wait before retrying.",
-  "SettingsAppLock": "App lock (PIN)",
-  "SettingsAppLockDesc": "Require PIN after idle or when locked manually. Stored as salted hash only.",
+  "SettingsAppLock": "App lock",
+  "SettingsAppLockDesc": "Require a PIN after being idle or waking up.",
   "SettingsLockNow": "Lock now",
-  "SettingsHideHistory": "Hide watch history on Home",
-  "SettingsAutostart": "Start in background on login",
-  "SettingsExportDiag": "Export redacted diagnostics",
-  "SettingsSafeUpgrade": "Pre-update SQLite backup active",
-  "MobAllNodes": "All nodes",
+  "SettingsHideHistory": "Hide Continue Watching on Home",
+  "SettingsAutostart": "Open at login",
+  "SettingsExportDiag": "Export diagnostics",
+  "SettingsSafeUpgrade": "Automatic snapshot before updates",
+  "MobAllNodes": "All devices",
   "MobAV1Filter": "AV1",
-  "MobConnectedNodes": "Connected PC nodes",
-  "MobScanQRPair": "Pair another PC",
+  "MobConnectedNodes": "Connected computers",
+  "MobScanQRPair": "Connect a computer",
   "MobCacheTitle": "Privacy & offline cache",
   "MobBiometricLock": "Biometric app lock",
   "MobBiometricUnlock": "Unlock with biometrics",
@@ -399,22 +399,22 @@
   "MobPlaybackSources": "Playback sources",
   "MobAV1HWReady": "AV1 HW decode ok",
   "MobAV1SWFallback": "Software / transcode",
-  "MobRemoteActions": "Remote PC actions (authorized)",
-  "MobSaveOffline": "Save offline",
-  "MobTriggerFetch": "Trigger Fetch",
-  "MobTriggerBackup": "Back up",
+  "MobRemoteActions": "Remote actions",
+  "MobSaveOffline": "Download",
+  "MobTriggerFetch": "Refresh info",
+  "MobTriggerBackup": "Sync",
   "MobTriggerAV1": "AV1 Optimize",
   "MobStreamMode": "Stream mode",
-  "MobNeverEditsOrig": "Never edits original",
-  "MobDirectPlay": "Direct Play",
-  "MobLive720p": "720p Live",
-  "MobCellular480p": "480p Cellular",
+  "MobNeverEditsOrig": "Streams only",
+  "MobDirectPlay": "Direct play",
+  "MobLive720p": "720p",
+  "MobCellular480p": "480p (data saver)",
   "MobSelectWork": "Select a work to inspect editions and playback sources",
   "LockPINPlaceholder": "4-12 digits",
   "LockPINConfirm": "Confirm PIN",
   "LockPINCurrent": "Current PIN",
-  "LockBlurOnStart": "Blur covers on launch",
-  "LockIdleMinutes": "Auto-lock after idle",
+  "LockBlurOnStart": "Blur covers & titles at startup",
+  "LockIdleMinutes": "Lock after",
   "LockIdleOff": "Off",
   "MobScanQRBtn": "Scan QR",
   "MobLoadMore": "Load more",
@@ -441,199 +441,199 @@
   "MobPairWelcome": "Pair with a PC running Momo MyGo to browse and play your library.",
   "MobPairingBusy": "Pairing…",
   "MobTriggerOrganize": "Organize",
-  "NodesPermUserdata": "Sync user data",
+  "NodesPermUserdata": "Sync personal data",
   "NodesPeersOnline": "{online}/{total} online",
-  "BackupSelectLib": "Source library",
-  "BackupSelectPeer": "Target PC",
+  "BackupSelectLib": "Library",
+  "BackupSelectPeer": "Device",
   "BackupSelectMode": "Mode",
   "BackupFilterStudio": "Studio filter (optional)",
   "BackupFilterTag": "Tag filter (optional)",
   "BackupFilterCategory": "List filter (optional)",
   "BackupFilterEdition": "Edition filter (optional)",
-  "BackupRateLimit": "Max KB/s (0 = unlimited)",
-  "BackupCopiesTitle": "Verified backup copies",
+  "BackupRateLimit": "Speed limit (KB/s, 0 = unlimited)",
+  "BackupCopiesTitle": "Synced copies",
   "BackupRestore": "Restore",
   "BackupSaveRule": "Save rule",
   "ActionSelectLibrary": "Library",
   "TasksCancel": "Cancel",
   "MobWelcomeTitle": "Connect your library",
-  "MobWelcomeStep1": "Open Momo MyGo on your PC and turn on Remote access",
-  "MobWelcomeStep2": "Go to Nodes and show a QR code or 6-digit pairing code",
-  "MobWelcomeStep3": "Scan or enter it here — media streams over encrypted mTLS",
+  "MobWelcomeStep1": "Open Momo MyGo on your computer and allow connections",
+  "MobWelcomeStep2": "Open Devices and show a QR code or 6-digit code",
+  "MobWelcomeStep3": "Scan or enter it here to connect privately",
   "MobDirectStream": "Direct Stream",
   "MobLiveTranscode": "Live Transcode",
   "MobToggleFavorite": "Favorite",
   "MobPrivacyToggle": "Privacy blur",
-  "ActionChooseFolder": "Choose folder",
+  "ActionChooseFolder": "Choose folder…",
   "ActionChooseFile": "Choose file",
   "SettingsSearchPlaceholder": "Search settings",
   "SettingsGroupPrefs": "Preferences",
-  "SettingsNavLibraries": "Libraries & scan",
+  "SettingsNavLibraries": "Libraries",
   "SettingsNavPlayback": "Playback",
   "SettingsNavNotifications": "Notifications",
-  "SettingsNavNodeNetwork": "Node & network",
+  "SettingsNavNodeNetwork": "Devices & network",
   "SettingsNavAV1Hardware": "AV1 & hardware",
   "SettingsNavUpdatesDiag": "Updates & diagnostics",
-  "SettingsGeneralLead": "How Momo MyGo looks, starts, stays running in the background and plays media.",
+  "SettingsGeneralLead": "Language, appearance, startup behavior, and playback defaults.",
   "SettingsSecAppearance": "Language & appearance",
-  "SettingsSecBackground": "Start, tray & background node",
+  "SettingsSecBackground": "Startup & background",
   "SettingsSecPlayback": "Playback defaults",
-  "SettingsLangDesc": "English, 简体中文, 繁體中文 and 日本語 built in.",
+  "SettingsLangDesc": "Follow your system language or pick one manually.",
   "SettingsThemeDesc": "The button in the sidebar footer switches light and dark too.",
-  "SettingsNavLayoutDesc": "Sidebar or compact rail on window material, or top tabs across the top.",
-  "SettingsAccentDesc": "Follows your desktop accent color, or use Momo Peach.",
-  "SettingsAutostartDescMac": "Starts this node automatically when you log in to your Mac.",
-  "SettingsAutostartDescPC": "Starts this node automatically when you sign in to this computer.",
+  "SettingsNavLayoutDesc": "Choose a sidebar, compact rail, or top tabs.",
+  "SettingsAccentDesc": "Follow your desktop accent color, or use Momo Peach.",
+  "SettingsAutostartDescMac": "Start automatically when you log in to your Mac.",
+  "SettingsAutostartDescPC": "Start automatically when you sign in to this computer.",
   "SettingsStartTrayMac": "Start in the menu bar",
   "SettingsStartTrayPC": "Start in the system tray",
-  "SettingsStartTrayDesc": "Run the node quietly with no window open (headless-ready on Linux too).",
-  "SettingsCloseWindow": "Closing the window",
-  "SettingsCloseWindowDesc": "Node service stays decoupled from the UI so peers, backups and AV1 keep running.",
+  "SettingsStartTrayDesc": "Keep running quietly without opening a window.",
+  "SettingsCloseWindow": "When closing the window",
+  "SettingsCloseWindowDesc": "Keep running so syncing and streaming stay active.",
   "SettingsKeepMenuBar": "Keep in menu bar",
   "SettingsKeepTray": "Keep in tray",
-  "SettingsQuitNode": "Quit node",
-  "SettingsHideDock": "Hide Dock icon while closed",
+  "SettingsQuitNode": "Quit",
+  "SettingsHideDock": "Hide Dock icon when closed",
   "SettingsHideDockDesc": "Keep Momo MyGo in the menu bar only when no window is open.",
   "SettingsDefaultPlayer": "Default player",
-  "SettingsDefaultPlayerDesc": "Built-in player first; external MPV or VLC stays one click away.",
-  "SettingsPlayerBuiltin": "Built-in (Hardware decode)",
+  "SettingsDefaultPlayerDesc": "Use the built-in player first, or open in MPV or VLC anytime.",
+  "SettingsPlayerBuiltin": "Built-in",
   "SettingsPlayerExternal": "External player",
-  "SettingsPlayerWindowDesc": "Opens in the main pane by default; pop out into a separate window anytime.",
-  "SettingsSourcePolicy": "Source selection preference",
-  "SettingsSourcePolicyDesc": "Balance local availability, video quality, codec decode and network speed.",
+  "SettingsPlayerWindowDesc": "You can still pop out into a separate window anytime while watching.",
+  "SettingsSourcePolicy": "Preferred source",
+  "SettingsSourcePolicyDesc": "Used when a video is available on more than one device.",
   "SettingsSourceAuto": "Automatic",
   "SettingsSourceQuality": "Best quality",
-  "SettingsSourceFastest": "Fastest start",
-  "SettingsLibsLead": "Manage local folders and mounted NAS paths, scan modes, and automatic Fetch policy.",
-  "SettingsLibsAutoFetch": "Auto-Fetch metadata",
-  "SettingsNotifLead": "Notifications stay private by default and never expose media titles or cover art.",
+  "SettingsSourceFastest": "Fastest",
+  "SettingsLibsLead": "Manage folders, mounted NAS paths, and automatic info updates.",
+  "SettingsLibsAutoFetch": "Auto-fetch new files",
+  "SettingsNotifLead": "Notifications stay private and never show media titles or covers.",
   "SettingsNotifDesktop": "Desktop notifications",
-  "SettingsNotifDesktopDesc": "Show task completion alerts for scans, backups, and AV1 optimization.",
-  "SettingsNotifRedacted": "Redacted notifications & logs",
-  "SettingsNotifRedactedDesc": "Desktop notifications never show titles or covers; logs scrub tokens and paths.",
-  "SettingsPrivacyLead": "Private by default. Zero telemetry, redacted logs, local lock and safe updates.",
+  "SettingsNotifDesktopDesc": "Show alerts when scans, sync, or AV1 optimization finish.",
+  "SettingsNotifRedacted": "Hide titles in notifications",
+  "SettingsNotifRedactedDesc": "Notifications never show titles or covers; exported logs omit keys and private paths.",
+  "SettingsPrivacyLead": "Lock the app, hide covers, and manage updates.",
   "SettingsSecAppLock": "App lock & screen privacy",
-  "SettingsSecDataProtect": "Data protection & remote boundary",
-  "SettingsSecUpdates": "Updates & technical diagnostics",
-  "SettingsTelemetryTitle": "Telemetry & analytics",
+  "SettingsSecDataProtect": "Data & privacy",
+  "SettingsSecUpdates": "Updates & diagnostics",
+  "SettingsTelemetryTitle": "Usage analytics",
   "SettingsTelemetryOff": "Permanently off",
   "SettingsCredTitle": "Credential storage",
-  "SettingsCredDescMac": "Peer keys and optional source tokens live in macOS Keychain only.",
-  "SettingsCredDescWin": "Peer keys and optional source tokens live in Windows Credential Manager only.",
-  "SettingsCredDescLinux": "Peer keys and optional source tokens live in the system keyring only.",
+  "SettingsCredDescMac": "Device keys and optional source API keys are stored in macOS Keychain.",
+  "SettingsCredDescWin": "Device keys and optional source API keys are stored in Windows Credential Manager.",
+  "SettingsCredDescLinux": "Device keys and optional source API keys are stored in the system keyring.",
   "SettingsCredEncrypted": "Encrypted",
-  "SettingsUpdateTitle": "Safe updates & rollback",
-  "SettingsUpdateDesc": "Backs up SQLite databases before every update; automatic rollback if a migration fails.",
-  "SettingsCreateSnapshot": "Backup databases now",
+  "SettingsUpdateTitle": "Safe updates",
+  "SettingsUpdateDesc": "Saves a snapshot before updating and rolls back automatically if anything fails.",
+  "SettingsCreateSnapshot": "Save snapshot now",
   "SettingsCheckUpdates": "Check for updates",
-  "SettingsUpdateStatusLocal": "Running {version} · signed updates activate when a release channel is configured.",
+  "SettingsUpdateStatusLocal": "Version {version} · updates appear here when a release channel is configured.",
   "SettingsBlurShortcutMac": "Press ⌘⇧B or click the eye icon in the footer to toggle instantly.",
   "SettingsBlurShortcutPC": "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly.",
   "SettingsHideHistDesc": "Keep Continue Watching hidden until you open History directly.",
   "PlayerVolume": "Volume",
-  "PlayerLive480p": "Live 480p",
-  "PlayerLive720p": "Live 720p",
+  "PlayerLive480p": "480p",
+  "PlayerLive720p": "720p",
   "PlayerOtherEditions": "Other editions",
-  "PlayerSeparateTimeline": "Separate timeline · starts at its own bookmark",
+  "PlayerSeparateTimeline": "Separate timeline · starts at its own position",
   "NodesBrowsePeer": "Browse",
-  "NodesClientServer": "Client + Server",
+  "NodesClientServer": "This device",
   "NodesLastSeen": "Last seen {when}",
-  "NodesRevokeWarning": "Revoking a device immediately removes its synced catalog entries, cached covers, and playback tickets.",
+  "NodesRevokeWarning": "Removing a device disconnects it right away and clears its cached files from this device.",
   "PairTabShowQR": "Show QR & code",
-  "PairTabJoinLAN": "Join nearby (LAN)",
-  "PairTabManual": "Manual / URI",
-  "PairCopyURI": "Copy pairing URI",
+  "PairTabJoinLAN": "Nearby",
+  "PairTabManual": "Enter address",
+  "PairCopyURI": "Copy pairing link",
   "PairCopied": "Copied",
   "PairExpiresIn": "Expires in {time}",
   "PairCancel": "Cancel",
   "PairDone": "Done",
-  "PairKeychainNote": "Mutual TLS 1.3 certificates are pinned and stored strictly in OS credential storage.",
-  "WorkRefreshMeta": "Refresh metadata",
-  "WorkKeepOriginal": "Keep original",
-  "WorkKeepOriginalLocked": "Original protected",
+  "PairKeychainNote": "Connections are encrypted and keys are stored securely on this device.",
+  "WorkRefreshMeta": "Refresh info",
+  "WorkKeepOriginal": "Keep original file",
+  "WorkKeepOriginalLocked": "Original kept",
   "WorkAddToList": "Add to list",
-  "WorkAllSources": "Playback sources & copies",
-  "WorkBestSource": "Best source",
-  "WorkBackupCopy": "Verified backup copy",
-  "WorkRecoveryOriginal": "Recovery area original",
+  "WorkAllSources": "Sources & copies",
+  "WorkBestSource": "Recommended",
+  "WorkBackupCopy": "Synced copy",
+  "WorkRecoveryOriginal": "Original in recovery",
   "WorkAlsoKnownAs": "Also known as",
   "WorkTranslatedTitle": "Original / translated title",
-  "WorkFieldLocks": "Field locks (protected from Fetch & sync)",
+  "WorkFieldLocks": "Field locks (kept when refreshing or syncing)",
   "PalettePlaceholder": "Search works, studios, performers, or run an action…",
   "PaletteQuickActions": "Quick actions",
   "PaletteEntities": "Performers, studios & tags",
   "PaletteWorks": "Works",
-  "LibFilterPlayable": "Playable now",
+  "LibFilterPlayable": "Playable",
   "LibFilterAV1": "AV1",
   "LibBulkSelected": "{count} selected",
-  "LibBulkFetch": "Fetch metadata",
-  "LibBulkAV1": "Queue AV1",
+  "LibBulkFetch": "Fetch info",
+  "LibBulkAV1": "Optimize AV1",
   "LibBulkClear": "Clear",
-  "LibSelectAll": "Select all",
+  "LibSelectAll": "Select page",
   "FavTabAll": "Favorites",
-  "FavTabFiveStar": "Rated 5★",
-  "FavTabLists": "Custom lists",
+  "FavTabFiveStar": "5 stars",
+  "FavTabLists": "Lists",
   "FavNewList": "New list",
   "FavCreateList": "Create",
   "FavListPlaceholder": "List name…",
-  "FavBackupBanner": "Favorites Backup active · favorited works are included in your verified backup rules.",
+  "FavBackupBanner": "Favorites, ratings, and lists stay synced across your connected devices.",
   "HistFilterAll": "All activity",
   "HistFilterInProgress": "In progress",
-  "HistFilterCompleted": "Completed",
-  "HistClearAll": "Clear history",
+  "HistFilterCompleted": "Watched",
+  "HistClearAll": "Clear",
   "HistRemove": "Remove",
   "HistToday": "Today",
   "HistYesterday": "Yesterday",
   "HistEarlier": "Earlier",
   "HistResume": "Resume",
   "HistWatchAgain": "Watch again",
-  "HistPrivacyRules": "Privacy rules",
+  "HistPrivacyRules": "Privacy",
   "SetupStepOf": "Step {step} of 2",
-  "SetupMoreTitle": "Bring existing data or pair a device",
-  "SetupMoreLead": "Your local library is ready and scanning in the background. Everything below is optional and can be configured anytime.",
+  "SetupMoreTitle": "Anything else to connect?",
+  "SetupMoreLead": "You can set these up now or jump straight in and change them anytime.",
   "SetupMoreImport": "Import from Peach or Jellyfin",
-  "SetupMoreImportDesc": "Read-only migration of metadata, favorites, and watch progress with root path mapping.",
-  "SetupMorePair": "Pair another PC or phone",
-  "SetupMorePairDesc": "Turn on remote access when ready to share a deduplicated global library over mTLS 1.3.",
-  "SetupMoreFetch": "Configure metadata sources (Fetch)",
-  "SetupMoreFetchDesc": "Choose authorized sources, adjust priority, and review conflicts before saving.",
-  "SetupMoreAV1Note": "Permanent AV1 optimization stays off by default for every library until you explicitly opt in.",
+  "SetupMoreImportDesc": "Choose your Peach Data folder or connect Jellyfin to bring over titles, covers, categories, favorites, and watch history.",
+  "SetupMorePair": "Connect another device",
+  "SetupMorePairDesc": "Sync selected libraries with another computer or browse from your phone.",
+  "SetupMoreFetch": "Choose metadata sources",
+  "SetupMoreFetchDesc": "Pick which catalogs fill in missing titles, covers, and cast.",
+  "SetupMoreAV1Note": "AV1 optimization stays off by default for every library until you turn it on.",
   "SetupOpenApp": "Open Momo MyGo",
   "SetupAddLibraryTitle": "Add a library",
-  "ReviewCurrent": "Current local value",
+  "ReviewCurrent": "Current",
   "ReviewApplySelected": "Apply selected",
-  "ReviewLockAndConfirm": "Lock all & confirm",
+  "ReviewLockAndConfirm": "Apply & lock all",
   "ReviewFilterAll": "All",
-  "ReviewFilterConflict": "Conflicts",
+  "ReviewFilterConflict": "Matches",
   "ReviewFilterEdition": "Editions",
   "OrgSavePolicy": "Save policy",
   "OrgCompanionsCount": "+{count} companions",
-  "OrgCrossVolume": "Cross-volume copy+verify",
-  "OrgApplyCount": "Apply {count} safe moves",
+  "OrgCrossVolume": "Move across drives",
+  "OrgApplyCount": "Apply {count} changes",
   "FetchMoveUp": "Up",
   "FetchMoveDown": "Down",
-  "FetchApiKeyPlaceholder": "API key / token (in-memory only)…",
-  "FetchSaveKey": "Set key",
-  "FetchKeySaved": "Credential set in memory",
-  "ImportRootMappings": "Root path mappings",
+  "FetchApiKeyPlaceholder": "API key or token…",
+  "FetchSaveKey": "Set API key",
+  "FetchKeySaved": "Key saved",
+  "ImportRootMappings": "Folder mapping",
   "ImportAddMapping": "Add mapping",
-  "ImportSourceRoot": "Source path (Peach / Jellyfin)",
-  "ImportLocalRoot": "Local folder path",
-  "BackupModeIndexOnly": "Index only",
-  "BackupModeMetadataOnly": "Metadata & assets",
-  "BackupModeFavorites": "Favorites backup",
-  "BackupModeRule": "Filtered rule",
+  "ImportSourceRoot": "Original folder (Peach / Jellyfin)",
+  "ImportLocalRoot": "Folder on this device",
+  "BackupModeIndexOnly": "Catalog only",
+  "BackupModeMetadataOnly": "Info & covers",
+  "BackupModeFavorites": "Favorites only",
+  "BackupModeRule": "Filtered",
   "BackupModeFull": "Full library",
-  "BackupQuotaGB": "Quota (GB, 0 = unlimited)",
-  "BackupIncludeUserdata": "Include authorized user data",
-  "BackupTargetOffline": "Target offline",
-  "BackupRestoreMetaBundle": "Restore metadata bundle…",
+  "BackupQuotaGB": "Limit (GB, 0 = unlimited)",
+  "BackupIncludeUserdata": "Include personal data",
+  "BackupTargetOffline": "Device offline",
+  "BackupRestoreMetaBundle": "Import info snapshot…",
   "OptDaysLeft": "{days} days left",
-  "OptAllowRemote": "Allow authorized remote workers",
-  "OptMinSavings": "Min savings %",
-  "OptRetentionDays": "Recovery retention (days)",
+  "OptAllowRemote": "Allow other devices to help encode",
+  "OptMinSavings": "Minimum space saved",
+  "OptRetentionDays": "Keep originals in recovery",
   "OptHWDecodeAV1": "AV1 hardware decode",
-  "OptHWEncodeVT": "VideoToolbox H.264/HEVC (live transcode only)",
+  "OptHWEncodeVT": "VideoToolbox H.264/HEVC (live streaming)",
   "OptEncoderUnavailable": "Unavailable",
   "TaskPause": "Pause",
   "TaskResume": "Resume",
@@ -641,17 +641,17 @@
   "TaskNeedsAttention": "Needs attention",
   "TaskRecentHistory": "Recent history",
   "TrayLockApp": "Lock Momo MyGo",
-  "TrayReviewPending": "Review queue ({count})",
-  "LockBackgroundSafe": "Background index sync & scheduled backups remain safe while locked.",
+  "TrayReviewPending": "{count} waiting for review",
+  "LockBackgroundSafe": "Sync continues in the background while locked.",
   "SettingsCredMemoryOnly": "Memory only",
   "SettingsDiagSaved": "Saved diagnostics to {file}",
-  "SettingsSnapSaved": "Saved database snapshot: {name}",
-  "SettingsSnapExport": "Export 3-DB snapshot…",
-  "SettingsSnapExported": "Exported 3-DB snapshot",
+  "SettingsSnapSaved": "Saved snapshot: {name}",
+  "SettingsSnapExport": "Export snapshot…",
+  "SettingsSnapExported": "Exported snapshot",
   "SettingsSnapRestore": "Restore…",
-  "SettingsSnapImport": "Import / Restore snapshot…",
-  "SettingsSnapRestoring": "Snapshot staged. Restarting to apply safely…",
-  "SettingsSnapListTitle": "Local database snapshots",
+  "SettingsSnapImport": "Import snapshot…",
+  "SettingsSnapRestoring": "Snapshot ready. Restarting to apply…",
+  "SettingsSnapListTitle": "Local snapshots",
   "SettingsSnapEmpty": "No local snapshots yet.",
   "SettingsDBPath": "Database folder: {path}",
   "SettingsUpdateChecking": "Checking for updates…",
@@ -660,79 +660,1032 @@
   "SettingsUpdateInstall": "Install & restart",
   "SettingsUpdateInstalling": "Installing update… {pct}%",
   "SettingsUpdateFailed": "Update check failed: {err}",
-  "BackupLocalArchiveTitle": "Local library database archive",
-  "BackupLocalArchiveDesc": "Export a single library's metadata and assets as .tar.gz (optional AES-256-GCM passphrase encryption), or restore it on another device.",
-  "BackupExportDB": "Export archive…",
-  "BackupImportDB": "Import archive…",
-  "BackupPassphrasePlaceholder": "Optional passphrase (AES-256-GCM)…",
-  "BackupExportedNotice": "Exported archive: {file}",
+  "BackupLocalArchiveTitle": "Export & import library snapshot",
+  "BackupLocalArchiveDesc": "Export info, covers, and lists for a single library to move offline or keep a copy.",
+  "BackupExportDB": "Export…",
+  "BackupImportDB": "Import file…",
+  "BackupPassphrasePlaceholder": "Optional password…",
+  "BackupExportedNotice": "Exported snapshot: {file}",
   "BackupImportedNotice": "Imported {works} works and {assets} assets",
   "BackupEditRule": "Edit",
   "BackupDeleteRule": "Delete",
   "BackupScheduleLabel": "Schedule",
   "BackupScheduleManual": "Manual",
   "BackupScheduleHours": "Every {hours}h",
-  "BackupMirrorDelete": "Allow mirror delete (preview + trash only)",
-  "BackupMirrorPreview": "Preview deletions",
-  "BackupMirrorApply": "Move {count} to trash",
-  "BackupMirrorEmpty": "No deleted source copies to clean up.",
-  "BackupMirrorTrashed": "Moved {count} copy(ies) to remote trash",
-  "BackupMetaSnapshotsTitle": "Received metadata snapshots",
+  "BackupMirrorDelete": "Sync deletions (move to recovery)",
+  "BackupMirrorPreview": "Preview removals",
+  "BackupMirrorApply": "Move {count} to recovery",
+  "BackupMirrorEmpty": "No removed files to clean up.",
+  "BackupMirrorTrashed": "Moved {count} file(s) to recovery",
+  "BackupMetaSnapshotsTitle": "Received snapshots",
   "BackupVerifiedCount": "{count} verified",
   "BackupLastRun": "Last run: {when}",
-  "BackupRunVerified": "Verified {count} backup copies",
-  "BackupUserdataSynced": "Applied {count} synced user-data operations",
-  "BackupRuleDeleted": "Backup rule deleted (remote files kept)",
-  "BackupManualCount": "{count} selected works pinned to this rule",
-  "OptStageAnalyze": "1. Analyze",
-  "OptStageTrial": "2. Trial",
-  "OptStageQuality": "3. VMAF / SSIM",
-  "OptStageEncode": "4. Full AV1",
-  "OptStageVerify": "5. Verify & Commit",
+  "BackupRunVerified": "Checked {count} synced copies",
+  "BackupUserdataSynced": "Synced {count} personal-data updates",
+  "BackupRuleDeleted": "Sync rule removed (files kept on both devices)",
+  "BackupManualCount": "{count} works pinned to this rule",
+  "OptStageAnalyze": "Analyzing",
+  "OptStageTrial": "Testing sample",
+  "OptStageQuality": "Checking quality",
+  "OptStageEncode": "Encoding",
+  "OptStageVerify": "Verifying",
   "OptPreferredEncoder": "Preferred AV1 encoder: {name}",
-  "OptNoEncoder": "No working AV1 encoder detected on this machine",
+  "OptNoEncoder": "No AV1 encoder detected on this device",
   "OptProcessedJobs": "Processed {count} AV1 optimization job(s)",
-  "OptRestoredNotice": "Original file restored and SHA-256 verified",
-  "OptPurgeExpired": "Purge expired",
+  "OptRestoredNotice": "Original file restored",
+  "OptPurgeExpired": "Clean expired",
   "OptPurgedNotice": "Purged {count} expired recovery file(s)",
-  "OptMaxThreads": "Max encoder threads",
+  "OptMaxThreads": "CPU threads",
   "OptThreadsAuto": "Auto",
-  "OptOnlyOnAC": "Run automatically only on AC power",
-  "OptOnlyWhenIdle": "Run automatically only when idle",
-  "OptMinFreeGB": "Min free disk space",
+  "OptOnlyOnAC": "Only when plugged in",
+  "OptOnlyWhenIdle": "Only when idle",
+  "OptMinFreeGB": "Keep free disk space",
   "OptArchiveNode": "Archive original destination",
-  "OptArchiveLocal": "Local folder (.momo-archive)",
+  "OptArchiveLocal": "Local archive folder",
   "FetchCredPlaceholder": "API key, token, or cookie…",
-  "FetchKeySavedOS": "Saved in OS credential storage",
+  "FetchKeySavedOS": "Saved securely",
   "FetchClearKey": "Clear",
   "FetchCustomEndpoint": "Endpoint",
   "FetchCustomEndpointPlaceholder": "https://example.com/api/works",
-  "FetchCustomAddTitle": "Add custom JSON catalog API",
-  "FetchCustomNamePlaceholder": "Provider name…",
+  "FetchCustomAddTitle": "Add custom source",
+  "FetchCustomNamePlaceholder": "Source name…",
   "FetchCustomAdd": "Add source",
-  "FetchFieldPriority": "Per-field source priority",
-  "FetchFieldPriorityHint": "Comma-separated provider IDs (empty = default order)",
+  "FetchFieldPriority": "Per-field source order",
+  "FetchFieldPriorityHint": "Comma-separated source names (leave blank for default order)",
   "OrgBatchSummary": "{library} · {moved} moved · {skipped} skipped",
   "OrgExportNFOAll": "Export all NFOs",
   "OrgExportNFONotice": "Exported {exported} NFOs · skipped {skipped}",
   "ImpInferredPrefix": "Inferred: ",
   "ImpBatchSummary": "{matched} matched · {conflicts} conflicts · {unmatched} unmatched",
-  "LibFetchingCount": "Fetching metadata for {count} works…",
+  "LibFetchingCount": "Fetching info for {count} works…",
   "LibFetchedCount": "Fetched {count} works ({updated} updated)",
-  "LibBulkBackup": "Add to backup",
+  "LibBulkBackup": "Sync selected",
   "PlayerShortcutsHint": "Space play/pause · ←/→ ±10s · ↑/↓ volume · M mute · F fullscreen · [ / ] speed",
   "WorkRefreshDone": "{action} ({updated} updated, {conflicts} conflicts)",
-  "WorkFetchOptions": "Targeted fetch",
-  "WorkFetchByField": "Refresh single field (unlocked)",
-  "WorkRetryProvider": "Retry single source (bypass cache)",
-  "WorkNoEnabledSources": "No enabled metadata sources.",
+  "WorkFetchOptions": "More refresh options",
+  "WorkFetchByField": "Refresh one field (unlocked)",
+  "WorkRetryProvider": "Retry one source",
+  "WorkNoEnabledSources": "No sources enabled.",
   "WorkCover": "Cover",
   "FetchKeyBadge": "Key saved",
   "FetchFieldPrioritySaved": "Saved field priority: {field}",
-  "OptRemoteWorkersTitle": "Online remote AV1 workers",
-  "OptRemoteWorkersNone": "No online peer with AV1 encoding available.",
+  "OptRemoteWorkersTitle": "Available worker devices",
+  "OptRemoteWorkersNone": "No online device with AV1 encoding available.",
   "TimeJustNow": "just now",
   "TimeMinutesAgo": "{count}m ago",
   "TimeHoursAgo": "{count}h ago",
-  "TimeDaysAgo": "{count}d ago"
+  "TimeDaysAgo": "{count}d ago",
+  "ThisLinux": "This Linux PC",
+  "NavSync": "Sync",
+  "NavDevices": "Devices",
+  "NavSectionDevices": "Devices",
+  "NavSectionAbout": "About",
+  "StatusSynced": "Synced",
+  "SetupArtLocalDrive": "Local drive",
+  "SetupArtNasFolder": "NAS folder",
+  "SetupArtPrivate": "Private by default",
+  "SetupArtPhone": "Phone",
+  "SetupArtOtherPC": "Other PC",
+  "SetupPathHint": "Local disk, external drive, or mounted NAS folder. You can add more libraries later.",
+  "SetupBrowse": "Browse…",
+  "SetupContinue": "Continue",
+  "SetupOptional": "Optional",
+  "SetupMoreImportBtn": "Import",
+  "SetupMorePairBtn": "Connect",
+  "SetupMoreFetchBtn": "Choose",
+  "ScopeApp": "App",
+  "ScopeLibrary": "Library",
+  "ScopeDevice": "Device",
+  "ScopeThisDevice": "This device",
+  "ScopeLibraryDevice": "Library × Device",
+  "ScopeAllLibraries": "All libraries",
+  "ScopeAllDevices": "All devices",
+  "ScopeSelectLibrary": "Select library",
+  "ScopeNoLibraries": "No libraries yet",
+  "ScopeAnotherDevice": "Another device",
+  "ScopeOnThisDevice": "On this device",
+  "ScanRunningProgress": "{done} of {total}",
+  "@ScanRunningProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "ScanRunningCount": "{done} / {total}",
+  "@ScanRunningCount": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "ScanRunningTitle": "Scanning {library}",
+  "@ScanRunningTitle": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "ScanFindingFiles": "Finding files…",
+  "ScanReadingInfo": "Reading video info…",
+  "ScanReadingInfoCovers": "Reading video info and covers",
+  "ScanItemsAppearHint": "New items appear below as they are found.",
+  "ScanFirstRunTitle": "Scanning {library}…",
+  "@ScanFirstRunTitle": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "ScanFirstRunBody": "Checking folders and reading video details. Works will show up here automatically as they are indexed.",
+  "ScanViewInTasks": "View in Tasks",
+  "ScanCancel": "Cancel scan",
+  "ScanCancelled": "Scan cancelled",
+  "ScanFailed": "Scan couldn't finish",
+  "ScanAll": "Scan all",
+  "ScanButton": "Scan",
+  "SourceNameLocal": "Local NFO & covers",
+  "SourceDescLocal": "Reads .nfo files and cover images stored next to your videos.",
+  "SourceNameOfficial": "Official studio catalogs",
+  "SourceDescOfficial": "Prestige, FALENO, DAHLIA, and more",
+  "SourceNameGeneral": "General catalogs",
+  "SourceDescGeneral": "r18.dev, DMM / FANZA, AVBase, JavBus, JavDB",
+  "SourceNameCategory": "Specialty catalogs",
+  "SourceDescCategory": "MGStage, 1pondo, AVSOX",
+  "SourceNameFC2": "Independent (FC2)",
+  "SourceDescFC2": "FC2, FC2CMADB, FC2PPV-DB, JAVten, JavArchive",
+  "SourceNameAdditional": "Additional catalogs",
+  "SourceDescAdditional": "FC2Club, FreeJavBT, AIRAV · off by default",
+  "SourceNameWestern": "International catalogs",
+  "SourceDescWestern": "Vixen Media Group, StashDB, ThePornDB",
+  "SourceNamePeople": "Performer directories",
+  "SourceDescPeople": "minnano-av, AVWikiDB, av_neme, and more",
+  "SourceNameCustom": "Custom catalog",
+  "SourceDescCustom": "Connect your own metadata endpoint.",
+  "SourcesGroupLocal": "Local files",
+  "SourcesGroupOnline": "Online catalogs",
+  "SourcesGroupPeople": "People & profiles",
+  "SourcesGroupCustom": "Custom sources",
+  "SourcesAlwaysFirst": "Always first",
+  "SourcesKeysSharedHint": "API keys are shared across libraries",
+  "SourcesOrderHint": "Checked from top to bottom",
+  "SourcesListLabel": "Source list",
+  "SourcesListDesc": "Inherit your default sources or customize them just for {library}.",
+  "@SourcesListDesc": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "SourcesScopeDefault": "Use defaults",
+  "SourcesScopeCustom": "Custom for this library",
+  "SourcesWhenFetching": "When fetching",
+  "SourcesWhenFetchingDesc": "Fields you lock are never replaced.",
+  "SourcesModeMissing": "Fill missing",
+  "SourcesModeAll": "Replace unlocked",
+  "SourcesAutoFetchNew": "Auto-fetch new files",
+  "SourcesCheckConn": "Check connection",
+  "SourcesFilterAll": "All",
+  "SourcesFilterWorks": "Works",
+  "SourcesFilterPeople": "People",
+  "SourcesFilterNeedsSetup": "Needs setup",
+  "SourcesSetApiKey": "Set API key",
+  "SourcesAuthSaved": "Saved",
+  "SourcesEmptyCustom": "No custom sources added yet.",
+  "SourcesChooseSites": "Choose individual sites",
+  "SourcesUnreachableCount": "{count} unreachable",
+  "@SourcesUnreachableCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "SourceCapInfo": "Info",
+  "SourceCapCover": "Cover",
+  "SourceCapStudio": "Studio",
+  "SourceCapSeries": "Series",
+  "SourceCapCast": "Cast",
+  "SourceCapTags": "Tags",
+  "SourceCapCreator": "Creator",
+  "SourceCapPerformer": "Names",
+  "SourceCapAliases": "Aliases",
+  "SourceCapPhoto": "Photos",
+  "SourceStatusReady": "Ready",
+  "SourceStatusPaused": "Paused",
+  "SourceStatusRateLimited": "Rate limited",
+  "SourceStatusWaitingAuth": "Needs API key",
+  "SourceStatusError": "Unreachable",
+  "SourceStatusOff": "Off",
+  "SourceStatusUnverified": "Not checked",
+  "ImportChoosePeachFolder": "Peach Data folder",
+  "ImportChoosePeachFolderDesc": "Select the main Peach Data folder — Momo MyGo reads the database, covers, performer photos, and categories automatically.",
+  "ImportStep1Title": "1. Sources",
+  "ImportStep2Title": "2. Preview",
+  "ImportTargetLibrary": "Target library",
+  "ImportOnlyExistingHint": "Matches existing videos only · source files aren't changed.",
+  "ImportJellyfinOptional": "Jellyfin (optional)",
+  "ImportJellyfinCardTitle": "Connect to a Jellyfin server",
+  "ImportJellyfinCardDesc": "Optional. Imports favorites, watched status, and playback position.",
+  "ImportJellyfinUsername": "Username or user ID",
+  "ImportJellyfinKeyHint": "Used only for this import",
+  "ImportWhatToImport": "What to import",
+  "ImportFieldCovers": "Covers, thumbnails & performer photos",
+  "ImportFieldCategories": "Performers, tags & Peach categories",
+  "ImportFieldProgressDesc": "Applied only when the video length matches your local file.",
+  "ImportFolderMappingDesc": "Only needed if your videos are stored at a different path than in Peach or Jellyfin.",
+  "ImportDetectedDB": "Database found · {count} items",
+  "@ImportDetectedDB": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ImportDetectedCovers": "Covers & thumbnails found",
+  "ImportDetectedCategories": "{count, plural, =0 {No categories} one {# category} other {# categories}}",
+  "@ImportDetectedCategories": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ImportDetectedFavorites": "{count, plural, =0 {No favorites} one {# favorite} other {# favorites}}",
+  "@ImportDetectedFavorites": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ImportApplyCount": "Import {count, plural, one {# work} other {# works}}",
+  "@ImportApplyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ImportStatReadySub": "Matched to files in {library}",
+  "@ImportStatReadySub": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "ImportStatReviewSub": "Different length or conflicting info",
+  "ImportStatSkippedSub": "Skipped unless you map a folder",
+  "ImportColCode": "Code",
+  "ImportColPeach": "Peach",
+  "ImportColJellyfin": "Jellyfin",
+  "ImportColLocalFile": "Local file",
+  "ImportColStatus": "Status",
+  "ImportNotFound": "Not found",
+  "ImportWatchedPct": "{pct}% watched",
+  "@ImportWatchedPct": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "ImportPlayed": "Watched",
+  "ImportIndexed": "Indexed",
+  "ImportEmptyPreview": "No matching items found. Check the selected folder or add a folder mapping.",
+  "ImportFlagMetadata": "Info",
+  "ImportFlagCover": "Cover",
+  "ImportFlagPerformers": "Performers",
+  "ImportFlagTags": "Tags",
+  "ImportFlagCategories": "Categories",
+  "ImportFlagFavorite": "Favorite",
+  "ImportFlagRating": "Rating",
+  "ImportFlagProgress": "Progress",
+  "ImportReasonMergeAuto": "Ready",
+  "ImportReasonHoldNoEdition": "Skip progress · no matching edition",
+  "ImportReasonHoldDurationMismatch": "Skip progress · different cut",
+  "ImportReasonHoldAmbiguousEditions": "Skip progress · multiple editions",
+  "ImportReasonHoldUnknownDuration": "Skip progress · length unknown",
+  "ImportReasonSkipNoLocalFile": "Skipped",
+  "ImportReasonSkipAmbiguousCode": "Skipped · multiple matches",
+  "ImportErrJellyfinUserLookupDenied": "Couldn't look up that username. Enter the Jellyfin user ID instead, or use an admin API key.",
+  "OrganizeModeHeading": "File handling mode for {library}",
+  "@OrganizeModeHeading": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "OrganizeModeIndexTitle": "Index only",
+  "OrganizeModeIndexDesc": "Leave files where they are. Momo MyGo won't move or rename anything in this library.",
+  "OrganizeModeOrganizeTitle": "Organize files",
+  "OrganizeModeOrganizeDesc": "Rename and move files into folders matching your template after you confirm a preview.",
+  "OrganizeIndexPlaceholder": "{library} is set to Index only",
+  "@OrganizeIndexPlaceholder": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "OrganizeIndexPlaceholderDesc": "Switch to “Organize files” above if you want Momo MyGo to arrange folders and filenames for this library.",
+  "OrganizeExampleLabel": "Example",
+  "OrganizeMoveSidecars": "Move matching sidecar files",
+  "OrganizeMoveSidecarsDesc": "Keep .nfo files, covers, and subtitles together with the video.",
+  "OrganizeSanitizeNames": "Clean unsupported filename characters",
+  "OrganizeSanitizeNamesDesc": "Replaces characters that aren't allowed on Windows or macOS.",
+  "OrganizePreviewBtn": "Preview changes",
+  "OrganizeApplyBtn": "Apply changes",
+  "OrganizeUndoBtn": "Undo",
+  "OrganizePastBatches": "Past batches",
+  "OrganizePreviewTitle": "Preview",
+  "OrganizeToMoveCount": "{count} to move",
+  "@OrganizeToMoveCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "OrganizeSkippedCount": "{count} skipped",
+  "@OrganizeSkippedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "OrganizeAlreadyMatchCount": "{count} already match",
+  "@OrganizeAlreadyMatchCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "OrganizeColCurrent": "Current path",
+  "OrganizeColNew": "New path",
+  "OrganizeSkippedExists": "Skipped — file already exists at destination",
+  "OrganizeSkippedExistsTitle": "{count, plural, one {# file skipped because the destination already exists} other {# files skipped because the destination already exists}}",
+  "@OrganizeSkippedExistsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "OrganizeSyncsToPeer": "Changes also sync to {device}",
+  "@OrganizeSyncsToPeer": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncTitle": "Sync",
+  "SyncLead": "Pick which devices sync each library. Synced computers stay identical — videos, folder organization, deletions, info, covers, and watch history.",
+  "SyncNowBtn": "Sync now",
+  "SyncConnectDevice": "Connect device",
+  "SyncOrganizeRules": "Organize rules",
+  "SyncChooseDevices": "Choose devices",
+  "SyncOptionsTitle": "Sync options",
+  "SyncNotShared": "Not shared",
+  "SyncNotSharedAny": "Not shared with any other device",
+  "SyncOnlyOnDevice": "Only on {device}",
+  "@SyncOnlyOnDevice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncUpToDate": "Up to date",
+  "SyncUpToDateAgo": "Up to date {when}",
+  "@SyncUpToDateAgo": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncOfflineResumeHint": "Offline · resumes automatically when back online",
+  "SyncTwoWay": "Two-way sync",
+  "SyncTwoWayDesc": "Two-way sync (files, organization, info & history)",
+  "SyncFilesLeft": "{count, plural, one {# file left} other {# files left}}",
+  "@SyncFilesLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "SyncManageBtn": "Manage sync",
+  "SyncEditInSync": "Edit in Sync →",
+  "SyncSyncedWith": "Synced with {device}",
+  "@SyncSyncedWith": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncSyncingWith": "Syncing with {device}",
+  "@SyncSyncingWith": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncLibrariesCount": "{count, plural, =0 {No libraries synced} one {# library synced} other {# libraries synced}}",
+  "@SyncLibrariesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "SyncModeOff": "Off",
+  "SyncModeStream": "Stream",
+  "SyncModeSync": "Sync",
+  "SyncPhoneHint": "Info & history synced · videos stream or save offline on demand",
+  "SyncStateIdle": "Synced",
+  "SyncStateSyncing": "Syncing",
+  "SyncStateAwaitingPeer": "Waiting for device",
+  "SyncStateAwaitingPlan": "Choose how to start",
+  "SyncStatePaused": "Paused",
+  "SyncStatePausedWarning": "Paused · needs attention",
+  "SyncStateOffline": "Offline",
+  "SyncStateConflict": "Conflict",
+  "SyncStateError": "Sync error",
+  "SyncStateStreamOnly": "Streaming only",
+  "SyncStatePreparing": "Comparing files",
+  "SyncEmptyTitle": "No other devices connected",
+  "SyncEmptyBody": "Connect another computer or phone to keep your libraries, folder organization, covers, and watch history in sync.",
+  "SyncEmptyBtn": "Connect a device",
+  "SyncRecoveryDays": "Keep deleted files in recovery",
+  "SyncRecoveryDaysDesc": "When a file is deleted on another computer, move it to recovery instead of erasing it right away. Unplugged drives never trigger deletions.",
+  "SyncRecoveryOff": "Off",
+  "SyncRecovery7d": "7 days",
+  "SyncRecovery14d": "14 days",
+  "SyncRecovery30d": "30 days",
+  "SyncPauseWhilePlaying": "Pause while playing video",
+  "SyncPauseWhilePlayingDesc": "Prevents transfers from slowing down playback.",
+  "SyncRateLimit": "Transfer speed limit",
+  "SyncRateLimitDesc": "Applies to video transfers from {device}.",
+  "@SyncRateLimitDesc": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncRateUnlimited": "Unlimited",
+  "SyncLocalSnapshotTitle": "Export & import library snapshot",
+  "SyncLocalSnapshotDesc": "Export info, covers, and lists for a single library to move offline or keep a copy.",
+  "SyncLocalSnapshotIncludePersonal": "Include personal data",
+  "SyncLocalSnapshotIncludePersonalDesc": "Favorites, ratings, custom lists, and watch progress.",
+  "SyncLocalSnapshotPassword": "Password (optional)",
+  "SyncLocalSnapshotPasswordDesc": "Encrypts the exported file. Leave blank for no password.",
+  "SyncLocalSnapshotExport": "Export…",
+  "SyncLocalSnapshotImport": "Import file…",
+  "SyncLocalSnapshotPasswordHint": "Optional password…",
+  "SyncRecoveryTitle": "Recovery",
+  "SyncRecoveryEmpty": "No deleted files in recovery.",
+  "SyncRecoveryRestore": "Restore",
+  "SyncRecoveryClearExpired": "Clean expired",
+  "SyncPauseWarnTitle": "Sync paused for {library}",
+  "@SyncPauseWarnTitle": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncPauseWarnBody": "Sync stopped automatically to protect your files on other devices. Check the folder and resume manually when ready.",
+  "SyncReasonLibraryRemoved": "This library was removed. Files on other devices were kept.",
+  "SyncReasonRootMissing": "The library folder is missing or disconnected.",
+  "SyncReasonRootNotDirectory": "The library path points to a file instead of a folder.",
+  "SyncReasonRootNoRoots": "This library has no folder configured.",
+  "SyncReasonRootIOError": "Couldn't read the library folder. Check the drive or network connection.",
+  "SyncReasonRootMarkerMismatch": "A different drive or folder is mounted at this path.",
+  "SyncReasonRootPermission": "Permission denied when reading the library folder.",
+  "SyncReasonRootEmptyMount": "The library folder looks empty or unmounted.",
+  "SyncReasonMassDeleteGuard": "{missing} of {expected} files disappeared at once. Sync paused so nothing is removed on other devices.",
+  "@SyncReasonMassDeleteGuard": {
+    "placeholders": {
+      "expected": {
+        "type": "int"
+      },
+      "missing": {
+        "type": "int"
+      }
+    }
+  },
+  "SyncRootReadableHint": "The folder is readable again. Review and click Resume sync when you're ready.",
+  "SyncResumeBtn": "Resume sync",
+  "SyncRebindResumeBtn": "Reconnect folder & resume",
+  "SyncKeepUnlinkedBtn": "Keep unlinked",
+  "SyncConfirmMassDelete": "Accept deletions & resume",
+  "SyncConfirmEmptyRoot": "Accept empty folder & resume",
+  "SyncPausedByPeer": "Paused by {device}",
+  "@SyncPausedByPeer": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncPausedByPeerBody": "Sync for {library} was paused on {device} to protect your files. Other devices continue syncing normally.",
+  "@SyncPausedByPeerBody": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitTitle": "Choose how to start syncing",
+  "SyncInitSubtitle": "Both devices already have files in {library}. Choose how to combine them with {device}.",
+  "@SyncInitSubtitle": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitMergeTitle": "Merge both (Recommended)",
+  "SyncInitMergeDesc": "Keep every unique file from both devices. Matching files link automatically without re-transferring.",
+  "SyncInitBaselineLocalTitle": "Use {device} as the baseline",
+  "@SyncInitBaselineLocalTitle": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitBaselineLocalDesc": "Keep {device}'s files, folder layout, and library rules. Extra files on {peer} move to its recovery.",
+  "@SyncInitBaselineLocalDesc": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "peer": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitBaselineRemoteTitle": "Use {peer} as the baseline",
+  "@SyncInitBaselineRemoteTitle": {
+    "placeholders": {
+      "peer": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitBaselineRemoteDesc": "Match {peer}'s files, folder layout, and library rules. Extra files on {device} move to recovery.",
+  "@SyncInitBaselineRemoteDesc": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "peer": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitPreviewTitle": "Preview",
+  "SyncInitIdentical": "Already identical (no transfer)",
+  "SyncInitLocalRenames": "Move or rename on this device",
+  "SyncInitRemoteRenames": "Move or rename on {device}",
+  "@SyncInitRemoteRenames": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitSend": "Send to {device}",
+  "@SyncInitSend": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitRecv": "Download from {device}",
+  "@SyncInitRecv": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitRecoveryLocal": "Move to recovery on this device",
+  "SyncInitRecoveryRemote": "Move to recovery on {device}",
+  "@SyncInitRecoveryRemote": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitConflicts": "Conflicts to review",
+  "SyncInitRecoveryNote": "Files moved to recovery are kept for {days} days before removal. Ratings, favorites, and watch history always merge.",
+  "@SyncInitRecoveryNote": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "SyncInitRecoveryNoteOff": "Recovery is off — extra files will be removed permanently. Ratings, favorites, and watch history always merge.",
+  "SyncInitCountSize": "{count, plural, =0 {0 files} one {# file} other {# files}} · {size}",
+  "@SyncInitCountSize": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncInitCountOnly": "{count, plural, =0 {0 files} one {# file} other {# files}}",
+  "@SyncInitCountOnly": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "SyncInitPlanStale": "Files changed since this preview was created. Refresh the preview before starting.",
+  "SyncInitStartBtn": "Start sync",
+  "SyncInitRefreshPlanBtn": "Refresh preview",
+  "SyncInitReviewPlanBtn": "Review & start",
+  "SyncInitAltEncode": "Same video, different encode",
+  "SyncEncodePolicyLabel": "When both devices have different encodes",
+  "SyncEncodeKeepEach": "Keep each device's copy",
+  "SyncEncodePreferAV1": "Prefer AV1",
+  "SyncEncodePreferLocal": "Prefer this device",
+  "SyncEncodePreferRemote": "Prefer other device",
+  "SyncEncodeKeepBoth": "Keep both on both devices",
+  "SyncReasonEncodeDiff": "Different encode of the same video",
+  "OptLibraryRulesTitle": "{library} rules",
+  "@OptLibraryRulesTitle": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "OptDeviceSectionTitle": "This device",
+  "OptFindVideos": "Find videos",
+  "OptReCheck": "Re-check",
+  "OptAvailableEncoder": "Available encoder",
+  "OptQualityDesc": "Higher keeps more detail with slightly larger files.",
+  "OptQualityBalanced": "Balanced",
+  "OptQualityHigh": "High",
+  "OptQualityArchival": "Archival",
+  "OptReplaceModeDesc": "Replaced files stay in recovery before removal.",
+  "OptMinSavingsDesc": "Skip videos that don't shrink at least this much.",
+  "OptEncodeOn": "Encode on",
+  "OptEncodeOnDesc": "Pick which devices can optimize videos in this library.",
+  "OptEncodeLocally": "Encode on this device",
+  "OptWorkerDevices": "Worker devices",
+  "OptActiveLabel": "Optimizing {title}",
+  "@OptActiveLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "OptActiveDetail": "Encoding · {from} → ~{to}",
+  "@OptActiveDetail": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "OptSavedSummary": "{saved} saved · {count, plural, one {# video} other {# videos}}",
+  "@OptSavedSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "saved": {
+        "type": "String"
+      }
+    }
+  },
+  "OptRunningCount": "{count} running",
+  "@OptRunningCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "OptHelperLabel": "AV1 helper",
+  "DevicesConnectedTitle": "Connected devices",
+  "DevicesLibrariesFor": "Libraries for {device}",
+  "@DevicesLibrariesFor": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "DevicesReconnect": "Reconnect",
+  "DevicesSelected": "Selected",
+  "DevicesOnlineCount": "{count} online",
+  "@DevicesOnlineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "DevicesNoDevices": "No devices",
+  "DevicesConnected": "Connected",
+  "DevicesConnectBtn": "Connect",
+  "DevicesMobileView": "Mobile view",
+  "DevicesAllowConn": "Allow connections",
+  "DevicesScanHint": "Scan from Momo MyGo on another device, or enter this one-time code:",
+  "PlayerRewind10": "Back 10 seconds",
+  "PlayerForward10": "Forward 10 seconds",
+  "PlayerExitFullscreen": "Exit fullscreen",
+  "PlayerPip": "Picture-in-Picture",
+  "PlayerPopOut": "Pop out to separate window",
+  "PlayerQuality": "Quality",
+  "PlayerSource": "Source",
+  "PlayerQualityAndSource": "Quality & source",
+  "PlayerOriginal": "Original",
+  "PlayerOriginalQuality": "Original quality",
+  "PlayerSpeed": "Playback speed",
+  "PlayerSubtitles": "Subtitles",
+  "PlayerAudioSettings": "Audio & settings",
+  "PlayerRotate90": "Rotate 90°",
+  "PlayerExternalTracksHint": "Switch audio or subtitle tracks in an external player.",
+  "HistorySessionCount": "{count, plural, =0 {No sessions} one {# session} other {# sessions}}",
+  "@HistorySessionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "HistoryWatchedBadge": "Watched",
+  "HistoryEarlierThisWeek": "Earlier this week",
+  "HistoryPrivacyBtn": "Privacy",
+  "HistoryImportedFrom": "Imported from {source}",
+  "@HistoryImportedFrom": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "ActionClear": "Clear",
+  "ActionClearSelection": "Clear selection",
+  "ActionRemove": "Remove",
+  "ActionSelectItem": "Select {item}",
+  "@ActionSelectItem": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "ActionSelectPage": "Select page",
+  "ActionOpen": "Open",
+  "ActionRetry": "Retry",
+  "ActionMore": "More",
+  "ActionEdit": "Edit",
+  "ActionAdd": "Add",
+  "ActionQuit": "Quit",
+  "ActionLock": "Lock",
+  "ActionUndo": "Undo",
+  "ActionShowDetails": "Show details",
+  "ActionHideDetails": "Hide details",
+  "IdleLock1Min": "1 min",
+  "IdleLock5Min": "5 min",
+  "IdleLock15Min": "15 min",
+  "IdleLockNever": "Never",
+  "PlatformWindows": "Windows",
+  "PlatformMacOS": "macOS",
+  "PlatformLinux": "Linux",
+  "PlatformAndroid": "Android",
+  "TrayStatusSynced": "Synced",
+  "TrayStatusSyncing": "Syncing",
+  "TrayStatusPausedWarning": "Sync paused",
+  "TrayStatusLocalOnly": "Local only",
+  "TrayActiveSection": "Active",
+  "TraySettings": "Settings…",
+  "TrayDevicesOnline": "{count, plural, =0 {No devices online} one {# device online} other {# devices online}}",
+  "@TrayDevicesOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "HomeSpaceSaved": "Space saved",
+  "HomeOptimizedCount": "{count, plural, =0 {No videos optimized} one {# video optimized with AV1} other {# videos optimized with AV1}}",
+  "@HomeOptimizedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "HomeYourLibraries": "Your libraries",
+  "HomeViewHistory": "View history",
+  "HomeBrowseAll": "Browse all",
+  "HomeTodayCount": "{count} today",
+  "@HomeTodayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "HomeDisconnected": "Disconnected",
+  "HomeDriveDisconnected": "Drive disconnected",
+  "LibSearchPlaceholder": "Search titles, codes, cast, studios…",
+  "LibColTitle": "Title",
+  "LibColYear": "Year",
+  "LibColFormat": "Format",
+  "LibNotRated": "Not rated",
+  "LibSortRecent": "Recently added",
+  "LibDeviceOffline": "{device} offline",
+  "@LibDeviceOffline": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "WorkDetailsTitle": "Details",
+  "WorkPublisher": "Publisher",
+  "WorkCastAndTags": "Cast & tags",
+  "WorkFileDetails": "File & technical details",
+  "WorkAddTag": "+ Add tag",
+  "WorkFavorited": "Favorited",
+  "WorkUnlocked": "Unlocked",
+  "WorkLockedHint": "Locked — won't be replaced when refreshing",
+  "WorkRecommended": "Recommended",
+  "SettingsLangSystemNamed": "System ({lang})",
+  "@SettingsLangSystemNamed": {
+    "placeholders": {
+      "lang": {
+        "type": "String"
+      }
+    }
+  },
+  "SettingsDiagDesc": "View internal IDs, storage details, and export a support bundle.",
+  "SettingsSetPIN": "Set PIN",
+  "SettingsSecScreenLock": "Screen & lock",
+  "SettingsVersionUpToDate": "Version {version} · Up to date",
+  "@SettingsVersionUpToDate": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "ReviewFilterSync": "Sync",
+  "ReviewWaitingCount": "{count} waiting",
+  "@ReviewWaitingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ReviewKeepCurrent": "Keep current",
+  "ReviewApplyNext": "Apply & next",
+  "ReviewColField": "Field",
+  "ReviewKindMatch": "Match",
+  "ReviewKindEdition": "Edition",
+  "ReviewKindUnmatched": "Unmatched",
+  "ReviewKindSync": "Sync",
+  "TaskStatusRunning": "Running",
+  "TaskStatusPaused": "Paused",
+  "TaskStatusCompleted": "Done",
+  "TaskStatusFailed": "Failed",
+  "TaskStatusCancelled": "Cancelled",
+  "TaskStatusNeedsAttention": "Needs attention",
+  "TasksPauseAll": "Pause all",
+  "TasksRunningCount": "{count} running",
+  "@TasksRunningCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "DaysCount": "{days, plural, one {# day} other {# days}}",
+  "@DaysCount": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "GBUnit": "{gb} GB",
+  "@GBUnit": {
+    "placeholders": {
+      "gb": {
+        "type": "int"
+      }
+    }
+  },
+  "MinLeft": "{min} min left",
+  "@MinLeft": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "ExploreSearchPlaceholder": "Search names or aliases…",
+  "ExploreAddAlias": "+ Add alias",
+  "ExploreShowWorks": "Show {count, plural, one {# work} other {# works}}",
+  "@ExploreShowWorks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ExplorePossibleDuplicate": "Possible duplicate",
+  "ExploreKeepSeparate": "Keep separate",
+  "ExploreMergeBtn": "Merge",
+  "MobSearchWorks": "Search {count} works…",
+  "@MobSearchWorks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "MobDownload": "Download",
+  "MobRefresh": "Refresh",
+  "MobOfflineDownloads": "Offline downloads",
+  "MobSavedOfflineCount": "{size} saved",
+  "@MobSavedOfflineCount": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "MobVideosOfflineCount": "{count, plural, =0 {No videos available offline} one {# video available offline} other {# videos available offline}}",
+  "@MobVideosOfflineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "MobEditionsAndSources": "Editions & sources",
+  "LockUnlockTouchID": "Unlock with Touch ID",
+  "LockUnlockWinHello": "Unlock with Windows Hello",
+  "LockBiometrics": "Biometrics",
+  "PaletteMoveHint": "Move",
+  "PaletteOpenHint": "Open",
+  "PaletteMatchesCount": "{count, plural, one {# match} other {# matches}}",
+  "@PaletteMatchesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "NotifSyncWarning": "Sync needs attention",
+  "NotifScanComplete": "Library scan complete",
+  "NotifTaskComplete": "Task complete"
 }

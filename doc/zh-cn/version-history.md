@@ -1,5 +1,16 @@
 # 版本历史
 
+## 0.1.3 · 2026-12-18
+
+2026-12-18 发布 `v0.1.3` — 修复 macOS 标题栏按钮错位、新增 Jellyfin 用户名密码登录与不阻塞 Peach 的降级导入、全 App 持久滚动位置以及任务日志默认收起与限高滚动（`internal/version` 与 `mygo.json` 升级至 `0.1.3`）：
+- **macOS 标题栏与导航对齐：** 当 `titleRoom().Bottom > 0` 时移除 `sidebar` 多余的 `8 pt` 顶部内边距，并在 `sb-top`、`pane-head`（额外扣除浮动窗格 `1 pt` 顶边框）与 `topbar` 上应用 `titleBarMetrics` / `paneHeadMetrics` 返回的 `topPad`/`bottomPad` 与 `tb.Left + 8` 左侧留白，拖动占位块改为 `s.Height(s.Fill)` 并补充 `.DragWindow()`，与 Kyokai 及 Nextcloud MyGo 对齐；同步将折叠窄栏（`rail`）顶部留白收紧至 `tb.Bottom + 6`。
+- **Jellyfin 用户名密码登录与 API 密钥解析修复：** 所有 Jellyfin 请求均附带标准 `Authorization: MediaBrowser` 请求头（固定 `DeviceId="momo-mygo-import"`，已鉴权时附加 `Token` 与 `X-Emby-Token`）。导入页默认提供**用户名密码**登录（`POST /Users/AuthenticateByName`，支持管理员、普通用户、隐藏用户与无密码账号；新增 `ErrJellyfinInvalidCredentials`），并保留**API 密钥**分段切换。密码与会话令牌仅驻留内存（`JellyfinStatus.AccessToken` 标记 `json:"-"`），在输入指纹未变时跨 `Preview`/`Apply` 复用。在 API 密钥模式下，`/Users` 返回 `401`/`403` 时依次回退 `/Users/Me` 与 `/Users/Public`，`/Users` 与 `/Users/Me` 均返回 `401` 时返回 `ErrJellyfinAccessDenied`（不再误报无法查询用户名）。
+- **Jellyfin 失败时不阻塞 Peach 导入：** 当同时配置了已成功读取的 `Peach Data` 与 Jellyfin 时，`Preview` 或 `Apply` 中的非取消类 Jellyfin 错误会写入 `PreviewReport.JellyfinSkipped`、`JellyfinErrorCode` 及脱敏 `JellyfinError`/警告并继续处理 Peach（仅配置 Jellyfin 时仍直接返回错误）。向导仍可进入第 2 步并显示警告横幅，若预览阶段已跳过 Jellyfin 则应用阶段同步跳过；点击**清除**时同时清理旧错误与警告状态。
+- **全 App 持久滚动位置：** 将全部 27 处桌面端与移动端 `ui.ScrollView()`（含此前 6 处无 `.Key` 的容器）及任务日志滚动框统一改为 `App.scrollView` / `App.scrollViewScoped`（通过 `TrackScroll(*ui.ScrollState)`），使 `DynamicOn` 重建（展开/收起折叠卡、切换开关或后台 `navShape` 刷新）保持滚动偏移，仅在逻辑作用域变化（作品 ID、设置标签页、导入步骤、媒体库页码、筛选标签）时重置回 `(0, 0)`。
+- **任务日志默认收起与限高滚动：** 已完成与已取消任务的日志默认收起，行尾展示带行数的展开/收起按钮（如 `Show details (120)`）；需关注/失败任务保持默认展开；两者均放入带边框的限高可滚动容器（`MaxHeight(240)` / `MaxHeight(220)`）并保持滚动状态。
+- **本地化、文档与验证：** 四语言 ARB 新增 11 条（共 1,138 条/语言），同步更新镜像 `doc/{en-us,zh-cn}/{migration,interface,version-history}.md`，补充永久回归测试（`TestJellyfinPasswordAuthHeadersAndPublicFallback`、`TestJellyfinFailureDoesNotBlockPeachImport`、`TestMacOSTitleBarButtonAlignment`、`TestScrollPositionPreservedAcrossCollapsibleCardsAndRebuilds`、`TestTasksFinishedLogCollapsedByDefaultAndScrollable`），并在 Windows 11 ARM64 通过 `gofmt`、`git diff --check`、三平台 `go vet`、`mygo vet`、`mygo i18n check -generated`、`checkdocs`、`CGO_ENABLED=0 go test -count=1 ./...`（24/24 含测试包）与无头 `ui.NewTester` 截图复核。
+Go 1.27.5（最新稳定版，已于 2026-12-18 稍早检查）与 MyGo v1.0.0-beta.14（最新标签，已于 2026-12-18 检查），版本不变。
+
 ## 0.1.2 · 2026-12-18
 
 2026-12-18 发布 `v0.1.2` — 修复导入（Jellyfin 连接测试/收起/按来源独立开关）、来源（诚实状态/真实探测/按站点独立凭据）与零内置厂牌 Logo 支持（`internal/version` 与 `mygo.json` 升级至 `0.1.2`）：

@@ -8,10 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/probe"
@@ -67,8 +71,8 @@ type Plan struct {
 }
 
 var (
-	rePartSuffix    = regexp.MustCompile(`(?i)[-_ .](cd|pt|part|disc)(\d+)$`)
 	reMultiSpace    = regexp.MustCompile(`\s+`)
+	reSiblingLetter = regexp.MustCompile(`(?i)[-_ .]([A-Z])$`)
 	winReservedName = map[string]bool{
 		"CON": true, "PRN": true, "AUX": true, "NUL": true,
 		"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true, "COM6": true, "COM7": true, "COM8": true, "COM9": true,
@@ -81,6 +85,10 @@ var (
 // Inputs: template string tpl and TemplateFields f.
 // Returns: normalized forward-slash relative path inside the library root.
 func RenderTemplate(tpl string, f TemplateFields) (string, error) {
+	return renderTemplate(tpl, f, true)
+}
+
+func renderTemplate(tpl string, f TemplateFields, sanitize bool) (string, error) {
 	tpl = strings.TrimSpace(tpl)
 	if tpl == "" {
 		tpl = DefaultTemplate
@@ -96,7 +104,10 @@ func RenderTemplate(tpl string, f TemplateFields) (string, error) {
 	series := fallback(f.Series, "Standalone")
 	performer := fallback(f.Performer, "Unknown Performer")
 	ns := fallback(f.Namespace, "local")
-	code := fallback(f.Code, "LOCAL")
+	code := strings.TrimSpace(f.Code)
+	if code == "" {
+		code = fallback(f.Title, "Untitled")
+	}
 	title := fallback(f.Title, code)
 	edition := strings.TrimSpace(f.Edition)
 	res := strings.TrimSpace(f.Resolution)
@@ -106,17 +117,24 @@ func RenderTemplate(tpl string, f TemplateFields) (string, error) {
 		ext = "mp4"
 	}
 
+	cleanSeg := func(s string, maxRunes int) string {
+		if sanitize {
+			return sanitizeSegment(s, maxRunes)
+		}
+		return sanitizeMinimal(s)
+	}
+
 	repl := strings.NewReplacer(
-		"{Year}", sanitizeSegment(year, 16),
-		"{Studio}", sanitizeSegment(studio, 64),
-		"{Series}", sanitizeSegment(series, 64),
-		"{Performer}", sanitizeSegment(performer, 64),
-		"{Namespace}", sanitizeSegment(ns, 24),
-		"{Code}", sanitizeSegment(code, 48),
-		"{Title}", sanitizeSegment(title, 80),
-		"{Edition}", sanitizeSegment(edition, 32),
-		"{Resolution}", sanitizeSegment(res, 16),
-		"{Part}", sanitizeSegment(part, 16),
+		"{Year}", cleanSeg(year, 16),
+		"{Studio}", cleanSeg(studio, 64),
+		"{Series}", cleanSeg(series, 64),
+		"{Performer}", cleanSeg(performer, 64),
+		"{Namespace}", cleanSeg(ns, 24),
+		"{Code}", cleanSeg(code, 48),
+		"{Title}", cleanSeg(title, 80),
+		"{Edition}", cleanSeg(edition, 32),
+		"{Resolution}", cleanSeg(res, 16),
+		"{Part}", cleanSeg(part, 16),
 		"{Ext}", sanitizeSegment(ext, 12),
 	)
 
@@ -134,11 +152,18 @@ func RenderTemplate(tpl string, f TemplateFields) (string, error) {
 			if part != "" && !strings.Contains(tpl, "{Part}") {
 				e := filepath.Ext(seg)
 				base := strings.TrimSuffix(seg, e)
-				seg = base + "-" + sanitizeSegment(part, 16) + e
+				seg = base + "-" + cleanSeg(part, 16) + e
 			}
-			seg = sanitizeFilename(seg, 140)
+			if sanitize {
+				seg = sanitizeFilename(seg, 140)
+			} else {
+				seg = sanitizeMinimal(seg)
+				if seg == "" {
+					seg = "file." + ext
+				}
+			}
 		} else {
-			seg = sanitizeSegment(seg, 96)
+			seg = cleanSeg(seg, 96)
 		}
 		if seg == "" || seg == "." || seg == ".." {
 			continue
@@ -151,10 +176,78 @@ func RenderTemplate(tpl string, f TemplateFields) (string, error) {
 	return strings.Join(cleanParts, "/"), nil
 }
 
+// SaveTemplate validates and persists a library's organization path template,
+// advancing organize_template_rev and organize_template_node so synced peers
+// converge on the updated layout via LWW revision rules.
+// Inputs: ctx, store, libraryID, and template (must be non-empty and render cleanly).
+// Returns: the updated storage.Library record or an error.
+func SaveTemplate(ctx context.Context, store *storage.Store, libraryID identity.LibraryID, template string) (storage.Library, error) {
+	tpl := strings.TrimSpace(template)
+	if tpl == "" {
+		return storage.Library{}, errors.New("organize: template cannot be empty")
+	}
+	if _, err := RenderTemplate(tpl, TemplateFields{
+		Year:       "2026",
+		Studio:     "Studio",
+		Series:     "Series",
+		Performer:  "Performer",
+		Namespace:  identity.NamespaceStandard,
+		Code:       "SAMPLE-001",
+		Title:      "Title",
+		Edition:    "Edition",
+		Resolution: "1080p",
+		Part:       "cd1",
+		Ext:        "mp4",
+	}); err != nil {
+		return storage.Library{}, err
+	}
+	lib, err := store.GetLibrary(ctx, libraryID)
+	if err != nil {
+		return storage.Library{}, err
+	}
+	newRev, err := store.NextLamport(ctx, lib.OrganizeTemplateRev)
+	if err != nil {
+		return storage.Library{}, err
+	}
+	lib.PathTemplate = tpl
+	lib.OrganizeTemplateRev = newRev
+	lib.OrganizeTemplateNode = store.LocalNode()
+	return store.UpdateLibrarySettings(ctx, lib)
+}
+
+type planCandidate struct {
+	mf         storage.SyncMediaFile
+	code       string
+	srcRoot    string
+	srcRel     string
+	srcAbs     string
+	dstRoot    string
+	dstRel     string
+	dstAbs     string
+	dstKey     string
+	crossVol   bool
+	editionTag string
+	resolution string
+	videoCodec string
+	siblingLtr string
+	isNoop     bool
+}
+
+func (c *planCandidate) setDstRel(dstRel string) {
+	c.dstRel = dstRel
+	c.dstAbs = filepath.Clean(filepath.Join(c.dstRoot, filepath.FromSlash(dstRel)))
+	c.dstKey = strings.ToLower(c.dstAbs)
+}
+
 // PlanLibrary computes a non-destructive Dry Run plan for lib without modifying
 // any files on disk or in the database.
 // Inputs: ctx, store, lib, and optional templateOverride (uses lib.PathTemplate when empty).
 // Returns: Plan with ready, cross-volume, no-op, and conflict counts.
+// Notes: files are sorted deterministically by (sync_file_id, rel_path, file_id)
+// so independent peers compute identical destinations. Distinct moving files
+// sharing a MediaID that collide on dstRel are disambiguated deterministically
+// (sibling -A/-B set, then edition/resolution/codec tags, then -cd1/-cd2), while
+// unrelated or pre-existing unknown files on disk are always skipped_conflict.
 func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library, templateOverride string) (Plan, error) {
 	tpl := strings.TrimSpace(templateOverride)
 	if tpl == "" {
@@ -171,118 +264,462 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 	if len(lib.Roots) == 0 {
 		return plan, nil
 	}
-	primaryRoot := filepath.Clean(lib.Roots[0])
-	claimedDst := map[string]bool{}
-	claimedCompSrc := map[string]bool{}
+	if err := ctx.Err(); err != nil {
+		return plan, err
+	}
 
-	for _, root := range lib.Roots {
-		cleanRoot := filepath.Clean(root)
-		files, err := store.ListLibraryRootFiles(ctx, lib.LibraryID, cleanRoot)
-		if err != nil {
-			return plan, err
-		}
-		for _, mf := range files {
-			if !mf.Available {
-				continue
-			}
-			w, err := store.GetWork(ctx, mf.MediaID)
-			if err != nil {
-				continue
-			}
-			rel, _ := store.GetWorkRelations(ctx, mf.MediaID)
-			eds, _ := store.ListEditions(ctx, mf.MediaID)
-			edLabel := ""
-			for _, ed := range eds {
-				if ed.EditionID == mf.EditionID && !strings.EqualFold(ed.Label, "Original") {
-					edLabel = ed.Label
-					break
-				}
-			}
-			firstPerf := ""
-			if len(rel.Performers) > 0 {
-				firstPerf = rel.Performers[0].Name
-			}
-			part := detectPart(mf.RelPath)
-			res := resolutionLabel(mf.Height)
-			ext := strings.TrimPrefix(filepath.Ext(mf.RelPath), ".")
+	syncFiles, err := store.ListLibrarySyncFiles(ctx, lib.LibraryID)
+	if err != nil {
+		return plan, err
+	}
 
-			dstRel, err := RenderTemplate(tpl, TemplateFields{
-				Year:       w.ReleaseDate,
-				Studio:     rel.StudioName,
-				Series:     rel.SeriesName,
-				Performer:  firstPerf,
-				Namespace:  w.Namespace,
-				Code:       w.Code,
-				Title:      w.Title,
-				Edition:    edLabel,
-				Resolution: res,
-				Part:       part,
-				Ext:        ext,
-			})
-			if err != nil {
-				continue
-			}
-
-			srcRelNorm := filepath.ToSlash(filepath.Clean(mf.RelPath))
-			dstRoot := cleanRoot
-			if dstRoot == "" {
-				dstRoot = primaryRoot
-			}
-			crossVol := !sameVolume(cleanRoot, dstRoot)
-
-			item := PlanItem{
-				OpID:        string(identity.NewFileID()),
-				FileID:      mf.FileID,
-				MediaID:     mf.MediaID,
-				Code:        w.Code,
-				SrcRoot:     cleanRoot,
-				SrcRel:      srcRelNorm,
-				DstRoot:     dstRoot,
-				DstRel:      dstRel,
-				CrossVolume: crossVol,
-				ContentHash: mf.ContentHash,
-			}
-
-			dstKey := strings.ToLower(filepath.Clean(filepath.Join(dstRoot, filepath.FromSlash(dstRel))))
-			srcAbs := filepath.Clean(filepath.Join(cleanRoot, filepath.FromSlash(srcRelNorm)))
-			dstAbs := filepath.Clean(filepath.Join(dstRoot, filepath.FromSlash(dstRel)))
-
-			if strings.EqualFold(srcAbs, dstAbs) {
-				item.Status = "noop"
-				plan.NoopCount++
-				plan.Items = append(plan.Items, item)
-				claimedDst[dstKey] = true
-				continue
-			}
-
-			// Conflict check 1: another planned op already targets dstAbs.
-			if claimedDst[dstKey] {
-				item.Status = "skipped_conflict"
-				item.Reason = fmt.Sprintf("%s already targeted by another file in this batch (add {Edition} or review)", filepath.Base(dstRel))
-				plan.ConflictCount++
-				plan.Items = append(plan.Items, item)
-				continue
-			}
-			// Conflict check 2: a file already exists at dstAbs on disk (never overwrite).
-			if _, statErr := os.Lstat(dstAbs); statErr == nil {
-				item.Status = "skipped_conflict"
-				item.Reason = fmt.Sprintf("%s already exists at destination (never overwritten by default)", filepath.Base(dstRel))
-				plan.ConflictCount++
-				plan.Items = append(plan.Items, item)
-				continue
-			}
-
-			item.Companions = findCompanionMoves(cleanRoot, srcRelNorm, dstRel, claimedCompSrc)
-			item.Status = "ready"
-			claimedDst[dstKey] = true
-			plan.ReadyCount++
-			if crossVol {
-				plan.CrossVolCount++
-			}
-			plan.Items = append(plan.Items, item)
+	cleanRoots := make([]string, 0, len(lib.Roots))
+	for _, r := range lib.Roots {
+		if strings.TrimSpace(r) != "" {
+			cleanRoots = append(cleanRoots, filepath.Clean(r))
 		}
 	}
+	if len(cleanRoots) == 0 {
+		return plan, nil
+	}
+	fallbackRoot := pickHealthyRoot(cleanRoots)
+
+	// Filter to available files belonging to one of lib's configured roots and
+	// sort deterministically before planning.
+	var available []storage.SyncMediaFile
+	for _, mf := range syncFiles {
+		if !mf.Available {
+			continue
+		}
+		if !matchesAnyRoot(mf.RootPath, cleanRoots) {
+			continue
+		}
+		available = append(available, mf)
+	}
+	sort.Slice(available, func(i, j int) bool {
+		ai, aj := available[i], available[j]
+		if ai.SyncFileID != "" && aj.SyncFileID != "" && ai.SyncFileID != aj.SyncFileID {
+			return ai.SyncFileID < aj.SyncFileID
+		}
+		if (ai.SyncFileID != "") != (aj.SyncFileID != "") {
+			return ai.SyncFileID != ""
+		}
+		ri := filepath.ToSlash(filepath.Clean(ai.RelPath))
+		rj := filepath.ToSlash(filepath.Clean(aj.RelPath))
+		if ri != rj {
+			return ri < rj
+		}
+		if ai.RootPath != aj.RootPath {
+			return ai.RootPath < aj.RootPath
+		}
+		return ai.FileID < aj.FileID
+	})
+
+	// Step 1: build base rendered destinations for every candidate.
+	candidates := make([]*planCandidate, 0, len(available))
+	for _, mf := range available {
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
+		w, err := store.GetWork(ctx, mf.MediaID)
+		if err != nil {
+			continue
+		}
+		rel, _ := store.GetWorkRelations(ctx, mf.MediaID)
+		eds, _ := store.ListEditions(ctx, mf.MediaID)
+		rawEdLabel := ""
+		for _, ed := range eds {
+			if ed.EditionID == mf.EditionID && !strings.EqualFold(ed.Label, "Original") {
+				rawEdLabel = ed.Label
+				break
+			}
+		}
+		edTag := rawEdLabel
+		if isGenericEditionLabel(edTag) {
+			edTag = ""
+		}
+		firstPerf := ""
+		if len(rel.Performers) > 0 {
+			firstPerf = rel.Performers[0].Name
+		}
+
+		srcRelNorm := filepath.ToSlash(filepath.Clean(mf.RelPath))
+		srcStem := strings.TrimSuffix(filepath.Base(srcRelNorm), filepath.Ext(srcRelNorm))
+		part := detectPart(srcRelNorm, mf.PartNumber)
+		res := resolutionLabel(mf.Height)
+		ext := strings.TrimPrefix(filepath.Ext(srcRelNorm), ".")
+
+		codeField := strings.TrimSpace(w.Code)
+		titleField := strings.TrimSpace(w.Title)
+		if codeField == "" {
+			codeField = fallback(titleField, srcStem)
+		}
+		if titleField == "" {
+			titleField = codeField
+		}
+
+		dstRel, err := renderTemplate(tpl, TemplateFields{
+			Year:       w.ReleaseDate,
+			Studio:     rel.StudioName,
+			Series:     rel.SeriesName,
+			Performer:  firstPerf,
+			Namespace:  w.Namespace,
+			Code:       codeField,
+			Title:      titleField,
+			Edition:    edTag,
+			Resolution: res,
+			Part:       part,
+			Ext:        ext,
+		}, lib.SanitizeFilenames)
+		if err != nil {
+			continue
+		}
+
+		cleanRoot := filepath.Clean(mf.RootPath)
+		dstRoot := cleanRoot
+		if dstRoot == "" {
+			dstRoot = fallbackRoot
+		}
+		srcAbs := filepath.Clean(filepath.Join(cleanRoot, filepath.FromSlash(srcRelNorm)))
+		c := &planCandidate{
+			mf:         mf,
+			code:       w.Code,
+			srcRoot:    cleanRoot,
+			srcRel:     srcRelNorm,
+			srcAbs:     srcAbs,
+			dstRoot:    dstRoot,
+			crossVol:   !sameVolume(cleanRoot, dstRoot),
+			editionTag: edTag,
+			resolution: res,
+			videoCodec: strings.ToLower(strings.TrimSpace(mf.VideoCodec)),
+			siblingLtr: extractSiblingLetter(srcStem),
+		}
+		c.setDstRel(dstRel)
+		c.isNoop = c.srcAbs == c.dstAbs
+		candidates = append(candidates, c)
+	}
+
+	// Step 2: reserve exact-match noop destinations so movers cannot claim them.
+	claimedDst := map[string]bool{}
+	noopByDst := map[string]*planCandidate{}
+	moverGroups := map[string][]*planCandidate{}
+	var groupOrder []string
+	for _, c := range candidates {
+		if c.isNoop {
+			claimedDst[c.dstKey] = true
+			if _, exists := noopByDst[c.dstKey]; !exists {
+				noopByDst[c.dstKey] = c
+			}
+			continue
+		}
+		if _, exists := moverGroups[c.dstKey]; !exists {
+			groupOrder = append(groupOrder, c.dstKey)
+		}
+		moverGroups[c.dstKey] = append(moverGroups[c.dstKey], c)
+	}
+
+	// Step 3: deterministically disambiguate same-MediaID collisions.
+	for _, dstKey := range groupOrder {
+		grp := moverGroups[dstKey]
+		noopHolder := noopByDst[dstKey]
+
+		// Partition by MediaID while preserving deterministic order.
+		byMedia := map[identity.MediaID][]*planCandidate{}
+		var mediaOrder []identity.MediaID
+		for _, c := range grp {
+			if _, ok := byMedia[c.mf.MediaID]; !ok {
+				mediaOrder = append(mediaOrder, c.mf.MediaID)
+			}
+			byMedia[c.mf.MediaID] = append(byMedia[c.mf.MediaID], c)
+		}
+
+		for _, mid := range mediaOrder {
+			sub := byMedia[mid]
+			if len(sub) == 1 {
+				// Single mover targeting a path already occupied by a noop file of the
+				// same MediaID: disambiguate only if it carries an explicit, distinct
+				// non-generic tag (edition/resolution/codec); otherwise keep the base
+				// path so it is reported as skipped_conflict (never silently renamed).
+				if noopHolder != nil && noopHolder.mf.MediaID == mid {
+					if tag := distinctTagAgainst(sub[0], noopHolder); tag != "" {
+						sub[0].setDstRel(appendFilenameSuffix(sub[0].dstRel, tag, lib.SanitizeFilenames))
+					}
+				}
+				continue
+			}
+			disambiguateSameMediaGroup(sub, lib.SanitizeFilenames)
+		}
+	}
+
+	// Step 4: emit PlanItems with strict conflict checks and per-part sidecars.
+	claimedCompSrc := map[string]bool{}
+	dirCache := map[string][]os.DirEntry{}
+	for _, c := range candidates {
+		item := PlanItem{
+			OpID:        string(identity.NewFileID()),
+			FileID:      c.mf.FileID,
+			MediaID:     c.mf.MediaID,
+			Code:        c.code,
+			SrcRoot:     c.srcRoot,
+			SrcRel:      c.srcRel,
+			DstRoot:     c.dstRoot,
+			DstRel:      c.dstRel,
+			CrossVolume: c.crossVol,
+			ContentHash: c.mf.ContentHash,
+		}
+
+		if c.srcAbs == c.dstAbs {
+			item.Status = "noop"
+			plan.NoopCount++
+			plan.Items = append(plan.Items, item)
+			claimedDst[c.dstKey] = true
+			continue
+		}
+
+		// Conflict check 1: another planned op already targets dstAbs.
+		if claimedDst[c.dstKey] {
+			item.Status = "skipped_conflict"
+			item.Reason = fmt.Sprintf("%s already targeted by another file in this batch (add {Edition} or review)", filepath.Base(c.dstRel))
+			plan.ConflictCount++
+			plan.Items = append(plan.Items, item)
+			continue
+		}
+
+		// Conflict check 2: a file already exists at dstAbs on disk (never overwrite),
+		// allowing strictly same-file case-only renames (e.g. momo-104.mkv -> MOMO-104.mkv).
+		if _, statErr := os.Lstat(c.dstAbs); statErr == nil {
+			if !(isCaseOnlyRename(c.srcAbs, c.dstAbs) && sameFileOnDisk(c.srcAbs, c.dstAbs)) {
+				item.Status = "skipped_conflict"
+				item.Reason = fmt.Sprintf("%s already exists at destination (never overwritten by default)", filepath.Base(c.dstRel))
+				plan.ConflictCount++
+				plan.Items = append(plan.Items, item)
+				continue
+			}
+		}
+
+		if lib.MoveSidecars {
+			item.Companions = findCompanionMoves(c.srcRoot, c.srcRel, c.dstRel, claimedCompSrc, dirCache)
+		}
+		item.Status = "ready"
+		claimedDst[c.dstKey] = true
+		plan.ReadyCount++
+		if c.crossVol {
+			plan.CrossVolCount++
+		}
+		plan.Items = append(plan.Items, item)
+	}
 	return plan, nil
+}
+
+func disambiguateSameMediaGroup(group []*planCandidate, sanitize bool) {
+	if len(group) < 2 {
+		return
+	}
+	// (a) Contiguous distinct sibling letter suffixes (e.g. -A/-B, -A/-B/-C).
+	if letters, ok := contiguousSiblingLetters(group); ok {
+		for i, c := range group {
+			c.setDstRel(appendFilenameSuffix(c.dstRel, letters[i], sanitize))
+		}
+		return
+	}
+	// (b) Minimal combination of distinct Edition / Resolution / VideoCodec tags.
+	if tags, ok := distinctAttributeTags(group); ok {
+		for i, c := range group {
+			if tags[i] != "" {
+				c.setDstRel(appendFilenameSuffix(c.dstRel, tags[i], sanitize))
+			}
+		}
+		return
+	}
+	// (c) Deterministic canonical part tags (-cd1, -cd2, ...) following the
+	// pre-sorted (sync_file_id, rel_path, file_id) order.
+	for i, c := range group {
+		c.setDstRel(appendFilenameSuffix(c.dstRel, identity.FormatPartTag(i+1), sanitize))
+	}
+}
+
+func contiguousSiblingLetters(group []*planCandidate) ([]string, bool) {
+	letters := make([]string, len(group))
+	seen := make(map[byte]bool, len(group))
+	var minCh, maxCh byte = 'Z', 'A'
+	for i, c := range group {
+		if len(c.siblingLtr) != 1 {
+			return nil, false
+		}
+		ch := c.siblingLtr[0]
+		if ch < 'A' || ch > 'Z' || seen[ch] {
+			return nil, false
+		}
+		seen[ch] = true
+		if ch < minCh {
+			minCh = ch
+		}
+		if ch > maxCh {
+			maxCh = ch
+		}
+		letters[i] = c.siblingLtr
+	}
+	if int(maxCh-minCh)+1 != len(group) {
+		return nil, false
+	}
+	return letters, true
+}
+
+func distinctAttributeTags(group []*planCandidate) ([]string, bool) {
+	edDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.editionTag) })
+	resDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.resolution) })
+	codecDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.videoCodec) })
+	if !edDiff && !resDiff && !codecDiff {
+		return nil, false
+	}
+
+	tags := make([]string, len(group))
+	seen := make(map[string]bool, len(group))
+	for i, c := range group {
+		var parts []string
+		if edDiff && c.editionTag != "" {
+			parts = append(parts, c.editionTag)
+		}
+		if resDiff && c.resolution != "" {
+			parts = append(parts, c.resolution)
+		}
+		if codecDiff && c.videoCodec != "" {
+			parts = append(parts, c.videoCodec)
+		}
+		tag := strings.Join(parts, "-")
+		key := strings.ToLower(tag)
+		if seen[key] {
+			return nil, false
+		}
+		seen[key] = true
+		tags[i] = tag
+	}
+	return tags, true
+}
+
+func distinctTagAgainst(mover, holder *planCandidate) string {
+	var parts []string
+	if mover.editionTag != "" && !strings.EqualFold(mover.editionTag, holder.editionTag) {
+		parts = append(parts, mover.editionTag)
+	}
+	if mover.resolution != "" && !strings.EqualFold(mover.resolution, holder.resolution) {
+		parts = append(parts, mover.resolution)
+	}
+	if mover.videoCodec != "" && !strings.EqualFold(mover.videoCodec, holder.videoCodec) {
+		parts = append(parts, mover.videoCodec)
+	}
+	return strings.Join(parts, "-")
+}
+
+func hasDifferingValues(group []*planCandidate, get func(*planCandidate) string) bool {
+	if len(group) < 2 {
+		return false
+	}
+	first := get(group[0])
+	for _, c := range group[1:] {
+		if get(c) != first {
+			return true
+		}
+	}
+	return false
+}
+
+func appendFilenameSuffix(dstRel, suffix string, sanitize bool) string {
+	if strings.TrimSpace(suffix) == "" {
+		return dstRel
+	}
+	cleanSuffix := sanitizeMinimal(suffix)
+	if sanitize {
+		cleanSuffix = sanitizeSegment(suffix, 32)
+	}
+	if cleanSuffix == "" {
+		return dstRel
+	}
+	dir := path.Dir(dstRel)
+	base := path.Base(dstRel)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	newBase := stem + "-" + cleanSuffix + ext
+	if sanitize {
+		newBase = sanitizeFilename(newBase, 140)
+	}
+	if dir == "." || dir == "" {
+		return newBase
+	}
+	return dir + "/" + newBase
+}
+
+func extractSiblingLetter(stem string) string {
+	m := reSiblingLetter.FindStringSubmatch(stem)
+	if len(m) != 2 {
+		return ""
+	}
+	return strings.ToUpper(m[1])
+}
+
+func isGenericEditionLabel(label string) bool {
+	low := strings.ToLower(strings.TrimSpace(label))
+	if low == "" || low == "original" {
+		return true
+	}
+	if strings.HasPrefix(low, "multi-part") || strings.Contains(low, "unknown duration") {
+		return true
+	}
+	return false
+}
+
+func pickHealthyRoot(roots []string) string {
+	for _, r := range roots {
+		if safefs.CheckRootHealth(r, "", 0).Healthy {
+			return r
+		}
+	}
+	return roots[0]
+}
+
+func matchesAnyRoot(rootPath string, cleanRoots []string) bool {
+	if strings.TrimSpace(rootPath) == "" {
+		return false
+	}
+	cand := norm.NFC.String(filepath.ToSlash(filepath.Clean(rootPath)))
+	for _, r := range cleanRoots {
+		rn := norm.NFC.String(filepath.ToSlash(r))
+		if cand == rn || safefs.SamePath(rootPath, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCaseOnlyRename(srcAbs, dstAbs string) bool {
+	return srcAbs != dstAbs && strings.EqualFold(srcAbs, dstAbs)
+}
+
+func sameFileOnDisk(a, b string) bool {
+	sa, ea := os.Lstat(a)
+	if ea != nil {
+		return false
+	}
+	sb, eb := os.Lstat(b)
+	if eb != nil {
+		return false
+	}
+	return os.SameFile(sa, sb)
+}
+
+// commitFileMove persists the file's updated location while bumping path_rev
+// and per-library sync_seq so peers replay the move locally without downloading.
+func commitFileMove(ctx context.Context, store *storage.Store, fileID identity.FileID, rootPath, relPath string) error {
+	sf, err := store.GetSyncMediaFile(ctx, fileID)
+	if err != nil {
+		return err
+	}
+	newRev, err := store.NextLamport(ctx, sf.PathRev)
+	if err != nil {
+		return err
+	}
+	_, err = store.ApplySyncFileMove(ctx, fileID, rootPath, relPath, newRev, store.LocalNode(), true)
+	return err
 }
 
 // ApplyPlan writes the recovery journal to media.db before moving any bytes,
@@ -349,8 +786,8 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 			batch.FailedCount = failed + 1
 			return batch, err
 		}
-		srcAbs := filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel))
-		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
+		srcAbs := filepath.Clean(filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel)))
+		dstAbs := filepath.Clean(filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel)))
 		if _, err := safefs.PathWithinRoot(op.SrcRoot, srcAbs); err != nil {
 			failed++
 			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
@@ -361,6 +798,8 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
 			continue
 		}
+
+		caseOnly := isCaseOnlyRename(srcAbs, dstAbs) && sameFileOnDisk(srcAbs, dstAbs)
 
 		// Verify source identity has not changed since planning (when hashed).
 		srcHash := op.ContentHash
@@ -376,7 +815,7 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "source file changed since plan", nil)
 				continue
 			}
-		} else if op.CrossVolume {
+		} else if op.CrossVolume && !caseOnly {
 			h, herr := probe.HashFile(ctx, srcAbs)
 			if herr != nil {
 				failed++
@@ -386,8 +825,9 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 			srcHash = h
 		}
 
-		// Re-check destination immediately before move so we never overwrite.
-		if _, statErr := os.Lstat(dstAbs); statErr == nil {
+		// Re-check destination immediately before move so we never overwrite,
+		// permitting same-file case-only renames through safefs's two-hop helper.
+		if _, statErr := os.Lstat(dstAbs); statErr == nil && !caseOnly {
 			conflicts++
 			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "skipped_conflict", "skipped_conflict", "destination appeared before move", nil)
 			continue
@@ -399,7 +839,7 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 		}
 
 		// Stage primary file. Cross-volume keeps srcAbs intact until AFTER DB commit!
-		usedCopy := op.CrossVolume
+		usedCopy := op.CrossVolume && !caseOnly
 		if !usedCopy {
 			err := safefs.LinkOrMoveNoOverwrite(srcAbs, dstAbs)
 			if errors.Is(err, os.ErrExist) {
@@ -408,6 +848,11 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 				continue
 			}
 			if err != nil {
+				if caseOnly {
+					failed++
+					_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", err.Error(), nil)
+					continue
+				}
 				usedCopy = true
 			}
 		}
@@ -443,16 +888,17 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 		var movedComps []storage.CompanionMove
 		var stagedComps []stagedComp
 		for _, comp := range op.Companions {
-			cSrc := filepath.Join(op.SrcRoot, filepath.FromSlash(comp.SrcRel))
-			cDst := filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel))
+			cSrc := filepath.Clean(filepath.Join(op.SrcRoot, filepath.FromSlash(comp.SrcRel)))
+			cDst := filepath.Clean(filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel)))
 			if _, statErr := os.Lstat(cSrc); statErr != nil {
 				continue
 			}
-			if _, statErr := os.Lstat(cDst); statErr == nil {
+			compCaseOnly := isCaseOnlyRename(cSrc, cDst) && sameFileOnDisk(cSrc, cDst)
+			if _, statErr := os.Lstat(cDst); statErr == nil && !compCaseOnly {
 				continue
 			}
 			_ = os.MkdirAll(filepath.Dir(cDst), 0o755)
-			if usedCopy {
+			if usedCopy && !compCaseOnly {
 				ch, cerr := safefs.StageCopyNoOverwrite(ctx, cSrc, cDst, "")
 				if cerr == nil {
 					movedComps = append(movedComps, comp)
@@ -467,12 +913,11 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 		}
 		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "running", stage, "", movedComps)
 
-		// Commit DB BEFORE removing cross-volume source!
-		if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.DstRoot, op.DstRel); err != nil {
+		// Commit DB (with bumped path_rev + sync_seq) BEFORE removing cross-volume source!
+		if err := commitFileMove(ctx, store, op.FileID, op.DstRoot, op.DstRel); err != nil {
 			failed++
 			rolledBack := false
 			if usedCopy {
-				// Source is still intact on disk: remove verified staged copies.
 				if curDst, herr := probe.HashFile(ctx, dstAbs); herr == nil && strings.EqualFold(curDst, srcHash) {
 					_ = os.Remove(dstAbs)
 					for _, sc := range stagedComps {
@@ -482,7 +927,6 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 					rolledBack = true
 				}
 			} else {
-				// Attempt immediate rollback of same-volume move.
 				if rerr := safefs.LinkOrMoveNoOverwrite(dstAbs, srcAbs); rerr == nil {
 					for i := len(stagedComps) - 1; i >= 0; i-- {
 						_ = safefs.LinkOrMoveNoOverwrite(stagedComps[i].dstAbs, stagedComps[i].srcAbs)
@@ -494,7 +938,6 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 			if rolledBack {
 				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", "failed", "db commit failed (rolled back): "+err.Error(), nil)
 			} else {
-				// Keep stage="moved"/"copied" and movedComps so UndoBatch/RecoverInterrupted can recover it!
 				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "failed", stage, "db commit failed: "+err.Error(), movedComps)
 			}
 			continue
@@ -507,6 +950,9 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 				_ = os.Remove(srcAbs)
 			}
 			for _, sc := range stagedComps {
+				if !sc.usedCopy {
+					continue
+				}
 				if curC, herr := probe.HashFile(ctx, sc.dstAbs); herr == nil && strings.EqualFold(curC, sc.hash) {
 					_ = os.Remove(sc.srcAbs)
 				}
@@ -535,7 +981,8 @@ func ApplyPlan(ctx context.Context, store *storage.Store, plan Plan, forceCrossV
 
 // UndoBatch reverses every completed or partially moved operation in batchID,
 // restoring media files, actually-moved companion sidecars, and media.db
-// locations without ever overwriting newly created files.
+// locations (bumping path_rev + sync_seq) without ever overwriting newly
+// created files.
 func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error {
 	ops, err := store.ListOrganizeOps(ctx, batchID)
 	if err != nil {
@@ -555,21 +1002,18 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 		if op.Status == "undone" || op.Status == "skipped_conflict" || op.Status == "pending" {
 			continue
 		}
-		// Include partially moved/copied/db_committed ops even if op.Status == "failed"!
 		actionable := op.Status == "done" || op.Stage == "copied" || op.Stage == "moved" || op.Stage == "db_committed"
 		if !actionable {
 			continue
 		}
-		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
-		srcAbs := filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel))
+		dstAbs := filepath.Clean(filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel)))
+		srcAbs := filepath.Clean(filepath.Join(op.SrcRoot, filepath.FromSlash(op.SrcRel)))
 		comps := op.CompanionsMoved
 		if len(comps) == 0 && op.Status == "done" && (op.Stage == "" || op.Stage == "done") {
-			// Legacy v7 fallback for rows created before companions_moved_json existed.
 			comps = op.Companions
 		}
 
 		if op.Stage == "copied" {
-			// Cross-volume stage where source was never removed and DB was not updated.
 			if _, serr := os.Stat(srcAbs); serr == nil {
 				if op.ContentHash == "" {
 					_ = os.Remove(dstAbs)
@@ -597,12 +1041,11 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 			}
 		}
 
-		srcOccupied := false
-		if _, statErr := os.Lstat(srcAbs); statErr == nil {
-			srcOccupied = true
+		caseOnly := isCaseOnlyRename(dstAbs, srcAbs) && sameFileOnDisk(dstAbs, srcAbs)
+		if _, statErr := os.Lstat(srcAbs); statErr == nil && !caseOnly {
 			if op.Stage == "db_committed" && op.ContentHash != "" {
 				if curSrc, herr := probe.HashFile(ctx, srcAbs); herr == nil && strings.EqualFold(curSrc, op.ContentHash) {
-					if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
+					if err := commitFileMove(ctx, store, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
 						recordErr(err)
 						continue
 					}
@@ -616,16 +1059,19 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 			recordErr(fmt.Errorf("organize: cannot undo %s because original path is now occupied", op.SrcRel))
 			continue
 		}
-		_ = srcOccupied
 		if err := os.MkdirAll(filepath.Dir(srcAbs), 0o755); err != nil {
 			recordErr(err)
 			continue
 		}
-		usedCopy := op.CrossVolume
+		usedCopy := op.CrossVolume && !caseOnly
 		if !usedCopy {
 			if err := safefs.LinkOrMoveNoOverwrite(dstAbs, srcAbs); err != nil {
 				if errors.Is(err, os.ErrExist) {
 					recordErr(fmt.Errorf("organize: cannot undo %s: original path occupied", op.SrcRel))
+					continue
+				}
+				if caseOnly {
+					recordErr(err)
 					continue
 				}
 				usedCopy = true
@@ -642,16 +1088,17 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 		}
 		var compCopies []string
 		for _, comp := range comps {
-			cDst := filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel))
-			cSrc := filepath.Join(op.SrcRoot, filepath.FromSlash(comp.SrcRel))
+			cDst := filepath.Clean(filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel)))
+			cSrc := filepath.Clean(filepath.Join(op.SrcRoot, filepath.FromSlash(comp.SrcRel)))
 			if _, statErr := os.Lstat(cDst); statErr != nil {
 				continue
 			}
-			if _, statErr := os.Lstat(cSrc); statErr == nil {
+			compCaseOnly := isCaseOnlyRename(cDst, cSrc) && sameFileOnDisk(cDst, cSrc)
+			if _, statErr := os.Lstat(cSrc); statErr == nil && !compCaseOnly {
 				continue
 			}
 			_ = os.MkdirAll(filepath.Dir(cSrc), 0o755)
-			if usedCopy {
+			if usedCopy && !compCaseOnly {
 				if _, cerr := safefs.StageCopyNoOverwrite(ctx, cDst, cSrc, ""); cerr == nil {
 					compCopies = append(compCopies, cDst)
 				}
@@ -660,7 +1107,7 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 			}
 		}
 		if op.Stage == "done" || op.Stage == "db_committed" || op.Stage == "" {
-			if err := store.UpdateMediaFileLocation(ctx, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
+			if err := commitFileMove(ctx, store, op.FileID, op.SrcRoot, op.SrcRel); err != nil {
 				recordErr(err)
 				continue
 			}
@@ -700,7 +1147,6 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 		dstAbs := filepath.Join(op.DstRoot, filepath.FromSlash(op.DstRel))
 		switch op.Stage {
 		case "db_committed":
-			// DB already points to dstRel; clean up verified cross-volume source if present.
 			if _, serr := os.Stat(srcAbs); serr == nil {
 				if curDst, herr := probe.HashFile(ctx, dstAbs); herr == nil && (op.ContentHash == "" || strings.EqualFold(curDst, op.ContentHash)) {
 					_ = os.Remove(srcAbs)
@@ -709,7 +1155,6 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "done", "done", "", op.CompanionsMoved)
 			recovered++
 		case "copied":
-			// DB still points to srcRel; discard un-committed copy if source exists.
 			if _, serr := os.Stat(srcAbs); serr == nil {
 				_ = os.Remove(dstAbs)
 				for _, c := range op.CompanionsMoved {
@@ -719,7 +1164,6 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 				recovered++
 			}
 		case "moved":
-			// Same-volume move before DB commit: move back to src if vacant.
 			if _, serr := os.Lstat(srcAbs); errors.Is(serr, os.ErrNotExist) {
 				if err := safefs.LinkOrMoveNoOverwrite(dstAbs, srcAbs); err == nil {
 					for i := len(op.CompanionsMoved) - 1; i >= 0; i-- {
@@ -735,20 +1179,41 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 	return recovered
 }
 
-func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool) []storage.CompanionMove {
+func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool, dirCache map[string][]os.DirEntry) []storage.CompanionMove {
 	srcDir := filepath.Dir(filepath.FromSlash(srcRel))
 	dstDir := filepath.Dir(filepath.FromSlash(dstRel))
 	srcStem := strings.TrimSuffix(filepath.Base(srcRel), filepath.Ext(srcRel))
 	dstStem := strings.TrimSuffix(filepath.Base(dstRel), filepath.Ext(dstRel))
+	srcDirAbs := filepath.Clean(filepath.Join(root, srcDir))
+
+	entries, ok := dirCache[srcDirAbs]
+	if !ok {
+		entries, _ = os.ReadDir(srcDirAbs)
+		dirCache[srcDirAbs] = entries
+	}
+
+	otherVideoStems := map[string]bool{}
+	lowSrcStem := strings.ToLower(srcStem)
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if isVideoExt(filepath.Ext(e.Name())) {
+			st := strings.ToLower(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
+			if st != lowSrcStem {
+				otherVideoStems[st] = true
+			}
+		}
+	}
 
 	var out []storage.CompanionMove
 	addIfExists := func(srcName, dstName, kind string) {
 		relSrc := filepath.ToSlash(filepath.Join(srcDir, srcName))
 		relDst := filepath.ToSlash(filepath.Join(dstDir, dstName))
-		if strings.EqualFold(relSrc, relDst) {
+		if relSrc == relDst {
 			return
 		}
-		claimKey := strings.ToLower(relSrc)
+		claimKey := strings.ToLower(filepath.Clean(filepath.Join(root, filepath.FromSlash(relSrc))))
 		if claimedSrc != nil && claimedSrc[claimKey] {
 			return
 		}
@@ -761,14 +1226,53 @@ func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool)
 	}
 
 	addIfExists(srcStem+".nfo", dstStem+".nfo", "nfo")
-	for _, subExt := range []string{".srt", ".ass", ".ssa", ".vtt"} {
-		addIfExists(srcStem+subExt, dstStem+subExt, "subtitle")
+
+	// Match exact and language-tagged subtitles (e.g. -1.srt, -1.zh.srt) while
+	// refusing to steal a sidecar whose stem belongs to a sibling video file.
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		ext := strings.ToLower(filepath.Ext(name))
+		if !isSubtitleExt(ext) {
+			continue
+		}
+		if len(name) <= len(srcStem) || name[len(srcStem)] != '.' || !strings.EqualFold(name[:len(srcStem)], srcStem) {
+			continue
+		}
+		entryStem := strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
+		if entryStem != lowSrcStem && otherVideoStems[entryStem] {
+			continue
+		}
+		suffix := name[len(srcStem):]
+		addIfExists(name, dstStem+suffix, "subtitle")
 	}
+
 	for _, coverExt := range []string{".jpg", ".jpeg", ".png", ".webp"} {
 		addIfExists(srcStem+"-poster"+coverExt, dstStem+"-poster"+coverExt, "cover")
 		addIfExists("poster"+coverExt, "poster"+coverExt, "cover")
 	}
 	return out
+}
+
+func isSubtitleExt(ext string) bool {
+	switch ext {
+	case ".srt", ".ass", ".ssa", ".vtt":
+		return true
+	default:
+		return false
+	}
+}
+
+func isVideoExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".ts", ".m2ts",
+		".flv", ".rmvb", ".vob", ".mpg", ".mpeg", ".3gp", ".iso":
+		return true
+	default:
+		return false
+	}
 }
 
 func pruneEmptyParentDirs(dir, stopRoot string) {
@@ -792,10 +1296,17 @@ func sameVolume(a, b string) bool {
 	return va == vb
 }
 
-func detectPart(relPath string) string {
-	base := strings.TrimSuffix(filepath.Base(relPath), filepath.Ext(relPath))
-	if m := rePartSuffix.FindStringSubmatch(base); len(m) == 3 {
-		return strings.ToLower(m[1]) + m[2]
+// detectPart returns the canonical lowercase part tag (e.g. "cd1", "cd2") using
+// a persisted positive partNum first, falling back to identity.ParseCode on the
+// filename stem (supporting -1, _1, __2, -_3, -01, -1_C, cd1, part2, etc.).
+func detectPart(relPath string, partNum int) string {
+	if partNum > 0 {
+		return identity.FormatPartTag(partNum)
+	}
+	base := filepath.Base(relPath)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if parsed := identity.ParseCode(stem); parsed.Part > 0 {
+		return identity.FormatPartTag(parsed.Part)
 	}
 	return ""
 }
@@ -820,10 +1331,22 @@ func fallback(v, def string) string {
 	return def
 }
 
+func sanitizeMinimal(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			b.WriteRune(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(reMultiSpace.ReplaceAllString(b.String(), " "))
+}
+
 func sanitizeSegment(s string, maxRunes int) string {
 	var b strings.Builder
 	for _, r := range s {
-		if r < 0x20 || strings.ContainsRune(`<>:"/\|?*`, r) {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"/\|?*`, r) {
 			b.WriteRune(' ')
 			continue
 		}

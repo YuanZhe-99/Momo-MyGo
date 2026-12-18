@@ -383,6 +383,12 @@ func TestParseCodeUncensoredLeakAndAttachedSuffixes(t *testing.T) {
 		{"site.org-01-ABC-123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
 		{"site.com123-ABC-123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
 		{"ORG-101.mp4", NamespaceStandard, "ORG-101", 0, true, "", false, false},
+		{"SKY-HD-123.mp4", NamespaceUncensored, "SKYHD-123", 0, true, "", false, false},
+		{"HEYZO_HD_1234_full.mp4", NamespaceUncensored, "HEYZO-1234", 0, true, "", false, false},
+		{"C0930-HITOZUMA1234.mp4", NamespaceUncensored, "C0930-HITOZUMA1234", 0, true, "", false, false},
+		{"ABC-123SUB.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"ABC-123CD1.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
+		{"ABC\u2212123.mp4", NamespaceStandard, "ABC-123", 0, true, "", false, false},
 		{"ABC-123-UncensoredLeak-2.mp4", NamespaceStandard, "ABC-123", 2, true, "uncensored", true, false},
 		{"ABC-123-無碼流出.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
 		{"ABC-123-无码流出.mp4", NamespaceStandard, "ABC-123", 0, true, "uncensored", true, false},
@@ -410,5 +416,11 @@ func TestParseCodeUncensoredLeakAndAttachedSuffixes(t *testing.T) {
 	}
 	if prof := ExtractCutProfile("ABC-123VR.mp4"); prof.Projection != "vr" {
 		t.Fatalf("expected vr projection for ABC-123VR.mp4, got %+v", prof)
+	}
+	if p, ok := ParseCodeFromRelPath("Studio/ABC-456/HD/video.mp4"); !ok || p.Code != "ABC-456" {
+		t.Fatalf("ParseCodeFromRelPath nested = (%+v, %v), want ABC-456", p, ok)
+	}
+	if p, ok := ParseCodeFromRelPath("Studio/ABC-456/cd2.mp4"); !ok || p.Code != "ABC-456" || p.Part != 2 {
+		t.Fatalf("ParseCodeFromRelPath part = (%+v, %v), want ABC-456 part 2", p, ok)
 	}
 }

@@ -186,6 +186,7 @@ type App struct {
 	mergeSourceName string
 
 	editingWork         bool
+	editCode            *ui.Signal[string]
 	editTitle           *ui.Signal[string]
 	editTranslatedTitle *ui.Signal[string]
 	editStudio          *ui.Signal[string]
@@ -403,6 +404,7 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		paletteQuery:          ui.NewSignal(""),
 		exploreKind:           storage.EntityPerformer,
 		exploreSearch:         ui.NewSignal(""),
+		editCode:              ui.NewSignal(""),
 		editTitle:             ui.NewSignal(""),
 		editTranslatedTitle:   ui.NewSignal(""),
 		editStudio:            ui.NewSignal(""),
@@ -539,6 +541,14 @@ func ApplyTheme(theme string) {
 func (a *App) pal() *palette { return palFor(a.prefs.Accent) }
 
 func (a *App) machineName() string {
+	if name := strings.TrimSpace(a.status.DisplayName); name != "" {
+		return name
+	}
+	if a.node != nil {
+		if name := strings.TrimSpace(a.node.Config().DisplayName); name != "" {
+			return name
+		}
+	}
 	return machineNameForOS(runtime.GOOS)
 }
 

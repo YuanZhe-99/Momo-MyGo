@@ -338,6 +338,12 @@ func (m *Manager) proxyRemoteRange(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 	defer resp.Body.Close()
+	if ctx.Err() != nil {
+		if r.Context().Err() == nil {
+			http.Error(w, "stream ticket revoked", http.StatusUnauthorized)
+		}
+		return
+	}
 
 	for _, hdr := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "X-Momo-Delivery-Mode", "X-Momo-Transcode-Height"} {
 		if v := resp.Header.Get(hdr); v != "" {

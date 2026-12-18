@@ -1209,5 +1209,20 @@
   "TraitChineseSub": "中文字幕",
   "NamespaceUncensoredLabel": "无码",
   "NamespaceFC2Label": "FC2",
-  "NamespaceWesternLabel": "国际 / 欧美"
+  "NamespaceWesternLabel": "国际 / 欧美",
+  "WorkCode": "番号",
+  "WorkCodeHint": "番号（例如 ABC-123）",
+  "OrganizeSkippedMissingCode": "已跳过：缺少番号，已保留原文件名",
+  "SettingsDeviceName": "设备名称",
+  "SettingsDeviceNameDesc": "显示在侧边栏以及已配对的设备上。",
+  "SettingsDeviceNameHint": "输入此设备名称",
+  "SettingsDeviceNameSaved": "设备名称已更新。",
+  "SettingsDeviceNameInvalid": "请输入 1–64 个可见字符。",
+  "SettingsSnapDelete": "删除",
+  "SettingsSnapDeleteConfirm": "确认删除",
+  "SettingsSnapPrune": "清理旧快照",
+  "SettingsSnapPruneConfirm": "仅保留最新",
+  "SettingsSnapDeleted": "快照已删除。",
+  "SettingsSnapPruned": "已清理 {count} 个旧快照（释放 {size}）。",
+  "SettingsSnapPruneNone": "没有可清理的旧快照。"
 }

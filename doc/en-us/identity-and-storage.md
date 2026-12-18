@@ -13,14 +13,17 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
   codes, masks brackets with fallback to the full folded string, and classifies codes into canonical
   namespaces (`std`, `fc2`, `uncensored`, `local`). Separated standard codes accept **2–8 digits**
   (for example `XX-1234565`, plus uncensored/multi-segment forms such as `XXX-AV-12345`, `MKBD-S123`,
-  `H4610-KI1234`, `S-CUTE-123`, and `KIN8TENGOKU-1234`); compact codes stay 3–6 digits (skipping
+  `H4610-KI1234` (up to 10 letters), `SKY-HD-123` (`SKYHD-123`), `HEYZO_HD_1234`, `S-CUTE-123`,
+  and `KIN8TENGOKU-1234`); Unicode dash variants (`‐`, `‑`, `‒`, `―`, `−`) fold to `-`; compact codes stay 3–6 digits (skipping
   `VR180`/`VR360`/`MKX200`). `WWW`/`HTTP`/`HTTPS` are denied unconditionally, and dot-preceded
   domain TLD labels (`COM`, `NET`, `ORG`, `XYZ`, `TOP`, `VIP`, `INFO`, `CC`, `CN`, `JP`, `ME`,
   `IO`, `GG`, `LA`, `CO`, such as `site.com-01` or `site.org-01`) are skipped so site prefixes
   never hijack parsing while standalone studio prefixes such as `ORG-101` remain valid.
   Multi-letter attached trailing suffixes directly after digits (such as `UC`, `CU`, `CH`, `RM`,
-  `VR`, `FHD`, `Uncensored`, `UncensoredLeak`, `Leak`, `Leaked`, `Decensored`, `Uncut`) are
-  recognized alongside single-letter suffixes, and `isMediaExt` covers `.flv`, `.rmvb`, `.vob`,
+  `VR`, `FHD`, `UHD`, `SUB`, `ENG`, `JPN`, `HEVC`, `AVC`, `RAW`, `CD1..9`, `PT1..9`, `PART1..9`,
+  `Uncensored`, `UncensoredLeak`, `Leak`, `Leaked`, `Decensored`, `Uncut`) are
+  recognized alongside single-letter suffixes, `ParseCodeFromRelPath` walks ancestor folders up to
+  the library root when the basename has no code, and `isMediaExt` covers `.flv`, `.rmvb`, `.vob`,
   `.mpg`, `.mpeg`, and `.3gp`. After matching a canonical code, `ParseCode` extracts trailing multi-part numbers across repeated
   separators (`-`, `--`, `_`, `__`, `_-`, `.`, whitespace): explicit `(?:cd|disc|part|pt)` and bare
   numeric suffixes `1..99` or `(2)` (including around trailing tags such as `_C`/`-C`/`_UC`/`_4K`),
@@ -105,8 +108,15 @@ All schema migrations are **additive and zero-wipe** (current versions: `catalog
   (`POST /api/v1/backup/snapshots/restore`) validates with `storage.ValidateSnapshotDir`, saves a
   safety backup to `<dataDir>/upgrade-backup-pre-restore/`, and stages files into
   `<dataDir>/.pending-db-restore/` so `core.Open` applies them via `ApplyPendingDBRestore` before
-  opening SQLite handles.
-- On startup, `Store.ReconcileCatalog` repairs `media.db` <-> `catalog.db` drift via an O(N) bulk
+  opening SQLite handles. `Node.DeleteLocalDBSnapshot` (`DELETE /api/v1/backup/snapshots/{name}`)
+  and `Node.PruneLocalDBSnapshots` (`POST /api/v1/backup/snapshots/prune`) remove strictly validated
+  single-segment `upgrade-backup-*` directories under `<dataDir>` (rejecting symlinks and path
+  traversal).
+- On startup, `Store.ReidentifyUncodedWorks` performs a fast DB-only pass over uncoded works
+  (excluding `pending` review items and works with `"code"` locked) and migrates works whose
+  `media_files.rel_path` entries agree on a single canonical `(namespace, code)` via
+  `Store.ReassignWorkIdentity` (preserving metadata, covers, relations, locks, editions, `file_id`,
+  and user data via `PRAGMA defer_foreign_keys = ON` and `RemapUserdataIDs`). `Store.ReconcileCatalog` then repairs `media.db` <-> `catalog.db` drift via an O(N) bulk
   diff (marking local catalog rows with 0 `media_files` deleted and syncing `sync_group_id`),
   `DeleteMediaFile` calls `MarkLocalCatalogDeleted` when the last file is removed,
   `CleanupStaleRunningTasks` clears orphaned running tasks, and `UpdateTask` preserves

@@ -109,6 +109,26 @@ func (n *Node) ListLocalDBSnapshots() ([]updater.BackupInfo, error) {
 	return updater.ListBackups(n.dir)
 }
 
+// DeleteLocalDBSnapshot removes one local upgrade-backup-* snapshot directory
+// identified strictly by its single-segment basename.
+func (n *Node) DeleteLocalDBSnapshot(name string) error {
+	if err := updater.DeleteBackup(n.dir, name); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// PruneLocalDBSnapshots deletes older local upgrade-backup-* snapshot
+// directories while keeping the newest keep entries.
+func (n *Node) PruneLocalDBSnapshots(keep int) (int, int64, error) {
+	deleted, freed, err := updater.PruneBackups(n.dir, keep)
+	if deleted > 0 {
+		n.notify()
+	}
+	return deleted, freed, err
+}
+
 // ExportLocalDBSnapshot creates a consistent VACUUM INTO copy of catalog.db,
 // media.db, and userdata.db inside destDir after verifying PRAGMA integrity_check.
 func (n *Node) ExportLocalDBSnapshot(ctx context.Context, destDir string) error {

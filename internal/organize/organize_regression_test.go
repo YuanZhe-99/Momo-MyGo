@@ -331,3 +331,60 @@ func TestCaseOnlyRenameSyncRevsNoLocalFallbackAndScopeFlags(t *testing.T) {
 		t.Fatalf("expected unsanitized punctuation when SanitizeFilenames=false, got %q", planFlags.Items[0].DstRel)
 	}
 }
+
+func TestPlanLibrarySkipsMissingCodeWhenTemplateUsesCode(t *testing.T) {
+	ctx := context.Background()
+	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	root := t.TempDir()
+	srcRel := "incoming/raw-clip-with-rare-code.mp4"
+	srcAbs := filepath.Join(root, filepath.FromSlash(srcRel))
+	if err := os.MkdirAll(filepath.Dir(srcAbs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(srcAbs, []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := st.CreateLibrary(ctx, storage.Library{
+		Name: "Guard", Roots: []string{root}, Mode: storage.ModeOrganize, PathTemplate: "{Code}/{Code}.{Ext}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid := identity.NewLocalMediaID()
+	if _, err := st.UpsertWork(ctx, storage.WorkMetadataUpdate{
+		MediaID: mid, Namespace: identity.NamespaceLocal, Code: "", Title: "Friendly Title", Source: storage.SourceUser,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ed, err := st.AddEdition(ctx, identity.Edition{MediaID: mid, Label: "Original", CutKind: identity.CutStandard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddMediaFile(ctx, identity.MediaFile{
+		MediaID: mid, EditionID: ed.EditionID, LibraryID: lib.LibraryID,
+		RootPath: root, RelPath: srcRel, SizeBytes: 9, Available: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := PlanLibrary(ctx, st, lib, "{Code}/{Code}.{Ext}")
+	if err != nil || len(plan.Items) != 1 {
+		t.Fatalf("PlanLibrary = %+v err=%v", plan, err)
+	}
+	it := plan.Items[0]
+	if it.Status != "skipped_conflict" || it.Reason != ReasonMissingCode || it.DstRel != srcRel || plan.ConflictCount != 1 || plan.ReadyCount != 0 {
+		t.Fatalf("expected skipped_conflict with ReasonMissingCode preserving path, got item=%+v plan=%+v", it, plan)
+	}
+	// ApplyPlan must never move or rename the skipped file.
+	batch, err := ApplyPlan(ctx, st, plan, false)
+	if err != nil || batch.MovedCount != 0 {
+		t.Fatalf("ApplyPlan moved uncoded file: batch=%+v err=%v", batch, err)
+	}
+	if _, err := os.Stat(srcAbs); err != nil {
+		t.Fatalf("original uncoded file disappeared: %v", err)
+	}
+}

@@ -2,10 +2,13 @@ package core
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
@@ -32,6 +35,47 @@ func (n *Node) PeerListenAddr() string {
 		return ""
 	}
 	return n.peerSrv.Addr()
+}
+
+// ErrInvalidDisplayName is returned when a requested local device name is
+// empty, contains control characters, or exceeds 64 runes.
+var ErrInvalidDisplayName = errors.New("core: invalid device display name")
+
+// SetDisplayName updates and persists this device's display name in node.json,
+// immediately propagating it to the active peer server and LAN discovery.
+// Inputs: ctx (unused, reserved for parity) and name.
+// Returns: ErrInvalidDisplayName on invalid input, or any config persistence error.
+func (n *Node) SetDisplayName(_ context.Context, name string) error {
+	clean := strings.TrimSpace(name)
+	if clean == "" || utf8.RuneCountInString(clean) > 64 {
+		return ErrInvalidDisplayName
+	}
+	for _, r := range clean {
+		if unicode.IsControl(r) {
+			return ErrInvalidDisplayName
+		}
+	}
+	n.mu.Lock()
+	cfg := n.cfg
+	if cfg.DisplayName == clean {
+		n.mu.Unlock()
+		return nil
+	}
+	cfg.DisplayName = clean
+	if err := config.Save(n.dir, cfg); err != nil {
+		n.mu.Unlock()
+		return err
+	}
+	n.cfg = cfg
+	n.mu.Unlock()
+	if n.peerSrv != nil {
+		n.peerSrv.SetDisplayName(clean)
+	}
+	if n.discovery != nil {
+		n.discovery.SetDisplayName(clean)
+	}
+	n.notify()
+	return nil
 }
 
 // PeerIdentity returns this node's Ed25519 TLS identity.
@@ -152,18 +196,21 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 	if err != nil {
 		return 0, err
 	}
-	rttMs, err := peer.PingPeer(ctx, n.peerID, rec)
+	info, err := peer.PingPeerInfo(ctx, n.peerID, rec)
 	if err != nil {
 		_ = n.store.SetPeerOnline(ctx, peerNodeID, false)
 		n.notify()
 		return 0, err
 	}
 	_ = n.store.TouchPeerSeen(ctx, peerNodeID, "")
-	_ = n.store.SetPeerRTT(ctx, peerNodeID, rttMs)
+	if dn := strings.TrimSpace(info.DisplayName); dn != "" && dn != rec.DisplayName {
+		_ = n.store.UpdatePeerDisplayName(ctx, peerNodeID, dn)
+	}
+	_ = n.store.SetPeerRTT(ctx, peerNodeID, info.RTTMs)
 	n.setPeerRTTTime(peerNodeID, n.clock().UTC())
 	_ = n.store.SetPeerOnline(ctx, peerNodeID, true)
 	n.notify()
-	return rttMs, nil
+	return info.RTTMs, nil
 }
 
 // RevokePeer removes trust for peerNodeID, purges all of its catalog entries,

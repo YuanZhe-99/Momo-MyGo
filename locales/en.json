@@ -1808,5 +1808,21 @@
   "TraitChineseSub": "Chinese sub",
   "NamespaceUncensoredLabel": "Uncensored",
   "NamespaceFC2Label": "FC2",
-  "NamespaceWesternLabel": "International"
+  "NamespaceWesternLabel": "International",
+  "WorkCode": "Catalog code",
+  "WorkCodeHint": "Catalog code (e.g. ABC-123)",
+  "OrganizeSkippedMissingCode": "Skipped — no catalog code (filename preserved)",
+  "SettingsDeviceName": "Device name",
+  "SettingsDeviceNameDesc": "Shown in your sidebar and to paired devices on your network.",
+  "SettingsDeviceNameHint": "Enter a name for this device",
+  "SettingsDeviceNameSaved": "Device name updated.",
+  "SettingsDeviceNameInvalid": "Enter 1–64 visible characters.",
+  "SettingsSnapDelete": "Delete",
+  "SettingsSnapDeleteConfirm": "Confirm delete",
+  "SettingsSnapPrune": "Clean up old",
+  "SettingsSnapPruneConfirm": "Keep latest only",
+  "SettingsSnapDeleted": "Snapshot deleted.",
+  "SettingsSnapPruned": "Removed {count} older snapshot(s) ({size} freed).",
+  "SettingsSnapPruneNone": "No older snapshots to remove.",
+  "@SettingsSnapPruned": { "placeholders": { "count": { "type": "String" }, "size": { "type": "String" } } }
 }

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -37,12 +38,18 @@ const (
 // library rename/delete confirmation, collapsible Diagnostics disclosure, and
 // inline CRUD feedback) without modifying App's struct layout.
 type settingsViewState struct {
-	diagOpen     bool
-	editLibID    identity.LibraryID
-	editLibName  *ui.Signal[string]
-	confirmDelID identity.LibraryID
-	libNotice    string
-	libErr       string
+	diagOpen          bool
+	editingDeviceName bool
+	editDeviceName    *ui.Signal[string]
+	deviceNameNotice  string
+	deviceNameErr     string
+	editLibID         identity.LibraryID
+	editLibName       *ui.Signal[string]
+	confirmDelID      identity.LibraryID
+	confirmDelSnap    string
+	confirmPruneSnap  bool
+	libNotice         string
+	libErr            string
 }
 
 var (
@@ -60,7 +67,8 @@ func (a *App) getSettingsState() *settingsViewState {
 		return st
 	}
 	st := &settingsViewState{
-		editLibName: ui.NewSignal(""),
+		editDeviceName: ui.NewSignal(""),
+		editLibName:    ui.NewSignal(""),
 	}
 	settingsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -98,44 +106,51 @@ func (a *App) settingsSheet() {
 	a.region(func() any {
 		st := a.getSettingsState()
 		type key struct {
-			open       bool
-			tab        int
-			search     string
-			accent     string
-			theme      string
-			lang       string
-			effLang    string
-			nav        string
-			rail       bool
-			det        bool
-			extPl      bool
-			srcPol     string
-			startMin   bool
-			cq         bool
-			hideDock   bool
-			notifOff   bool
-			notifRed   bool
-			blur       bool
-			lockOn     bool
-			lockMode   string
-			lockErr    string
-			blurStart  bool
-			idleMin    int
-			hideHist   bool
-			autostart  bool
-			diag       string
-			diagOpen   bool
-			updNotice  string
-			updBusy    bool
-			updInst    bool
-			hasDiag    bool
-			libCount   int
-			scanning   bool
-			editLib    string
-			confirmDel string
-			libNotice  string
-			libErr     string
-			settingsRv uint64
+			open        bool
+			tab         int
+			search      string
+			accent      string
+			theme       string
+			lang        string
+			effLang     string
+			nav         string
+			rail        bool
+			det         bool
+			extPl       bool
+			srcPol      string
+			startMin    bool
+			cq          bool
+			hideDock    bool
+			notifOff    bool
+			notifRed    bool
+			blur        bool
+			lockOn      bool
+			lockMode    string
+			lockErr     string
+			blurStart   bool
+			idleMin     int
+			hideHist    bool
+			autostart   bool
+			diag        string
+			diagOpen    bool
+			updNotice   string
+			updBusy     bool
+			updInst     bool
+			hasDiag     bool
+			libCount    int
+			scanning    bool
+			editLib     string
+			confirmDel  string
+			libNotice   string
+			libErr      string
+			deviceName  string
+			editDevName bool
+			devNotice   string
+			devErr      string
+			delSnap     string
+			pruneSnap   bool
+			snapCount   int
+			settingsRv  uint64
 		}
 		return key{
 			open: a.settingsOpen, tab: a.settingsTab,
@@ -155,6 +170,10 @@ func (a *App) settingsSheet() {
 			hasDiag: a.diagBundle != nil, libCount: len(a.libraries), scanning: a.scanning,
 			editLib: string(st.editLibID), confirmDel: string(st.confirmDelID),
 			libNotice: st.libNotice, libErr: st.libErr,
+			deviceName: a.machineName(), editDevName: st.editingDeviceName,
+			devNotice: st.deviceNameNotice, devErr: st.deviceNameErr,
+			delSnap: st.confirmDelSnap, pruneSnap: st.confirmPruneSnap,
+			snapCount:  len(a.localSnapshots),
 			settingsRv: a.rev.Get(),
 		}
 	}, func() {
@@ -431,6 +450,62 @@ func (a *App) settingsGeneralCoreGroups() {
 		live = mygo.App.Locale()
 	}
 	sysLang := resolveAppLanguage("", live)
+
+	st := a.getSettingsState()
+	localIcon := icMonitor
+	if runtime.GOOS == "darwin" {
+		localIcon = icLaptop
+	}
+	a.settingsGroup(L.ScopeThisDevice(), func() {
+		a.settingsRow(localIcon, "accent", L.SettingsDeviceName(), L.SettingsDeviceNameDesc(), func() {
+			if st.editingDeviceName && a.node != nil {
+				ui.TextInput(st.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("st-dev-name-in").Style(s.Width(200))
+				btn(p, btnOpts{
+					key:     "st-dev-name-save",
+					label:   L.ActionSave(),
+					variant: btnPrimary,
+					small:   true,
+					onClick: func() { a.saveDeviceName(st.editDeviceName.Peek()) },
+				})
+				btn(p, btnOpts{
+					key:     "st-dev-name-cancel",
+					label:   L.ActionCancel(),
+					variant: btnDefault,
+					small:   true,
+					onClick: a.act(func() {
+						st.editingDeviceName = false
+						st.deviceNameErr = ""
+					}),
+				})
+			} else {
+				ui.Text(a.machineName()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+				if a.node != nil {
+					btn(p, btnOpts{
+						key:     "st-dev-name-edit",
+						icon:    icPencil,
+						label:   L.ActionEdit(),
+						variant: btnDefault,
+						small:   true,
+						onClick: a.act(func() {
+							st.editingDeviceName = true
+							st.deviceNameErr = ""
+							st.deviceNameNotice = ""
+							st.editDeviceName.Set(a.machineName())
+						}),
+					})
+				}
+			}
+		})
+		if st.deviceNameErr != "" {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 14, 12, 58)).Children(func() {
+				ui.Text(st.deviceNameErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
+			})
+		} else if st.deviceNameNotice != "" {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 14, 12, 58)).Children(func() {
+				ui.Text(st.deviceNameNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
+			})
+		}
+	})
 
 	a.settingsGroup(L.SettingsSecAppearance(), func() {
 		a.settingsRow(icLanguage, "", L.SettingsLanguage(), L.SettingsLangDesc(), func() {
@@ -1019,6 +1094,37 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 						small:   true,
 						onClick: func() { a.importLocalDBSnapshot() },
 					})
+					if len(a.localSnapshots) > 1 {
+						if st.confirmPruneSnap {
+							btn(p, btnOpts{
+								key:     "st-snap-prune-confirm",
+								icon:    icTrash,
+								label:   L.SettingsSnapPruneConfirm(),
+								variant: btnDanger,
+								small:   true,
+								onClick: func() { a.pruneLocalDBSnapshots(1) },
+							})
+							btn(p, btnOpts{
+								key:     "st-snap-prune-cancel",
+								label:   L.ActionCancel(),
+								variant: btnDefault,
+								small:   true,
+								onClick: a.act(func() { st.confirmPruneSnap = false }),
+							})
+						} else {
+							btn(p, btnOpts{
+								key:     "st-snap-prune",
+								icon:    icTrash,
+								label:   L.SettingsSnapPrune(),
+								variant: btnGhost,
+								small:   true,
+								onClick: a.act(func() {
+									st.confirmPruneSnap = true
+									st.confirmDelSnap = ""
+								}),
+							})
+						}
+					}
 				})
 				if len(a.localSnapshots) == 0 {
 					ui.Text(L.SettingsSnapEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -1042,6 +1148,35 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 								small:   true,
 								onClick: func() { a.restoreLocalDBSnapshotDir(snap.Dir) },
 							})
+							if st.confirmDelSnap == snap.Name {
+								btn(p, btnOpts{
+									key:     "st-snap-del-confirm-" + snap.Name + "-" + strconv.Itoa(i),
+									icon:    icTrash,
+									label:   L.SettingsSnapDeleteConfirm(),
+									variant: btnDanger,
+									small:   true,
+									onClick: func() { a.deleteLocalDBSnapshot(snap.Name) },
+								})
+								btn(p, btnOpts{
+									key:     "st-snap-del-cancel-" + snap.Name + "-" + strconv.Itoa(i),
+									label:   L.ActionCancel(),
+									variant: btnDefault,
+									small:   true,
+									onClick: a.act(func() { st.confirmDelSnap = "" }),
+								})
+							} else {
+								btn(p, btnOpts{
+									key:     "st-snap-del-" + snap.Name + "-" + strconv.Itoa(i),
+									icon:    icTrash,
+									label:   L.SettingsSnapDelete(),
+									variant: btnGhost,
+									small:   true,
+									onClick: a.act(func() {
+										st.confirmDelSnap = snap.Name
+										st.confirmPruneSnap = false
+									}),
+								})
+							}
 						})
 					}
 				}
@@ -1116,7 +1251,7 @@ func (a *App) settingsSearchResults(query string) {
 		}
 		return false
 	}
-	if match(L.SettingsGeneral(), L.SettingsLanguage(), L.SettingsTheme(), L.SettingsAccent(), L.SettingsNavLayout(), L.SettingsAutostart(), L.SettingsCloseWindow(), L.SettingsHideDock(), L.SettingsStartTrayMac(), L.SettingsStartTrayPC()) {
+	if match(L.SettingsGeneral(), L.ScopeThisDevice(), L.SettingsDeviceName(), L.SettingsDeviceNameDesc(), L.SettingsLanguage(), L.SettingsTheme(), L.SettingsAccent(), L.SettingsNavLayout(), L.SettingsAutostart(), L.SettingsCloseWindow(), L.SettingsHideDock(), L.SettingsStartTrayMac(), L.SettingsStartTrayPC()) {
 		a.settingsGeneralCoreGroups()
 	}
 	if match(L.SettingsNavLibraries(), L.StatLibraries(), L.ActionScanNow(), L.SettingsLibsAutoFetch()) {
@@ -1131,12 +1266,78 @@ func (a *App) settingsSearchResults(query string) {
 	if match(L.SettingsPrivacy(), L.SettingsAppLock(), L.SettingsPrivacyBlur(), L.SettingsHideHistory(), L.LockIdleMinutes(), L.SettingsTelemetryTitle(), L.SettingsCredTitle(), L.SettingsNotifRedacted()) {
 		a.settingsPrivacyCoreGroups()
 	}
-	if match(L.SettingsNavUpdatesDiag(), L.SettingsDiagnostics(), L.SettingsCheckUpdates(), L.SettingsCreateSnapshot(), L.SettingsExportDiag(), L.SettingsSnapListTitle(), L.SettingsSnapExport(), L.SettingsSnapImport()) {
+	if match(L.SettingsNavUpdatesDiag(), L.SettingsDiagnostics(), L.SettingsCheckUpdates(), L.SettingsCreateSnapshot(), L.SettingsExportDiag(), L.SettingsSnapListTitle(), L.SettingsSnapExport(), L.SettingsSnapImport(), L.SettingsSnapDelete(), L.SettingsSnapPrune()) {
 		a.settingsUpdatesGroup(false)
 	}
 	if !matched {
 		ui.Text(L.LibraryEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
 	}
+}
+
+func (a *App) saveDeviceName(name string) {
+	if a.node == nil {
+		return
+	}
+	st := a.getSettingsState()
+	a.async(func() {
+		err := a.node.SetDisplayName(a.ctx, name)
+		a.later(func() {
+			if err != nil {
+				if errors.Is(err, core.ErrInvalidDisplayName) {
+					st.deviceNameErr = L.SettingsDeviceNameInvalid()
+				} else {
+					st.deviceNameErr = uiErr(err)
+				}
+				return
+			}
+			st.editingDeviceName = false
+			st.deviceNameErr = ""
+			st.deviceNameNotice = L.SettingsDeviceNameSaved()
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) deleteLocalDBSnapshot(name string) {
+	if a.node == nil || strings.TrimSpace(name) == "" {
+		return
+	}
+	st := a.getSettingsState()
+	a.async(func() {
+		err := a.node.DeleteLocalDBSnapshot(name)
+		a.later(func() {
+			st.confirmDelSnap = ""
+			if err != nil {
+				a.updateNotice = uiErr(err)
+				return
+			}
+			a.updateNotice = L.SettingsSnapDeleted()
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) pruneLocalDBSnapshots(keep int) {
+	if a.node == nil {
+		return
+	}
+	st := a.getSettingsState()
+	a.async(func() {
+		deleted, freed, err := a.node.PruneLocalDBSnapshots(keep)
+		a.later(func() {
+			st.confirmPruneSnap = false
+			if err != nil {
+				a.updateNotice = uiErr(err)
+				return
+			}
+			if deleted == 0 {
+				a.updateNotice = L.SettingsSnapPruneNone()
+			} else {
+				a.updateNotice = L.SettingsSnapPruned(strconv.Itoa(deleted), fmtBytes(freed))
+			}
+			a.Refresh()
+		})
+	})
 }
 
 func (a *App) renameLibrary(libID identity.LibraryID, name string) {

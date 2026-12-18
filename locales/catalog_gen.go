@@ -14412,3 +14412,183 @@ func NamespaceWesternLabel() string {
 func (msgs Messages) NamespaceWesternLabel() string {
 	return Catalog.Format(msgs.locale, "NamespaceWesternLabel", nil)
 }
+
+// WorkCode says "Catalog code"
+// in the language the app shows.
+func WorkCode() string {
+	return Catalog.Say("WorkCode", nil)
+}
+
+// WorkCode says "Catalog code"
+// in the language of msgs.
+func (msgs Messages) WorkCode() string {
+	return Catalog.Format(msgs.locale, "WorkCode", nil)
+}
+
+// WorkCodeHint says "Catalog code (e.g. ABC-123)"
+// in the language the app shows.
+func WorkCodeHint() string {
+	return Catalog.Say("WorkCodeHint", nil)
+}
+
+// WorkCodeHint says "Catalog code (e.g. ABC-123)"
+// in the language of msgs.
+func (msgs Messages) WorkCodeHint() string {
+	return Catalog.Format(msgs.locale, "WorkCodeHint", nil)
+}
+
+// OrganizeSkippedMissingCode says "Skipped — no catalog code (filename preserved)"
+// in the language the app shows.
+func OrganizeSkippedMissingCode() string {
+	return Catalog.Say("OrganizeSkippedMissingCode", nil)
+}
+
+// OrganizeSkippedMissingCode says "Skipped — no catalog code (filename preserved)"
+// in the language of msgs.
+func (msgs Messages) OrganizeSkippedMissingCode() string {
+	return Catalog.Format(msgs.locale, "OrganizeSkippedMissingCode", nil)
+}
+
+// SettingsDeviceName says "Device name"
+// in the language the app shows.
+func SettingsDeviceName() string {
+	return Catalog.Say("SettingsDeviceName", nil)
+}
+
+// SettingsDeviceName says "Device name"
+// in the language of msgs.
+func (msgs Messages) SettingsDeviceName() string {
+	return Catalog.Format(msgs.locale, "SettingsDeviceName", nil)
+}
+
+// SettingsDeviceNameDesc says "Shown in your sidebar and to paired devices on your network."
+// in the language the app shows.
+func SettingsDeviceNameDesc() string {
+	return Catalog.Say("SettingsDeviceNameDesc", nil)
+}
+
+// SettingsDeviceNameDesc says "Shown in your sidebar and to paired devices on your network."
+// in the language of msgs.
+func (msgs Messages) SettingsDeviceNameDesc() string {
+	return Catalog.Format(msgs.locale, "SettingsDeviceNameDesc", nil)
+}
+
+// SettingsDeviceNameHint says "Enter a name for this device"
+// in the language the app shows.
+func SettingsDeviceNameHint() string {
+	return Catalog.Say("SettingsDeviceNameHint", nil)
+}
+
+// SettingsDeviceNameHint says "Enter a name for this device"
+// in the language of msgs.
+func (msgs Messages) SettingsDeviceNameHint() string {
+	return Catalog.Format(msgs.locale, "SettingsDeviceNameHint", nil)
+}
+
+// SettingsDeviceNameSaved says "Device name updated."
+// in the language the app shows.
+func SettingsDeviceNameSaved() string {
+	return Catalog.Say("SettingsDeviceNameSaved", nil)
+}
+
+// SettingsDeviceNameSaved says "Device name updated."
+// in the language of msgs.
+func (msgs Messages) SettingsDeviceNameSaved() string {
+	return Catalog.Format(msgs.locale, "SettingsDeviceNameSaved", nil)
+}
+
+// SettingsDeviceNameInvalid says "Enter 1–64 visible characters."
+// in the language the app shows.
+func SettingsDeviceNameInvalid() string {
+	return Catalog.Say("SettingsDeviceNameInvalid", nil)
+}
+
+// SettingsDeviceNameInvalid says "Enter 1–64 visible characters."
+// in the language of msgs.
+func (msgs Messages) SettingsDeviceNameInvalid() string {
+	return Catalog.Format(msgs.locale, "SettingsDeviceNameInvalid", nil)
+}
+
+// SettingsSnapDelete says "Delete"
+// in the language the app shows.
+func SettingsSnapDelete() string {
+	return Catalog.Say("SettingsSnapDelete", nil)
+}
+
+// SettingsSnapDelete says "Delete"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapDelete() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapDelete", nil)
+}
+
+// SettingsSnapDeleteConfirm says "Confirm delete"
+// in the language the app shows.
+func SettingsSnapDeleteConfirm() string {
+	return Catalog.Say("SettingsSnapDeleteConfirm", nil)
+}
+
+// SettingsSnapDeleteConfirm says "Confirm delete"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapDeleteConfirm() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapDeleteConfirm", nil)
+}
+
+// SettingsSnapPrune says "Clean up old"
+// in the language the app shows.
+func SettingsSnapPrune() string {
+	return Catalog.Say("SettingsSnapPrune", nil)
+}
+
+// SettingsSnapPrune says "Clean up old"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapPrune() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapPrune", nil)
+}
+
+// SettingsSnapPruneConfirm says "Keep latest only"
+// in the language the app shows.
+func SettingsSnapPruneConfirm() string {
+	return Catalog.Say("SettingsSnapPruneConfirm", nil)
+}
+
+// SettingsSnapPruneConfirm says "Keep latest only"
+// in the language of msgs.
+func (msgs Messages) SettingsSnapPruneConfirm() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapPruneConfirm", nil)
+}
+
+// SettingsSnapDeleted says "Snapshot deleted."
+// in the language the app shows.
+func SettingsSnapDeleted() string {
+	return Catalog.Say("SettingsSnapDeleted", nil)
+}
+
+// SettingsSnapDeleted says "Snapshot deleted."
+// in the language of msgs.
+func (msgs Messages) SettingsSnapDeleted() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapDeleted", nil)
+}
+
+// SettingsSnapPruned says "Removed {count} older snapshot(s) ({size} freed)."
+// in the language the app shows.
+func SettingsSnapPruned(count string, size string) string {
+	return Catalog.Say("SettingsSnapPruned", map[string]any{"count": count, "size": size})
+}
+
+// SettingsSnapPruned says "Removed {count} older snapshot(s) ({size} freed)."
+// in the language of msgs.
+func (msgs Messages) SettingsSnapPruned(count string, size string) string {
+	return Catalog.Format(msgs.locale, "SettingsSnapPruned", map[string]any{"count": count, "size": size})
+}
+
+// SettingsSnapPruneNone says "No older snapshots to remove."
+// in the language the app shows.
+func SettingsSnapPruneNone() string {
+	return Catalog.Say("SettingsSnapPruneNone", nil)
+}
+
+// SettingsSnapPruneNone says "No older snapshots to remove."
+// in the language of msgs.
+func (msgs Messages) SettingsSnapPruneNone() string {
+	return Catalog.Format(msgs.locale, "SettingsSnapPruneNone", nil)
+}

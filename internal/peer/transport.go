@@ -92,6 +92,21 @@ type Server struct {
 	deviceKind          string
 }
 
+// SetDisplayName updates the human-readable node name advertised during pairing
+// and authenticated /peer/v1/ping responses.
+func (s *Server) SetDisplayName(name string) {
+	s.mu.Lock()
+	s.displayName = strings.TrimSpace(name)
+	s.mu.Unlock()
+}
+
+// DisplayName returns the server's current advertised display name.
+func (s *Server) DisplayName() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.displayName
+}
+
 // NewServer constructs a peer Server backed by id and store.
 func NewServer(id Identity, displayName string, store *storage.Store, onPaired func(storage.PairedPeer)) *Server {
 	s := &Server{
@@ -385,7 +400,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(pairResponse{
 		ProtocolVersion:     PeerProtocolVersion,
 		NodeID:              s.id.NodeID,
-		DisplayName:         s.displayName,
+		DisplayName:         s.DisplayName(),
 		Platform:            runtime.GOOS + "/" + runtime.GOARCH,
 		DeviceKind:          s.DeviceKind(),
 		PreferredAV1Encoder: s.PreferredAV1Encoder(),
@@ -415,7 +430,7 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		OK:                  true,
 		ProtocolVersion:     PeerProtocolVersion,
 		NodeID:              s.id.NodeID,
-		DisplayName:         s.displayName,
+		DisplayName:         s.DisplayName(),
 		Platform:            runtime.GOOS + "/" + runtime.GOARCH,
 		DeviceKind:          s.DeviceKind(),
 		PreferredAV1Encoder: s.PreferredAV1Encoder(),

@@ -31,9 +31,10 @@ cmd/momo (desktop GUI or --headless)
 | 接口 | 用途 | 安全规则 |
 |---|---|---|
 | `GET /api/v1/status` | 节点状态、协议版本、同步警告与计数 | 需 Bearer 令牌 |
+| `PUT /api/v1/device/name` | 修改本台设备名称（写入 `node.json` 并同步至对等服务端与发现） | 1–64 个可见字符；已配对节点经 mTLS ping 刷新 |
 | `GET / POST /api/v1/libraries` | 列出或注册本地媒体库（含 `DELETE`/`PATCH`、根目录、Fetch 来源覆盖） | 默认 `index_only`；删库零同步墓碑 |
 | `GET /api/v1/catalog` | 分页去重全局目录 | 仅加载当前请求页 |
-| `GET /api/v1/works/{mediaID}` | 作品详情（含独立版本与文件） | 校验 32 位十六进制 `MediaID` |
+| `GET / PATCH /api/v1/works/{mediaID}` | 作品详情（含独立版本与文件）及手动元数据/番号编辑 | 校验 32 位十六进制 `MediaID`；改番号无损迁移 `MediaID` |
 | `POST /api/v1/works/{mediaID}/locks` | 锁定或解锁元数据字段 | 优先于 Fetch/导入/同步 |
 | `POST /api/v1/works/{mediaID}/favorite` | 更新收藏、评分与备注 | 存入 `userdata.db` |
 | `POST /api/v1/editions/{editionID}/progress` | 保存单个版本的播放进度 | 按 `EditionID` 隔离；按设备合并 |
@@ -42,7 +43,7 @@ cmd/momo (desktop GUI or --headless)
 | `/api/v1/sources/*` 与 `/api/v1/fetch/*` | 来源矩阵、凭据、接口、自定义增删改查、字段优先级、批量/单条 Fetch、撤销 | 凭据不入 SQLite/日志/同步；内置行不可删除 |
 | `/api/v1/review/*`、`/organize/*`、`/tasks/*`、`/import/*`、`/migrate/*` | 冲突审核、Dry Run / 应用 / 撤销整理、任务暂停/继续/取消、`Peach Data` 发现与只读导入 | 默认不覆盖；日志脱敏 |
 | `/api/v1/peers/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对、按库 `off\|stream\|sync`、首次同步计划/启动（`409 plan_stale`）、保护恢复/解绑（`423`）、恢复区还原、撤权 | 默认关闭远程访问；固定证书双向 TLS 1.3；保护仅手动恢复 |
-| `/api/v1/backup/*` | 旧版选择性备份规则、单库 `.tar.gz` 元数据归档导入导出、三库快照列出/导出/暂存恢复、恢复演练、副本还原 | 不覆盖；确认镜像删除移入 `.momo-trash/` |
+| `/api/v1/backup/*` | 旧版选择性备份规则、单库 `.tar.gz` 元数据归档导入导出、三库快照列出/导出/暂存恢复/删除/清理、恢复演练、副本还原 | 不覆盖；确认镜像删除移入 `.momo-trash/`；严格校验 `upgrade-backup-*` 边界 |
 | `/api/v1/optimizer/*` | 本地编码器探测、在线远程工作节点、库级策略、本机设备设置、任务、恢复项、执行、还原、清理过期项 | SHA-256 校验还原与安全提交 |
 | `GET /api/v1/diagnostics` 与 `GET /api/v1/events` | 脱敏诊断 JSON 包与 SSE 实时变更流 | 需 Bearer 令牌 |
 

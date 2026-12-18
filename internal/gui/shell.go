@@ -24,6 +24,7 @@ type navShape struct {
 	onlinePeers  int
 	totalPeers   int
 	peerSig      uint64
+	deviceName   string
 	libNodeID    identity.NodeID
 	pending      int
 	runningTasks int
@@ -191,6 +192,7 @@ func (a *App) view() {
 					onlinePeers:  a.status.OnlinePeers,
 					totalPeers:   len(a.peerOverview.Paired),
 					peerSig:      peerNavFingerprint(a.peerOverview.Paired),
+					deviceName:   a.machineName(),
 					libNodeID:    a.libraryNodeID,
 					pending:      a.status.ReviewPending,
 					runningTasks: runningTasks,

@@ -70,6 +70,54 @@ func ListBackups(dataDir string) ([]BackupInfo, error) {
 	return out, nil
 }
 
+// DeleteBackup permanently deletes a single local upgrade-backup-* snapshot
+// directory under dataDir.
+// Inputs: dataDir (node data root) and name (single directory basename starting
+// with "upgrade-backup-").
+// Side effects: removes the snapshot directory via os.RemoveAll after verifying
+// strict root containment and rejecting symlinks or traversal segments.
+func DeleteBackup(dataDir, name string) error {
+	clean := strings.TrimSpace(name)
+	if !strings.HasPrefix(clean, "upgrade-backup-") || clean == "upgrade-backup-" ||
+		strings.ContainsAny(clean, `/\`) || strings.Contains(clean, "..") || filepath.Base(clean) != clean {
+		return errors.New("updater: invalid snapshot name")
+	}
+	target := filepath.Join(dataDir, clean)
+	if _, err := safefs.PathWithinRoot(dataDir, target); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(target)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return errors.New("updater: snapshot target is not a directory")
+	}
+	return os.RemoveAll(target)
+}
+
+// PruneBackups deletes local upgrade-backup-* snapshot directories beyond the
+// newest keep entries, returning the number removed and bytes reclaimed.
+func PruneBackups(dataDir string, keep int) (int, int64, error) {
+	if keep < 0 {
+		return 0, 0, errors.New("updater: keep must be >= 0")
+	}
+	items, err := ListBackups(dataDir)
+	if err != nil || len(items) <= keep {
+		return 0, 0, err
+	}
+	deleted := 0
+	var freed int64
+	for _, it := range items[keep:] {
+		if derr := DeleteBackup(dataDir, it.Name); derr != nil {
+			return deleted, freed, derr
+		}
+		deleted++
+		freed += it.TotalBytes
+	}
+	return deleted, freed, nil
+}
+
 // ReleaseManifest describes one signed Momo MyGo release artifact.
 type ReleaseManifest struct {
 	Version    string `json:"version"`

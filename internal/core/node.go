@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
@@ -192,8 +194,14 @@ type WorkDetail struct {
 	Favorite     storage.FavoriteRecord `json:"favorite"`
 }
 
+// ErrInvalidCode is returned when a user-supplied catalog code contains
+// control characters or exceeds the maximum supported length.
+var ErrInvalidCode = errors.New("core: invalid catalog code")
+
 // EditWorkInput carries user-authored metadata edits applied to a Work.
 type EditWorkInput struct {
+	Code            string   `json:"code,omitempty"`
+	ClearCode       bool     `json:"clearCode,omitempty"`
 	Title           string   `json:"title"`
 	TranslatedTitle string   `json:"translatedTitle"`
 	StudioName      string   `json:"studioName"`
@@ -323,6 +331,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	organize.RecoverInterrupted(ctx, st)
 	_ = n.peersync.Startup(ctx)
 	n.ReconcileOfflineCache(ctx)
+	_, _ = st.ReidentifyUncodedWorks(ctx)
 	_, _ = st.ReconcileCatalog(ctx)
 	_, _ = st.PurgeExpiredCaches(ctx)
 	_, _, _ = optimizer.PurgeExpiredRecoveries(ctx, st)
@@ -1188,6 +1197,52 @@ func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, i
 	existing, err := n.store.GetWork(ctx, mediaID)
 	if err != nil {
 		return WorkDetail{}, err
+	}
+	if in.ClearCode {
+		if existing.Code != "" || existing.Namespace != identity.NamespaceLocal {
+			newMID, rerr := n.store.ReassignWorkIdentity(ctx, mediaID, identity.NamespaceLocal, "", in.LockEdited)
+			if rerr != nil {
+				return WorkDetail{}, rerr
+			}
+			mediaID = newMID
+			existing, err = n.store.GetWork(ctx, mediaID)
+			if err != nil {
+				return WorkDetail{}, err
+			}
+		} else if in.LockEdited {
+			if lerr := n.store.SetFieldLock(ctx, mediaID, "code", true); lerr != nil {
+				return WorkDetail{}, lerr
+			}
+		}
+	} else if rawCode := strings.TrimSpace(in.Code); rawCode != "" {
+		if utf8.RuneCountInString(rawCode) > 64 {
+			return WorkDetail{}, ErrInvalidCode
+		}
+		for _, r := range rawCode {
+			if unicode.IsControl(r) {
+				return WorkDetail{}, ErrInvalidCode
+			}
+		}
+		parsed := identity.ParseCode(rawCode)
+		targetNS, targetCode := identity.NamespaceStandard, strings.ToUpper(rawCode)
+		if parsed.Matched && parsed.Namespace != identity.NamespaceLocal && parsed.Code != "" {
+			targetNS, targetCode = parsed.Namespace, parsed.Code
+		}
+		if targetNS != existing.Namespace || targetCode != existing.Code {
+			newMID, rerr := n.store.ReassignWorkIdentity(ctx, mediaID, targetNS, targetCode, in.LockEdited)
+			if rerr != nil {
+				return WorkDetail{}, rerr
+			}
+			mediaID = newMID
+			existing, err = n.store.GetWork(ctx, mediaID)
+			if err != nil {
+				return WorkDetail{}, err
+			}
+		} else if in.LockEdited {
+			if lerr := n.store.SetFieldLock(ctx, mediaID, "code", true); lerr != nil {
+				return WorkDetail{}, lerr
+			}
+		}
 	}
 	_, err = n.store.UpsertWork(ctx, storage.WorkMetadataUpdate{
 		MediaID:         mediaID,

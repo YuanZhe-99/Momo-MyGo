@@ -26,6 +26,10 @@ import (
 // DefaultTemplate is the default organization path template matching design/Organize.html.
 const DefaultTemplate = "{Year}/{Studio}/{Code} - {Title}/{Code}.{Ext}"
 
+// ReasonMissingCode identifies a skipped_conflict plan item skipped because the
+// path template includes {Code} and the work currently has no catalog code.
+const ReasonMissingCode = "missing_code"
+
 // TemplateFields supplies metadata values interpolated into a path template.
 type TemplateFields struct {
 	Year       string
@@ -350,6 +354,23 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 		ext := strings.TrimPrefix(filepath.Ext(srcRelNorm), ".")
 
 		codeField := strings.TrimSpace(w.Code)
+		if strings.Contains(tpl, "{Code}") && codeField == "" {
+			cleanRoot := filepath.Clean(mf.RootPath)
+			plan.ConflictCount++
+			plan.Items = append(plan.Items, PlanItem{
+				OpID:        string(identity.NewFileID()),
+				FileID:      mf.FileID,
+				MediaID:     mf.MediaID,
+				SrcRoot:     cleanRoot,
+				SrcRel:      srcRelNorm,
+				DstRoot:     cleanRoot,
+				DstRel:      srcRelNorm,
+				ContentHash: mf.ContentHash,
+				Status:      "skipped_conflict",
+				Reason:      ReasonMissingCode,
+			})
+			continue
+		}
 		titleField := strings.TrimSpace(w.Title)
 		if codeField == "" {
 			codeField = fallback(titleField, srcStem)

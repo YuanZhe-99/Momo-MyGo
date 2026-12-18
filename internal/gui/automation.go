@@ -1770,8 +1770,12 @@ func (a *App) organizePage() {
 							).Children(func() {
 								ui.Text(item.SrcRel).Style(s.FontSize(12), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 								if item.Status == "skipped_conflict" {
+									skipLbl := L.OrganizeSkippedExists()
+									if item.Reason == organize.ReasonMissingCode {
+										skipLbl = L.OrganizeSkippedMissingCode()
+									}
 									ui.Icon(icAlertTriangle).Style(s.Width(14), s.Height(14), s.TextColor(p.warn), s.NoShrink(true))
-									ui.Text(L.OrganizeSkippedExists()).Style(s.FontSize(12), s.TextColor(p.warn), s.Grow(1), s.MinWidth(0))
+									ui.Text(skipLbl).Style(s.FontSize(12), s.TextColor(p.warn), s.Grow(1), s.MinWidth(0))
 								} else {
 									ui.Icon(icArrowRight).Style(s.Width(14), s.Height(14), s.TextColor(p.faint), s.NoShrink(true))
 									ui.Text(item.DstRel).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))

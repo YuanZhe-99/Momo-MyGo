@@ -1209,5 +1209,20 @@
   "TraitChineseSub": "中国語字幕",
   "NamespaceUncensoredLabel": "無修正",
   "NamespaceFC2Label": "FC2",
-  "NamespaceWesternLabel": "海外"
+  "NamespaceWesternLabel": "海外",
+  "WorkCode": "品番",
+  "WorkCodeHint": "品番（例: ABC-123）",
+  "OrganizeSkippedMissingCode": "スキップ：品番なし（元のファイル名を保持）",
+  "SettingsDeviceName": "デバイス名",
+  "SettingsDeviceNameDesc": "サイドバーおよびペアリング済みデバイスに表示されます。",
+  "SettingsDeviceNameHint": "このデバイスの名前を入力",
+  "SettingsDeviceNameSaved": "デバイス名を更新しました。",
+  "SettingsDeviceNameInvalid": "1〜64 文字の表示可能な文字を入力してください。",
+  "SettingsSnapDelete": "削除",
+  "SettingsSnapDeleteConfirm": "削除を確定",
+  "SettingsSnapPrune": "古いものを整理",
+  "SettingsSnapPruneConfirm": "最新のみ残す",
+  "SettingsSnapDeleted": "スナップショットを削除しました。",
+  "SettingsSnapPruned": "古いスナップショット {count} 件を削除しました（{size} 解放）。",
+  "SettingsSnapPruneNone": "削除できる古いスナップショットはありません。"
 }

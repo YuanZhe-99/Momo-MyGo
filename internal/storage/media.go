@@ -1604,6 +1604,8 @@ func getWorkTx(ctx context.Context, tx *sql.Tx, mediaID identity.MediaID) (ident
 // Fetch, imports, and storage always agree on the same key.
 func CanonicalFieldLockName(field string) string {
 	switch strings.TrimSpace(strings.ToLower(field)) {
+	case "code", "num":
+		return "code"
 	case "studio_id", "studio":
 		return "studio"
 	case "series_id", "series":
@@ -2221,6 +2223,381 @@ func (s *Store) ListWorksByIDs(ctx context.Context, ids []identity.MediaID) (map
 		out[id] = w
 	}
 	return out, nil
+}
+
+// ReassignWorkIdentity updates oldMediaID's canonical (namespace, code),
+// migrating or merging its metadata, editions, media files, relations, locks,
+// field revisions, external identities, review items, and user data into the
+// target deterministic (or fresh local) MediaID whenever the ID changes.
+// Inputs: ctx, oldMediaID, newNamespace, newCode (empty clears to local), and
+// lockCode (when true, locks the "code" field on the resulting work).
+// Returns: the resulting MediaID and any error.
+// Side effects: updates media.db (preserving edition_id and file_id via
+// deferred foreign keys), userdata.db (via RemapUserdataIDs), and catalog.db
+// (marking old empty catalog entries deleted and publishing the target entry).
+// Never modifies or deletes source media files on disk.
+func (s *Store) ReassignWorkIdentity(ctx context.Context, oldMediaID identity.MediaID, newNamespace, newCode string, lockCode bool) (identity.MediaID, error) {
+	if !identity.ValidID(string(oldMediaID)) {
+		return "", fmt.Errorf("storage: invalid mediaID %q", oldMediaID)
+	}
+	cleanCode := strings.ToUpper(strings.TrimSpace(newCode))
+	cleanNS := strings.ToLower(strings.TrimSpace(newNamespace))
+	if cleanCode == "" {
+		cleanNS = identity.NamespaceLocal
+	} else if cleanNS == "" || cleanNS == identity.NamespaceLocal {
+		cleanNS = identity.NamespaceStandard
+	}
+
+	oldFiles, _ := s.ListMediaFiles(ctx, oldMediaID)
+	affectedLibs := map[identity.LibraryID]bool{}
+	for _, f := range oldFiles {
+		if f.LibraryID != "" {
+			affectedLibs[f.LibraryID] = true
+		}
+	}
+	if crows, cerr := s.catalogDB.QueryContext(ctx, `SELECT library_id FROM catalog_entries WHERE node_id = ? AND media_id = ? AND deleted = 0`, string(s.localNode), string(oldMediaID)); cerr == nil {
+		for crows.Next() {
+			var lid string
+			if crows.Scan(&lid) == nil && lid != "" {
+				affectedLibs[identity.LibraryID(lid)] = true
+			}
+		}
+		_ = crows.Close()
+	}
+
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+
+	oldW, found, err := getWorkTx(ctx, tx, oldMediaID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", sql.ErrNoRows
+	}
+
+	var targetMID identity.MediaID
+	if cleanCode == "" {
+		if oldW.Namespace == identity.NamespaceLocal && oldW.Code == "" {
+			targetMID = oldMediaID
+		} else {
+			targetMID = identity.NewLocalMediaID()
+		}
+	} else {
+		targetMID, err = identity.MediaIDForCode(cleanNS, cleanCode)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	now := s.nowUnix()
+	if targetMID == oldMediaID {
+		if oldW.Namespace != cleanNS || oldW.Code != cleanCode {
+			metaSeq, err := nextSyncSeqTx(ctx, tx, SyncScopeMeta)
+			if err != nil {
+				return "", err
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE works
+				SET namespace = ?, code = ?, metadata_revision = metadata_revision + 1,
+				    metadata_node = ?, sync_seq = ?, updated_at = ?
+				WHERE media_id = ?`,
+				cleanNS, cleanCode, string(s.localNode), metaSeq, now, string(oldMediaID)); err != nil {
+				return "", err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM fetch_cache WHERE media_id = ?`, string(oldMediaID)); err != nil {
+				return "", err
+			}
+			if err := refreshWorkFTSTx(ctx, tx, string(oldMediaID)); err != nil {
+				return "", err
+			}
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
+			return "", err
+		}
+		targetW, targetFound, err := getWorkTx(ctx, tx, targetMID)
+		if err != nil {
+			return "", err
+		}
+		next := oldW
+		next.MediaID = targetMID
+		next.Namespace = cleanNS
+		next.Code = cleanCode
+		next.MetadataRevision = oldW.MetadataRevision + 1
+		if targetFound {
+			next = targetW
+			next.Namespace = cleanNS
+			next.Code = cleanCode
+			if strings.TrimSpace(next.Title) == "" {
+				next.Title = oldW.Title
+			}
+			if strings.TrimSpace(next.TranslatedTitle) == "" {
+				next.TranslatedTitle = oldW.TranslatedTitle
+			}
+			if next.StudioID == "" {
+				next.StudioID = oldW.StudioID
+			}
+			if next.PublisherID == "" {
+				next.PublisherID = oldW.PublisherID
+			}
+			if next.SeriesID == "" {
+				next.SeriesID = oldW.SeriesID
+			}
+			if strings.TrimSpace(next.ReleaseDate) == "" {
+				next.ReleaseDate = oldW.ReleaseDate
+			}
+			if strings.TrimSpace(next.Synopsis) == "" {
+				next.Synopsis = oldW.Synopsis
+			}
+			if next.CoverAsset == "" {
+				next.CoverAsset = oldW.CoverAsset
+			}
+			if oldW.ReviewState == "reviewed" || next.ReviewState == "" {
+				next.ReviewState = oldW.ReviewState
+			}
+			seenRaw := map[string]bool{}
+			mergedRaw := make([]string, 0, len(targetW.RawCodes)+len(oldW.RawCodes))
+			for _, rc := range append(append([]string(nil), targetW.RawCodes...), oldW.RawCodes...) {
+				rc = strings.TrimSpace(rc)
+				if rc != "" && !seenRaw[rc] {
+					seenRaw[rc] = true
+					mergedRaw = append(mergedRaw, rc)
+				}
+			}
+			next.RawCodes = mergedRaw
+			if oldW.MetadataRevision > next.MetadataRevision {
+				next.MetadataRevision = oldW.MetadataRevision
+			}
+			next.MetadataRevision++
+		}
+		if next.ReviewState == "" {
+			next.ReviewState = "unreviewed"
+		}
+		if next.MetadataRevision <= 0 {
+			next.MetadataRevision = 1
+		}
+		rawJSON, _ := json.Marshal(next.RawCodes)
+		if len(next.RawCodes) == 0 {
+			rawJSON = []byte("[]")
+		}
+		metaSeq, err := nextSyncSeqTx(ctx, tx, SyncScopeMeta)
+		if err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO works (
+				media_id, namespace, code, raw_codes_json, title, translated_title,
+				studio_id, publisher_id, series_id, release_date, synopsis, cover_asset,
+				review_state, metadata_revision, metadata_node, sync_seq, updated_at
+			)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (media_id) DO UPDATE SET
+				namespace         = excluded.namespace,
+				code              = excluded.code,
+				raw_codes_json    = excluded.raw_codes_json,
+				title             = excluded.title,
+				translated_title  = excluded.translated_title,
+				studio_id         = excluded.studio_id,
+				publisher_id      = excluded.publisher_id,
+				series_id         = excluded.series_id,
+				release_date      = excluded.release_date,
+				synopsis          = excluded.synopsis,
+				cover_asset       = excluded.cover_asset,
+				review_state      = excluded.review_state,
+				metadata_revision = excluded.metadata_revision,
+				metadata_node     = excluded.metadata_node,
+				sync_seq          = excluded.sync_seq,
+				updated_at        = excluded.updated_at`,
+			string(next.MediaID), next.Namespace, next.Code, string(rawJSON), next.Title, next.TranslatedTitle,
+			next.StudioID, next.PublisherID, next.SeriesID, next.ReleaseDate, next.Synopsis, next.CoverAsset,
+			next.ReviewState, next.MetadataRevision, string(s.localNode), metaSeq, now,
+		); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO field_locks (media_id, field_name, locked_by, locked_at, logical_rev, node_id, deleted)
+			SELECT ?, field_name, locked_by, locked_at, logical_rev, node_id, deleted
+			FROM field_locks WHERE media_id = ?
+			ON CONFLICT (media_id, field_name) DO UPDATE SET
+				locked_by   = excluded.locked_by,
+				locked_at   = excluded.locked_at,
+				logical_rev = excluded.logical_rev,
+				node_id     = excluded.node_id,
+				deleted     = excluded.deleted
+			WHERE excluded.logical_rev > field_locks.logical_rev
+			   OR (excluded.logical_rev = field_locks.logical_rev AND excluded.node_id > field_locks.node_id)`,
+			string(targetMID), string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO work_field_revs (media_id, field_name, logical_rev, node_id, source, updated_at)
+			SELECT ?, field_name, logical_rev, node_id, source, updated_at
+			FROM work_field_revs WHERE media_id = ?
+			ON CONFLICT (media_id, field_name) DO UPDATE SET
+				logical_rev = excluded.logical_rev,
+				node_id     = excluded.node_id,
+				source      = excluded.source,
+				updated_at  = excluded.updated_at
+			WHERE excluded.logical_rev > work_field_revs.logical_rev
+			   OR (excluded.logical_rev = work_field_revs.logical_rev AND excluded.node_id > work_field_revs.node_id)`,
+			string(targetMID), string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_performers (media_id, performer_id) SELECT ?, performer_id FROM work_performers WHERE media_id = ?`, string(targetMID), string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_tags (media_id, tag_id) SELECT ?, tag_id FROM work_tags WHERE media_id = ?`, string(targetMID), string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT OR IGNORE INTO fetch_provenance (batch_id, media_id, provider_id, prev_snapshot_json, applied_fields_json, created_at, undone_at)
+			SELECT batch_id, ?, provider_id, prev_snapshot_json, applied_fields_json, created_at, undone_at
+			FROM fetch_provenance WHERE media_id = ?`,
+			string(targetMID), string(oldMediaID)); err != nil {
+			return "", err
+		}
+		for _, q := range []string{
+			`UPDATE external_identities SET media_id = ? WHERE media_id = ?`,
+			`UPDATE review_items SET media_id = ? WHERE media_id = ?`,
+			`UPDATE backup_copies SET media_id = ? WHERE media_id = ?`,
+			`UPDATE optimizer_jobs SET media_id = ? WHERE media_id = ?`,
+			`UPDATE optimizer_recovery SET media_id = ? WHERE media_id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, string(targetMID), string(oldMediaID)); err != nil {
+				return "", err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM fetch_cache WHERE media_id IN (?, ?)`, string(oldMediaID), string(targetMID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE editions SET media_id = ?, updated_at = ? WHERE media_id = ?`, string(targetMID), now, string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE media_files SET media_id = ?, updated_at = ? WHERE media_id = ?`, string(targetMID), now, string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM works_fts WHERE media_id = ?`, string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM works WHERE media_id = ?`, string(oldMediaID)); err != nil {
+			return "", err
+		}
+		if err := refreshWorkFTSTx(ctx, tx, string(targetMID)); err != nil {
+			return "", err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+
+	if targetMID != oldMediaID {
+		if err := s.RemapUserdataIDs(ctx, oldMediaID, targetMID, "", ""); err != nil {
+			return targetMID, err
+		}
+		for lid := range affectedLibs {
+			_, _ = s.MarkLocalCatalogDeleted(ctx, oldMediaID, lid)
+		}
+	}
+	if lockCode {
+		if err := s.SetFieldLock(ctx, targetMID, "code", true); err != nil {
+			return targetMID, err
+		}
+	}
+	if err := s.PublishWorkCatalogRevision(ctx, targetMID); err != nil {
+		return targetMID, err
+	}
+	// Ensure sync_group_id matches each affected library's current setting.
+	if w, werr := s.GetWork(ctx, targetMID); werr == nil {
+		for lid := range affectedLibs {
+			if lib, lerr := s.GetLibrary(ctx, lid); lerr == nil && lib.SyncGroupID != "" {
+				avail := AvailabilityUnavailable
+				for _, f := range oldFiles {
+					if f.LibraryID == lid && f.Available {
+						avail = AvailabilityAvailable
+						break
+					}
+				}
+				_, _ = s.UpsertLocalCatalogEntryWithGroup(ctx, targetMID, lid, lib.SyncGroupID, w.Namespace, w.Code, avail, w.MetadataRevision)
+			}
+		}
+	}
+	return targetMID, nil
+}
+
+// ReidentifyUncodedWorks performs a fast, database-only pass over works with an
+// empty catalog code (excluding pending review items and works whose "code"
+// field is locked). When every parsed media_files.rel_path belonging to a work
+// agrees on a single canonical (namespace, code), the work is migrated via
+// ReassignWorkIdentity without touching disk or losing metadata/user data.
+// Returns: the number of works reassigned and any fatal query error.
+func (s *Store) ReidentifyUncodedWorks(ctx context.Context) (int, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT w.media_id, mf.rel_path
+		FROM works w
+		JOIN media_files mf ON mf.media_id = w.media_id
+		WHERE TRIM(w.code) = ''
+		  AND w.review_state != 'pending'
+		  AND NOT EXISTS (
+			  SELECT 1 FROM field_locks fl
+			  WHERE fl.media_id = w.media_id AND fl.field_name = 'code' AND fl.deleted = 0
+		  )
+		ORDER BY w.media_id ASC, mf.available DESC, mf.updated_at DESC`)
+	if err != nil {
+		return 0, err
+	}
+	type candidate struct {
+		ns       string
+		code     string
+		matched  bool
+		conflict bool
+	}
+	var order []identity.MediaID
+	byMedia := map[identity.MediaID]*candidate{}
+	for rows.Next() {
+		var rawMID, relPath string
+		if err := rows.Scan(&rawMID, &relPath); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		mid := identity.MediaID(rawMID)
+		c, ok := byMedia[mid]
+		if !ok {
+			c = &candidate{}
+			byMedia[mid] = c
+			order = append(order, mid)
+		}
+		if c.conflict {
+			continue
+		}
+		parsed, ok := identity.ParseCodeFromRelPath(relPath)
+		if !ok || parsed.Namespace == identity.NamespaceLocal || parsed.Code == "" {
+			continue
+		}
+		if !c.matched {
+			c.ns, c.code, c.matched = parsed.Namespace, parsed.Code, true
+		} else if c.ns != parsed.Namespace || c.code != parsed.Code {
+			c.conflict = true
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	reassigned := 0
+	for _, mid := range order {
+		c := byMedia[mid]
+		if !c.matched || c.conflict {
+			continue
+		}
+		if _, err := s.ReassignWorkIdentity(ctx, mid, c.ns, c.code, false); err == nil {
+			reassigned++
+		}
+	}
+	return reassigned, nil
 }
 
 func boolInt(v bool) int {

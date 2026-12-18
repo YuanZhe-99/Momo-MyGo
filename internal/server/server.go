@@ -79,6 +79,7 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", s.handleStatus)
+	mux.HandleFunc("PUT /api/v1/device/name", s.handleSetDisplayName)
 	mux.HandleFunc("GET /api/v1/libraries", s.handleListLibraries)
 	mux.HandleFunc("POST /api/v1/libraries", s.handleCreateLibrary)
 	mux.HandleFunc("PATCH /api/v1/libraries/{libraryID}", s.handleUpdateLibrary)
@@ -167,6 +168,8 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/backup/snapshots", s.handleListLocalDBSnapshots)
 	mux.HandleFunc("POST /api/v1/backup/snapshots/export", s.handleExportLocalDBSnapshot)
 	mux.HandleFunc("POST /api/v1/backup/snapshots/restore", s.handleStageLocalDBRestore)
+	mux.HandleFunc("POST /api/v1/backup/snapshots/prune", s.handlePruneLocalDBSnapshots)
+	mux.HandleFunc("DELETE /api/v1/backup/snapshots/{name}", s.handleDeleteLocalDBSnapshot)
 	mux.HandleFunc("POST /api/v1/backup/drill", s.handleRestoreDrill)
 	mux.HandleFunc("GET /api/v1/backup/copies", s.handleListBackupCopies)
 	mux.HandleFunc("POST /api/v1/backup/copies/{copyID}/restore", s.handleRestoreBackupCopy)
@@ -286,6 +289,25 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleSetDisplayName(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		DisplayName string `json:"displayName"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+	if err := s.node.SetDisplayName(r.Context(), body.DisplayName); err != nil {
+		if errors.Is(err, core.ErrInvalidDisplayName) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, storage.RedactLog(err.Error()))
+		return
+	}
+	s.handleStatus(w, r)
 }
 
 func (s *Server) handleListLibraries(w http.ResponseWriter, r *http.Request) {
@@ -465,6 +487,10 @@ func (s *Server) handleEditWork(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.node.EditWorkMetadata(r.Context(), mid, in)
 	if err != nil {
+		if errors.Is(err, core.ErrInvalidCode) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

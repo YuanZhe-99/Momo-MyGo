@@ -213,6 +213,19 @@ func (s *Store) TouchPeerSeen(ctx context.Context, nodeID identity.NodeID, addr 
 	return err
 }
 
+// UpdatePeerDisplayName updates a paired peer's cached display name when the
+// authenticated or certificate-pinned peer advertises a non-empty new name.
+func (s *Store) UpdatePeerDisplayName(ctx context.Context, nodeID identity.NodeID, displayName string) error {
+	clean := strings.TrimSpace(displayName)
+	if clean == "" {
+		return nil
+	}
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE paired_peers SET display_name = ? WHERE node_id = ? AND display_name != ?`,
+		clean, string(nodeID), clean)
+	return err
+}
+
 // RemovePairedPeer deletes a peer's trust record, its per-library permissions,
 // and purges all its cached catalog entries, cursors, metadata cache, and
 // orphaned peer-originated user data for works no longer held locally or by

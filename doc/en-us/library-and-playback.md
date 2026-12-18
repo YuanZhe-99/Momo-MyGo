@@ -37,9 +37,11 @@ and then updates availability in `catalog.db`:
   `.iso`), falls back to the parent folder name for code parsing (stopping at `cleanRoot`), caps
   `cacheAsset` at 20 MiB, merges missing `CutProfile` and `ReleaseTraits` hints from the immediate
   parent folder (labeling `uncensored` + `UncensoredLeak` editions as `Uncensored Leak`), sets
-  `LibraryID` on `edition_unknown` review items, performs an O(1) in-memory check on unchanged
-  fast-path files so previously unmatched `local` works (with empty `Code` and not `reviewed`)
-  automatically re-identify when a parser update now recognizes a catalog code, unifies alternate
+  `LibraryID` on `edition_unknown` review items, performs an O(1) fast-path check on unchanged
+  files (as well as immediately after relinking a renamed file) so uncoded works without a `"code"`
+  lock automatically re-identify via `Store.ReassignWorkIdentity` (preserving metadata, covers,
+  locks, user data, `FileID`, and `EditionID`, even when a companion NFO without a conflicting code
+  exists or the work is already `reviewed`), unifies alternate
   encodes via `CutKindForProfile` and `SameReencode`
   (keeping multi-part `PartNumber` slots and `-UC`/`-DC`/`-VR`/distinct durations separate), and
   preserves AV1 lineage across metadata/mtime rescans (clearing it on external in-place byte
@@ -61,7 +63,9 @@ and then updates availability in `catalog.db`:
   root_path, file_id)`, keeps files in their own root, and disambiguates same-`MediaID` collisions
   (contiguous `-A`/`-B` sibling set, else distinct `Edition`/`Resolution`/`VideoCodec`, else
   `-cd1`/`-cd2`) while marking `skipped_conflict` for unrelated/untracked files or duplicate unnamed
-  drops onto an already-organized `noop` file. Binds per-part sidecars (including language-tagged
+  drops onto an already-organized `noop` file. When a path template includes `{Code}` and a work
+  has an empty catalog code, `PlanLibrary` marks it `skipped_conflict` with `ReasonMissingCode` so
+  the original filename is never renamed away or truncated before the code is known. Binds per-part sidecars (including language-tagged
   `.zh.srt`) strictly to their own part, supports case-only renames via two-hop
   `safefs.LinkOrMoveNoOverwrite`, replaces the `"LOCAL"` fallback with sanitized `Title`/stem/
   `"Untitled"`, honors `MoveSidecars` and `SanitizeFilenames`, and bumps `path_rev` + `sync_seq`

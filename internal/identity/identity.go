@@ -587,8 +587,8 @@ func NormalizeLocalStem(fileName string) string {
 }
 
 const (
-	attachedSuffixPat = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|FHD|UHD|UC|CU|CH|CHS|CHT|CN|CS|RM|VR|HD|[A-Z]`
-	compactSuffixPat  = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|UC|CU|CH|CHS|CHT|CN|CS|RM|VR|[CUZ]`
+	attachedSuffixPat = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|FHD|UHD|HEVC|AVC|SUBS|SUB|ENG|JPN|RAW|UC|CU|CH|CHS|CHT|CN|CS|JP|RM|VR|HD|HQ|SD|CD[1-9]|PART[1-9]|PT[1-9]|[A-Z]`
+	compactSuffixPat  = `UNCENSORED(?:[-_ ]?LEAK(?:ED)?)?|DECENSORED|DECEN|LEAKED|LEAK|UNCUT|UNCEN|SUBS|SUB|ENG|JPN|UC|CU|CH|CHS|CHT|CN|CS|JP|RM|VR|[CUZ]`
 )
 
 var (
@@ -597,10 +597,11 @@ var (
 	reFC2               = regexp.MustCompile(`(?i)FC2(?:[-_\s\.]*PPV)?[-_\s\.]*0*(\d{4,8})(` + attachedSuffixPat + `)?`)
 	reXXXAV             = regexp.MustCompile(`(?i)XXX[-_\s]*AV[-_\s]*(\d{3,6})(` + compactSuffixPat + `)?`)
 	reUncenLetterNum    = regexp.MustCompile(`(?i)(MKBD|MKD|CWPBD|CWP|LAFBD|LAF|SMBD|MCBD|DRGBD|CW3D2BD|S2MBD|S2M)[-_]+([A-Z]\d{2,4})(` + compactSuffixPat + `)?`)
-	reHCode             = regexp.MustCompile(`(?i)(H4610|H0930|C0930)[-_]+([A-Z]{2,4}\d{2,5})(` + compactSuffixPat + `)?`)
+	reHCode             = regexp.MustCompile(`(?i)(H4610|H0930|C0930)[-_]+([A-Z]{2,10}\d{2,5})(` + compactSuffixPat + `)?`)
+	reSkyHD             = regexp.MustCompile(`(?i)SKY[-_\s]*HD[-_\s]*(\d{2,5})(` + compactSuffixPat + `)?`)
 	reSCute             = regexp.MustCompile(`(?i)S[-_]CUTE[-_]+(\d{2,5})(` + attachedSuffixPat + `)?`)
 	reKin8              = regexp.MustCompile(`(?i)KIN8TENGOKU[-_\s]*(\d{3,5})(` + compactSuffixPat + `)?`)
-	reHeyzo             = regexp.MustCompile(`(?i)HEYZO[-_\s\.]*(\d{3,5})(` + compactSuffixPat + `)?`)
+	reHeyzo             = regexp.MustCompile(`(?i)HEYZO[-_\s\.]*(?:HD[-_\s\.]*)?(\d{3,5})(` + compactSuffixPat + `)?`)
 	reTokyoHot          = regexp.MustCompile(`(?i)TOKYO[-_\s\.]*HOT[-_\s\.]*([NK]\d{3,5})(` + compactSuffixPat + `)?`)
 	reTokyoHotShort     = regexp.MustCompile(`(?i)([NK]\d{4})(` + compactSuffixPat + `)?`)
 	reDateCode          = regexp.MustCompile(`(?i)(\d{6})[-_](\d{2,4})(` + compactSuffixPat + `)?`)
@@ -716,6 +717,38 @@ type codeSpan struct {
 	suffix    string
 }
 
+// ParseCodeFromRelPath parses a catalog code from a library-relative path by
+// inspecting the filename first and then walking ancestor directory segments up
+// to (and excluding) the library root (".").
+// Inputs: relPath, a slash- or backslash-separated path relative to a library root.
+// Returns: the first matched ParsedCode (preserving any part number from the
+// filename when matched from a parent folder) and true, or zero value and false.
+func ParseCodeFromRelPath(relPath string) (ParsedCode, bool) {
+	norm := strings.Trim(strings.ReplaceAll(strings.TrimSpace(relPath), `\`, "/"), "/")
+	if norm == "" || norm == "." {
+		return ParsedCode{}, false
+	}
+	parts := strings.Split(norm, "/")
+	base := parts[len(parts)-1]
+	fileParsed := ParseCode(base)
+	if fileParsed.Matched {
+		return fileParsed, true
+	}
+	for i := len(parts) - 2; i >= 0; i-- {
+		seg := strings.TrimSpace(parts[i])
+		if seg == "" || seg == "." || seg == ".." {
+			continue
+		}
+		if p := ParseCode(seg); p.Matched {
+			if fileParsed.Part > 0 {
+				p.Part = fileParsed.Part
+			}
+			return p, true
+		}
+	}
+	return ParsedCode{}, false
+}
+
 // ParseCode extracts and normalizes a catalog code from a raw string such as a
 // filename, NFO tag, or search query.
 // Inputs: raw, an unnormalized filename or code string.
@@ -798,6 +831,12 @@ func matchCatalogCodeSpan(s string) (codeSpan, bool) {
 	}
 	for _, m := range findBoundedSpanMatches(reHCode, s) {
 		return codeSpan{NamespaceUncensored, strings.ToUpper(m.groups[1]) + "-" + strings.ToUpper(m.groups[2]), m.start, m.end, m.groups[3]}, true
+	}
+	for _, m := range findBoundedSpanMatches(reSkyHD, s) {
+		if strings.TrimLeft(m.groups[1], "0") == "" {
+			continue
+		}
+		return codeSpan{NamespaceUncensored, "SKYHD-" + m.groups[1], m.start, m.end, m.groups[2]}, true
 	}
 	for _, m := range findBoundedSpanMatches(reSCute, s) {
 		if strings.TrimLeft(m.groups[1], "0") == "" {
@@ -1114,7 +1153,7 @@ func foldFullWidthASCII(s string) string {
 			b.WriteRune(r - 0xFEE0)
 		case r == '\u3000':
 			b.WriteByte(' ')
-		case r == '－' || r == '—' || r == '–':
+		case r == '－' || r == '—' || r == '–' || r == '\u2010' || r == '\u2011' || r == '\u2012' || r == '\u2015' || r == '\u2212':
 			b.WriteByte('-')
 		default:
 			b.WriteRune(r)

@@ -1862,7 +1862,7 @@ func (a *App) workDetailPage() {
 
 				// Inline metadata editor.
 				if a.editingWork {
-					a.workEditForm(d.Work.MediaID)
+					a.workEditForm(d)
 				}
 
 				// Editions tabs & unified Sources / Files list.
@@ -2360,6 +2360,7 @@ func (a *App) renderWorkDetailsCard(p *palette, d *core.WorkDetail, lockedSet ma
 				ui.Text(v).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1), s.MinWidth(0))
 			})
 		}
+		kvRow(L.WorkCode(), d.Work.Code)
 		if !a.prefs.PrivacyBlur {
 			if strings.TrimSpace(d.Relations.StudioName) != "" {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
@@ -2379,7 +2380,7 @@ func (a *App) renderWorkDetailsCard(p *palette, d *core.WorkDetail, lockedSet ma
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
 		ui.Text(L.WorkFieldLocks()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-			for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover"} {
+			for _, field := range []string{"code", "title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover"} {
 				fName := field
 				fLbl := workFieldLabel(fName)
 				isLocked := lockedSet[fName]
@@ -2593,6 +2594,8 @@ func localizedProviderName(providerID, fallback string) string {
 // field identifier used by field locks, targeted Fetch, and priority rules.
 func workFieldLabel(field string) string {
 	switch strings.ToLower(strings.TrimSpace(field)) {
+	case "code":
+		return L.WorkCode()
 	case "title":
 		return L.WorkTitle()
 	case "studio":
@@ -2858,6 +2861,7 @@ func avatarInitials(name string) string {
 }
 
 func (a *App) populateEditForm(d *core.WorkDetail) {
+	a.editCode.Set(d.Work.Code)
 	a.editTitle.Set(d.Work.Title)
 	a.editTranslatedTitle.Set(d.Work.TranslatedTitle)
 	a.editStudio.Set(d.Relations.StudioName)
@@ -2876,14 +2880,19 @@ func (a *App) populateEditForm(d *core.WorkDetail) {
 	a.editTags.Set(strings.Join(tags, ", "))
 }
 
-func (a *App) workEditForm(mid identity.MediaID) {
+func (a *App) workEditForm(d *core.WorkDetail) {
 	p := a.pal()
+	mid := d.Work.MediaID
+	origCode := strings.TrimSpace(d.Work.Code)
 	ui.Column().Style(
 		s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
 		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
 	).Children(func() {
 		ui.Text(L.ActionEditMetadata()).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(p.text))
-		ui.TextInput(a.editTitle).Placeholder(L.WorkTitle()).Key("ed-title").Style(s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.TextInput(a.editCode).Placeholder(L.WorkCodeHint()).Key("ed-code").Style(s.Width(210))
+			ui.TextInput(a.editTitle).Placeholder(L.WorkTitle()).Key("ed-title").Style(s.Grow(1), s.MinWidth(200))
+		})
 		ui.TextInput(a.editTranslatedTitle).Placeholder(L.WorkTranslatedTitle()).Key("ed-tr-title").Style(s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.TextInput(a.editStudio).Placeholder(L.WorkStudio()).Key("ed-studio").Style(s.Grow(1))
@@ -2917,9 +2926,33 @@ func (a *App) workEditForm(mid identity.MediaID) {
 						ReplaceTags:     true,
 						LockEdited:      a.editLockFields.Peek(),
 					}
+					rawCode := strings.TrimSpace(a.editCode.Peek())
+					if rawCode != origCode {
+						if rawCode == "" {
+							in.ClearCode = true
+						} else {
+							in.Code = rawCode
+						}
+					}
 					a.editingWork = false
+					a.workDetailNotice = ""
 					a.changed()
-					a.async(func() { _, _ = a.node.EditWorkMetadata(a.ctx, mid, in) })
+					a.async(func() {
+						det, err := a.node.EditWorkMetadata(a.ctx, mid, in)
+						a.later(func() {
+							if err != nil {
+								a.workDetailNotice = uiErr(err)
+								a.editingWork = true
+								return
+							}
+							if det.Work.MediaID != "" && det.Work.MediaID != mid && a.selectedWork == mid {
+								a.selectedWork = det.Work.MediaID
+								a.selectedEd = ""
+								a.workDetail = &det
+							}
+							a.Refresh()
+						})
+					})
 				},
 			})
 			btn(p, btnOpts{

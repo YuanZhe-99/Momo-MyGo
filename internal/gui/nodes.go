@@ -123,11 +123,46 @@ func (a *App) nodesPage() {
 					tone = "ok"
 				}
 				iconTile(p, localIcon, 40, tone)
-				ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(2)).Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-						ui.Text(a.machineName()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.text))
-						scopeTag(p, L.ScopeThisDevice())
-					})
+				ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(4)).Children(func() {
+					st := a.getSettingsState()
+					if st.editingDeviceName && a.node != nil {
+						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+							ui.TextInput(st.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("nodes-dev-name-in").Style(s.Width(220))
+							btn(p, btnOpts{
+								key:     "nodes-dev-name-save",
+								label:   L.ActionSave(),
+								variant: btnPrimary,
+								small:   true,
+								onClick: func() { a.saveDeviceName(st.editDeviceName.Peek()) },
+							})
+							btn(p, btnOpts{
+								key:     "nodes-dev-name-cancel",
+								label:   L.ActionCancel(),
+								variant: btnDefault,
+								small:   true,
+								onClick: a.act(func() {
+									st.editingDeviceName = false
+									st.deviceNameErr = ""
+								}),
+							})
+						})
+						if st.deviceNameErr != "" {
+							ui.Text(st.deviceNameErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
+						}
+					} else {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(a.machineName()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.text))
+							scopeTag(p, L.ScopeThisDevice())
+							if a.node != nil {
+								a.iconBtn("nodes-dev-name-edit", icPencil, L.SettingsDeviceName(), false, a.act(func() {
+									st.editingDeviceName = true
+									st.deviceNameErr = ""
+									st.deviceNameNotice = ""
+									st.editDeviceName.Set(a.machineName())
+								}))
+							}
+						})
+					}
 					ui.Text(localDesc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				})
 				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {

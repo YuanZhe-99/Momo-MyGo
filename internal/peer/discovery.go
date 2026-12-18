@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,6 +53,13 @@ func NewDiscovery(localID Identity, displayName string, port int, addrFn func() 
 		addrFn:  addrFn,
 		seen:    map[identity.NodeID]DiscoveredPeer{},
 	}
+}
+
+// SetDisplayName updates the node display name broadcast in LAN discovery beacons.
+func (d *Discovery) SetDisplayName(name string) {
+	d.mu.Lock()
+	d.name = strings.TrimSpace(name)
+	d.mu.Unlock()
 }
 
 // Start begins listening and periodically broadcasting LAN discovery beacons.
@@ -145,10 +153,13 @@ func (d *Discovery) announceLoop(ctx context.Context, conn *net.UDPConn) {
 		if addr == "" {
 			return
 		}
+		d.mu.Lock()
+		name := d.name
+		d.mu.Unlock()
 		b, _ := json.Marshal(DiscoveredPeer{
 			ProtocolVersion: PeerProtocolVersion,
 			NodeID:          d.localID.NodeID,
-			DisplayName:     d.name,
+			DisplayName:     name,
 			PeerAddr:        addr,
 			CertSHA256:      d.localID.CertSHA256,
 			Platform:        runtime.GOOS + "/" + runtime.GOARCH,

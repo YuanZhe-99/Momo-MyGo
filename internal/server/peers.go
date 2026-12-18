@@ -325,6 +325,28 @@ func (s *Server) handleListLocalDBSnapshots(w http.ResponseWriter, _ *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
 }
 
+func (s *Server) handleDeleteLocalDBSnapshot(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := s.node.DeleteLocalDBSnapshot(name); err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handlePruneLocalDBSnapshots(w http.ResponseWriter, r *http.Request) {
+	body := struct {
+		Keep int `json:"keep"`
+	}{Keep: 1}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
+	deleted, freed, err := s.node.PruneLocalDBSnapshots(body.Keep)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, storage.RedactLog(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "freedBytes": freed})
+}
+
 func (s *Server) handleExportLocalDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DestDir string `json:"destDir"`

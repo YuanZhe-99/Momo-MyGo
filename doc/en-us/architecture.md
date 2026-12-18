@@ -49,9 +49,10 @@ operator scripts authenticate to `/api/v1/...`.
 | Endpoint | Purpose | Security rule |
 |---|---|---|
 | `GET /api/v1/status` | Node status, protocol version, sync warnings, and counts | Bearer token required |
+| `PUT /api/v1/device/name` | Rename this device (`DisplayName` in `node.json`, peer server & discovery) | 1–64 visible runes; authenticated mTLS peers refresh on ping |
 | `GET / POST /api/v1/libraries` | List or register local libraries (and `DELETE`/`PATCH`, roots, fetch-provider overrides) | Defaults to `index_only`; delete emits zero sync tombstones |
 | `GET /api/v1/catalog` | Paginated deduplicated global catalog | Loads only requested page |
-| `GET /api/v1/works/{mediaID}` | Work detail with separate editions and files | Validated 32-hex `MediaID` |
+| `GET / PATCH /api/v1/works/{mediaID}` | Work detail with separate editions/files and manual metadata/code edits | Validated 32-hex `MediaID`; code edits reassign `MediaID` losslessly |
 | `POST /api/v1/works/{mediaID}/locks` | Lock or unlock metadata fields | Protected from Fetch/Import/Sync |
 | `POST /api/v1/works/{mediaID}/favorite` | Update favorite, rating, and note | Stored in `userdata.db` |
 | `POST /api/v1/editions/{editionID}/progress` | Save playback progress for one edition | Scoped to `EditionID`; coalesced per device |
@@ -60,7 +61,7 @@ operator scripts authenticate to `/api/v1/...`.
 | `/api/v1/sources/*` & `/api/v1/fetch/*` | Provider matrix, credentials, endpoints, custom CRUD, field priorities, batch/single-work Fetch, undo | Credentials stay out of SQLite/logs/sync; built-in rows cannot be deleted |
 | `/api/v1/review/*`, `/organize/*`, `/tasks/*`, `/import/*`, `/migrate/*` | Conflict review, Dry Run / Apply / Undo organize, task pause/resume/cancel, `Peach Data` discovery & read-only import | No overwrite by default; redacted logs |
 | `/api/v1/peers/*`, `/api/v1/sync/*`, `/api/v1/userdata/sync` | Remote access toggle, pairing, per-library `off\|stream\|sync`, initial-sync plan/start (`409 plan_stale`), guard resume/resolve (`423`), recovery restore, revoke | Remote access off by default; pinned mTLS 1.3; manual resume on guard |
-| `/api/v1/backup/*` | Legacy selective backup rules, single-library `.tar.gz` metadata archive export/import, 3-DB snapshot list/export/staged restore, drill, copy restore | Non-overwriting; `.momo-trash/` for confirmed mirror-delete |
+| `/api/v1/backup/*` | Legacy selective backup rules, single-library `.tar.gz` metadata archive export/import, 3-DB snapshot list/export/staged restore/delete/prune, drill, copy restore | Non-overwriting; `.momo-trash/` for confirmed mirror-delete; strict `upgrade-backup-*` containment |
 | `/api/v1/optimizer/*` | Local encoder probe, online remote workers, per-library policy, device-local settings, jobs, recoveries, run, restore, purge-expired | SHA-256 verified restore & safe commit |
 | `GET /api/v1/diagnostics` & `GET /api/v1/events` | Redacted diagnostics JSON bundle & SSE live change stream | Bearer token required |
 

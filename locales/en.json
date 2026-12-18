@@ -1727,5 +1727,18 @@
   "SourcesFetchSummary": "Checked {processed} works · updated {updated} · {conflicts} for review",
   "SourceSiteOfficialStudios": "Official studio sites (29)",
   "SourceStatusBlocked": "Access blocked",
-  "SourceStatusNotConfigured": "Not set"
+  "SourceStatusNotConfigured": "Not set",
+  "ImportErrJellyfinInvalidCredentials": "Incorrect Jellyfin username or password.",
+  "ImportErrJellyfinUnavailable": "Couldn't reach the Jellyfin server.",
+  "ImportJellyfinAuthAPIKey": "API key",
+  "ImportJellyfinAuthMode": "Sign-in method",
+  "ImportJellyfinAuthPassword": "Password",
+  "ImportJellyfinNeedUser": "Enter both the server address and username.",
+  "ImportJellyfinPassword": "Password",
+  "ImportJellyfinSignInBtn": "Sign in",
+  "ImportJellyfinSkippedApplyBanner": "Peach import completed. Jellyfin was skipped ({reason}).",
+  "@ImportJellyfinSkippedApplyBanner": {"placeholders":{"reason":{"type":"String"}}},
+  "ImportJellyfinSkippedBanner": "Jellyfin was skipped ({reason}). Only Peach data is included — you can still continue importing.",
+  "@ImportJellyfinSkippedBanner": {"placeholders":{"reason":{"type":"String"}}},
+  "ImportJellyfinUserNameOnly": "Username"
 }

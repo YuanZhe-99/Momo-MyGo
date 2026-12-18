@@ -102,7 +102,7 @@ func (a *App) nodesPage() {
 		},
 	})
 
-	ui.ScrollView().Key("nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1040), s.Padding(20, 24), s.Gap(18)).Children(func() {
 			// This device card with Allow connections switch matching design/Nodes.html.
 			localIcon := icMonitor

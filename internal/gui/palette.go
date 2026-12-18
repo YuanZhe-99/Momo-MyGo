@@ -71,7 +71,7 @@ func (a *App) commandPaletteOverlay() {
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
 				// Scrollable results & quick actions.
-				ui.ScrollView().Key("pal-scroll").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+				a.scrollViewScoped("pal-scroll", strings.TrimSpace(a.paletteQuery.Peek())).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(12)).Children(func() {
 						// Works results.
 						if len(a.paletteWorks) > 0 {

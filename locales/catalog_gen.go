@@ -13560,3 +13560,135 @@ func SourceStatusNotConfigured() string {
 func (msgs Messages) SourceStatusNotConfigured() string {
 	return Catalog.Format(msgs.locale, "SourceStatusNotConfigured", nil)
 }
+
+// ImportErrJellyfinInvalidCredentials says "Incorrect Jellyfin username or password."
+// in the language the app shows.
+func ImportErrJellyfinInvalidCredentials() string {
+	return Catalog.Say("ImportErrJellyfinInvalidCredentials", nil)
+}
+
+// ImportErrJellyfinInvalidCredentials says "Incorrect Jellyfin username or password."
+// in the language of msgs.
+func (msgs Messages) ImportErrJellyfinInvalidCredentials() string {
+	return Catalog.Format(msgs.locale, "ImportErrJellyfinInvalidCredentials", nil)
+}
+
+// ImportErrJellyfinUnavailable says "Couldn't reach the Jellyfin server."
+// in the language the app shows.
+func ImportErrJellyfinUnavailable() string {
+	return Catalog.Say("ImportErrJellyfinUnavailable", nil)
+}
+
+// ImportErrJellyfinUnavailable says "Couldn't reach the Jellyfin server."
+// in the language of msgs.
+func (msgs Messages) ImportErrJellyfinUnavailable() string {
+	return Catalog.Format(msgs.locale, "ImportErrJellyfinUnavailable", nil)
+}
+
+// ImportJellyfinAuthAPIKey says "API key"
+// in the language the app shows.
+func ImportJellyfinAuthAPIKey() string {
+	return Catalog.Say("ImportJellyfinAuthAPIKey", nil)
+}
+
+// ImportJellyfinAuthAPIKey says "API key"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinAuthAPIKey() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinAuthAPIKey", nil)
+}
+
+// ImportJellyfinAuthMode says "Sign-in method"
+// in the language the app shows.
+func ImportJellyfinAuthMode() string {
+	return Catalog.Say("ImportJellyfinAuthMode", nil)
+}
+
+// ImportJellyfinAuthMode says "Sign-in method"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinAuthMode() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinAuthMode", nil)
+}
+
+// ImportJellyfinAuthPassword says "Password"
+// in the language the app shows.
+func ImportJellyfinAuthPassword() string {
+	return Catalog.Say("ImportJellyfinAuthPassword", nil)
+}
+
+// ImportJellyfinAuthPassword says "Password"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinAuthPassword() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinAuthPassword", nil)
+}
+
+// ImportJellyfinNeedUser says "Enter both the server address and username."
+// in the language the app shows.
+func ImportJellyfinNeedUser() string {
+	return Catalog.Say("ImportJellyfinNeedUser", nil)
+}
+
+// ImportJellyfinNeedUser says "Enter both the server address and username."
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinNeedUser() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinNeedUser", nil)
+}
+
+// ImportJellyfinPassword says "Password"
+// in the language the app shows.
+func ImportJellyfinPassword() string {
+	return Catalog.Say("ImportJellyfinPassword", nil)
+}
+
+// ImportJellyfinPassword says "Password"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinPassword() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinPassword", nil)
+}
+
+// ImportJellyfinSignInBtn says "Sign in"
+// in the language the app shows.
+func ImportJellyfinSignInBtn() string {
+	return Catalog.Say("ImportJellyfinSignInBtn", nil)
+}
+
+// ImportJellyfinSignInBtn says "Sign in"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinSignInBtn() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinSignInBtn", nil)
+}
+
+// ImportJellyfinSkippedApplyBanner says "Peach import completed. Jellyfin was skipped ({reason})."
+// in the language the app shows.
+func ImportJellyfinSkippedApplyBanner(reason string) string {
+	return Catalog.Say("ImportJellyfinSkippedApplyBanner", map[string]any{"reason": reason})
+}
+
+// ImportJellyfinSkippedApplyBanner says "Peach import completed. Jellyfin was skipped ({reason})."
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinSkippedApplyBanner(reason string) string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinSkippedApplyBanner", map[string]any{"reason": reason})
+}
+
+// ImportJellyfinSkippedBanner says "Jellyfin was skipped ({reason}). Only Peach data is included — you can still continue importing."
+// in the language the app shows.
+func ImportJellyfinSkippedBanner(reason string) string {
+	return Catalog.Say("ImportJellyfinSkippedBanner", map[string]any{"reason": reason})
+}
+
+// ImportJellyfinSkippedBanner says "Jellyfin was skipped ({reason}). Only Peach data is included — you can still continue importing."
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinSkippedBanner(reason string) string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinSkippedBanner", map[string]any{"reason": reason})
+}
+
+// ImportJellyfinUserNameOnly says "Username"
+// in the language the app shows.
+func ImportJellyfinUserNameOnly() string {
+	return Catalog.Say("ImportJellyfinUserNameOnly", nil)
+}
+
+// ImportJellyfinUserNameOnly says "Username"
+// in the language of msgs.
+func (msgs Messages) ImportJellyfinUserNameOnly() string {
+	return Catalog.Format(msgs.locale, "ImportJellyfinUserNameOnly", nil)
+}

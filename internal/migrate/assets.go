@@ -878,9 +878,7 @@ func importJellyfinCover(ctx context.Context, cli *http.Client, baseURL, token s
 	if err != nil {
 		return "", false, err
 	}
-	if token != "" {
-		req.Header.Set("X-Emby-Token", token)
-	}
+	setJellyfinAuthHeaders(req, token)
 	resp, err := cli.Do(req)
 	if err != nil {
 		return "", false, sanitizeNetError(err)

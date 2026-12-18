@@ -12,8 +12,16 @@ shared by Kyokai and Nextcloud MyGo.
   (macOS) floating pane corners. `style.go` uses `design/momo.css` v0.2 tokens (dark `accentText`
   `#93C5FD` system / `#FBCFE0` peach, translucent `border`/`borderStrong`/`hairline`, separate
   `*Dot` vs text tones, macOS `base` `#ECECEF`/`#1B1B1F`, 10 `posterPalettes`, `sidebarW = 244`,
-  `railWMac = 82`, `sbTopH = 50`, `paneHeaderH = 48`, `topBarH = 44`/`48`). Follows the desktop
-  accent by default, with **Momo Peach** selectable in Settings.
+  `railWMac = 82`, `sbTopH = 50`, `paneHeaderH = 48`, `topBarH = 44`/`48`). On macOS, `sidebar`,
+  `sb-top`, `pane-head`, and `topbar` drop redundant top container padding and apply the vertical
+  offsets returned by `titleBarMetrics` / `paneHeadMetrics` (accounting for the pane's 1 pt top
+  border) so navigation buttons share the traffic lights' centerline. Follows the desktop accent by
+  default, with **Momo Peach** selectable in Settings.
+- **Persistent scroll positions:** Every desktop and mobile `ui.ScrollView` binds a persistent
+  `*ui.ScrollState` via `TrackScroll` (`App.scrollView` / `App.scrollViewScoped`) so `DynamicOn`
+  rebuilds (expanding/collapsing cards, toggles, or background refreshes) preserve the current
+  scroll offset while resetting to `(0, 0)` on logical scope changes (such as switching work ID,
+  Settings tab, Import step, library page, or filter tab).
 - **Four-tier scope model (`#13`):** Management views and Settings surface explicit scope bars and
   tags (**App** / **Library** / **Device** / **Library × Device**) matching the backend split in
   [architecture.md](architecture.md), rather than mixing hardware limits into library rules or
@@ -61,8 +69,12 @@ shared by Kyokai and Nextcloud MyGo.
   per-library × per-device `Off | Stream | Sync` matrix (mobile `Off | On`), `#22`/`#23`
   initial-sync strategy modal, device-local sync options, recovery area, and local snapshot
   export/import. `Devices` (`nodes.go`) mirrors per-device access controls with precomputed QR
-  bitmaps; `Import` (`import.go`) presents a 2-step `Peach Data` folder & Jellyfin wizard with
-  structured `ReasonCode` pills; `AV1 Optimize` (`optimizer.go`) splits library rules from device
+  bitmaps; `Import` (`import.go`) presents a 2-step `Peach Data` folder & Jellyfin wizard
+  (defaulting Jellyfin to username + password sign-in with an API-key toggle, per-source toggles,
+  and non-blocking Peach continuation when Jellyfin fails) with structured `ReasonCode` pills;
+  `Tasks` (`automation.go`) displays redacted logs inside height-capped scrollable disclosures
+  (collapsed by default with line counts on finished/cancelled tasks, expanded and scrollable on
+  attention tasks); `AV1 Optimize` (`optimizer.go`) splits library rules from device
   settings and displays friendly encoder names (e.g. `NVENC AV1`, `SVT-AV1 (CPU)`); `Settings`
   (`settings.go`) adds library CRUD and keeps internal DB filenames inside a collapsed Diagnostics
   disclosure.
@@ -79,6 +91,6 @@ shared by Kyokai and Nextcloud MyGo.
 ## Localization
 
 All user-facing copy lives in ARB-formatted catalogs under `locales/` (`en`, `zh-Hans`, `zh-Hant`,
-`ja`; currently **1,092** messages per locale, plus 2 `mygo.*` entries = 1,094 total).
+`ja`; currently **1,138** messages per locale).
 `go tool mygo generate` writes `locales/catalog_gen.go` and `go tool mygo i18n check -generated`
 enforces complete parity across all four languages.

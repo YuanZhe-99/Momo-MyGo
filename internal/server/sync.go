@@ -657,14 +657,19 @@ func (s *Server) handleDiscoverPeach(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTestJellyfin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		JellyfinURL      string `json:"jellyfinUrl"`
-		ServerURL        string `json:"serverUrl"`
-		JellyfinUserID   string `json:"jellyfinUserId"`
-		UserID           string `json:"userId"`
-		JellyfinToken    string `json:"jellyfinToken"`
-		Token            string `json:"token"`
-		JellyfinParentID string `json:"jellyfinParentId"`
-		ParentID         string `json:"parentId"`
+		JellyfinURL         string `json:"jellyfinUrl"`
+		ServerURL           string `json:"serverUrl"`
+		JellyfinUserID      string `json:"jellyfinUserId"`
+		UserID              string `json:"userId"`
+		Username            string `json:"username"`
+		JellyfinToken       string `json:"jellyfinToken"`
+		Token               string `json:"token"`
+		JellyfinPassword    string `json:"jellyfinPassword"`
+		Password            string `json:"password"`
+		JellyfinUsePassword bool   `json:"jellyfinUsePassword"`
+		UsePassword         bool   `json:"usePassword"`
+		JellyfinParentID    string `json:"jellyfinParentId"`
+		ParentID            string `json:"parentId"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid jellyfin test payload")
@@ -678,23 +683,35 @@ func (s *Server) handleTestJellyfin(w http.ResponseWriter, r *http.Request) {
 	if uid == "" {
 		uid = strings.TrimSpace(body.UserID)
 	}
+	if uid == "" {
+		uid = strings.TrimSpace(body.Username)
+	}
 	tok := strings.TrimSpace(body.JellyfinToken)
 	if tok == "" {
 		tok = strings.TrimSpace(body.Token)
 	}
+	pw := body.JellyfinPassword
+	if pw == "" {
+		pw = body.Password
+	}
+	usePW := body.JellyfinUsePassword || body.UsePassword || (pw != "" && tok == "")
 	pid := strings.TrimSpace(body.JellyfinParentID)
 	if pid == "" {
 		pid = strings.TrimSpace(body.ParentID)
 	}
 	st, err := s.node.TestJellyfin(r.Context(), migrate.JellyfinOptions{
-		ServerURL: u,
-		UserID:    uid,
-		Token:     tok,
-		ParentID:  pid,
+		ServerURL:   u,
+		UserID:      uid,
+		Token:       tok,
+		Password:    pw,
+		UsePassword: usePW,
+		ParentID:    pid,
 	})
 	if err != nil {
 		code := http.StatusBadRequest
-		if errors.Is(err, migrate.ErrJellyfinAccessDenied) || errors.Is(err, migrate.ErrJellyfinUserLookupDenied) {
+		if errors.Is(err, migrate.ErrJellyfinInvalidCredentials) {
+			code = http.StatusUnauthorized
+		} else if errors.Is(err, migrate.ErrJellyfinAccessDenied) || errors.Is(err, migrate.ErrJellyfinUserLookupDenied) {
 			code = http.StatusForbidden
 		}
 		writeJSONError(w, code, storage.RedactLog(err.Error()))

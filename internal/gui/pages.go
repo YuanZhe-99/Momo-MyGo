@@ -114,7 +114,7 @@ func (a *App) homePage() {
 		},
 	})
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("home-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(18)).Children(func() {
 				// Paused-sync safety warning banner (#21).
@@ -668,7 +668,7 @@ func (a *App) libraryPage() {
 				ui.Text(a.libraryBulkNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
 
-			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollViewScoped("lib-scroll", strconv.Itoa(a.libraryPageNum)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				if len(a.catalogPage.Items) == 0 {
 					if sp.Active {
 						a.renderFirstScanEmpty(p, "lib-first-scan", sp)
@@ -1550,7 +1550,7 @@ func (a *App) workDetailPage() {
 	tone := m3PosterTone(posterToneKey(string(d.Work.MediaID), d.Work.Title, code))
 	heroTitle := a.displayTitle(displayTitle(d.Work.Title, code, L.WorkTitle()))
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollViewScoped("work-detail-scroll", string(a.selectedWork)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(18)).Children(func() {
 				// Hero card matching design/WorkDetail.html.
@@ -2749,7 +2749,7 @@ func (a *App) favoritesPage() {
 		},
 	})
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollViewScoped("fav-scroll", strconv.Itoa(a.favTab)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(14)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
@@ -2945,7 +2945,7 @@ func (a *App) historyPage() {
 		},
 	})
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollViewScoped("hist-scroll", a.histFilter).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(820), s.Padding(8, 24, 28, 24), s.Gap(14)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {

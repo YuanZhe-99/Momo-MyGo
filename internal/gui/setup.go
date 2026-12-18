@@ -2,6 +2,7 @@ package gui
 
 import (
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -79,7 +80,7 @@ func (a *App) setupView() {
 				}
 				a.paneHeader(head)
 
-				ui.ScrollView().Key("setup-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+				a.scrollViewScoped("setup-scroll", strconv.Itoa(a.setupStep)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(
 						s.Width(s.Fill), s.Padding(28, 44, 24, 44), s.Align(s.Center),
 					).Children(func() {

@@ -553,7 +553,7 @@ func (a *App) syncPage() {
 				},
 			})
 
-			ui.ScrollView().Key("sync-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollView("sync-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(920), s.Padding(20, 24), s.Gap(18)).Children(func() {
 					if a.backupNotice != "" {
 						ui.Row().Key("sync-notice").Style(
@@ -1222,7 +1222,7 @@ func (a *App) syncInitModal(p *palette, st *syncViewState) {
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
 			// Scrollable body.
-			ui.ScrollView().Key("sync-init-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollViewScoped("sync-init-scroll", a.syncInitPeerID).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
 					// Three initial-sync strategy cards (#22).
 					ui.Column().Key("sync-init-modes").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {

@@ -1128,5 +1128,18 @@
   "SourcesFetchSummary": "已处理 {processed} 部 · 更新 {updated} 部 · 待审核 {conflicts} 部",
   "SourceSiteOfficialStudios": "官方厂牌站点（29 家）",
   "SourceStatusBlocked": "访问受阻",
-  "SourceStatusNotConfigured": "未配置"
+  "SourceStatusNotConfigured": "未配置",
+  "ImportErrJellyfinInvalidCredentials": "Jellyfin 用户名或密码不正确。",
+  "ImportErrJellyfinUnavailable": "无法连接 Jellyfin 服务器。",
+  "ImportJellyfinAuthAPIKey": "API 密钥",
+  "ImportJellyfinAuthMode": "登录方式",
+  "ImportJellyfinAuthPassword": "用户名密码",
+  "ImportJellyfinNeedUser": "请填写服务器地址和用户名。",
+  "ImportJellyfinPassword": "密码",
+  "ImportJellyfinSignInBtn": "登录并测试",
+  "ImportJellyfinSkippedApplyBanner": "已完成 Peach 导入；已跳过 Jellyfin（{reason}）。",
+  "@ImportJellyfinSkippedApplyBanner": {"placeholders":{"reason":{"type":"String"}}},
+  "ImportJellyfinSkippedBanner": "已跳过 Jellyfin（{reason}）。当前仅包含 Peach 数据，仍可继续导入。",
+  "@ImportJellyfinSkippedBanner": {"placeholders":{"reason":{"type":"String"}}},
+  "ImportJellyfinUserNameOnly": "用户名"
 }

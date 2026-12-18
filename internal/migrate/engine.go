@@ -3,6 +3,7 @@ package migrate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -57,27 +58,29 @@ func (o SourceImportOptions) any() bool {
 // per-source structs are nil and all five top-level toggles are false).
 // OnProgress is ignored by JSON serialization.
 type Request struct {
-	TargetLibraryID    identity.LibraryID   `json:"targetLibraryId,omitempty"`
-	PeachDataPath      string               `json:"peachDataPath,omitempty"`
-	PeachDBPath        string               `json:"peachDbPath,omitempty"`
-	PeachProfileID     string               `json:"peachProfileId,omitempty"`
-	PeachLibraryIDs    []string             `json:"peachLibraryIds,omitempty"`
-	WatchLaterListName string               `json:"watchLaterListName,omitempty"`
-	PreferredLanguage  string               `json:"preferredLanguage,omitempty"`
-	JellyfinURL        string               `json:"jellyfinUrl,omitempty"`
-	JellyfinUserID     string               `json:"jellyfinUserId,omitempty"`
-	JellyfinToken      string               `json:"jellyfinToken,omitempty"`
-	JellyfinParentID   string               `json:"jellyfinParentId,omitempty"`
-	RootMappings       map[string]string    `json:"rootMappings,omitempty"`
-	ImportMetadata     bool                 `json:"importMetadata"`
-	ImportCovers       bool                 `json:"importCovers"`
-	ImportEntities     bool                 `json:"importEntities"`
-	ImportFavorites    bool                 `json:"importFavorites"`
-	ImportProgress     bool                 `json:"importProgress"`
-	PeachOptions       *SourceImportOptions `json:"peachOptions,omitempty"`
-	JellyfinOptions    *SourceImportOptions `json:"jellyfinOptions,omitempty"`
-	OverwriteCovers    bool                 `json:"overwriteCovers,omitempty"`
-	OnProgress         func(ProgressUpdate) `json:"-"`
+	TargetLibraryID     identity.LibraryID   `json:"targetLibraryId,omitempty"`
+	PeachDataPath       string               `json:"peachDataPath,omitempty"`
+	PeachDBPath         string               `json:"peachDbPath,omitempty"`
+	PeachProfileID      string               `json:"peachProfileId,omitempty"`
+	PeachLibraryIDs     []string             `json:"peachLibraryIds,omitempty"`
+	WatchLaterListName  string               `json:"watchLaterListName,omitempty"`
+	PreferredLanguage   string               `json:"preferredLanguage,omitempty"`
+	JellyfinURL         string               `json:"jellyfinUrl,omitempty"`
+	JellyfinUserID      string               `json:"jellyfinUserId,omitempty"`
+	JellyfinToken       string               `json:"jellyfinToken,omitempty"`
+	JellyfinPassword    string               `json:"jellyfinPassword,omitempty"`
+	JellyfinUsePassword bool                 `json:"jellyfinUsePassword,omitempty"`
+	JellyfinParentID    string               `json:"jellyfinParentId,omitempty"`
+	RootMappings        map[string]string    `json:"rootMappings,omitempty"`
+	ImportMetadata      bool                 `json:"importMetadata"`
+	ImportCovers        bool                 `json:"importCovers"`
+	ImportEntities      bool                 `json:"importEntities"`
+	ImportFavorites     bool                 `json:"importFavorites"`
+	ImportProgress      bool                 `json:"importProgress"`
+	PeachOptions        *SourceImportOptions `json:"peachOptions,omitempty"`
+	JellyfinOptions     *SourceImportOptions `json:"jellyfinOptions,omitempty"`
+	OverwriteCovers     bool                 `json:"overwriteCovers,omitempty"`
+	OnProgress          func(ProgressUpdate) `json:"-"`
 }
 
 func (r Request) effectivePeachPath() string {
@@ -196,6 +199,9 @@ type PreviewReport struct {
 	InferredMappings  map[string]string `json:"inferredMappings"`
 	SuggestedMappings map[string]string `json:"suggestedMappings,omitempty"`
 	Warnings          []string          `json:"warnings,omitempty"`
+	JellyfinSkipped   bool              `json:"jellyfinSkipped,omitempty"`
+	JellyfinErrorCode string            `json:"jellyfinErrorCode,omitempty"`
+	JellyfinError     string            `json:"jellyfinError,omitempty"`
 	Rows              []PreviewRow      `json:"rows"`
 }
 
@@ -244,6 +250,7 @@ type planContext struct {
 	assetIdx  *peachAssetIndex
 	jfClient  *http.Client
 	jfBaseURL string
+	jfToken   string
 }
 
 // Preview reads configured Peach and/or Jellyfin sources strictly read-only,
@@ -444,7 +451,7 @@ func Apply(ctx context.Context, store *storage.Store, req Request) (PreviewRepor
 						if err := ctx.Err(); err != nil {
 							return rep, storage.ImportBatch{}, err
 						}
-						name, created, cerr := importJellyfinCover(ctx, pctx.jfClient, pctx.jfBaseURL, req.JellyfinToken, it.jellyfin, assetsDir)
+						name, created, cerr := importJellyfinCover(ctx, pctx.jfClient, pctx.jfBaseURL, pctx.jfToken, it.jellyfin, assetsDir)
 						if cerr == nil && name != "" {
 							chosenAsset = name
 							copiedNew = created
@@ -894,30 +901,66 @@ func buildPlan(ctx context.Context, store *storage.Store, req Request, isApply b
 
 	var jfRecs []JellyfinRecord
 	var jfInstance string
+	peachReady := pctx.peach != nil
 	if strings.TrimSpace(req.JellyfinURL) != "" && jfOpts.any() {
 		req.emitProgress("read_jellyfin", 0, 0, pJFS)
+		recordJellyfinFailure := func(jerr error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !peachReady {
+				return jerr
+			}
+			// Peach already loaded cleanly: keep Peach importable and surface a
+			// structured warning instead of blocking the entire migration on an
+			// optional/unreachable Jellyfin server.
+			rep.JellyfinSkipped = true
+			var me *Error
+			if errors.As(jerr, &me) && me != nil && me.Code != "" {
+				rep.JellyfinErrorCode = me.Code
+			} else {
+				rep.JellyfinErrorCode = "jellyfin_unavailable"
+			}
+			rep.JellyfinError = storage.RedactLog(jerr.Error())
+			rep.Warnings = append(rep.Warnings, "Jellyfin skipped: "+rep.JellyfinError)
+			pctx.jfClient = nil
+			pctx.jfBaseURL = ""
+			pctx.jfToken = ""
+			jfInstance = ""
+			jfRecs = nil
+			return nil
+		}
 		cleanBase, err := validateJellyfinURL(req.JellyfinURL)
 		if err != nil {
-			return rep, nil, pctx, err
-		}
-		jfInstance = cleanBase
-		jfClient := &http.Client{Timeout: 15 * time.Second}
-		pctx.jfClient = jfClient
-		pctx.jfBaseURL = cleanBase
-
-		jfRecs, err = ReadJellyfinItems(ctx, JellyfinOptions{
-			ServerURL:     req.JellyfinURL,
-			UserID:        req.JellyfinUserID,
-			Token:         req.JellyfinToken,
-			ParentID:      req.JellyfinParentID,
-			FavoritesOnly: jfOpts.Favorites && !jfOpts.Metadata && !jfOpts.Covers && !jfOpts.Entities && !jfOpts.Progress,
-			Client:        jfClient,
-			OnProgress: func(u ProgressUpdate) {
-				req.emitProgress("read_jellyfin", u.Current, u.Total, phasePercent(pJFS, pJFE, u.Current, u.Total))
-			},
-		})
-		if err != nil {
-			return rep, nil, pctx, err
+			if rerr := recordJellyfinFailure(err); rerr != nil {
+				return rep, nil, pctx, rerr
+			}
+		} else {
+			jfClient := &http.Client{Timeout: 15 * time.Second}
+			recs, tok, rerr := readJellyfinItemsWithSession(ctx, jfClient, cleanBase, JellyfinOptions{
+				ServerURL:     req.JellyfinURL,
+				UserID:        req.JellyfinUserID,
+				Token:         req.JellyfinToken,
+				Password:      req.JellyfinPassword,
+				UsePassword:   req.JellyfinUsePassword,
+				ParentID:      req.JellyfinParentID,
+				FavoritesOnly: jfOpts.Favorites && !jfOpts.Metadata && !jfOpts.Covers && !jfOpts.Entities && !jfOpts.Progress,
+				Client:        jfClient,
+				OnProgress: func(u ProgressUpdate) {
+					req.emitProgress("read_jellyfin", u.Current, u.Total, phasePercent(pJFS, pJFE, u.Current, u.Total))
+				},
+			})
+			if rerr != nil {
+				if ferr := recordJellyfinFailure(rerr); ferr != nil {
+					return rep, nil, pctx, ferr
+				}
+			} else {
+				jfInstance = cleanBase
+				pctx.jfClient = jfClient
+				pctx.jfBaseURL = cleanBase
+				pctx.jfToken = tok
+				jfRecs = recs
+			}
 		}
 		rep.JellyfinCount = len(jfRecs)
 		req.emitProgress("read_jellyfin", rep.JellyfinCount, rep.JellyfinCount, pJFE)

@@ -50,14 +50,28 @@ without modifying any source system.
 ## Jellyfin REST connector
 
 - **Connection test (`TestJellyfin` / `POST /api/v1/migrate/jellyfin/test`):** Verifies server
-  reachability (best-effort `GET /System/Info/Public`), resolves the user, and checks read-only
-  item access (`Limit=0&EnableTotalRecordCount=true`) returning `ServerName`, `ItemCount`, and
-  `FavoritesCount` (or structured `ErrJellyfinAccessDenied` / `ErrJellyfinUserLookupDenied` /
-  `ErrJellyfinUserNotFound` / `ErrInvalidJellyfinURL`) without persisting tokens.
-- **Username → UUID lookup:** If `JellyfinOptions.UserID` is not a 32-hex UUID (ignoring `-`),
-  resolves it via `GET /Users` with `X-Emby-Token` (falling back to `GET /Users/Me` on `401`/`403`;
-  returns `ErrJellyfinUserLookupDenied` or `ErrJellyfinUserNotFound` on failure). Tokens stay in
-  memory only; URLs must use `http`/`https` and strip userinfo before logging.
+  reachability (best-effort `GET /System/Info/Public`), resolves the session/user, and checks
+  read-only item access (`Limit=0&EnableTotalRecordCount=true`) returning `ServerName`,
+  `ItemCount`, and `FavoritesCount` (or structured `ErrJellyfinInvalidCredentials` /
+  `ErrJellyfinAccessDenied` / `ErrJellyfinUserLookupDenied` / `ErrJellyfinUserNotFound` /
+  `ErrInvalidJellyfinURL`) without persisting credentials or serializing `AccessToken` in JSON.
+- **Username + password sign-in & API-key lookup:** All requests send the standard
+  `Authorization: MediaBrowser Client="Momo MyGo", Device="Momo MyGo", DeviceId="momo-mygo-import", Version="..."`
+  header (with `Token` and `X-Emby-Token` when authenticated) so Jellyfin reuses one device entry.
+  By default in the UI (and when `UsePassword` is true or `Password` is supplied without `Token`),
+  Momo MyGo signs in via `POST /Users/AuthenticateByName`, which works for both admin and non-admin
+  accounts (including hidden users) and returns `AccessToken` plus `User.Id` directly. In API-key
+  mode, if `JellyfinOptions.UserID` is not a 32-hex UUID (ignoring `-`), it resolves via
+  `GET /Users`, falling back to `GET /Users/Me` and `GET /Users/Public` on `401`/`403` (returning
+  `ErrJellyfinAccessDenied` when both `/Users` and `/Users/Me` return `401`, or
+  `ErrJellyfinUserLookupDenied` on `403`). Passwords and tokens stay in memory only; URLs must use
+  `http`/`https` and strip userinfo before logging.
+- **Non-blocking fallback alongside Peach:** When both a `Peach Data` source (loaded cleanly) and a
+  Jellyfin server are configured, a non-cancellation Jellyfin failure during `Preview` or `Apply`
+  no longer blocks Peach: `PreviewReport` sets `JellyfinSkipped`, `JellyfinErrorCode`, and a
+  redacted `JellyfinError` / warning while continuing with Peach (the Import wizard skips Jellyfin
+  during `Apply` when it was skipped in the previewed step). Jellyfin-only runs still return the
+  error directly.
 - **Deterministic parsing, pagination & primary covers:** Sorts `ProviderIds` keys before parsing
   codes (skipping pure-numeric `Tmdb`/`Tvdb`/`Imdb` IDs), paginates with
   `SortOrder=Ascending&EnableUserData=true` and per-ID deduplication, parses RFC 3339

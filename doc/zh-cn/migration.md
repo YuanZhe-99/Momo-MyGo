@@ -15,8 +15,9 @@ Momo MyGo 的迁移引擎（`internal/migrate`）执行严格只读、幂等的�
 
 ## Jellyfin REST 连接器
 
-- **连接测试（`TestJellyfin` / `POST /api/v1/migrate/jellyfin/test`）：** 校验服务器连通性（尽力读取 `GET /System/Info/Public`）、解析用户，并通过 `Limit=0&EnableTotalRecordCount=true` 验证只读访问权限，返回 `ServerName`、`ItemCount` 与 `FavoritesCount`（失败返回结构化 `ErrJellyfinAccessDenied` / `ErrJellyfinUserLookupDenied` / `ErrJellyfinUserNotFound` / `ErrInvalidJellyfinURL`），不持久化令牌。
-- **用户名 → UUID 解析：** 若 `JellyfinOptions.UserID` 不是 32 位十六进制 UUID（忽略 `-`），通过带 `X-Emby-Token` 的 `GET /Users` 解析（`401`/`403` 时回退 `GET /Users/Me`；失败返回 `ErrJellyfinUserLookupDenied` 或 `ErrJellyfinUserNotFound`）。令牌仅驻留内存；URL 仅允许 `http`/`https` 并在记日志前剥离 userinfo。
+- **连接测试（`TestJellyfin` / `POST /api/v1/migrate/jellyfin/test`）：** 校验服务器连通性（尽力读取 `GET /System/Info/Public`）、解析会话/用户，并通过 `Limit=0&EnableTotalRecordCount=true` 验证只读访问权限，返回 `ServerName`、`ItemCount` 与 `FavoritesCount`（失败返回结构化 `ErrJellyfinInvalidCredentials` / `ErrJellyfinAccessDenied` / `ErrJellyfinUserLookupDenied` / `ErrJellyfinUserNotFound` / `ErrInvalidJellyfinURL`），不持久化凭据且不在 JSON 中序列化 `AccessToken`。
+- **用户名密码登录与 API 密钥解析：** 所有请求均附带标准 `Authorization: MediaBrowser Client="Momo MyGo", Device="Momo MyGo", DeviceId="momo-mygo-import", Version="..."` 请求头（已鉴权时附加 `Token` 与 `X-Emby-Token`），使 Jellyfin 复用同一设备条目。界面默认（及 `UsePassword` 为真或提供 `Password` 且未提供 `Token` 时）通过 `POST /Users/AuthenticateByName` 登录，同时支持管理员与普通账号（含隐藏用户）并直接返回 `AccessToken` 与 `User.Id`。在 API 密钥模式下，若 `JellyfinOptions.UserID` 不是 32 位十六进制 UUID（忽略 `-`），依次通过 `GET /Users`、`GET /Users/Me` 与 `GET /Users/Public` 解析（`/Users` 与 `/Users/Me` 均返回 `401` 时返回 `ErrJellyfinAccessDenied`，`403` 返回 `ErrJellyfinUserLookupDenied`）。密码与令牌仅驻留内存；URL 仅允许 `http`/`https` 并在记日志前剥离 userinfo。
+- **与 Peach 并行时的非阻塞降级：** 当同时配置了已成功读取的 `Peach Data` 与 Jellyfin 服务器时，`Preview` 或 `Apply` 中的非取消类 Jellyfin 错误不再阻塞 Peach：`PreviewReport` 会标记 `JellyfinSkipped`、`JellyfinErrorCode` 及脱敏 `JellyfinError`/警告并继续处理 Peach（若预览阶段已跳过 Jellyfin，导入向导在执行 `Apply` 时同样跳过 Jellyfin）。仅配置 Jellyfin 的导入仍直接返回错误。
 - **确定性解析、分页与主封面：** 解析番号前对 `ProviderIds` 键排序（跳过纯数字 `Tmdb`/`Tvdb`/`Imdb` ID）；使用 `SortOrder=Ascending&EnableUserData=true` 分页并按 ID 去重；解析 RFC 3339 `UserData.LastPlayedDate` 至 `ImportEditionProgressAt`；开启 `ImportCovers` 且本地/Peach 无封面时下载 `ImageTags["Primary"]`（`maxWidth=1200`、上限 10 MiB、魔数 MIME 校验）。
 
 ## 严格在线匹配、结构化预览码与任务中心（`#3`、`#17`）

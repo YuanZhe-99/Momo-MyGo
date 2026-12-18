@@ -1128,5 +1128,18 @@
   "SourcesFetchSummary": "{processed} 件を確認 · {updated} 件を更新 · {conflicts} 件を確認待ち",
   "SourceSiteOfficialStudios": "公式メーカーサイト（29社）",
   "SourceStatusBlocked": "アクセス制限",
-  "SourceStatusNotConfigured": "未設定"
+  "SourceStatusNotConfigured": "未設定",
+  "ImportErrJellyfinInvalidCredentials": "Jellyfin のユーザー名またはパスワードが正しくありません。",
+  "ImportErrJellyfinUnavailable": "Jellyfin サーバーに接続できませんでした。",
+  "ImportJellyfinAuthAPIKey": "API キー",
+  "ImportJellyfinAuthMode": "サインイン方法",
+  "ImportJellyfinAuthPassword": "パスワード",
+  "ImportJellyfinNeedUser": "サーバーアドレスとユーザー名を入力してください。",
+  "ImportJellyfinPassword": "パスワード",
+  "ImportJellyfinSignInBtn": "サインインして確認",
+  "ImportJellyfinSkippedApplyBanner": "Peach のインポートが完了しました。Jellyfin はスキップされました（{reason}）。",
+  "@ImportJellyfinSkippedApplyBanner": {"placeholders":{"reason":{"type":"String"}}},
+  "ImportJellyfinSkippedBanner": "Jellyfin をスキップしました（{reason}）。Peach データのみが含まれます — そのままインポートを続行できます。",
+  "@ImportJellyfinSkippedBanner": {"placeholders":{"reason":{"type":"String"}}},
+  "ImportJellyfinUserNameOnly": "ユーザー名"
 }

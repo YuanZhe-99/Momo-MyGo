@@ -58,35 +58,48 @@ type manageOpsState struct {
 	srcNotice       string
 	srcNoticeTone   string // "ok", "warn", "danger"
 
-	// Tasks detail disclosure state (true = collapsed; defaults expanded so
-	// redacted diagnostics remain inspectable on attention items).
-	taskLogCollapsed map[string]bool
+	// Persistent scroll offsets survive DynamicOn/region rebuilds across
+	// collapsible cards, toggles, and background refreshes; scrollScope resets
+	// a container to (0, 0) when its logical page/tab/work/step changes.
+	scrolls     map[string]*ui.ScrollState
+	scrollScope map[string]string
+
+	// Tasks detail disclosure state (absent = defaultExpanded: true for
+	// needs_attention/failed so redacted diagnostics stay visible, false for
+	// finished/cancelled tasks so long logs stay compact until opened).
+	taskLogOpen map[string]bool
 
 	// Import wizard state.
-	importCovers       *ui.Signal[bool]
-	importEntities     *ui.Signal[bool]
-	importWatchLater   *ui.Signal[string]
-	importJFMeta       *ui.Signal[bool]
-	importJFCovers     *ui.Signal[bool]
-	importJFEntities   *ui.Signal[bool]
-	importJFFavs       *ui.Signal[bool]
-	importJFProg       *ui.Signal[bool]
-	importJellyfinOpen bool
-	importJFTesting    bool
-	importJFTestSeq    uint64
-	importJFStatus     *migrate.JellyfinStatus
-	importJFTestErr    string
-	importJFTestedKey  string
-	importMappingsOpen bool
-	importDiscovery    *migrate.PeachDiscovery
-	importDiscoverDir  string
-	importDiscoverBusy bool
-	importDiscoverSeq  uint64
-	importDiscoverErr  string
-	importProfileID    string
-	importBusy         bool
-	importApplying     bool
-	importDoneNotice   string
+	importCovers          *ui.Signal[bool]
+	importEntities        *ui.Signal[bool]
+	importWatchLater      *ui.Signal[string]
+	importJFMeta          *ui.Signal[bool]
+	importJFCovers        *ui.Signal[bool]
+	importJFEntities      *ui.Signal[bool]
+	importJFFavs          *ui.Signal[bool]
+	importJFProg          *ui.Signal[bool]
+	importJellyfinOpen    bool
+	importJFAuthMode      string // "" or "password" (default), "apikey"
+	importJFPass          *ui.Signal[string]
+	importJFSessionToken  string
+	importJFSessionUserID string
+	importJFTesting       bool
+	importJFTestSeq       uint64
+	importJFStatus        *migrate.JellyfinStatus
+	importJFTestErr       string
+	importJFTestedKey     string
+	importJFSkipped       bool
+	importWarn            string
+	importMappingsOpen    bool
+	importDiscovery       *migrate.PeachDiscovery
+	importDiscoverDir     string
+	importDiscoverBusy    bool
+	importDiscoverSeq     uint64
+	importDiscoverErr     string
+	importProfileID       string
+	importBusy            bool
+	importApplying        bool
+	importDoneNotice      string
 
 	// Optimizer transient load/busy flags.
 	optPolicySeq uint64
@@ -109,7 +122,9 @@ func (a *App) getManageState() *manageOpsState {
 		return st
 	}
 	st := &manageOpsState{
-		taskLogCollapsed: map[string]bool{},
+		scrolls:          map[string]*ui.ScrollState{},
+		scrollScope:      map[string]string{},
+		taskLogOpen:      map[string]bool{},
 		srcExpanded:      map[string]bool{},
 		srcSiteStatuses:  map[string]fetch.SiteStatus{},
 		importCovers:     ui.NewSignal(true),
@@ -120,6 +135,7 @@ func (a *App) getManageState() *manageOpsState {
 		importJFEntities: ui.NewSignal(false),
 		importJFFavs:     ui.NewSignal(true),
 		importJFProg:     ui.NewSignal(true),
+		importJFPass:     ui.NewSignal(""),
 	}
 	manageOpsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -128,6 +144,105 @@ func (a *App) getManageState() *manageOpsState {
 		manageOpsMu.Unlock()
 	}, wp)
 	return st
+}
+
+// scrollState returns the persistent *ui.ScrollState for key, creating one on
+// first use. Must be called on the UI thread (or under test harness control).
+func (a *App) scrollState(key string) *ui.ScrollState {
+	st := a.getManageState()
+	ss, ok := st.scrolls[key]
+	if !ok {
+		ss = ui.NewScrollState()
+		st.scrolls[key] = ss
+	}
+	return ss
+}
+
+// resetScroll discards or scrolls key back to (0, 0). Use when a live mounted
+// scroll container switches to a new page/query without remounting.
+func (a *App) resetScroll(key string) {
+	st := a.getManageState()
+	if ss, ok := st.scrolls[key]; ok {
+		ss.ScrollTo(0, 0)
+	}
+}
+
+// scrollView creates a keyed ui.ScrollView wired to a persistent ScrollState so
+// DynamicOn/region rebuilds (e.g. expanding a collapsible card, toggling a
+// switch, or background refreshes) preserve the user's scroll position.
+func (a *App) scrollView(key string) ui.Element {
+	return ui.ScrollView().Key(key).TrackScroll(a.scrollState(key))
+}
+
+// scrollViewScoped behaves like scrollView, resetting the tracked offset to the
+// top whenever scope changes (for example switching WorkDetail work ID,
+// Settings tab, Import step, or library page).
+func (a *App) scrollViewScoped(key, scope string) ui.Element {
+	st := a.getManageState()
+	if prev, ok := st.scrollScope[key]; ok && prev != scope {
+		st.scrolls[key] = ui.NewScrollState()
+	}
+	st.scrollScope[key] = scope
+	return ui.ScrollView().Key(key).TrackScroll(a.scrollState(key))
+}
+
+// taskLogExpanded reports whether task tid's redacted log disclosure is open.
+func (a *App) taskLogExpanded(st *manageOpsState, tid string, defaultExpanded bool) bool {
+	if open, set := st.taskLogOpen[tid]; set {
+		return open
+	}
+	return defaultExpanded
+}
+
+// renderTaskLogToggle renders the Show/Hide details button for a task's log,
+// displaying the line count when the log spans multiple lines.
+func (a *App) renderTaskLogToggle(p *palette, st *manageOpsState, tid, rawLog string, defaultExpanded bool) {
+	trimmed := strings.TrimSpace(rawLog)
+	if trimmed == "" {
+		return
+	}
+	open := a.taskLogExpanded(st, tid, defaultExpanded)
+	togLbl := L.ActionShowDetails()
+	togIc := icChevronR
+	if open {
+		togLbl = L.ActionHideDetails()
+		togIc = icChevronDown
+	}
+	lines := strings.Count(trimmed, "\n") + 1
+	if lines > 1 {
+		togLbl = fmt.Sprintf("%s (%d)", togLbl, lines)
+	}
+	btn(p, btnOpts{
+		key:     "task-log-tog-" + tid,
+		icon:    togIc,
+		label:   togLbl,
+		variant: btnGhost,
+		small:   true,
+		onClick: a.act(func() {
+			next := !open
+			st.taskLogOpen[tid] = next
+			if !next {
+				delete(st.scrolls, "task-log-scroll-"+tid)
+			}
+		}),
+	})
+}
+
+// renderTaskLogBox renders a redacted task log inside a height-capped,
+// scrollable container (maxH DIPs) so large fetch/sync logs never stretch the
+// Tasks page vertically.
+func (a *App) renderTaskLogBox(p *palette, tid, rawLog string, maxH float32) {
+	redacted := strings.TrimSpace(storage.RedactLog(rawLog))
+	if redacted == "" {
+		return
+	}
+	a.scrollView("task-log-scroll-"+tid).Style(
+		s.Width(s.Fill), s.MaxHeight(maxH), s.Radius(radiusCtl),
+		s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
+		s.Padding(8, 10),
+	).Children(func() {
+		ui.Text(redacted).Style(s.Width(s.Fill), s.FontSize(11.5), s.TextColor(p.muted))
+	})
 }
 
 // sectionGroupHeader renders the compact section heading bar matching
@@ -512,7 +627,7 @@ func (a *App) reviewPage() {
 
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(16)).Children(func() {
 			// Left queue list.
-			ui.ScrollView().Key("rev-list-scroll").Style(s.Width(276), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollView("rev-list-scroll").Style(s.Width(276), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 				rows := make([]func(), 0, len(filtered))
 				for i, item := range filtered {
 					it := item
@@ -554,7 +669,7 @@ func (a *App) reviewPage() {
 			})
 
 			// Right comparison pane.
-			ui.ScrollView().Key("rev-detail-scroll").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollViewScoped("rev-detail-scroll", a.selectedReview).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 					rid := active.ReviewID
 					tone, kindLbl, cat := reviewKindMeta(active.Kind)
@@ -858,7 +973,7 @@ func (a *App) organizePage() {
 		},
 	})
 
-	ui.ScrollView().Key("org-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("org-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
 			// Prominent library scope bar (always visible, never silently defaulting).
 			scopeBar(p, L.ScopeLibrary(), func() {
@@ -1676,7 +1791,7 @@ func (a *App) sourcesPage() {
 		}
 	}
 
-	ui.ScrollView().Key("src-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("src-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
 			// Library scope bar + Auto-fetch toggle.
 			scopeBar(p, L.ScopeLibrary(), func() {
@@ -2697,7 +2812,7 @@ func (a *App) tasksPage() {
 		visibleCount += len(finished)
 	}
 
-	ui.ScrollView().Key("tasks-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollViewScoped("tasks-scroll", a.taskFilter).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 				segControl(p, "task-filter-seg", []segOpt{
@@ -2847,27 +2962,12 @@ func (a *App) tasksPage() {
 									})
 								}
 							})
-							if t.RedactedLog != "" {
-								collapsed := st.taskLogCollapsed[tid]
-								togLbl := L.ActionHideDetails()
-								togIc := icChevronDown
-								if collapsed {
-									togLbl = L.ActionShowDetails()
-									togIc = icChevronR
-								}
-								btn(p, btnOpts{
-									key:     "task-log-tog-" + tid,
-									icon:    togIc,
-									label:   togLbl,
-									variant: btnGhost,
-									small:   true,
-									onClick: a.act(func() { st.taskLogCollapsed[tid] = !collapsed }),
+							if strings.TrimSpace(t.RedactedLog) != "" {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+									a.renderTaskLogToggle(p, st, tid, t.RedactedLog, true)
 								})
-								if !collapsed {
-									ui.Text(storage.RedactLog(t.RedactedLog)).Style(
-										s.Width(s.Fill), s.FontSize(11.5), s.TextColor(p.muted),
-										s.Padding(8, 10), s.Radius(radiusCtl), s.Background(p.pane),
-									)
+								if a.taskLogExpanded(st, tid, true) {
+									a.renderTaskLogBox(p, tid, t.RedactedLog, 220)
 								}
 							}
 						})
@@ -2894,21 +2994,22 @@ func (a *App) tasksPage() {
 							if !t.CreatedAt.IsZero() && !t.UpdatedAt.IsZero() && t.UpdatedAt.After(t.CreatedAt) {
 								durText = t.UpdatedAt.Sub(t.CreatedAt).Truncate(100 * time.Millisecond).String()
 							}
+							hasLog := strings.TrimSpace(t.RedactedLog) != ""
 							ui.Column().Key("task-fin-" + tid).Style(s.Width(s.Fill)).Children(func() {
 								insetRow(p, func() { iconTile(p, ic, 32, tone) }, t.Title, sub, func() {
 									ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+										if hasLog {
+											a.renderTaskLogToggle(p, st, tid, t.RedactedLog, false)
+										}
 										if durText != "" {
 											ui.Text(durText).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoWrap(true))
 										}
 										statusPill(p, tone, stLbl)
 									})
 								})
-								if t.RedactedLog != "" {
-									ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16), s.PaddingBottom(10)).Children(func() {
-										ui.Text(storage.RedactLog(t.RedactedLog)).Style(
-											s.Width(s.Fill), s.FontSize(11), s.TextColor(p.muted),
-											s.Padding(6, 10), s.Radius(radiusCtl), s.Background(p.pane),
-										)
+								if hasLog && a.taskLogExpanded(st, tid, false) {
+									ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16, 10, 16)).Children(func() {
+										a.renderTaskLogBox(p, tid, t.RedactedLog, 240)
 									})
 								}
 							})

@@ -184,7 +184,7 @@ func (a *App) optimizerPage() {
 		},
 	})
 
-	ui.ScrollView().Key("opt-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("opt-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1160), s.Padding(20), s.Gap(18)).Children(func() {
 			// Library scope bar.
 			scopeBar(p, L.ScopeLibrary(), func() {

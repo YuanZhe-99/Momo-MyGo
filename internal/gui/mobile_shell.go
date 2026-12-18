@@ -724,7 +724,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 			})
 		})
 
-		ui.ScrollView().Key("mob-lib-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		a.scrollView("mob-lib-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
@@ -805,7 +805,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 					}
 
 					// Wrapping/horizontal filter chips.
-					ui.ScrollView().Key("mob-chips").Style(
+					a.scrollView("mob-chips").Style(
 						s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Gap(8),
 					).Children(func() {
 						m3FilterChip(mc, "ch-all", nil, L.MobAllNodes(), ms.nodeFilter == "", false).OnClick(func() {
@@ -880,6 +880,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 							if cur > 1 {
 								m3IconBtn("mob-pg-prev", icArrowLeft, L.ActionBack(), mc.OnSurface, mc.SurfaceContainerHigh).OnClick(func() {
 									a.libraryPageNum = cur - 1
+									a.resetScroll("mob-lib-scroll")
 									a.changed()
 									a.Refresh()
 								})
@@ -890,6 +891,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 							if cur < totalPages {
 								m3TonalBtn(mc, "mob-pg-next", icChevronR, L.MobLoadMore(), false).OnClick(func() {
 									a.libraryPageNum = cur + 1
+									a.resetScroll("mob-lib-scroll")
 									a.changed()
 									a.Refresh()
 								})
@@ -1164,7 +1166,7 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 			}, L.NavFavorites(), L.MobHistory(), L.MobLists())
 		})
 
-		ui.ScrollView().Key("mob-fav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		a.scrollView("mob-fav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(10),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
@@ -1316,7 +1318,7 @@ func (a *App) mobWorkListRow(key string, mid identity.MediaID, code, title, sub,
 
 func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 	ms := a.ensureMobile()
-	ui.ScrollView().Key("mob-nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("mob-nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
@@ -1650,7 +1652,7 @@ func (a *App) mobileClearCache() {
 
 func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 	ms := a.ensureMobile()
-	ui.ScrollView().Key("mob-set-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("mob-set-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
@@ -2004,7 +2006,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 				})
 			}
 
-			ui.ScrollView().Key("mob-detail-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollViewScoped("mob-detail-scroll", string(a.selectedWork)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 16, 32, 16), s.Gap(14)).Children(func() {
 					if det == nil {
 						m3EmptyState(mc, "mob-det-loading", icFilm, "", L.MobSelectWork())

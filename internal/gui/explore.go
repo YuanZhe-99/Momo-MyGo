@@ -63,7 +63,7 @@ func (a *App) explorePage() {
 				}
 			})
 
-			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollViewScoped("explore-scroll", a.exploreKind).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				if len(a.exploreItems) == 0 {
 					emptyBox(p, exploreEntityIcon(a.exploreKind), L.ExploreEmpty(), "", nil)
 					return

@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 )
 
 // JellyfinRecord holds one read-only item fetched from Jellyfin's REST API.
@@ -38,13 +40,19 @@ type JellyfinRecord struct {
 }
 
 // JellyfinOptions configures a read-only Jellyfin API import or connection test.
-// Notes: Token is used in-memory for HTTP headers only and never persisted.
-// UserID may be either a 32-hex UUID (with or without dashes) or a display
-// username resolved via GET /Users (falling back to GET /Users/Me on 401/403).
+// Notes: Token and Password are used in-memory for HTTP requests only and never
+// persisted. When UsePassword is true (or Password is non-empty and Token is
+// empty), credentials authenticate via POST /Users/AuthenticateByName and
+// return the server-issued AccessToken and User.Id directly (works for both
+// admin and non-admin accounts, including hidden users). Otherwise UserID may
+// be either a 32-hex UUID (with or without dashes) or a display username
+// resolved via GET /Users, falling back to GET /Users/Me and GET /Users/Public.
 type JellyfinOptions struct {
 	ServerURL     string
 	UserID        string
 	Token         string
+	Password      string
+	UsePassword   bool
 	ParentID      string
 	FavoritesOnly bool
 	Client        *http.Client
@@ -53,6 +61,9 @@ type JellyfinOptions struct {
 
 // JellyfinStatus summarizes a read-only Jellyfin connectivity and permission
 // check returned by TestJellyfin before previewing or applying an import.
+// Notes: AccessToken is omitted from JSON serialization so in-process callers
+// (such as the desktop GUI) can reuse an authenticated session without exposing
+// tokens on the local HTTP API.
 type JellyfinStatus struct {
 	ServerName     string `json:"serverName,omitempty"`
 	Version        string `json:"version,omitempty"`
@@ -60,6 +71,7 @@ type JellyfinStatus struct {
 	UserName       string `json:"userName,omitempty"`
 	ItemCount      int    `json:"itemCount"`
 	FavoritesCount int    `json:"favoritesCount"`
+	AccessToken    string `json:"-"`
 }
 
 const jellyfinPageSize = 100
@@ -104,12 +116,13 @@ func TestJellyfin(ctx context.Context, opts JellyfinOptions) (JellyfinStatus, er
 		}
 	}
 
-	resolvedUserID, resolvedName, err := resolveJellyfinUser(ctx, cli, base, opts.Token, userInput)
+	resolvedToken, resolvedUserID, resolvedName, err := resolveJellyfinSession(ctx, cli, base, opts)
 	if err != nil {
 		return JellyfinStatus{}, err
 	}
 	status.UserID = resolvedUserID
 	status.UserName = resolvedName
+	status.AccessToken = resolvedToken
 
 	countItems := func(favoritesOnly bool) (int, error) {
 		u, err := url.Parse(base + "/Users/" + url.PathEscape(resolvedUserID) + "/Items")
@@ -132,9 +145,7 @@ func TestJellyfin(ctx context.Context, opts JellyfinOptions) (JellyfinStatus, er
 		if err != nil {
 			return 0, sanitizeNetError(err)
 		}
-		if opts.Token != "" {
-			req.Header.Set("X-Emby-Token", opts.Token)
-		}
+		setJellyfinAuthHeaders(req, resolvedToken)
 		resp, err := cli.Do(req)
 		if err != nil {
 			return 0, sanitizeNetError(err)
@@ -186,18 +197,27 @@ func ReadJellyfinItems(ctx context.Context, opts JellyfinOptions) ([]JellyfinRec
 	if err != nil {
 		return nil, err
 	}
-	userInput := strings.TrimSpace(opts.UserID)
-	if userInput == "" {
-		return nil, fmt.Errorf("migrate: jellyfin serverUrl and userId are required")
-	}
 	cli := opts.Client
 	if cli == nil {
 		cli = &http.Client{Timeout: 15 * time.Second}
 	}
+	recs, _, err := readJellyfinItemsWithSession(ctx, cli, base, opts)
+	return recs, err
+}
 
-	resolvedUserID, err := resolveJellyfinUserID(ctx, cli, base, opts.Token, userInput)
+// readJellyfinItemsWithSession resolves a Jellyfin session (password sign-in or
+// API key), paginates /Users/{UserId}/Items, and returns the records alongside
+// the active bearer token for subsequent read-only cover fetches.
+func readJellyfinItemsWithSession(ctx context.Context, cli *http.Client, base string, opts JellyfinOptions) ([]JellyfinRecord, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	if strings.TrimSpace(opts.UserID) == "" {
+		return nil, "", fmt.Errorf("migrate: jellyfin serverUrl and userId are required")
+	}
+	resolvedToken, resolvedUserID, _, err := resolveJellyfinSession(ctx, cli, base, opts)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	startIndex := 0
@@ -206,11 +226,11 @@ func ReadJellyfinItems(ctx context.Context, opts JellyfinOptions) ([]JellyfinRec
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		u, err := url.Parse(base + "/Users/" + url.PathEscape(resolvedUserID) + "/Items")
 		if err != nil {
-			return nil, sanitizeNetError(err)
+			return nil, "", sanitizeNetError(err)
 		}
 		q := u.Query()
 		q.Set("Recursive", "true")
@@ -231,29 +251,27 @@ func ReadJellyfinItems(ctx context.Context, opts JellyfinOptions) ([]JellyfinRec
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 		if err != nil {
-			return nil, sanitizeNetError(err)
+			return nil, "", sanitizeNetError(err)
 		}
-		if opts.Token != "" {
-			req.Header.Set("X-Emby-Token", opts.Token)
-		}
+		setJellyfinAuthHeaders(req, resolvedToken)
 		resp, err := cli.Do(req)
 		if err != nil {
-			return nil, sanitizeNetError(err)
+			return nil, "", sanitizeNetError(err)
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		resp.Body.Close()
 		if readErr != nil {
-			return nil, readErr
+			return nil, "", readErr
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			return nil, &Error{
+			return nil, "", &Error{
 				Code:    ErrJellyfinAccessDenied.Code,
 				Message: ErrJellyfinAccessDenied.Message,
 				Err:     fmt.Errorf("HTTP %d", resp.StatusCode),
 			}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("migrate: jellyfin HTTP %d", resp.StatusCode)
+			return nil, "", fmt.Errorf("migrate: jellyfin HTTP %d", resp.StatusCode)
 		}
 
 		var page struct {
@@ -289,7 +307,7 @@ func ReadJellyfinItems(ctx context.Context, opts JellyfinOptions) ([]JellyfinRec
 			} `json:"Items"`
 		}
 		if err := json.Unmarshal(body, &page); err != nil {
-			return nil, fmt.Errorf("migrate: decode jellyfin response: %w", err)
+			return nil, "", fmt.Errorf("migrate: decode jellyfin response: %w", err)
 		}
 
 		addedThisPage := 0
@@ -392,7 +410,7 @@ func ReadJellyfinItems(ctx context.Context, opts JellyfinOptions) ([]JellyfinRec
 			break
 		}
 	}
-	return out, nil
+	return out, resolvedToken, nil
 }
 
 // validateJellyfinURL validates that raw uses http or https with a non-empty
@@ -448,9 +466,114 @@ func isJellyfinUUID(s string) bool {
 	return true
 }
 
-func resolveJellyfinUserID(ctx context.Context, cli *http.Client, base, token, input string) (string, error) {
-	id, _, err := resolveJellyfinUser(ctx, cli, base, token, input)
-	return id, err
+// escapeMediaBrowserParam strips control characters and quotes before embedding
+// a value inside a quoted Jellyfin MediaBrowser Authorization header parameter.
+func escapeMediaBrowserParam(v string) string {
+	var b strings.Builder
+	b.Grow(len(v))
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c < 0x20 || c == 0x7f || c == '"' || c == '\\' {
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// setJellyfinAuthHeaders attaches the standard Jellyfin MediaBrowser
+// Authorization header (plus X-Emby-Token when token is non-empty) using a
+// stable DeviceId so repeated imports reuse one device entry on the server.
+func setJellyfinAuthHeaders(req *http.Request, token string) {
+	ver := escapeMediaBrowserParam(strings.TrimSpace(version.Version))
+	if ver == "" {
+		ver = "0.1.0"
+	}
+	hdr := fmt.Sprintf(`MediaBrowser Client="Momo MyGo", Device="Momo MyGo", DeviceId="momo-mygo-import", Version="%s"`, ver)
+	tok := escapeMediaBrowserParam(strings.TrimSpace(token))
+	if tok != "" {
+		hdr += fmt.Sprintf(`, Token="%s"`, tok)
+		req.Header.Set("X-Emby-Token", strings.TrimSpace(token))
+	}
+	req.Header.Set("Authorization", hdr)
+}
+
+// resolveJellyfinSession returns the active bearer token, user UUID, and
+// display name for opts. When UsePassword is true (or Password is set with no
+// Token), it signs in via POST /Users/AuthenticateByName; otherwise it resolves
+// UserID against the supplied API key/token.
+func resolveJellyfinSession(ctx context.Context, cli *http.Client, base string, opts JellyfinOptions) (token, userID, userName string, err error) {
+	userInput := strings.TrimSpace(opts.UserID)
+	tok := strings.TrimSpace(opts.Token)
+	if tok == "" && (opts.UsePassword || opts.Password != "") {
+		return authenticateJellyfin(ctx, cli, base, userInput, opts.Password)
+	}
+	uid, name, err := resolveJellyfinUser(ctx, cli, base, tok, userInput)
+	if err != nil {
+		return "", "", "", err
+	}
+	return tok, uid, name, nil
+}
+
+// authenticateJellyfin signs in with a Jellyfin username and password via
+// POST /Users/AuthenticateByName, returning the server-issued AccessToken and
+// user identity without persisting credentials.
+func authenticateJellyfin(ctx context.Context, cli *http.Client, base, username, password string) (token, userID, userName string, err error) {
+	payload, err := json.Marshal(struct {
+		Username string `json:"Username"`
+		Pw       string `json:"Pw"`
+	}{
+		Username: username,
+		Pw:       password,
+	})
+	if err != nil {
+		return "", "", "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/Users/AuthenticateByName", bytes.NewReader(payload))
+	if err != nil {
+		return "", "", "", sanitizeNetError(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	setJellyfinAuthHeaders(req, "")
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", "", "", sanitizeNetError(err)
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	resp.Body.Close()
+	if readErr != nil {
+		return "", "", "", readErr
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", "", "", &Error{
+			Code:    ErrJellyfinInvalidCredentials.Code,
+			Message: ErrJellyfinInvalidCredentials.Message,
+			Err:     fmt.Errorf("HTTP %d", resp.StatusCode),
+		}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", "", fmt.Errorf("migrate: jellyfin HTTP %d", resp.StatusCode)
+	}
+	var auth struct {
+		AccessToken string `json:"AccessToken"`
+		User        struct {
+			ID   string `json:"Id"`
+			Name string `json:"Name"`
+		} `json:"User"`
+	}
+	if err := json.Unmarshal(body, &auth); err != nil {
+		return "", "", "", fmt.Errorf("migrate: decode jellyfin auth response: %w", err)
+	}
+	auth.AccessToken = strings.TrimSpace(auth.AccessToken)
+	auth.User.ID = strings.TrimSpace(auth.User.ID)
+	auth.User.Name = strings.TrimSpace(auth.User.Name)
+	if auth.AccessToken == "" || auth.User.ID == "" {
+		return "", "", "", &Error{
+			Code:    ErrJellyfinInvalidCredentials.Code,
+			Message: ErrJellyfinInvalidCredentials.Message,
+		}
+	}
+	return auth.AccessToken, auth.User.ID, auth.User.Name, nil
 }
 
 func resolveJellyfinUser(ctx context.Context, cli *http.Client, base, token, input string) (string, string, error) {
@@ -461,9 +584,7 @@ func resolveJellyfinUser(ctx context.Context, cli *http.Client, base, token, inp
 	if err != nil {
 		return "", "", sanitizeNetError(err)
 	}
-	if token != "" {
-		req.Header.Set("X-Emby-Token", token)
-	}
+	setJellyfinAuthHeaders(req, token)
 	resp, err := cli.Do(req)
 	if err != nil {
 		return "", "", sanitizeNetError(err)
@@ -475,7 +596,24 @@ func resolveJellyfinUser(ctx context.Context, cli *http.Client, base, token, inp
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return resolveJellyfinUserMe(ctx, cli, base, token, input)
+		uid, name, meStatus, meErr := resolveJellyfinUserMe(ctx, cli, base, token, input)
+		if meErr == nil && uid != "" {
+			return uid, name, nil
+		}
+		// Try GET /Users/Public for visible (non-hidden) accounts so a valid
+		// non-admin key still resolves, and an invalid key fails cleanly with
+		// ErrJellyfinAccessDenied on the subsequent /Items probe.
+		if pubID, pubName, ok := resolveJellyfinUserPublic(ctx, cli, base, input); ok {
+			return pubID, pubName, nil
+		}
+		if resp.StatusCode == http.StatusUnauthorized && (meStatus == http.StatusUnauthorized || meStatus == 0) {
+			return "", "", &Error{
+				Code:    ErrJellyfinAccessDenied.Code,
+				Message: ErrJellyfinAccessDenied.Message,
+				Err:     fmt.Errorf("HTTP %d", resp.StatusCode),
+			}
+		}
+		return "", "", ErrJellyfinUserLookupDenied
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", "", fmt.Errorf("migrate: jellyfin user lookup HTTP %d", resp.StatusCode)
@@ -496,37 +634,67 @@ func resolveJellyfinUser(ctx context.Context, cli *http.Client, base, token, inp
 	return "", "", ErrJellyfinUserNotFound
 }
 
-func resolveJellyfinUserMe(ctx context.Context, cli *http.Client, base, token, input string) (string, string, error) {
+func resolveJellyfinUserMe(ctx context.Context, cli *http.Client, base, token, input string) (string, string, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/Users/Me", nil)
 	if err != nil {
-		return "", "", sanitizeNetError(err)
+		return "", "", 0, sanitizeNetError(err)
 	}
-	if token != "" {
-		req.Header.Set("X-Emby-Token", token)
-	}
+	setJellyfinAuthHeaders(req, token)
 	resp, err := cli.Do(req)
 	if err != nil {
-		return "", "", sanitizeNetError(err)
+		return "", "", 0, sanitizeNetError(err)
 	}
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()
 	if readErr != nil {
-		return "", "", readErr
+		return "", "", resp.StatusCode, readErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", "", ErrJellyfinUserLookupDenied
+		return "", "", resp.StatusCode, ErrJellyfinUserLookupDenied
 	}
 	var me struct {
 		ID   string `json:"Id"`
 		Name string `json:"Name"`
 	}
 	if err := json.Unmarshal(body, &me); err != nil || strings.TrimSpace(me.ID) == "" {
-		return "", "", ErrJellyfinUserLookupDenied
+		return "", "", resp.StatusCode, ErrJellyfinUserLookupDenied
 	}
 	if strings.EqualFold(strings.TrimSpace(me.Name), input) || strings.EqualFold(strings.TrimSpace(me.ID), input) {
-		return strings.TrimSpace(me.ID), strings.TrimSpace(me.Name), nil
+		return strings.TrimSpace(me.ID), strings.TrimSpace(me.Name), resp.StatusCode, nil
 	}
-	return "", "", ErrJellyfinUserLookupDenied
+	return "", "", resp.StatusCode, ErrJellyfinUserLookupDenied
+}
+
+// resolveJellyfinUserPublic looks up a visible Jellyfin user's UUID via the
+// unauthenticated GET /Users/Public endpoint when /Users is restricted.
+func resolveJellyfinUserPublic(ctx context.Context, cli *http.Client, base, input string) (string, string, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/Users/Public", nil)
+	if err != nil {
+		return "", "", false
+	}
+	setJellyfinAuthHeaders(req, "")
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", "", false
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	resp.Body.Close()
+	if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", false
+	}
+	var users []struct {
+		ID   string `json:"Id"`
+		Name string `json:"Name"`
+	}
+	if json.Unmarshal(body, &users) != nil {
+		return "", "", false
+	}
+	for _, u := range users {
+		if strings.TrimSpace(u.ID) != "" && (strings.EqualFold(strings.TrimSpace(u.Name), input) || strings.EqualFold(strings.TrimSpace(u.ID), input)) {
+			return strings.TrimSpace(u.ID), strings.TrimSpace(u.Name), true
+		}
+	}
+	return "", "", false
 }
 
 // parseJellyfinProviderCode iterates ProviderIds in deterministic sorted-key

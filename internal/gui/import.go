@@ -163,28 +163,70 @@ func localizedLocalFileCell(row migrate.PreviewRow) (text string, faint bool) {
 	return L.ImportIndexed(), false
 }
 
+// formatMigrateErrCode converts a structured migration error code into
+// localized, redacted UI copy without exposing raw backend text or URLs.
+func formatMigrateErrCode(code string) string {
+	switch strings.TrimSpace(code) {
+	case migrate.ErrJellyfinInvalidCredentials.Code:
+		return L.ImportErrJellyfinInvalidCredentials()
+	case migrate.ErrJellyfinUserLookupDenied.Code:
+		return L.ImportErrJellyfinUserLookupDenied()
+	case migrate.ErrJellyfinAccessDenied.Code:
+		return L.ImportErrJellyfinAccessDenied()
+	case migrate.ErrJellyfinUserNotFound.Code:
+		return L.ImportErrJellyfinUserNotFound()
+	case migrate.ErrInvalidJellyfinURL.Code:
+		return L.ImportErrInvalidJellyfinURL()
+	default:
+		return L.ImportErrJellyfinUnavailable()
+	}
+}
+
 // formatMigrateErr converts a migration error into localized, redacted UI copy.
 func formatMigrateErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	switch {
-	case errors.Is(err, migrate.ErrJellyfinUserLookupDenied):
-		return L.ImportErrJellyfinUserLookupDenied()
-	case errors.Is(err, migrate.ErrJellyfinAccessDenied):
-		return L.ImportErrJellyfinAccessDenied()
-	case errors.Is(err, migrate.ErrJellyfinUserNotFound):
-		return L.ImportErrJellyfinUserNotFound()
-	case errors.Is(err, migrate.ErrInvalidJellyfinURL):
-		return L.ImportErrInvalidJellyfinURL()
+	var me *migrate.Error
+	if errors.As(err, &me) && me != nil {
+		switch me.Code {
+		case migrate.ErrJellyfinInvalidCredentials.Code,
+			migrate.ErrJellyfinUserLookupDenied.Code,
+			migrate.ErrJellyfinAccessDenied.Code,
+			migrate.ErrJellyfinUserNotFound.Code,
+			migrate.ErrInvalidJellyfinURL.Code:
+			return formatMigrateErrCode(me.Code)
+		}
 	}
 	return uiErr(err)
 }
 
+func jellyfinAuthMode(st *manageOpsState) string {
+	if st != nil && st.importJFAuthMode == "apikey" {
+		return "apikey"
+	}
+	return "password"
+}
+
+func (a *App) jellyfinSecretPeek(st *manageOpsState) string {
+	if jellyfinAuthMode(st) == "apikey" {
+		return strings.TrimSpace(a.importJFToken.Peek())
+	}
+	return st.importJFPass.Peek()
+}
+
+func (a *App) jellyfinSecretGet(st *manageOpsState) string {
+	if jellyfinAuthMode(st) == "apikey" {
+		return strings.TrimSpace(a.importJFToken.Get())
+	}
+	return st.importJFPass.Get()
+}
+
 // jellyfinInputKey returns a non-secret fingerprint of the current Jellyfin
-// form inputs so stale connection test badges clear immediately on any edit.
-func jellyfinInputKey(rawURL, rawUser, rawToken string) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(rawURL) + "\x00" + strings.TrimSpace(rawUser) + "\x00" + strings.TrimSpace(rawToken)))
+// auth mode and form inputs so stale connection test badges clear immediately
+// on any edit or mode switch.
+func jellyfinInputKey(mode, rawURL, rawUser, rawSecret string) string {
+	sum := sha256.Sum256([]byte(mode + "\x00" + strings.TrimSpace(rawURL) + "\x00" + strings.TrimSpace(rawUser) + "\x00" + rawSecret))
 	return hex.EncodeToString(sum[:12])
 }
 
@@ -327,7 +369,7 @@ func (a *App) importPage() {
 		},
 	})
 
-	ui.ScrollView().Key("imp-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollViewScoped("imp-scroll", strconv.Itoa(step)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1040), s.Padding(20), s.Gap(18)).Children(func() {
 			// Active scanBar while PreviewMigration or ApplyMigration is executing.
 			if activeTask != nil || st.importApplying || st.importBusy {
@@ -373,6 +415,8 @@ func (a *App) importPage() {
 					a.selectedLibraryID = lid
 					a.importPreview = nil
 					st.importDoneNotice = ""
+					st.importWarn = ""
+					st.importJFSkipped = false
 					a.changed()
 				})
 				ui.Box().Style(s.Grow(1))
@@ -387,6 +431,16 @@ func (a *App) importPage() {
 				).Children(func() {
 					ui.Icon(icAlertTriangle).Style(s.Width(15), s.Height(15), s.TextColor(p.warn), s.NoShrink(true))
 					ui.Text(a.importErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn), s.Grow(1))
+				})
+			}
+			if st.importWarn != "" {
+				ui.Row().Key("imp-warn").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
+					s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
+					s.Align(s.Center), s.Gap(8),
+				).Children(func() {
+					ui.Icon(icAlertTriangle).Style(s.Width(15), s.Height(15), s.TextColor(p.warn), s.NoShrink(true))
+					ui.Text(st.importWarn).Style(s.FontSize(fontSmall), s.TextColor(p.warn), s.Grow(1))
 				})
 			}
 			if st.importDoneNotice != "" {
@@ -634,15 +688,17 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 							open    bool
 						}
 						ui.DynamicOn(func() jfHdrKey {
+							mode := jellyfinAuthMode(st)
 							u := strings.TrimSpace(a.importJFURL.Get())
 							usr := a.importJFUser.Get()
-							tok := a.importJFToken.Get()
+							sec := a.jellyfinSecretGet(st)
+							fp := jellyfinInputKey(mode, u, usr, sec)
 							return jfHdrKey{
 								rev:     a.rev.Get(),
 								url:     u,
-								fp:      jellyfinInputKey(u, usr, tok),
+								fp:      fp,
 								testing: st.importJFTesting,
-								ok:      st.importJFStatus != nil && st.importJFTestedKey != "" && st.importJFTestedKey == jellyfinInputKey(u, usr, tok),
+								ok:      st.importJFStatus != nil && st.importJFTestedKey != "" && st.importJFTestedKey == fp,
 								err:     st.importJFTestErr,
 								open:    jfOpen,
 							}
@@ -669,26 +725,65 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 			},
 		}
 		if jfOpen {
+			jfMode := jellyfinAuthMode(st)
+			isAPIKey := jfMode == "apikey"
+			switchAuthMode := func(next string) {
+				if jellyfinAuthMode(st) == next {
+					return
+				}
+				st.importJFAuthMode = next
+				st.importJFTestSeq++
+				st.importJFTesting = false
+				st.importJFStatus = nil
+				st.importJFTestErr = ""
+				st.importJFTestedKey = ""
+				st.importJFSessionToken = ""
+				st.importJFSessionUserID = ""
+				st.importJFSkipped = false
+				st.importWarn = ""
+				a.importErr = ""
+				a.changed()
+			}
 			rows = append(rows, func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(10), s.Background(p.pane)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+						ui.Text(L.ImportJellyfinAuthMode()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+						ui.Box().Style(s.Grow(1))
+						segControl(p, "imp-jf-mode-seg", []segOpt{
+							{key: "imp-jf-mode-pw", label: L.ImportJellyfinAuthPassword(), active: !isAPIKey, disabled: busy || st.importJFTesting, onClick: func() { switchAuthMode("password") }},
+							{key: "imp-jf-mode-key", label: L.ImportJellyfinAuthAPIKey(), active: isAPIKey, disabled: busy || st.importJFTesting, onClick: func() { switchAuthMode("apikey") }},
+						})
+					})
 					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 						ui.Text(L.ImportJellyfinURL()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
 						ui.TextInput(a.importJFURL).Placeholder("http://192.168.1.20:8096").OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-url").Style(s.Width(s.Fill))
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						userLbl := L.ImportJellyfinUserNameOnly()
+						if isAPIKey {
+							userLbl = L.ImportJellyfinUsername()
+						}
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-							ui.Text(L.ImportJellyfinUsername()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-							ui.TextInput(a.importJFUser).Placeholder(L.ImportJellyfinUsername()).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-user").Style(s.Width(s.Fill))
+							ui.Text(userLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+							ui.TextInput(a.importJFUser).Placeholder(userLbl).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-user").Style(s.Width(s.Fill))
 						})
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-							ui.Text(L.ImportJellyfinToken()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-							ui.TextInput(a.importJFToken).Placeholder(L.ImportJellyfinKeyHint()).Password(true).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-tok").Style(s.Width(s.Fill))
-						})
+						if isAPIKey {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+								ui.Text(L.ImportJellyfinToken()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+								ui.TextInput(a.importJFToken).Placeholder(L.ImportJellyfinKeyHint()).Password(true).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-tok").Style(s.Width(s.Fill))
+							})
+						} else {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+								ui.Text(L.ImportJellyfinPassword()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+								ui.TextInput(st.importJFPass).Placeholder(L.ImportJellyfinKeyHint()).Password(true).OnSubmit(func() { a.testJellyfinConnection() }).Key("imp-jf-pass").Style(s.Width(s.Fill))
+							})
+						}
 					})
 
-					// Connection action row: Test connection, Clear, Done (collapse).
+					// Connection action row: Sign in / Test connection, Clear, Done (collapse).
 					type jfActKey struct {
 						rev     uint64
+						mode    string
 						hasAny  bool
 						hasURL  bool
 						testing bool
@@ -698,19 +793,25 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 						u := strings.TrimSpace(a.importJFURL.Get())
 						usr := strings.TrimSpace(a.importJFUser.Get())
 						tok := strings.TrimSpace(a.importJFToken.Get())
+						pw := st.importJFPass.Get()
 						return jfActKey{
 							rev:     a.rev.Get(),
-							hasAny:  u != "" || usr != "" || tok != "" || st.importJFStatus != nil || st.importJFTestErr != "",
+							mode:    jfMode,
+							hasAny:  u != "" || usr != "" || tok != "" || pw != "" || st.importJFStatus != nil || st.importJFTestErr != "",
 							hasURL:  u != "",
 							testing: st.importJFTesting,
 							busy:    busy,
 						}
 					}, func(k jfActKey) {
+						testLbl := L.ImportJellyfinSignInBtn()
+						if k.mode == "apikey" {
+							testLbl = L.ImportJellyfinTestBtn()
+						}
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 							btn(p, btnOpts{
 								key:      "imp-jf-test",
 								icon:     icWifi,
-								label:    L.ImportJellyfinTestBtn(),
+								label:    testLbl,
 								variant:  btnPrimary,
 								small:    true,
 								disabled: k.busy || k.testing || !k.hasURL,
@@ -727,10 +828,16 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 										a.importJFURL.Set("")
 										a.importJFUser.Set("")
 										a.importJFToken.Set("")
+										st.importJFPass.Set("")
 										st.importJFTestSeq++
 										st.importJFStatus = nil
 										st.importJFTestErr = ""
 										st.importJFTestedKey = ""
+										st.importJFSessionToken = ""
+										st.importJFSessionUserID = ""
+										st.importJFSkipped = false
+										st.importWarn = ""
+										a.importErr = ""
 										a.importPreview = nil
 									}),
 								})
@@ -748,7 +855,7 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 					})
 
 					// Inline Jellyfin test feedback.
-					curFP := jellyfinInputKey(a.importJFURL.Peek(), a.importJFUser.Peek(), a.importJFToken.Peek())
+					curFP := jellyfinInputKey(jfMode, a.importJFURL.Peek(), a.importJFUser.Peek(), a.jellyfinSecretPeek(st))
 					switch {
 					case st.importJFTesting:
 						ui.Row().Key("imp-jf-testing").Style(s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -1098,18 +1205,26 @@ func (a *App) discoverPeachFolder(dir string) {
 	})
 }
 
-// testJellyfinConnection runs a read-only TestJellyfin probe off the UI thread
-// for the current Jellyfin form fields and updates inline status feedback,
-// discarding stale responses if the user edits or re-tests.
+// testJellyfinConnection runs a read-only TestJellyfin probe (or username +
+// password sign-in) off the UI thread for the current Jellyfin form fields and
+// caches the resolved in-memory session token/UUID against the input
+// fingerprint, discarding stale responses if the user edits or re-tests.
 func (a *App) testJellyfinConnection() {
 	st := a.getManageState()
+	mode := jellyfinAuthMode(st)
 	rawURL := strings.TrimSpace(a.importJFURL.Peek())
 	rawUser := strings.TrimSpace(a.importJFUser.Peek())
-	rawToken := strings.TrimSpace(a.importJFToken.Peek())
+	rawSecret := a.jellyfinSecretPeek(st)
 	if rawURL == "" || rawUser == "" {
 		st.importJFStatus = nil
-		st.importJFTestedKey = jellyfinInputKey(rawURL, rawUser, rawToken)
-		st.importJFTestErr = L.ImportJellyfinNeedFields()
+		st.importJFSessionToken = ""
+		st.importJFSessionUserID = ""
+		st.importJFTestedKey = jellyfinInputKey(mode, rawURL, rawUser, rawSecret)
+		if mode == "password" {
+			st.importJFTestErr = L.ImportJellyfinNeedUser()
+		} else {
+			st.importJFTestErr = L.ImportJellyfinNeedFields()
+		}
 		a.changed()
 		return
 	}
@@ -1118,18 +1233,26 @@ func (a *App) testJellyfinConnection() {
 	}
 	st.importJFTestSeq++
 	seq := st.importJFTestSeq
-	fp := jellyfinInputKey(rawURL, rawUser, rawToken)
+	fp := jellyfinInputKey(mode, rawURL, rawUser, rawSecret)
 	st.importJFTesting = true
 	st.importJFStatus = nil
 	st.importJFTestErr = ""
+	st.importJFSessionToken = ""
+	st.importJFSessionUserID = ""
 	st.importJFTestedKey = fp
 	a.changed()
+	opts := migrate.JellyfinOptions{
+		ServerURL: rawURL,
+		UserID:    rawUser,
+	}
+	if mode == "password" {
+		opts.Password = rawSecret
+		opts.UsePassword = true
+	} else {
+		opts.Token = strings.TrimSpace(rawSecret)
+	}
 	a.async(func() {
-		status, err := a.node.TestJellyfin(a.ctx, migrate.JellyfinOptions{
-			ServerURL: rawURL,
-			UserID:    rawUser,
-			Token:     rawToken,
-		})
+		status, err := a.node.TestJellyfin(a.ctx, opts)
 		a.later(func() {
 			if st.importJFTestSeq != seq {
 				return
@@ -1137,12 +1260,19 @@ func (a *App) testJellyfinConnection() {
 			st.importJFTesting = false
 			if err != nil {
 				st.importJFStatus = nil
+				st.importJFSessionToken = ""
+				st.importJFSessionUserID = ""
 				st.importJFTestErr = formatMigrateErr(err)
 				return
 			}
 			sCopy := status
 			st.importJFStatus = &sCopy
+			st.importJFSessionToken = status.AccessToken
+			st.importJFSessionUserID = status.UserID
 			st.importJFTestErr = ""
+			st.importJFSkipped = false
+			st.importWarn = ""
+			a.importErr = ""
 		})
 	})
 }
@@ -1181,15 +1311,18 @@ func (a *App) buildMigrateRequest() migrate.Request {
 		Favorites: st.importJFFavs.Peek(),
 		Progress:  st.importJFProg.Peek(),
 	}
-	return migrate.Request{
+	jfMode := jellyfinAuthMode(st)
+	jfURL := strings.TrimSpace(a.importJFURL.Peek())
+	jfUser := strings.TrimSpace(a.importJFUser.Peek())
+	jfSecret := a.jellyfinSecretPeek(st)
+	req := migrate.Request{
 		TargetLibraryID:    targetID,
 		PeachDataPath:      peachDir,
 		PeachDBPath:        peachDir,
 		PeachProfileID:     st.importProfileID,
 		WatchLaterListName: wl,
-		JellyfinURL:        strings.TrimSpace(a.importJFURL.Peek()),
-		JellyfinUserID:     strings.TrimSpace(a.importJFUser.Peek()),
-		JellyfinToken:      strings.TrimSpace(a.importJFToken.Peek()),
+		JellyfinURL:        jfURL,
+		JellyfinUserID:     jfUser,
 		RootMappings:       mappings,
 		ImportMetadata:     peachOpts.Metadata || jfOpts.Metadata,
 		ImportCovers:       peachOpts.Covers || jfOpts.Covers,
@@ -1199,6 +1332,23 @@ func (a *App) buildMigrateRequest() migrate.Request {
 		PeachOptions:       &peachOpts,
 		JellyfinOptions:    &jfOpts,
 	}
+	if jfURL != "" {
+		curFP := jellyfinInputKey(jfMode, jfURL, jfUser, jfSecret)
+		if curFP == st.importJFTestedKey && st.importJFStatus != nil && st.importJFSessionUserID != "" {
+			req.JellyfinUserID = st.importJFSessionUserID
+			if st.importJFSessionToken != "" {
+				req.JellyfinToken = st.importJFSessionToken
+			} else if jfMode == "apikey" {
+				req.JellyfinToken = strings.TrimSpace(jfSecret)
+			}
+		} else if jfMode == "password" {
+			req.JellyfinPassword = jfSecret
+			req.JellyfinUsePassword = true
+		} else {
+			req.JellyfinToken = strings.TrimSpace(jfSecret)
+		}
+	}
+	return req
 }
 
 // runImportPreview executes a read-only migration preview asynchronously and
@@ -1221,6 +1371,8 @@ func (a *App) runImportPreview() {
 	}
 	st.importBusy = true
 	st.importDoneNotice = ""
+	st.importWarn = ""
+	st.importJFSkipped = false
 	a.importErr = ""
 	a.changed()
 	a.async(func() {
@@ -1234,6 +1386,16 @@ func (a *App) runImportPreview() {
 			a.importErr = ""
 			r := rep
 			a.importPreview = &r
+			if rep.JellyfinSkipped {
+				reason := formatMigrateErrCode(rep.JellyfinErrorCode)
+				st.importJFSkipped = true
+				st.importWarn = L.ImportJellyfinSkippedBanner(reason)
+				st.importJFStatus = nil
+				st.importJFSessionToken = ""
+				st.importJFSessionUserID = ""
+				st.importJFTestErr = reason
+				st.importJFTestedKey = jellyfinInputKey(jellyfinAuthMode(st), a.importJFURL.Peek(), a.importJFUser.Peek(), a.jellyfinSecretPeek(st))
+			}
 			a.importStep = 1
 		})
 	})
@@ -1257,9 +1419,21 @@ func (a *App) runImportApply() {
 		a.changed()
 		return
 	}
+	priorSkipped := st.importJFSkipped && req.PeachDataPath != ""
+	priorWarn := st.importWarn
+	if priorSkipped {
+		// Apply strictly what Step 2 previewed without stalling on an
+		// unreachable Jellyfin server or pulling unpreviewed Jellyfin items.
+		req.JellyfinURL = ""
+		req.JellyfinUserID = ""
+		req.JellyfinToken = ""
+		req.JellyfinPassword = ""
+		req.JellyfinUsePassword = false
+	}
 	st.importBusy = true
 	st.importApplying = true
 	st.importDoneNotice = ""
+	st.importWarn = ""
 	a.importErr = ""
 	a.changed()
 	a.async(func() {
@@ -1274,6 +1448,12 @@ func (a *App) runImportApply() {
 			a.importErr = ""
 			r := rep
 			a.importPreview = &r
+			if rep.JellyfinSkipped {
+				st.importJFSkipped = true
+				st.importWarn = L.ImportJellyfinSkippedApplyBanner(formatMigrateErrCode(rep.JellyfinErrorCode))
+			} else if priorSkipped {
+				st.importWarn = priorWarn
+			}
 			st.importDoneNotice = L.ImpBatchSummary(
 				strconv.Itoa(rep.MatchedCount),
 				strconv.Itoa(rep.ConflictCount),

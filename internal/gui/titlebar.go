@@ -70,9 +70,11 @@ func paneTop(tb ui.TitleBar) float32 {
 	return min(max(tb.Bottom-trafficLightDia/2-paneHeaderH/2, 0), paneMargin)
 }
 
+// paneHeadMetrics sizes the pane's header when it shares the macOS traffic
+// lights' row, subtracting paneTop and the floating pane's 1 pt top border.
 func paneHeadMetrics(tb ui.TitleBar) (height, topPad, bottomPad float32) {
 	if tb.Bottom > 0 {
-		tb.Bottom -= paneTop(tb)
+		tb.Bottom -= paneTop(tb) + 1
 	}
 	return titleBarMetrics(tb, paneHeaderH, paneButton)
 }

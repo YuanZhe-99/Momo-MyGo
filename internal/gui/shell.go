@@ -312,12 +312,19 @@ func (a *App) paneHeader(h paneHead) {
 			if !isTB {
 				return paneHeaderH
 			}
-			h, _, _ := paneHeadMetrics(titleRoom())
-			return h
+			hh, _, _ := paneHeadMetrics(titleRoom())
+			return hh
 		}),
 		s.NoShrink(true),
-		s.Padding(0, 12, 0, 14), s.Gap(8), s.Align(s.Center),
-	).Children(func() {
+		s.Padding(func() s.Edges {
+			if !isTB {
+				return s.Edges{Right: 12, Left: 14}
+			}
+			_, top, bottom := paneHeadMetrics(titleRoom())
+			return s.Edges{Top: top, Right: 12, Bottom: bottom, Left: 14}
+		}),
+		s.Gap(8), s.Align(s.Center),
+	).DragWindow().Children(func() {
 		if h.lead != nil {
 			ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
 		}
@@ -328,7 +335,7 @@ func (a *App) paneHeader(h paneHead) {
 		if h.badge != nil {
 			ui.Box().Style(s.NoShrink(true)).Children(h.badge)
 		}
-		ui.Box().Style(s.Grow(1), s.MinWidth(8), s.Height(paneHeaderH)).DragWindow()
+		ui.Box().Style(s.Grow(1), s.MinWidth(8), s.Height(s.Fill)).DragWindow()
 		if h.actions != nil {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(h.actions)
 		}
@@ -351,23 +358,34 @@ func (a *App) sidebar() {
 	p := a.pal()
 	ui.Column().Key("sidebar").Style(
 		s.Width(sidebarW), s.NoShrink(true), s.Height(s.Fill),
-		s.Padding(8, 10, 10, 10), s.Gap(4),
+		s.Padding(func() s.Edges {
+			top := float32(8)
+			if titleRoom().Bottom > 0 {
+				top = 0
+			}
+			return s.Edges{Top: top, Right: 10, Bottom: 10, Left: 10}
+		}),
+		s.Gap(4),
 	).Children(func() {
-		// Top row: collapse to rail, add library, search (clears macOS traffic lights).
+		// Top row: collapse to rail, add library, search (aligned to macOS traffic lights).
 		ui.Row().Key("sb-top").Style(
 			s.Width(s.Fill),
 			s.Height(func() float32 {
 				h, _, _ := titleBarMetrics(titleRoom(), sbTopH, paneButton)
 				return h
 			}),
-			s.PaddingLeft(func() float32 {
-				if left := titleRoom().Left; left > 10 {
-					return left - 10
+			s.NoShrink(true),
+			s.Padding(func() s.Edges {
+				tb := titleRoom()
+				_, top, bottom := titleBarMetrics(tb, sbTopH, paneButton)
+				left := float32(0)
+				if tb.Left > 0 {
+					left = max(tb.Left+8-10, 0)
 				}
-				return 0
+				return s.Edges{Top: top, Bottom: bottom, Left: left}
 			}),
 			s.Align(s.Center), s.Gap(4),
-		).Children(func() {
+		).DragWindow().Children(func() {
 			a.iconBtn("sb-collapse", icSidebar, L.NavCollapseSidebar(), false, a.act(func() {
 				pr := a.prefs
 				pr.SidebarRail = true
@@ -377,14 +395,14 @@ func (a *App) sidebar() {
 				a.addingLibrary = true
 				a.setupErr = ""
 			}))
-			ui.Box().Style(s.Grow(1), s.Height(sbTopH)).DragWindow()
+			ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
 			a.iconBtn("sb-search", icSearch, L.NavLibrary(), a.page == pageLibrary, func() {
 				a.navigateTo(pageLibrary)
 			})
 		})
 
 		runningTasks, runningOpt := a.runningCounts()
-		ui.ScrollView().Key("sb-list").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		a.scrollView("sb-list").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				a.sbItem("nav-home", pageHome, nil, true, L.NavHome(), "")
 				a.sbItem("nav-lib", pageLibrary, icFilm, false, L.NavLibrary(), countBadge(a.status.GlobalWorks))
@@ -542,19 +560,18 @@ func (a *App) rail() {
 	p := a.pal()
 	ui.Column().Key("rail").Style(
 		s.Width(func() float32 { return railWidth(titleRoom()) }), s.NoShrink(true),
-		s.Height(s.Fill), s.Padding(8, 6, 10, 6), s.Align(s.Center), s.Gap(4),
-	).Children(func() {
-		ui.Box().Style(
-			s.Width(s.Fill),
-			s.Height(func() float32 {
-				tb := titleRoom()
-				if tb.Left > 0 {
-					return max(sbTopH, tb.Bottom)
-				}
-				return 0
-			}),
-			s.NoShrink(true),
-		).DragWindow()
+		s.Height(s.Fill),
+		s.Padding(func() s.Edges {
+			top := float32(8)
+			if tb := titleRoom(); tb.Bottom > 0 {
+				top = tb.Bottom + 6
+			} else if tb.Left > 0 {
+				top = sbTopH
+			}
+			return s.Edges{Top: top, Right: 6, Bottom: 10, Left: 6}
+		}),
+		s.Align(s.Center), s.Gap(4),
+	).DragWindow().Children(func() {
 		a.iconBtn("rl-expand", icSidebar, L.NavExpandSidebar(), false, a.act(func() {
 			pr := a.prefs
 			pr.SidebarRail = false
@@ -592,15 +609,17 @@ func (a *App) topBar() {
 			return h
 		}),
 		s.NoShrink(true),
-		s.Padding(0, 10),
-		s.PaddingLeft(func() float32 {
-			if left := titleRoom().Left; left > 0 {
-				return left + 4
+		s.Padding(func() s.Edges {
+			tb := titleRoom()
+			_, top, bottom := titleBarMetrics(tb, topBarHeight(), paneButton)
+			left := float32(10)
+			if tb.Left > 0 {
+				left = tb.Left + 8
 			}
-			return 10
+			return s.Edges{Top: top, Right: 10, Bottom: bottom, Left: left}
 		}),
 		s.Gap(4), s.Align(s.Center),
-	).Children(func() {
+	).DragWindow().Children(func() {
 		tab := func(key string, target page, label string) {
 			active := a.isNavActive(target)
 			bg, fg := s.Transparent, p.text
@@ -623,7 +642,7 @@ func (a *App) topBar() {
 		tab("tb-sync", pageBackup, L.NavSync())
 		tab("tb-nodes", pageNodes, L.NavDevices())
 		tab("tb-opt", pageOptimizer, L.NavOptimizer())
-		ui.Box().Style(s.Grow(1), s.Height(topBarHeight())).DragWindow()
+		ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
 			privIcon = icEyeOff

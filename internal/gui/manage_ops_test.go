@@ -3,6 +3,8 @@ package gui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -556,6 +558,20 @@ func TestImportJellyfinCollapseTestAndPerSourceToggles(t *testing.T) {
 		switch r.URL.Path {
 		case "/System/Info/Public":
 			_ = json.NewEncoder(w).Encode(map[string]string{"ServerName": "Studio JF", "Version": "12.4"})
+		case "/Users/AuthenticateByName":
+			var body struct {
+				Username string `json:"Username"`
+				Pw       string `json:"Pw"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.Username == "Alex" && body.Pw == "secret-pw" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"AccessToken": "jf-session-tok",
+					"User":        map[string]string{"Id": "0123456789abcdef0123456789abcdef", "Name": "Alex"},
+				})
+				return
+			}
+			http.Error(w, "denied", http.StatusUnauthorized)
 		case "/Users/0123456789abcdef0123456789abcdef/Items":
 			if r.URL.Query().Get("IsFavorite") == "true" {
 				_ = json.NewEncoder(w).Encode(map[string]any{"TotalRecordCount": 4})
@@ -580,41 +596,30 @@ func TestImportJellyfinCollapseTestAndPerSourceToggles(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	// Expanded with URL: Test connection & Done buttons appear, and missing username shows inline reminder.
-	if !tt.HasText(en.ImportJellyfinTestBtn()) || !tt.HasText(en.PairDone()) {
-		t.Fatal("expanded Jellyfin card missing Test connection or Done button")
+	// Defaults to Password mode: Sign in & Done buttons appear, missing username shows inline reminder.
+	if !tt.HasText(en.ImportJellyfinSignInBtn()) || !tt.HasText(en.PairDone()) || !tt.HasText(en.ImportJellyfinAuthAPIKey()) {
+		t.Fatal("expanded Jellyfin card missing Sign in, API key toggle, or Done button")
 	}
 	a.testJellyfinConnection()
 	tt.Frame()
-	if !tt.HasText(en.ImportJellyfinNeedFields()) {
-		t.Fatalf("expected missing username error %q", en.ImportJellyfinNeedFields())
+	if !tt.HasText(en.ImportJellyfinNeedUser()) {
+		t.Fatalf("expected missing username error %q", en.ImportJellyfinNeedUser())
 	}
 
 	// Collapsing via Done MUST stay collapsed even when importJFURL is non-empty.
 	st.importJellyfinOpen = false
 	a.changed()
 	tt.Frame()
-	if tt.HasText(en.ImportJellyfinTestBtn()) {
+	if tt.HasText(en.ImportJellyfinSignInBtn()) {
 		t.Fatal("Jellyfin section failed to collapse when URL is non-empty")
 	}
 	if !tt.HasText(en.ImportJellyfinFailed()) {
 		t.Fatal("collapsed Jellyfin header should display status badge")
 	}
 
-	// Per-source toggles are independent (Jellyfin defaults to favorites+progress only; turn off progress -> favorites only).
-	a.importMeta.Set(true)
-	st.importJFFavs.Set(true)
-	st.importJFProg.Set(false)
-	st.importJFMeta.Set(false)
-	st.importJFCovers.Set(false)
-	st.importJFEntities.Set(false)
-	req := a.buildMigrateRequest()
-	if req.PeachOptions == nil || !req.PeachOptions.Metadata || req.JellyfinOptions == nil || req.JellyfinOptions.Metadata || req.JellyfinOptions.Progress || !req.JellyfinOptions.Favorites {
-		t.Fatalf("unexpected per-source options: peach=%+v jf=%+v", req.PeachOptions, req.JellyfinOptions)
-	}
-
-	// Clearing URL resets Jellyfin status cleanly, and testing valid server succeeds.
-	a.importJFUser.Set("0123456789abcdef0123456789abcdef")
+	// Password sign-in succeeds, caches session token for buildMigrateRequest, and displays server details.
+	a.importJFUser.Set("Alex")
+	st.importJFPass.Set("secret-pw")
 	st.importJellyfinOpen = true
 	a.testJellyfinConnection()
 	deadline := time.Now().Add(3 * time.Second)
@@ -626,7 +631,31 @@ func TestImportJellyfinCollapseTestAndPerSourceToggles(t *testing.T) {
 	if !tt.HasText("Studio JF") || !tt.HasText(en.ImportJellyfinConnectedDetail(12, 4)) {
 		t.Fatalf("expected connected Jellyfin detail in UI, err=%q status=%+v", st.importJFTestErr, st.importJFStatus)
 	}
+	// Per-source toggles are independent (Jellyfin defaults to favorites+progress only; turn off progress -> favorites only).
+	a.importMeta.Set(true)
+	st.importJFFavs.Set(true)
+	st.importJFProg.Set(false)
+	st.importJFMeta.Set(false)
+	st.importJFCovers.Set(false)
+	st.importJFEntities.Set(false)
+	req := a.buildMigrateRequest()
+	if req.JellyfinToken != "jf-session-tok" || req.JellyfinUserID != "0123456789abcdef0123456789abcdef" || req.JellyfinPassword != "" {
+		t.Fatalf("expected cached session token reused without raw password, got user=%q tok=%q pw=%q", req.JellyfinUserID, req.JellyfinToken, req.JellyfinPassword)
+	}
+	if req.PeachOptions == nil || !req.PeachOptions.Metadata || req.JellyfinOptions == nil || req.JellyfinOptions.Metadata || req.JellyfinOptions.Progress || !req.JellyfinOptions.Favorites {
+		t.Fatalf("unexpected per-source options: peach=%+v jf=%+v", req.PeachOptions, req.JellyfinOptions)
+	}
 	shoot(t, tt, "import-jellyfin-expanded")
+
+	// Switching to API key mode displays Test connection and clears cached password session.
+	if err := tt.Click(en.ImportJellyfinAuthAPIKey()); err != nil {
+		t.Fatalf("click API key mode: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(en.ImportJellyfinTestBtn()) || st.importJFSessionToken != "" {
+		t.Fatalf("expected API key mode with cleared session token, tok=%q", st.importJFSessionToken)
+	}
+
 	st.importJellyfinOpen = false
 	a.changed()
 	tt.Frame()
@@ -695,4 +724,243 @@ func TestSourcesNoSharedKeyHintPerSiteExpandAndBlockedStatus(t *testing.T) {
 		t.Fatalf("expected Fill missing disabled while fetch is running, ok=%v info=%+v", ok, info)
 	}
 	shoot(t, tt, "sources-blocked-and-expanded")
+}
+
+func TestMacOSTitleBarButtonAlignment(t *testing.T) {
+	prevOwn := ownWindowButtons
+	ownWindowButtons = false
+	t.Cleanup(func() { ownWindowButtons = prevOwn })
+
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	en := L.In("en")
+
+	for _, tc := range []struct {
+		name string
+		tb   ui.TitleBar
+	}{
+		{"macOS-26-27", ui.TitleBar{Height: 67, Left: 80, Bottom: 33}},
+		{"macOS-15", ui.TitleBar{Height: 38, Left: 70, Bottom: 26}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newTestApp(t, true)
+			a.page = pageImport
+			a.changed()
+			tt := ui.NewTester(a.view, 1280, 800)
+			tt.SetLocale("en")
+			tt.SetTitleBar(tc.tb)
+			tt.Frame()
+
+			wantCenter := tc.tb.Bottom - trafficLightDia/2
+			collapseR, ok := tt.Find(en.NavCollapseSidebar())
+			if !ok {
+				t.Fatal("missing sidebar collapse button")
+			}
+			addR, ok := tt.Find(en.NavAddLibrary())
+			if !ok {
+				t.Fatal("missing sidebar add library button")
+			}
+			previewR, ok := tt.Find(en.ImportPreviewBtn())
+			if !ok {
+				t.Fatal("missing pane header Preview button")
+			}
+			if collapseR.X < tc.tb.Left+4 {
+				t.Fatalf("sb-collapse X=%.1f overlaps traffic lights (Left=%.1f)", collapseR.X, tc.tb.Left)
+			}
+			for _, item := range []struct {
+				name string
+				r    ui.Rect
+			}{
+				{"sb-collapse", collapseR},
+				{"sb-add", addR},
+				{"pane-head-preview", previewR},
+			} {
+				cy := item.r.Y + item.r.H/2
+				if math.Abs(float64(cy-wantCenter)) > 1.0 {
+					t.Fatalf("%s centerY=%.1f, want %.1f (rect=%+v)", item.name, cy, wantCenter, item.r)
+				}
+			}
+			if tc.name == "macOS-26-27" {
+				shoot(t, tt, "macos-titlebar-align")
+			}
+
+			// Rail mode clears traffic lights cleanly without overlap.
+			a.prefs.SidebarRail = true
+			a.changed()
+			tt.Frame()
+			expandR, ok := tt.Find(en.NavExpandSidebar())
+			if !ok {
+				t.Fatal("missing rail expand button")
+			}
+			if expandR.Y < tc.tb.Bottom || expandR.Y > tc.tb.Bottom+16 {
+				t.Fatalf("rl-expand Y=%.1f outside [%.1f, %.1f]", expandR.Y, tc.tb.Bottom, tc.tb.Bottom+16)
+			}
+
+			// Top bar mode aligns tabs to the traffic lights' centerline and clears tb.Left.
+			a.prefs.SidebarRail = false
+			a.prefs.NavLayout = navTabs
+			a.changed()
+			tt.Frame()
+			homeR, ok := tt.Find(en.NavHome())
+			if !ok {
+				t.Fatal("missing top bar Home tab")
+			}
+			if homeR.X < tc.tb.Left+4 {
+				t.Fatalf("topbar Home X=%.1f overlaps traffic lights (Left=%.1f)", homeR.X, tc.tb.Left)
+			}
+			if cy := homeR.Y + homeR.H/2; math.Abs(float64(cy-wantCenter)) > 1.0 {
+				t.Fatalf("topbar Home centerY=%.1f, want %.1f", cy, wantCenter)
+			}
+		})
+	}
+}
+
+func TestScrollPositionPreservedAcrossCollapsibleCardsAndRebuilds(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	en := L.In("en")
+
+	a, _ := newTestApp(t, true)
+	st := a.getManageState()
+	a.page = pageImport
+	a.importStep = 0
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1280, 620)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	impSS := a.scrollState("imp-scroll")
+	if impSS.MaxY() < 120 {
+		t.Fatalf("expected imp-scroll to overflow vertically, MaxY=%.1f", impSS.MaxY())
+	}
+	targetY := min(float32(220), impSS.MaxY())
+	impSS.ScrollTo(0, targetY)
+	tt.Frame()
+	beforeY := impSS.Y()
+	if beforeY < 100 {
+		t.Fatalf("failed to scroll imp-scroll, Y=%.1f", beforeY)
+	}
+
+	// Expanding the collapsible Jellyfin card must NOT jump back to the top.
+	if err := tt.Click(en.ImportJellyfinCardTitle()); err != nil {
+		t.Fatalf("click Jellyfin collapsible header: %v", err)
+	}
+	tt.Frame()
+	if !st.importJellyfinOpen {
+		t.Fatal("expected Jellyfin card to expand")
+	}
+	if got := a.scrollState("imp-scroll").Y(); math.Abs(float64(got-beforeY)) > 1.0 {
+		t.Fatalf("expanding Jellyfin card jumped scroll from %.1f to %.1f", beforeY, got)
+	}
+
+	// Background navShape rebuild must preserve scroll position too.
+	a.status.GlobalWorks += 5
+	a.changed()
+	tt.Frame()
+	if got := a.scrollState("imp-scroll").Y(); math.Abs(float64(got-beforeY)) > 1.0 {
+		t.Fatalf("navShape rebuild jumped scroll from %.1f to %.1f", beforeY, got)
+	}
+
+	// Collapsing keeps scroll clamped (not reset to 0).
+	if err := tt.Click(en.ImportJellyfinCardTitle()); err != nil {
+		t.Fatalf("collapse Jellyfin card: %v", err)
+	}
+	tt.Frame()
+	if st.importJellyfinOpen {
+		t.Fatal("expected Jellyfin card to collapse")
+	}
+	if got := a.scrollState("imp-scroll").Y(); got < 80 {
+		t.Fatalf("collapsing Jellyfin card unexpectedly jumped scroll to %.1f", got)
+	}
+
+	// Switching importStep (logical scope change) resets scroll back to 0.
+	a.importStep = 1
+	a.changed()
+	tt.Frame()
+	if got := a.scrollState("imp-scroll").Y(); got != 0 {
+		t.Fatalf("switching importStep did not reset scroll, got %.1f", got)
+	}
+
+	// Settings scroll stays put across toggling a disclosure, and resets on tab switch.
+	a.settingsOpen = true
+	a.settingsTab = settingsTabGeneral
+	a.changed()
+	tt.Frame()
+	setSS := a.scrollState("set-scroll")
+	if setSS.MaxY() > 80 {
+		setSS.ScrollTo(0, 80)
+		tt.Frame()
+		prevSetY := setSS.Y()
+		a.changed()
+		tt.Frame()
+		if got := a.scrollState("set-scroll").Y(); math.Abs(float64(got-prevSetY)) > 1.0 {
+			t.Fatalf("settings rebuild jumped scroll from %.1f to %.1f", prevSetY, got)
+		}
+		a.settingsTab = settingsTabUpdates
+		a.changed()
+		tt.Frame()
+		if got := a.scrollState("set-scroll").Y(); got != 0 {
+			t.Fatalf("switching settings tab did not reset scroll, got %.1f", got)
+		}
+	}
+}
+
+func TestTasksFinishedLogCollapsedByDefaultAndScrollable(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	en := L.In("en")
+
+	var finLines, attLines []string
+	for i := 1; i <= 120; i++ {
+		finLines = append(finLines, fmt.Sprintf("fin-line-%03d [fetch] DEMO-%03d no match", i, i))
+		attLines = append(attLines, fmt.Sprintf("att-line-%03d [fetch] WARN-%03d token=secret%d", i, i, i))
+	}
+	now := time.Now().UTC()
+
+	a, _ := newTestApp(t, true)
+	a.tasks = []storage.TaskRecord{
+		{TaskID: "att-1", Kind: "fetch", Title: "Attention Fetch", Status: "needs_attention", RedactedLog: strings.Join(attLines, "\n"), CreatedAt: now},
+		{TaskID: "fin-1", Kind: "fetch", Title: "Finished Fetch", Status: "completed", ProgressPct: 100, RedactedLog: strings.Join(finLines, "\n"), CreatedAt: now, UpdatedAt: now.Add(14 * time.Second)},
+	}
+	a.page = pageTasks
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1240, 800)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	// Attention log is expanded by default, redacted, and capped/scrollable.
+	if !tt.HasText("att-line-001") {
+		t.Fatal("expected attention task log expanded by default")
+	}
+	if tt.HasText("secret1") {
+		t.Fatal("attention task log leaked unredacted token")
+	}
+	if attSS := a.scrollState("task-log-scroll-att-1"); attSS.MaxY() <= 0 {
+		t.Fatalf("expected attention task log to be height-capped and scrollable, MaxY=%.1f", attSS.MaxY())
+	}
+
+	// Finished log is collapsed by default with line-count toggle.
+	if tt.HasText("fin-line-001") {
+		t.Fatal("expected finished task log collapsed by default")
+	}
+	showLbl := fmt.Sprintf("%s (120)", en.ActionShowDetails())
+	if !tt.HasText(showLbl) {
+		t.Fatalf("expected finished task toggle %q", showLbl)
+	}
+	shoot(t, tt, "tasks-log-collapsed")
+
+	// Expanding finished log reveals redacted text inside a bounded scrollable container.
+	if err := tt.Click(showLbl); err != nil {
+		t.Fatalf("click finished log toggle: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("fin-line-001") {
+		t.Fatal("expected finished task log visible after expanding")
+	}
+	if finSS := a.scrollState("task-log-scroll-fin-1"); finSS.MaxY() <= 0 {
+		t.Fatalf("expected finished task log to be height-capped and scrollable, MaxY=%.1f", finSS.MaxY())
+	}
+	shoot(t, tt, "tasks-log-expanded")
 }

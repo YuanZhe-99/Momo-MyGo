@@ -202,7 +202,7 @@ func (a *App) settingsSheet() {
 							a.deskSearchBar("st-search", a.settingsSearch, L.SettingsSearchPlaceholder(), nil)
 						})
 
-						ui.ScrollView().Key("st-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.PaddingTop(6)).Children(func() {
+						a.scrollView("st-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.PaddingTop(6)).Children(func() {
 							ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 								a.settingsNavGroup(L.ScopeApp())
 								a.settingsTabBtn("st-gen", settingsTabGeneral, icGear, L.SettingsGeneral())
@@ -236,7 +236,7 @@ func (a *App) settingsSheet() {
 						})
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
-						ui.ScrollView().Key("set-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+						a.scrollViewScoped("set-scroll", strconv.Itoa(a.settingsTab)+"\x00"+query).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(20, 24), s.Gap(18)).Children(func() {
 								if query != "" {
 									a.settingsSearchResults(query)

@@ -8,7 +8,7 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.43.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0
 )
 

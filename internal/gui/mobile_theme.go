@@ -372,7 +372,7 @@ func m3FilterChip(mc mobileColors, key string, icon *ui.SVG, label string, activ
 	)
 	mobile.Ink(b)
 	b.Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(5)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(5), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(func() {
 			if active && icon == nil {
 				ui.Icon(icCheck).Style(s.Width(14), s.Height(14), s.TextColor(fg), s.NoShrink(true))
 			} else if icon != nil {
@@ -382,7 +382,7 @@ func m3FilterChip(mc mobileColors, key string, icon *ui.SVG, label string, activ
 			if active {
 				weight = 600
 			}
-			ui.Text(label).Style(s.FontSize(13), s.FontWeight(weight), s.TextColor(fg), s.NoWrap(true))
+			ui.Text(label).Style(s.FontSize(13), s.FontWeight(weight), s.TextColor(fg), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		})
 	})
 	return b

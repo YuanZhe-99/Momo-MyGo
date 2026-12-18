@@ -35,37 +35,39 @@ func TestMobileAdaptiveShellPhoneFoldableTabletAndLocales(t *testing.T) {
 	for _, loc := range locales {
 		i18n.SetLocaleFunc(func() string { return loc })
 		for _, sz := range sizes {
-			a, _ := newTestApp(t, true)
-			a.Refresh()
-			ms := a.ensureMobile()
-			tt := ui.NewTester(a.MobileView, sz.w, sz.h)
-			tt.SetLocale(loc)
-			tt.Frame()
+			t.Run(loc+"/"+sz.name, func(t *testing.T) {
+				a, _ := newTestApp(t, true)
+				a.Refresh()
+				ms := a.ensureMobile()
+				tt := ui.NewTester(a.MobileView, sz.w, sz.h)
+				tt.SetLocale(loc)
+				tt.Frame()
 
-			if loc == "en" && sz.name == "foldable" {
-				if len(a.catalogPage.Items) > 0 {
-					a.selectedWork = a.catalogPage.Items[0].MediaID
-					a.Refresh()
-					a.changed()
-					tt.Frame()
+				if loc == "en" && sz.name == "foldable" {
+					if len(a.catalogPage.Items) > 0 {
+						a.selectedWork = a.catalogPage.Items[0].MediaID
+						a.Refresh()
+						a.changed()
+						tt.Frame()
+					}
+					shoot(t, tt, "m01-foldable-split-en")
 				}
-				shoot(t, tt, "m01-foldable-split-en")
-			}
 
-			// Switch to Nodes tab and verify pairing controls.
-			ms.tab = mobTabNodes
-			a.changed()
-			tt.Frame()
-			if !tt.HasText(L.In(loc).MobConnectedNodes()) {
-				t.Fatalf("locale=%s size=%s: Nodes tab missing %q", loc, sz.name, L.In(loc).MobConnectedNodes())
-			}
-			if loc == "en" && sz.name == "phone" {
-				shoot(t, tt, "m01-phone-nodes-en")
-				ms.tab = mobTabSettings
+				// Switch to Nodes tab and verify pairing controls.
+				ms.tab = mobTabNodes
 				a.changed()
 				tt.Frame()
-				shoot(t, tt, "m03-phone-settings-en")
-			}
+				if !tt.HasText(L.In(loc).MobConnectedNodes()) {
+					t.Fatalf("locale=%s size=%s: Nodes tab missing %q", loc, sz.name, L.In(loc).MobConnectedNodes())
+				}
+				if loc == "en" && sz.name == "phone" {
+					shoot(t, tt, "m01-phone-nodes-en")
+					ms.tab = mobTabSettings
+					a.changed()
+					tt.Frame()
+					shoot(t, tt, "m03-phone-settings-en")
+				}
+			})
 		}
 	}
 }

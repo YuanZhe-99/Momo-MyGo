@@ -64,25 +64,28 @@ func TestQRCodeEncoderAndMacOSVisionDecode(t *testing.T) {
 				_ = png.Encode(f, img)
 				f.Close()
 
+				outPath := filepath.Join(t.TempDir(), "decoded.txt")
 				swiftCode := `
 import Foundation
 import CoreImage
 let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let outURL = URL(fileURLWithPath: CommandLine.arguments[2])
 guard let ci = CIImage(contentsOf: url),
       let det = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else {
     fputs("init failed\n", stderr); exit(2)
 }
-for f in det.features(in: ci) {
-    if let qr = f as? CIQRCodeFeature, let msg = qr.messageString {
-        print(msg)
-    }
-}
+let msgs = det.features(in: ci).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+try msgs.joined(separator: "\n").write(to: outURL, atomically: true, encoding: .utf8)
 `
-				out, err := exec.Command("swift", "-e", swiftCode, imgPath).CombinedOutput()
+				out, err := exec.Command("swift", "-e", swiftCode, imgPath, outPath).CombinedOutput()
 				if err != nil {
 					t.Fatalf("macOS CoreImage QR decode failed: %v (%s)", err, string(out))
 				}
-				got := strings.TrimSpace(string(out))
+				raw, err := os.ReadFile(outPath)
+				if err != nil {
+					t.Fatalf("read decoded QR output: %v", err)
+				}
+				got := strings.TrimSpace(string(raw))
 				if got != uri {
 					t.Fatalf("CoreImage decoded QR = %q, want %q", got, uri)
 				}

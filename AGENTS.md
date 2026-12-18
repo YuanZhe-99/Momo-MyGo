@@ -257,7 +257,7 @@ model that did the work.
 ## Remotes and secrets
 
 - `origin` → `<local_gitea_address>` (private Gitea)
-- `github` → `git@github.com:YuanZhe-99/Momo-MyGo.git` (public; not configured yet)
+- `github` → `git@github.com:YuanZhe-99/Momo-MyGo.git` (public)
 
 Determine the repository path from the runtime workspace; do not hardcode a machine-specific
 absolute path here.

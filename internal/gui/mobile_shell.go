@@ -755,7 +755,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						})
 						for _, p := range a.peerOverview.Paired {
 							peerNode := p
-							m3FilterChip(mc, "ch-"+string(peerNode.NodeID), nil, peerNode.DisplayName, ms.nodeFilter == string(peerNode.NodeID), false).OnClick(func() {
+							m3FilterChip(mc, "ch-"+string(peerNode.NodeID), nil, peerNode.DisplayName, ms.nodeFilter == string(peerNode.NodeID), false).Style(s.MaxWidth(148)).OnClick(func() {
 								ms.nodeFilter = string(peerNode.NodeID)
 								a.libraryNodeID = peerNode.NodeID
 								a.libraryAV1Only = false

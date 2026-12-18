@@ -551,7 +551,7 @@ func show[K comparable](a *App, model func() K, view func(K)) {
 }
 
 // Start subscribes to node changes, loads initial data from SQLite, and starts
-// the idle-lock evaluation ticker.
+// background idle-lock and update loops when attached to a live UI runtime.
 func (a *App) Start() {
 	if a.node == nil {
 		return
@@ -567,7 +567,9 @@ func (a *App) Start() {
 		a.sendTaskNotification(kind, title, status, count)
 	})
 	a.syncKeepRunning()
-	go a.runIdleLockLoop()
+	if a.hasDesktopRuntime() || runtime.GOOS == "android" {
+		go a.runIdleLockLoop()
+	}
 	if a.hasDesktopRuntime() {
 		go a.appUpdateLoop()
 	}

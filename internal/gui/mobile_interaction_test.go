@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
@@ -29,7 +30,18 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	defer i18n.SetLocaleFunc(nil)
 
 	clock := func() time.Time { return time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC) }
-	pc, err := core.Open(ctx, t.TempDir(), clock)
+	pcDir := t.TempDir()
+	pcCfg, err := config.LoadOrCreate(pcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Use a long deterministic hostname to guard against overflowing the 390dp
+	// phone filter chip row and pushing the AV1 filter chip off-screen.
+	pcCfg.DisplayName = "Mac-1765998765432-LongRunner.local"
+	if err := config.Save(pcDir, pcCfg); err != nil {
+		t.Fatal(err)
+	}
+	pc, err := core.Open(ctx, pcDir, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

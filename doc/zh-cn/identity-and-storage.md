@@ -1,21 +1,35 @@
-# 身份识别与三库存储
+# 身份模型与存储
 
-Momo MyGo 将**作品**（`MediaID`）、**版本**（`EditionID`）与**媒体文件**（`FileID`）严格分离，并通过三个物理独立的 SQLite 数据库（纯 Go `modernc.org/sqlite`，`CGO_ENABLED=0`）与本地 `assets/` 目录隔离数据。
+Momo MyGo 将**作品**（`MediaID`）、**版本**（`EditionID`）与**媒体文件**（`FileID`）分离，并将数据隔离在三个物理 SQLite 数据库（`modernc.org/sqlite`，纯 Go，`CGO_ENABLED=0`）以及本地 `assets/` 目录中。
 
-## 标识与番号标准化
+## 标识符、番号标准化与重编码匹配
 
-- 所有标识（`MediaID`、`EditionID`、`FileID`、`NodeID`、`LibraryID`）均为 32 位小写十六进制字符串，在 API 与节点边界通过 `identity.ValidID` 校验。
-- `identity.ParseCode` 折叠全角 ASCII 字符、剥离括号标签与分段后缀（`-CD1`、`_pt2`），并将番号归入标准命名空间（`std`、`fc2`、`uncensored`、`local`）。
-- 具备标准 `(namespace, normalizedCode)` 的作品通过 `identity.MediaIDForCode` 计算确定性 `MediaID`，使独立节点无需中心服务器即可去重合并；无番号文件分配随机 `MediaID`（`identity.NewLocalMediaID`）。
-- 相同 `MediaID` 绝不代表相同时间轴：`identity.SameTimeline` 校验版本标识、剪辑类型、分段数与时长一致性。
+- 每个 ID（`MediaID`、`EditionID`、`FileID`、`NodeID`、`LibraryID`、`SyncFileID`）都是 32 位小写十六进制字符串，在 API 与对等边界经 `identity.ValidID` 校验。
+- **`identity.ParseCode`（`#24`）：** 折叠全角 ASCII 字符，采用 ASCII 非字母数字边界（不使用 `\b`，使 `_` 正确分隔词元），优先匹配带分隔符番号再匹配紧凑番号，先屏蔽括号内容并在未命中时回退至完整折叠文本，并归入规范命名空间（`std`、`fc2`、`uncensored`、`local`）。带分隔符标准番号支持 **2–8 位数字**（如 `XX-1234565`）；紧凑番号保持 3–6 位（跳过 `VR180`/`VR360`/`MKX200`）。命中规范番号后，`ParseCode` 在重复分隔符（`-`、`--`、`_`、`__`、`_-`、`.`、空白）后提取尾部分段编号：包括显式 `(?:cd|disc|part|pt)` 与裸数字后缀 `1..99` 或 `(2)`（含紧邻 `_C`/`-C`/`_UC`/`_4K` 等尾部标签的情况），同时不误判日期番号第二段（`010123-001`）、年份（`-2024`）、分辨率、帧率、编码或字幕/有码标记。`FormatPartTag` 输出规范 `cd1`、`cd2` 等标签。
+- 拥有可识别 `(namespace, normalizedCode)` 的作品生成确定性 `MediaID`（`identity.MediaIDForCode`），使独立节点无需中心服务器即可去重。未匹配本地文件获得随机 `MediaID`（`identity.NewLocalMediaID`）。
+- **时间轴与同剪辑替代编码匹配（`#23`）：**
+  - `TimelineToleranceMs(aMs, bMs)` 返回 `clamp(min(aMs, bMs)/200, 5000, 30000)`（较短时长的 0.5%，限定在 `[5 s, 30 s]`）。
+  - `ExtractCutProfile` 提取 `CutProfile{Censor, Cut, Projection}`（先剥离已匹配番号，避免 `VR-001`/`DC-001`/`SP-042` 误触发；`-C`/`-CH`/`-SUB` 等中文字幕标记留空，严格区分 `uncensored`/`decensored`/`reduced_mosaic`/`directors_cut`/`vr`/`3d`）。`CutKindForProfile` 映射至 `CutDirectorsCut`、`CutUncut`、`CutOther` 或 `CutStandard`。
+  - `NormalizeLocalStem` 规范化无番号 `NamespaceLocal` 文件名，移除括号标签与分隔的编码/分辨率/音频/字幕/容器词元，拒绝少于 3 个字符或泛化名称（`video`、`movie`、`clip`、`sample` 等）。
+  - `SameReencode(a, b FileIdentity)` 要求双方时长 `> 0`、`PartNumber` 与归一化 `PartCount` 相等、`CutKind` 兼容、`ExtractCutProfile` 严格相等、归属同一作品（`MediaID` 或非空 `NormalizeLocalStem`），且时长差在 `TimelineToleranceMs` 内。
+  - `SameTimeline(a, b Edition)` 采用 `TimelineToleranceMs`，并在双方版本标签均非空时比对 `ExtractCutProfile`。
+- **AV1 衍生谱系：** `identity.MediaFile` 与 `media_files` 在 `replace`/`archive`/`keep_both` 中记录 `derived_from_sha256` 与 `derived_from_sync_file_id`（附部分索引 `idx_media_files_derived_sha`），并在 `RestoreOriginal` 与回滚时清除。
 
-## 三库隔离边界
+## 三库隔离
 
-| 数据库 | 存储内容 | 边界约束 |
+所有架构迁移均为**增量、零清空**（当前版本：`catalog.db` **v3**、`media.db` **v10**、`userdata.db` **v5**）：
+
+| 数据库 | 当前版本与内容 | 边界契约 |
 |---|---|---|
-| `catalog.db` | `catalog_entries`、`peer_cursors`、`node_seq`、`catalog_fts` | 仅保存身份与可用状态；不含片名、封面、简介或文件路径列 |
-| `media.db` | `libraries`、`library_roots`、`works`、`field_locks`、`editions`、`media_files`、实体、`external_identities`、`peer_metadata_cache`、`works_fts` | 完整本地元数据；用户锁定字段优先于自动 Fetch/导入更新 |
-| `userdata.db` | `favorites`、`edition_progress`、`watch_history`、`custom_lists`、`userdata_oplog` | 私有用户状态；进度严格按 `EditionID` 存储；取消收藏保留显式标记 |
+| `catalog.db` | **v3：** `catalog_entries`（+`sync_group_id`）、`idx_catalog_node_lib`、`idx_catalog_sync_group`、`peer_cursors`、`node_seq`、`catalog_fts` | 仅存身份与可用性；零片名、封面、简介或文件路径列（`TestCatalogSchemaBoundary`） |
+| `media.db` | **v10：** `libraries`（+同步/模板/Fetch/策略列）、`library_roots`（+标记列）、`works`（+`metadata_node`、`sync_seq`）、`work_field_revs`、`field_locks`、`editions`、`review_items`、`performers`（+`avatar_rev`、`avatar_node`）、`media_files`（+同步列、`fast_hash`、`missing_streak`、`derived_from_sha256`、`derived_from_sync_file_id`）、`sync_file_tombstones`、`media_sidecars`、`sync_seq_counters`、`paired_peers`（+`device_kind`）、`peer_library_permissions`（+同步列）、`sync_peer_library_state`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`（无指向 `libraries` 的外键）、`library_fetch_providers`、`library_fetch_field_priorities`、`optimizer_policies`（+`encode_locally`、`worker_node_ids_json`、`policy_rev`、`policy_node`）、完整保留的旧版 `backup_*` / `restore_drills`、`works_fts` | 完整本地元数据；用户锁定字段优先于自动 Fetch/导入/同步更新；本机同步/恢复/日志/保护表不进入元数据导出 |
+| `userdata.db` | **v5：** `favorites`、`edition_progress`、`watch_history`（+`deleted`、`logical_rev`、`updated_at`、`idx_watch_history_dev_played`）、`custom_lists`、`userdata_oplog`、`userdata_peer_cursors` | 私有用户状态；进度严格按 `EditionID` 键控；显式取消收藏与观看历史删除墓碑 |
+
+## 观看历史合并与 3-PC 传递重放
+
+- `userdata.db` v5 迁移通过 `LEAD` 按设备合并 30 分钟内连续的历史观看行（排除 `imp:%` 导入行），并新增 `deleted`、`logical_rev` 与 `updated_at`。
+- `RecordEditionProgress` 委托给 `RecordEditionProgressWithOpts`：未变更时提前跳过（除非 `ForceFlush`）；在 1,800 秒内合并至同一 `(device_id, media_id, edition_id)` 最新未删除 `watch_history` 行（排除 `imp:%` 并递增 `logical_rev`）；防止同次播放快速拖动误增 `rewatch_epoch`/`play_count`；将 `userdata_oplog` 写入节流至首次记录、完播/重看/`play_count` 变化、新会话、`ForceFlush`、`|delta| >= 15 s` 或 `dt >= 30 s`。
+- `ListWatchHistory` 过滤 `deleted = 0`；`DeleteWatchHistoryEntry` 与 `ClearWatchHistory` 写入墓碑与 `watch_history` 操作日志。`ApplyPeerUserdataOps` 以 `(logical_rev, device_id)` 保护更新（绝不在 `edition_progress` 心跳中复活 `deleted = 1` 行），并按原始 `device_id`/`logical_rev`/`created_at` 重新追加胜出远端操作以实现 3-PC 传递重放；`UserdataOpsSinceExcluding` 抑制出站回声。
 
 ## 默认存储位置
 
@@ -28,9 +42,8 @@ Momo MyGo 将**作品**（`MediaID`）、**版本**（`EditionID`）与**媒体�
 | Linux | `$XDG_CONFIG_HOME/Momo-MyGo/db/`（默认 `~/.config/Momo-MyGo/db/`） |
 | Android | `/data/user/0/com.yuanzhe.momomygo/files/.config/Momo-MyGo/db/` |
 
-## 快照、目录重协调与撤销授权
+## 快照、重协调与撤权
 
-- `Store.SnapshotAll` 使用 `VACUUM INTO` 生成三库一致性快照并对每个输出文件执行 `PRAGMA integrity_check`，绝不直接复制运行中的 `.db` 文件。执行待定表结构迁移（当前 `catalog.db` v2、`media.db` v9、`userdata.db` v4）前，`storage.Open` 会自动将现有三库快照备份至 `<dataDir>/upgrade-backup-pre-migrate/`。
-- **本地导出与暂存恢复：** `Node.ExportLocalDBSnapshot`（`POST /api/v1/backup/snapshots/export`）通过 `VACUUM INTO` 导出完整三库；`Node.StageLocalDBRestore`（`POST /api/v1/backup/snapshots/restore`）先用 `storage.ValidateSnapshotDir` 校验快照完整性并向 `<dataDir>/upgrade-backup-pre-restore/` 写入安全备份，再暂存至 `<dataDir>/.pending-db-restore/`，由下次 `core.Open` 在打开 SQLite 句柄前经 `ApplyPendingDBRestore` 自动应用（避免 Windows 上活动 WAL 文件句柄占用）。
-- 节点启动时（`core.Open`）调用 `Store.ReconcileCatalog`，通过一次批量扫描与 O(N) 内存比对自动修复 `media.db` 与 `catalog.db` 之间的漂移（5 万条记录耗时约 416 ms），并通过 `Store.PurgeExpiredCaches` 在启动与周期 `SyncCycle` 中回收过期的 `peer_metadata_cache` 与 `fetch_cache`。
-- `Store.RevokePeer` 同时清理被撤销节点在 `catalog.db` 中的索引与游标、`media.db` 中的远程元数据缓存及离线缓存记录。
+- `Store.SnapshotAll` 使用 `VACUUM INTO` 生成三库一致性备份并对每个输出文件执行 `PRAGMA integrity_check`；绝不直接复制运行中的 `.db` 文件。在执行待定架构迁移前，`storage.Open` 运行 `backupExistingBeforeMigrate` 写入 `<dataDir>/upgrade-backup-pre-migrate/`，采用单连接非 `query_only` 模式打开源库（`sqliteDSN(p, false)`，对源库零写入）以确保 SQLite `VACUUM INTO` 成功执行。
+- **本地导出与暂存恢复：** `Node.ExportLocalDBSnapshot`（`POST /api/v1/backup/snapshots/export`）经 `VACUUM INTO` 导出全部三库。`Node.StageLocalDBRestore`（`POST /api/v1/backup/snapshots/restore`）通过 `storage.ValidateSnapshotDir` 校验，先在 `<dataDir>/upgrade-backup-pre-restore/` 保存安全备份，再暂存至 `<dataDir>/.pending-db-restore/`，由 `core.Open` 在打开 SQLite 句柄前通过 `ApplyPendingDBRestore` 应用。
+- 启动时 `Store.ReconcileCatalog` 通过 O(N) 批量差异修复 `media.db` 与 `catalog.db` 漂移（将 0 个 `media_files` 的本地目录行标为删除并同步 `sync_group_id`）；`DeleteMediaFile` 在移除最后一个文件时调用 `MarkLocalCatalogDeleted`；`CleanupStaleRunningTasks` 清理残留运行态任务；`UpdateTask` 在传入 `progress_pct < 0` 时保留原进度。`Store.RevokePeer` 彻底清理被撤权节点的目录条目、游标、元数据缓存与离线缓存记录。

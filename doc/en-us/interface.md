@@ -1,47 +1,72 @@
 # Interface
 
 Momo MyGo's desktop interface (`internal/gui`) is built directly with native MyGo 1.0
-(`github.com/egoist/mygo/ui`) following the confirmed visual drafts in `design/` and the shell
+(`github.com/egoist/mygo/ui`) following the confirmed v0.2 visual drafts in `design/` and the shell
 shared by Kyokai and Nextcloud MyGo.
 
-## Shell and design decisions
+## Shell, tokens, and four-tier scope model
 
-- **Frameless chrome:** `mygo.TitleBarHiddenInset` with `VibrancyMica` on Windows 11,
-  `VibrancySidebar` on macOS, custom drawn window buttons on Windows/Linux, and 4 pt (Windows/Linux)
-  vs 14 pt (macOS) floating pane corners.
-- **Accent color:** follows the desktop accent by default, with **Momo Peach** (`#E2466D` light /
-  `#F0627E` dark) selectable in Settings.
-- **Navigation layouts:** full Sidebar (showing Primary destinations, all 6 `Manage` entries
-  directly: `Review`, `Organize`, `Sources`, `Import`, `Backup`, `AV1 Optimize`, plus `Nodes` and
-  the footer), collapsed Rail, and Top tabs.
-- **Player placement & lifecycle:** opens inside the main pane by default, with a button to pop out
-  into a separate window and a default setting in Settings › General. Navigating away from the
-  docked player via sidebar, rail, top tabs, or Command Palette (`navigateTo`) automatically
-  flushes edition playback progress and releases the native `VideoPlayer`. Desktop player keyboard
-  shortcuts cover `Space` (play/pause), `Left`/`Right` (±10 s), `Up`/`Down` (volume ±10%), `M`
-  (mute), `F` (fullscreen), and `[`/`]` (playback rate). Because `mygo/ui/video` (`v1.0.0-beta.14`)
-  does not expose desktop audio/subtitle track-selection APIs, multi-track switching on desktop uses
-  the external player handoff (while Android Media3 supports in-app track selection).
-- **Work detail & management polish:** Desktop Work Detail keeps `Library` highlighted across
-  Sidebar, Rail, and Top tabs, renders circular performer avatars/initials (matching Explore and
-  respecting Privacy blur), formats edition durations with tabular `mm:ss` / `hh:mm:ss`, scopes
-  playability and listed playback sources strictly to the selected edition, includes a collapsible
-  **Targeted fetch** drawer (`Fill missing`, `Full refresh`, single-field unlocked refresh including
-  `cover`, and single-provider cache-bypassing retry), and resets transient drawer/notice state when
-  switching works. Backup's local archive card exposes library selection and the authorized user
-  data toggle directly alongside the optional passphrase; Sources shows a `Key saved` badge (never
-  the secret) and custom endpoint URLs; Optimizer displays probed online remote AV1 workers.
-- **Command Palette, QR Pairing & Settings:** `⌘K`/`Ctrl+K` opens the global search & quick-action
-  Command Palette (`internal/gui/palette.go`); the Nodes pairing modal renders a pure-Go ISO/IEC
-  18004 QR code (`internal/gui/qr.go`) alongside the single-use 6-digit code; Settings offers live
-  search across grouped tabs matching `design/Settings.html`.
-- **Privacy and copy:** one-click Privacy blur immediately masks titles and posters; main views
-  never display raw `MediaID`, `FileID`, `NodeID`, hashes, raw FFmpeg stderr, internal namespaces
-  (`std`), raw video filenames as code aliases, or internal database paths (technical inspection
-  lives under Settings › Privacy and Diagnostics).
+- **v0.2 tokens & frameless chrome:** `mygo.TitleBarHiddenInset` with `VibrancyMica` on Windows 11,
+  `VibrancySidebar` on macOS, custom drawn window buttons on Windows/Linux (hidden on all overlays:
+  Settings, Pair, Command Palette; backed by `syncedSignal`), and 4 pt (Windows/Linux) vs 14 pt
+  (macOS) floating pane corners. `style.go` uses `design/momo.css` v0.2 tokens (dark `accentText`
+  `#93C5FD` system / `#FBCFE0` peach, translucent `border`/`borderStrong`/`hairline`, separate
+  `*Dot` vs text tones, macOS `base` `#ECECEF`/`#1B1B1F`, 10 `posterPalettes`, `sidebarW = 244`,
+  `railWMac = 82`, `sbTopH = 50`, `paneHeaderH = 48`, `topBarH = 44`/`48`). Follows the desktop
+  accent by default, with **Momo Peach** selectable in Settings.
+- **Four-tier scope model (`#13`):** Management views and Settings surface explicit scope bars and
+  tags (**App** / **Library** / **Device** / **Library × Device**) matching the backend split in
+  [architecture.md](architecture.md), rather than mixing hardware limits into library rules or
+  implicitly selecting index `[0]`.
+- **Navigation terminology & layouts:** Supports full Sidebar (Primary destinations, all 6 `Manage`
+  entries directly visible: `Review`, `Organize`, `Sources`, `Import`, `Sync`, `AV1 Optimize`, plus
+  `Devices` and the footer), collapsed Rail, and Top tabs. User-visible labels rename `Backup` →
+  **`Sync`** and `Nodes` → **`Devices`** (keeping legacy Go i18n identifiers for compatibility).
+- **Unified brand icons & tray templates (`#6`):** `packaging/icon.png` (1024×1024),
+  `packaging/android/foreground.png` (432×432), and in-app `brandMark` / `icMark` share the
+  twin-leaf curved-crease peach mark (`#FFB38A → #F0627E`). `internal/gui/tray.go` embeds
+  8×-supersampled pure-black alpha templates (`tray-darwin.png` 36×36 = 2× Retina at 18 pt;
+  `tray.png` 48×48) with `IconIsTemplate: true` so MyGo `v1.0.0-beta.14` adapts dark/light ink
+  automatically across macOS, Windows, and Linux (where `org.freedesktop.portal.Settings` is
+  available).
+- **First-run setup illustration & language switcher (`#1`):** `internal/gui/tourart.go` renders a
+  Kyokai-aligned 3D axonometric illustration (`boxModel`/`computerModel`, platform-specific Apple,
+  Windows, and Linux marks, 5 s `bob` animation gated by `ReduceMotion()`, localized `setupArtLabels`).
+  The language segmented control resolves the active pill via `effectiveLanguage(c)` and switches
+  immediately (`chooseLanguage` + `OnLocaleChanged`).
+
+## Views, player HUD, and copy boundaries
+
+- **No `"LOCAL"` fallback (`#14`):** Codeless works never render `"LOCAL"`. Cards, thumbnails,
+  list rows, and Command Palette display `displayTitle` (title or filename) and deterministic
+  `posterToneKey(mediaID, title, code)` colors.
+- **Scan progress, `#21` warnings & Work Detail:** Home and Library display live `scanBar` progress
+  with view-in-Tasks and cancel controls, plus a calm first-scan empty state (never `LibraryEmpty`
+  while scanning) and `#21` paused-sync warning banners. Work Detail prefers the first available
+  local edition over remote or stale empty `Editions[0]`, lists `#23` alternate encodes and `#24`
+  multi-part files cleanly, keeps paths/hashes/`FileID`s inside a collapsed details disclosure, and
+  includes the collapsible **Targeted fetch** drawer. History groups single-session coalesced rows
+  under Today / Yesterday / Earlier this week / Earlier.
+- **Universal icon-only player HUD (`#8`, `#9`, `#10`):** Opens in-pane by default with pop-out
+  anytime (reactive `detachedPlayerView`). Uses compact outlined vector icons (`↺10`, play/pause,
+  `↻10`, volume/mute, subtitles hint, PiP, fullscreen, pop-out, external player) with localized
+  tooltips, and collapses source, quality, and edition switching into a single `ui.PopoverBase`.
+  `savePlayerProgressAt` debounces slider seeks (350 ms) and skips redundant writes; failover uses
+  `resolver.ResolveFailoverWithCaps`. Because `mygo/ui/video` (`v1.0.0-beta.14`) does not expose
+  desktop audio/subtitle track-selection APIs, multi-track switching on desktop uses the external
+  player handoff.
+- **Command Palette, QR Pairing & Settings:** `⌘K`/`Ctrl+K` opens the Command Palette; pairing
+  renders a pure-Go ISO/IEC 18004 QR code alongside the 6-digit code; Settings provides live search.
+  `internal/gui/app.go` registers `golang.org/x/image/webp` and `image/gif` decoders alongside PNG
+  and JPEG.
+- **Privacy & `Peach` copy boundary:** Main views use calm user-facing copy and never surface raw
+  `MediaID`, `FileID`, `NodeID`, hashes, raw FFmpeg stderr, internal namespaces, or `amane` (the
+  `amane_opt` row displays as **Additional**). **`Peach`** is strictly limited to `Import*`,
+  `SetupMoreImport*`, and the **Momo Peach** accent (`SettingsAccentPeach`/`SettingsAccentDesc`).
 
 ## Localization
 
 All user-facing copy lives in ARB-formatted catalogs under `locales/` (`en`, `zh-Hans`, `zh-Hant`,
-`ja`; currently 645 messages). `go tool mygo generate` writes `locales/catalog_gen.go` and
-`go tool mygo i18n check -generated` enforces complete parity across all four languages.
+`ja`; currently **1,092** messages per locale, plus 2 `mygo.*` entries = 1,094 total).
+`go tool mygo generate` writes `locales/catalog_gen.go` and `go tool mygo i18n check -generated`
+enforces complete parity across all four languages.

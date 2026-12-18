@@ -51,7 +51,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Read-only Peach, Jellyfin, and local unified migration | `doc/en-us/migration.md` |
 | PC peer networking, mutual TLS 1.3 pairing, LAN discovery, and per-library authorization | `doc/en-us/peer-network.md` |
 | Distributed global catalog, incremental index sync, on-demand metadata cache, and search | `doc/en-us/global-catalog.md` |
-| Selective multi-node backup, restore drill, and op-log user-data sync | `doc/en-us/backup-and-sync.md` |
+| Symmetric peer sync, legacy selective backup, local snapshots, restore drill, and op-log user-data sync | `doc/en-us/backup-and-sync.md` |
 | Permanent AV1 auto-optimizer, encoder probing, quality gate, and recovery area | `doc/en-us/optimizer.md` |
 | Security, App Lock, autostart, safe updates, and packaging | `doc/en-us/security-and-packaging.md` |
 | Android mobile client, foldable layout, Kotlin Media3 bridge, and offline cache | `doc/en-us/mobile-client.md` |
@@ -175,9 +175,12 @@ requirements; these bind every change.
   or one-time code); every request is authenticated, encrypted and authorized per node, library
   and operation; revoking a node removes its protected caches and index.
 - **The index is a catalog, not a mirror.** `catalog.db` exchanges only identity and availability
-  (MediaID, namespace, code, node, availability, revision); never titles, covers, synopses or
-  paths. Full metadata is fetched on demand; user data syncs separately; video files never move
-  unless a backup rule says so.
+  (MediaID, namespace, code, node, library, sync group, availability, revision); never titles,
+  covers, synopses or paths. In `Stream` mode, full metadata is fetched on demand and video files
+  stay where they are. In mutually enabled `Sync` mode (per-library × per-computer, decided
+  2026-12-17), files, metadata, assets and normalized organize paths are exchanged directly over
+  pinned mTLS 1.3 via `/peer/v1/sync/*` without exposing peer `root_path` or polluting `catalog.db`;
+  user data syncs separately via `userdata_oplog`.
 - **Work, edition and file are separate.** The same code never implies the same timeline;
   progress is never inherited across editions blindly.
 - **Files are never lost.** No default overwrite of a same-named file; cross-volume moves copy,
@@ -190,8 +193,19 @@ requirements; these bind every change.
 - **Live transcoding never touches originals.** Permanent AV1 output replaces nothing until its
   quality and integrity are verified; the original goes to a recovery area first; an unknown file
   is never overwritten.
-- **Backup is not mirroring.** A deletion at the source does not delete backups; an unverified copy
-  never counts as a backup.
+- **Symmetric sync is explicit and recoverable; legacy backup is not mirroring.** Per the user's
+  confirmed 2026-12-17 decision (`#12`, `#19`–`#24`), sharing is configured per-library ×
+  per-computer as `Off | Stream | Sync` (and `Off | On` for thin phones, where `On` maps to
+  `Stream` and `Sync` is rejected). In `Sync` mode, both PCs must opt in; remote deletions move
+  files into a local recovery area by default (14 days; configurable `Off / 7 / 14 / 30d`),
+  organizing and pre-existing identical copies deduplicate and rename with zero re-transfer (`#19`,
+  `#20`), same-cut alternate encodes and AV1 lineage unify cleanly without blind overwrites
+  (`#23`), and new links with files on both sides wait for an explicit previewed initial-sync
+  strategy (`merge` / `baseline_local` / `baseline_remote`, `#22`). Deleting a library or hitting
+  a missing root, I/O/permission error, empty mountpoint, or mass-delete threshold emits zero
+  tombstones, persists `paused_warning`, and requires manual resume (`#21`). Legacy selective
+  backup rules (`backup_*`) retain non-mirror semantics: a source deletion never deletes a backup
+  unless explicitly confirmed, and an unverified copy never counts as backed up.
 - **Remote files only by FileID.** Never a path from another node; no path traversal, symlink
   escape or command execution through the API.
 - **Privacy by default.** No telemetry; logs and notifications redacted; tokens never stored in

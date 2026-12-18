@@ -1,17 +1,23 @@
-# 界面实现
+# 界面
 
-Momo MyGo 桌面界面（`internal/gui`）使用原生 MyGo 1.0（`github.com/egoist/mygo/ui`）实现，遵循 `design/` 已确认的设计稿以及 Kyokai、Nextcloud MyGo 共享的窗口外壳规范。
+Momo MyGo 的桌面界面（`internal/gui`）基于原生 MyGo 1.0（`github.com/egoist/mygo/ui`）直接构建，遵循 `design/` 中确认的 v0.2 视觉设计稿以及与 Kyokai、Nextcloud MyGo 共享的外壳模式。
 
-## 外壳与已确认决策
+## 外壳、设计令牌与四层作用域模型
 
-- **无系统标题栏：** 使用 `mygo.TitleBarHiddenInset`，Windows 11 采用 `VibrancyMica`，macOS 采用 `VibrancySidebar`，Windows/Linux 自绘窗口按钮，悬浮主窗格圆角在 Windows/Linux 为 4 pt、macOS 为 14 pt。
-- **强调色：** 默认跟随系统强调色，并在设置中提供 **Momo 桃红**（浅色 `#E2466D` / 深色 `#F0627E`）选项。
-- **三种导航布局：** 完整侧边栏（直接展示主导航与全部 6 个 `管理` 入口：待审核、整理、来源、导入、备份、AV1 优化，以及节点与底栏）、窄图标栏和顶部标签栏。
-- **播放器位置与生命周期：** 默认在主窗格内打开，支持一键弹出为独立窗口，并可在设置 › 通用中修改默认位置。通过侧边栏、窄栏、顶栏或命令面板离开内嵌播放器（`navigateTo`）时，自动落盘当前版本播放进度并释放原生 `VideoPlayer`。桌面端播放器支持快捷键 `Space`（播放/暂停）、`Left`/`Right`（±10 秒）、`Up`/`Down`（音量 ±10%）、`M`（静音）、`F`（全屏）与 `[`/`]`（倍速）。因 `mygo/ui/video`（`v1.0.0-beta.14`）尚未提供桌面端音轨/字幕轨切换接口，桌面端多轨切换通过外部播放器接力完成（Android 端 Media3 支持应用内切轨）。
-- **作品详情与管理页细化：** 桌面端作品详情页在侧边栏、窄栏与顶部标签栏中保持「媒体库」高亮，渲染圆形演员头像或首字母徽章（与探索页一致并受隐私模糊约束），使用等宽数字格式化版本时长（`mm:ss` / `hh:mm:ss`），严格按当前选中版本过滤可播状态与播放来源列表，提供可折叠的**定向获取**面板（补全缺失、全量刷新、含 `cover` 在内的单字段未锁定刷新与跳过缓存的单来源重试），并在切换作品时重置临时面板与提示状态。备份页本地归档卡片直接提供源媒体库选择与「包含已授权用户数据」开关；来源页显示「已存凭据」徽章（绝不显示明文）与自定义接口地址；AV1 优化页在探测后展示在线远程 AV1 编码节点。
-- **命令面板、二维码配对与设置页：** `⌘K`/`Ctrl+K` 打开全局搜索与快捷动作命令面板（`internal/gui/palette.go`）；节点配对弹窗使用纯 Go 生成符合 ISO/IEC 18004 标准的二维码（`internal/gui/qr.go`）并配套一次性 6 位配对码；设置页提供跨分组实时搜索，对齐 `design/Settings.html`。
-- **隐私与措辞：** 一键隐私模糊立即隐藏片名与封面；主界面不暴露原始 `MediaID`、`FileID`、`NodeID`、哈希、原始 FFmpeg 错误输出、内部命名空间（`std`）、视频文件名别名或内部数据库路径（技术信息收纳于设置 › 隐私与诊断）。
+- **v0.2 令牌与无边框窗口：** 采用 `mygo.TitleBarHiddenInset`（Windows 11 `VibrancyMica`、macOS `VibrancySidebar`）、Windows/Linux 自绘窗口按钮（在设置、配对、命令面板等所有遮罩层隐藏，状态由 `syncedSignal` 驱动），浮动窗格圆角为 4 pt（Windows/Linux）与 14 pt（macOS）。`style.go` 对齐 `design/momo.css` v0.2 令牌（暗色 `accentText` 系统蓝 `#93C5FD` / 桃粉 `#FBCFE0`、半透明 `border`/`borderStrong`/`hairline`、独立的 `*Dot` 与文字色调、macOS `base` `#ECECEF`/`#1B1B1F`、10 套 `posterPalettes`、`sidebarW = 244`、`railWMac = 82`、`sbTopH = 50`、`paneHeaderH = 48`、`topBarH = 44`/`48`）。默认跟随系统强调色，可在设置中选择 **Momo Peach**。
+- **四层作用域模型（`#13`）：** 管理页与设置页展示显式作用域栏与标签（**App** / **Library** / **Device** / **Library × Device**），与 [architecture.md](architecture.md) 中的后端拆分保持一致，不再把硬件限制混入库规则或隐式选中 `[0]`。
+- **导航术语与布局：** 支持完整侧边栏（主导航、直接展开全部 6 项 `Manage` 入口：`Review`、`Organize`、`Sources`、`Import`、`Sync`、`AV1 Optimize`，以及 `Devices` 与页脚）、折叠窄栏与顶部标签页。用户可见标签将 `Backup` 改为 **`Sync`**（同步），`Nodes` 改为 **`Devices`**（设备）（保留旧 Go i18n 标识符以兼容）。
+- **统一品牌图标与托盘模板（`#6`）：** `packaging/icon.png`（1024×1024）、`packaging/android/foreground.png`（432×432）与应用内 `brandMark` / `icMark` 共用双叶弧形桃纹标记（`#FFB38A → #F0627E`）。`internal/gui/tray.go` 嵌入 8 倍超采样纯黑透明通道模板（`tray-darwin.png` 36×36 = 18 pt 下精确 2× Retina；`tray.png` 48×48）并设置 `IconIsTemplate: true`，由 MyGo `v1.0.0-beta.14` 在 macOS、Windows 与 Linux（存在 `org.freedesktop.portal.Settings` 时）自动适配浅/深色前景。
+- **首次引导 3D 插图与语言切换（`#1`）：** `internal/gui/tourart.go` 绘制对齐 Kyokai 的 3D 轴测插图（`boxModel`/`computerModel`、分平台 Apple/Windows/Linux 标识、受 `ReduceMotion()` 控制的 5 秒 `bob` 动效与本地化 `setupArtLabels`）。语言分段控件经 `effectiveLanguage(c)` 解析当前高亮项并实时切换（`chooseLanguage` + `OnLocaleChanged`）。
 
-## 多语言
+## 视图、播放器 HUD 与文案边界
 
-全部界面字符串保存在 `locales/` 的 ARB 目录中（`en`、`zh-Hans`、`zh-Hant`、`ja`，当前共 645 条消息）。通过 `go tool mygo generate` 生成 `locales/catalog_gen.go`，并由 `go tool mygo i18n check -generated` 校验四种语言完全齐平。
+- **消除 `"LOCAL"` 回退（`#14`）：** 无番号作品绝不显示 `"LOCAL"`。卡片、缩略图、列表行与命令面板统一使用 `displayTitle`（片名或文件名）与确定性 `posterToneKey(mediaID, title, code)` 配色。
+- **扫描进度、`#21` 警告与作品详情：** 首页与媒体库展示实时 `scanBar` 进度（含跳转任务中心与取消），首次扫描期间展示柔和空态（扫描中不显示 `LibraryEmpty`），并展示 `#21` 暂停同步警告横幅。作品详情优先选择首个可用本地版本而非远端或陈旧空 `Editions[0]`，清晰列出 `#23` 替代编码与 `#24` 多分段文件，将路径/哈希/`FileID` 收纳在默认折叠的详情面板中，并保留可折叠**定向获取**面板。观看历史按「今天 / 昨天 / 本周早些时候 / 更早」分组展示单次合并会话行。
+- **通用纯图标播放器 HUD（`#8`、`#9`、`#10`）：** 默认在主窗格打开，随时可弹出独立窗口（响应式 `detachedPlayerView`）。控制栏采用紧凑线性矢量图标（`↺10`、播放/暂停、`↻10`、音量/静音、字幕提示、画中画、全屏、弹出、外部播放器）配本地化提示，并将来源、画质与版本切换整合至单一 `ui.PopoverBase`。`savePlayerProgressAt` 对拖动进度防抖（350 ms）并跳过冗余写入；故障切换使用 `resolver.ResolveFailoverWithCaps`。由于 `mygo/ui/video`（`v1.0.0-beta.14`）尚未开放桌面端音字幕轨切换 API，桌面多轨切换通过外部播放器交接完成。
+- **命令面板、二维码配对与设置：** `⌘K`/`Ctrl+K` 打开命令面板；配对弹窗渲染纯 Go ISO/IEC 18004 二维码与 6 位配对码；设置页支持实时搜索。`internal/gui/app.go` 除 PNG/JPEG 外还注册了 `golang.org/x/image/webp` 与 `image/gif` 解码器。
+- **隐私与 `Peach` 文案边界：** 主界面采用自然平实的用户文案，绝不暴露原始 `MediaID`、`FileID`、`NodeID`、哈希、原始 FFmpeg stderr、内部命名空间或 `amane`（`amane_opt` 在界面显示为 **Additional / 更多目录**）。**`Peach`** 仅允许出现在 `Import*`、`SetupMoreImport*` 与 **Momo Peach** 强调色（`SettingsAccentPeach`/`SettingsAccentDesc`）中。
+
+## 本地化
+
+所有面向用户的文案均存放在 `locales/` 下的 ARB 目录中（`en`、`zh-Hans`、`zh-Hant`、`ja`；当前每种语言 **1,092** 条消息，另加 2 条 `mygo.*` 条目共 1,094 条）。`go tool mygo generate` 生成 `locales/catalog_gen.go`，`go tool mygo i18n check -generated` 强制校验四种语言完全一致。

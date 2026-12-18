@@ -1,26 +1,27 @@
 # Android 移动客户端
 
-Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并直接复用 PC 端双向 TLS 1.3 节点协议，无需独立服务端产品。
+Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并作为轻量客户端复用 PC 双向 TLS 1.3 对等协议（v2），无需独立服务端产品。
 
 ## 自适应 Material 3 Expressive 界面
 
-- **手机布局**：边到边安全区适配、悬浮 Material 3 Expressive 底部导航栏（`媒体库`、`收藏`、`节点`、`设置`）、预测性系统返回键（`KeyBack` / `KeyEscape`）、手机横屏自适应 3–4 列海报网格以及顶栏一键隐私模糊与应用锁入口。
-- **折叠屏与平板布局**：当满足 `width >= 600 dp`、`height >= 480 dp` 且 `width / height >= 0.82`（或 Jetpack Window 报告垂直半展开 `FoldingFeature`）时，自动切换为左侧导航栏 + 左右双栏主从视图。
-- **动态取色**：在 Android 12+ 自动采用系统 Material You 动态调色板（`DynamicPalette`），低版本回退至 Momo 桃红 Material 3 令牌（浅色 `#FCF8F8`/`#A2385A`，深色 `#161213`/`#FFB0C5`）。
+- **手机布局：** 全面屏安全区布局配合 Material 3 Expressive 悬浮底栏（`Library`、`Favorites`、`Devices`、`Settings`）、预测性返回（`KeyBack` / `KeyEscape`）、横屏响应式 3–4 列海报网格，以及顶栏一键隐私模糊 / 应用锁控制。用户可见标签与桌面 v0.2 一致（`Nodes` → `Devices`、`Backup` → `Sync`）。
+- **折叠屏与平板布局：** 当 `width >= 600 dp`、`height >= 480 dp` 且 `width / height >= 0.82`（或 Jetpack Window 报告竖向半开 `FoldingFeature`）时，自动切换为左侧导航栏与双栏主从分屏。折叠屏导航栏使用响应式 `SafeArea().Get()`（在输入法弹出时钳制底部留白）与适配窄折叠屏的左栏宽度。
+- **动态取色与自适应图标：** 在 Android 12+ 上优先使用 Material You 色调角色（`DynamicPalette`），回退至 Momo Peach Material 3 令牌（浅色 `#FCF8F8`/`#A2385A`，深色 `#161213`/`#FFB0C5`）。`packaging/android/foreground.png`（432×432）将双叶渐变桃子居中置于 `#161213` 背景的 66/108 自适应安全区内。
+- **响应式、禁用态与消除 `"LOCAL"`（`#10`、`#14`）：** `m3Switch` 与 `m3Segmented` 采用带 `ui.Untrack` 保护的 `syncedSignal`，确保外部状态刷新时同步而不触发误回调。`m3FilterChip` 与 `m3ActionTile` 接入真实 `.Disabled(...)`（未配对或未授权时禁用远端/离线操作，缓存为空时禁用清理按钮）。无番号卡片与详情顶栏使用 `displayTitle` 与 `posterToneKey` 替代 `"LOCAL"`。媒体库与设备页展示 `#21` `m3SyncWarningBanner` 与活动 `m3ScanBar` 进度。作品详情优先选择首个可用本地版本，其次远端版本，最后 `Editions[0]`。空闲锁定档位采用本地化 `1 min / 5 min / 15 min / Never`。移动端设置严格保持仅移动项（无侧边栏布局、独立窗口或开机自启）。
 
-## Kotlin 原生桥接模块（`internal/androidhost`）
+## Kotlin 原生桥接（`internal/androidhost`）
 
-`internal/androidhost` 通过 MyGo Kotlin 原生模块将 Android 平台能力桥接至 Go：
+`internal/androidhost` 通过 MyGo 的 Kotlin 原生模块机制将 Android 平台 API 桥接至 Go：
 
-- `Info()` 与 `DynamicPalette()`：设备信息与 Android 12+ Material You 动态色彩。
-- `Decoders()`：通过 `MediaCodecList` 枚举 `video/av01`（AV1）、`video/hevc` 与 `video/avc` 的硬解/软解及 10-bit 能力。
-- `WatchPosture()`：监听 Jetpack Window `FoldingFeature` 折叠铰链状态。
-- `MasterKey()`：通过 Android Keystore（`AES/GCM/NoPadding`）封装 32 字节主密钥。
-- `AuthenticateDevice()`：集成 Android `BiometricPrompt` / 系统凭据解锁，并支持应用切入后台自动锁定（`OnHide`）。
-- `ExoPlayerView`（`native.View`）：将 AndroidX Media3 ExoPlayer（`PlayerView`）直接嵌入 `ui.NativeView`，通过本地回环双向 TLS 1.3 Range/转码票据（`/stream/{ticketID}`）或本地离线文件播放。
+- `Info()` 与 `DynamicPalette()` 提供设备元数据与 Android 12+ Material You 配色。
+- `Decoders()` 枚举 `MediaCodecList` 中的 `video/av01`（AV1）、`video/hevc` 与 `video/avc` 软硬解能力及 10-bit 配置。
+- `WatchPosture()` 监听 Jetpack Window `FoldingFeature` 铰链姿态。
+- `MasterKey()` 在 Android Keystore 中封装 32 字节密钥（`AES/GCM/NoPadding`）。
+- `AuthenticateDevice()` 集成 Android `BiometricPrompt` / 设备凭据解锁，并支持切后台自动锁定（`OnHide`）。
+- `ExoPlayerView`（`native.View`）在 `ui.NativeView` 中直接嵌入 AndroidX Media3 ExoPlayer（`PlayerView`），通过回环双向 TLS 1.3 Range/转码票据（`/stream/{ticketID}`）或本地离线下载播放。移动端播放器 HUD 移除内部引擎标签（如 `"MEDIA3 / EXOPLAYER"` 与 `"AV1 HW"`），采用 `icRewind10`/`icForward10` 图标与紧凑可折叠模式/来源菜单，挂载 ExoPlayer 后锁定 `stageKey` 避免销毁重建原生视图，经 `resolver.ResolveFailoverWithCaps` 执行故障切换，仅在播放中自动保存进度（20 秒间隔、去重），并将对端用户数据推送节流至 60 秒（外加暂停/关闭/完播时立即刷新）。
 
-## 多节点同步、远程 PC 操作与离线缓存
+## 轻量客户端同步、远端 PC 触发与离线缓存
 
-- 支持通过 `momo://pair` 二维码链接、手动 `host:port` + 6 位配对码（局域网、EasyTier、Tailscale）或局域网 UDP 发现连接多台 PC。
-- 支持按需拉取并缓存远程封面（`Node.CoverOrRemoteCachePath`）；遵循对称 P0-1 授权，需在 PC 与 Android 节点卡片上均显式开启「同步用户数据」开关后才拉取或即时回推收藏/评分与分版本观看进度（`POST /peer/v1/userdata/push`）；作品详情的播放来源严格按当前选中版本过滤；Android 切入后台（`OnHide`）时自动落盘进度并暂停播放；并支持受 `can_edit`/`can_backup`/`can_av1` 严格门控的远程 PC 任务触发（`POST /peer/v1/manage/trigger`）。
-- 支持可选的 SHA-256 校验离线下载（`Node.SaveWorkOffline`）以及一键清理封面与离线媒体缓存（`Node.ClearMobileCache`）。
+- 支持通过 `momo://pair` 二维码 URI、手动 `host:port` + 6 位配对码或局域网 UDP 发现连接多台 PC。在同步矩阵中，手机仅切换 **`Off | On`**（`On` 映射为 `stream`；拒绝完整 PC `sync`，返回 `400` / `ErrMobileSyncUnsupported`）。
+- 按需拉取远端封面（`Node.CoverOrRemoteCachePath`），与已配对 PC 同步收藏/评分与逐版本观看进度（`POST /peer/v1/userdata/push`），在 `OnHide` 时落盘并暂停播放，并触发已授权的远端 PC 任务（`POST /peer/v1/manage/trigger`，受 `can_edit`、`can_backup` 与 `can_av1` 门控）。
+- 支持可选的 SHA-256 校验离线下载（`Node.SaveWorkOffline`）与一键清理封面和离线媒体缓存（`Node.ClearMobileCache`）。

@@ -4,26 +4,70 @@ Momo MyGo separates **Work** (`MediaID`), **Edition** (`EditionID`), and **Media
 and isolates data across three physical SQLite databases (`modernc.org/sqlite`, pure Go,
 `CGO_ENABLED=0`) plus a local `assets/` directory.
 
-## Identifiers and code normalization
+## Identifiers, code normalization, and re-encode matching
 
-- Every ID (`MediaID`, `EditionID`, `FileID`, `NodeID`, `LibraryID`) is a 32-character lowercase
-  hexadecimal string validated at API and peer boundaries (`identity.ValidID`).
-- `identity.ParseCode` folds full-width ASCII characters, strips bracketed tags and multi-part
-  suffixes (`-CD1`, `_pt2`), and classifies codes into canonical namespaces (`std`, `fc2`,
-  `uncensored`, `local`).
+- Every ID (`MediaID`, `EditionID`, `FileID`, `NodeID`, `LibraryID`, `SyncFileID`) is a 32-character
+  lowercase hexadecimal string validated at API and peer boundaries (`identity.ValidID`).
+- **`identity.ParseCode` (`#24`):** Folds full-width ASCII characters, uses ASCII non-alphanumeric
+  boundaries (not `\b`, so `_` separates tokens cleanly), prioritizes separated codes before compact
+  codes, masks brackets with fallback to the full folded string, and classifies codes into canonical
+  namespaces (`std`, `fc2`, `uncensored`, `local`). Separated standard codes accept **2–8 digits**
+  (for example `XX-1234565`); compact codes stay 3–6 digits (skipping `VR180`/`VR360`/`MKX200`).
+  After matching a canonical code, `ParseCode` extracts trailing multi-part numbers across repeated
+  separators (`-`, `--`, `_`, `__`, `_-`, `.`, whitespace): explicit `(?:cd|disc|part|pt)` and bare
+  numeric suffixes `1..99` or `(2)` (including around trailing tags such as `_C`/`-C`/`_UC`/`_4K`),
+  without misreading date-code second segments (`010123-001`), years (`-2024`), resolutions, frame
+  rates, codecs, or subtitle/censor tags. `FormatPartTag` emits canonical `cd1`, `cd2`, … tags.
 - Works with a recognized `(namespace, normalizedCode)` derive a deterministic `MediaID`
-  (`identity.MediaIDForCode`) so independent nodes deduplicate the same work without a central
-  server. Unmatched local files receive random `MediaID`s (`identity.NewLocalMediaID`).
-- Same `MediaID` never implies the same timeline: `identity.SameTimeline` checks edition identity,
-  cut kind, part count, and duration compatibility.
+  (`identity.MediaIDForCode`) so independent nodes deduplicate without a central server. Unmatched
+  local files receive random `MediaID`s (`identity.NewLocalMediaID`).
+- **Timeline & same-cut alternate-encode matching (`#23`):**
+  - `TimelineToleranceMs(aMs, bMs)` returns `clamp(min(aMs, bMs)/200, 5000, 30000)` (0.5% of the
+    shorter duration, bounded to `[5 s, 30 s]`).
+  - `ExtractCutProfile` inspects `CutProfile{Censor, Cut, Projection}` (stripping the matched code
+    first so `VR-001`/`DC-001`/`SP-042` never false-trigger; leaving Chinese-subtitle markers like
+    `-C`/`-CH`/`-SUB` blank while keeping `uncensored`/`decensored`/`reduced_mosaic`/`directors_cut`/
+    `vr`/`3d` strict). `CutKindForProfile` maps profiles to `CutDirectorsCut`, `CutUncut`, `CutOther`,
+    or `CutStandard`.
+  - `NormalizeLocalStem` normalizes codeless `NamespaceLocal` filenames by stripping bracketed tags
+    and delimited codec/resolution/audio/subtitle/container tokens, rejecting stems shorter than 3
+    runes or generic names (`video`, `movie`, `clip`, `sample`, etc.).
+  - `SameReencode(a, b FileIdentity)` requires both durations `> 0`, matching `PartNumber` and
+    normalized `PartCount`, compatible `CutKind`, strict `ExtractCutProfile` equality, matching work
+    (`MediaID` or non-empty `NormalizeLocalStem`), and duration delta within `TimelineToleranceMs`.
+  - `SameTimeline(a, b Edition)` uses `TimelineToleranceMs` and compares `ExtractCutProfile` when
+    both edition labels are non-empty.
+- **AV1 derivation lineage:** `identity.MediaFile` and `media_files` record `derived_from_sha256`
+  and `derived_from_sync_file_id` (plus partial index `idx_media_files_derived_sha`) across
+  `replace`/`archive`/`keep_both`, cleared on `RestoreOriginal` and rollback.
 
 ## Three-database isolation
 
-| Database | Contents | Boundary contract |
+All schema migrations are **additive and zero-wipe** (current versions: `catalog.db` **v3**,
+`media.db` **v10**, `userdata.db` **v5**):
+
+| Database | Current version & contents | Boundary contract |
 |---|---|---|
-| `catalog.db` | `catalog_entries`, `peer_cursors`, `node_seq`, `catalog_fts` | Identity and availability only; zero title, cover, synopsis, or file path columns |
-| `media.db` | `libraries`, `library_roots`, `works`, `field_locks`, `editions`, `media_files`, entities, `external_identities`, `peer_metadata_cache`, `works_fts` | Full local metadata; user-locked fields win over automated Fetch/Import updates |
-| `userdata.db` | `favorites`, `edition_progress`, `watch_history`, `custom_lists`, `userdata_oplog` | Private user state; progress keyed strictly by `EditionID`; explicit unfavorite tombstones |
+| `catalog.db` | **v3:** `catalog_entries` (+`sync_group_id`), `idx_catalog_node_lib`, `idx_catalog_sync_group`, `peer_cursors`, `node_seq`, `catalog_fts` | Identity and availability only; zero title, cover, synopsis, or file path columns (`TestCatalogSchemaBoundary`) |
+| `media.db` | **v10:** `libraries` (+sync/template/fetch/policy cols), `library_roots` (+marker cols), `works` (+`metadata_node`, `sync_seq`), `work_field_revs`, `field_locks`, `editions`, `review_items`, `performers` (+`avatar_rev`, `avatar_node`), `media_files` (+sync cols, `fast_hash`, `missing_streak`, `derived_from_sha256`, `derived_from_sync_file_id`), `sync_file_tombstones`, `media_sidecars`, `sync_seq_counters`, `paired_peers` (+`device_kind`), `peer_library_permissions` (+sync cols), `sync_peer_library_state`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards` (no FK to `libraries`), `library_fetch_providers`, `library_fetch_field_priorities`, `optimizer_policies` (+`encode_locally`, `worker_node_ids_json`, `policy_rev`, `policy_node`), preserved legacy `backup_*` / `restore_drills`, `works_fts` | Full local metadata; user-locked fields win over automated Fetch/Import/Sync updates; device-local sync/recovery/journal/guard tables are excluded from metadata exports |
+| `userdata.db` | **v5:** `favorites`, `edition_progress`, `watch_history` (+`deleted`, `logical_rev`, `updated_at`, `idx_watch_history_dev_played`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Private user state; progress keyed strictly by `EditionID`; explicit unfavorite and watch-history delete tombstones |
+
+## Watch history coalescing and 3-PC replay
+
+- The `userdata.db` v5 migration collapses consecutive pre-existing `watch_history` rows within 30
+  minutes per device (excluding `imp:%` imports) via `LEAD` and adds `deleted`, `logical_rev`, and
+  `updated_at`.
+- `RecordEditionProgress` delegates to `RecordEditionProgressWithOpts`: skips unchanged writes
+  unless `ForceFlush`, coalesces into the latest active `watch_history` row for the same
+  `(device_id, media_id, edition_id)` within 1,800 s (excluding `imp:%`, bumping `logical_rev`),
+  guards `rewatch_epoch`/`play_count` against rapid same-session scrubbing, and throttles
+  `userdata_oplog` emission to first record, completion/rewatch/`play_count` change, new session,
+  `ForceFlush`, `|delta| >= 15 s`, or `dt >= 30 s`.
+- `ListWatchHistory` filters `deleted = 0`; `DeleteWatchHistoryEntry` and `ClearWatchHistory` write
+  tombstones and `watch_history` oplog entries. `ApplyPeerUserdataOps` guards updates with
+  `(logical_rev, device_id)` (never resurrecting `deleted = 1` rows on `edition_progress` ticks) and
+  re-appends winning remote ops with original `device_id`/`logical_rev`/`created_at` for 3-PC
+  transitive replay; `UserdataOpsSinceExcluding` suppresses outbound echoes.
 
 ## Default storage locations
 
@@ -41,18 +85,18 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
 
 - `Store.SnapshotAll` creates consistent backups of all three databases with `VACUUM INTO` and
   checks `PRAGMA integrity_check` on each output file; live `.db` files are never copied directly.
-  Before running pending schema migrations (currently `catalog.db` v2, `media.db` v9, `userdata.db`
-  v4), `storage.Open` snapshots all three existing databases into
-  `<dataDir>/upgrade-backup-pre-migrate/`.
+  Before running pending schema migrations, `storage.Open` runs `backupExistingBeforeMigrate` into
+  `<dataDir>/upgrade-backup-pre-migrate/` opening source databases via a single non-`query_only`
+  connection (`sqliteDSN(p, false)`, zero writes to source) so SQLite `VACUUM INTO` succeeds cleanly.
 - **Local export & staged restore:** `Node.ExportLocalDBSnapshot` (`POST /api/v1/backup/snapshots/export`)
   exports all three databases via `VACUUM INTO`. `Node.StageLocalDBRestore`
-  (`POST /api/v1/backup/snapshots/restore`) validates the snapshot directory with
-  `storage.ValidateSnapshotDir`, saves a safety backup to `<dataDir>/upgrade-backup-pre-restore/`,
-  and stages files into `<dataDir>/.pending-db-restore/` so `core.Open` applies them via
-  `ApplyPendingDBRestore` before opening SQLite handles (avoiding active WAL file locks on Windows).
-- On startup (`core.Open`), `Store.ReconcileCatalog` repairs any `media.db` <-> `catalog.db` drift
-  via a single bulk scan and O(N) in-memory diff (50,000-row reconcile in ~416 ms), while
-  `Store.PurgeExpiredCaches` reclaims expired `peer_metadata_cache` and `fetch_cache` rows on
-  startup and during periodic `SyncCycle`.
-- `Store.RevokePeer` purges a revoked node's entries and cursor from `catalog.db`, its cached
-  summaries from `media.db`, and its offline cache records cleanly.
+  (`POST /api/v1/backup/snapshots/restore`) validates with `storage.ValidateSnapshotDir`, saves a
+  safety backup to `<dataDir>/upgrade-backup-pre-restore/`, and stages files into
+  `<dataDir>/.pending-db-restore/` so `core.Open` applies them via `ApplyPendingDBRestore` before
+  opening SQLite handles.
+- On startup, `Store.ReconcileCatalog` repairs `media.db` <-> `catalog.db` drift via an O(N) bulk
+  diff (marking local catalog rows with 0 `media_files` deleted and syncing `sync_group_id`),
+  `DeleteMediaFile` calls `MarkLocalCatalogDeleted` when the last file is removed,
+  `CleanupStaleRunningTasks` clears orphaned running tasks, and `UpdateTask` preserves
+  `progress_pct` when passed `< 0`. `Store.RevokePeer` purges a revoked node's catalog entries,
+  cursors, metadata cache, and offline cache records cleanly.

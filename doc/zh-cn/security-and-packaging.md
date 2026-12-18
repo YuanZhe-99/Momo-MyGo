@@ -1,34 +1,36 @@
-# 安全、隐私、更新与打包发行
+# 安全、隐私、更新与打包
 
-Momo MyGo 默认坚持零遥测、本地应用锁、脱敏通知与诊断、纯用户态登录自启动，以及升级前 SQLite 一致性快照与自动回滚保护。
+Momo MyGo 默认注重隐私，零遥测，提供本地应用锁、脱敏通知与诊断、纯用户态登录自启动，以及带完整性校验回滚的升级前 SQLite 快照。
 
-## 隐私保护与应用锁（`internal/privacy`）
+## 隐私与应用锁（`internal/privacy`）
 
-- **零遥测**：Momo MyGo 绝不采集使用统计、崩溃影片名或媒体库内容。
-- **PIN 应用锁**：`LockState.SetPIN` 使用 100,000 轮加盐 HMAC-SHA256 派生摘要，绝不存储明文 PIN；`VerifyPIN` 使用恒定时间比较（`subtle.ConstantTimeCompare`），连续输错 5 次自动触发 30 秒冷却。
-- **屏幕隐私**：`Ctrl+Shift+B` / `Cmd+Shift+B`（或底栏眼睛图标）可一键模糊封面并隐藏标题；`HideHistoryHome` 可在首页隐藏继续观看记录。
-- **脱敏通知、界面提示与诊断**：`FormatRedactedNotification`（桌面端开启后通过 `mygo.NewNotification` 发送，含最小化至托盘启动态）、桌面与移动端统一错误格式化 `uiErr` 以及 `Node.WriteDiagnosticsJSON` / `Node.ExportDiagnosticsBundle`（`GET /api/v1/diagnostics`）自动清洗令牌、用户路径、标题与封面信息。
+- **零遥测：** Momo MyGo 绝不收集使用指标、崩溃媒体名称或媒体库内容。
+- **PIN 应用锁与持久化锁定计数：** `LockState.SetPIN` 使用 100,000 轮加盐 HMAC-SHA256 派生摘要，绝不保存明文 PIN。`VerifyPIN` 使用常量时间比对（`subtle.ConstantTimeCompare`），连续失败 5 次后触发 30 秒冷却。`FailedAttempts` 与 `CooldownUntil` 在 `LockState` 中 JSON 序列化，并在 `VerifyPIN` 后持久化（覆盖 `internal/gui/lock.go` 中的解锁与关闭流程），防止重启应用绕过冷却锁定。
+- **屏幕隐私：** `Ctrl+Shift+B` / `Cmd+Shift+B`（或页脚眼睛按钮）立即模糊封面并隐藏标题；`HideHistoryHome` 在首页隐藏「继续观看」。
+- **脱敏通知、界面提示与诊断：** `NormalizeNotificationKind` 将任意类型映射至固定隐私安全类别（`scan`、`backup`、`optimizer`、`sync`、`task`），配合 `FormatRedactedNotificationWithLabel`（在桌面经 `mygo.NewNotification` 发送，含 `sync_warning` 与最小化托盘启动）。`uiErr` 提示格式化、`storage.RedactLog`（同时脱敏 `/Volumes`、`/mnt`、`/media`、UNC 路径、`X-Momo-Token` 与完整 `Cookie`/`Set-Cookie`）以及 `GET /api/v1/diagnostics` 均会清除令牌、用户路径、标题与封面。
 
 ## 访问边界与安全审计
 
-- 未开启远程访问时，本地 HTTP API（`/api/v1/...`）严格仅监听回环地址（`127.0.0.1`），并强制要求内存会话 Bearer 令牌（否则返回 `401 Unauthorized`）。
-- 跨节点访问使用证书指纹固定的 Ed25519 双向 TLS 1.3（`internal/peer`），所有远端文件读取均仅按 `FileID` 寻址并经 `ResolveLocalStreamFile` 校验根目录边界，阻断 `..`、URL 编码穿越及符号链接越界访问。
+- 远程访问关闭时，本地 HTTP API（`/api/v1/...`）严格绑定回环地址（`127.0.0.1`），并要求纯内存会话 Bearer 令牌（否则返回 `401 Unauthorized`）。
+- 节点访问采用固定证书 Ed25519 双向 TLS 1.3（`internal/peer`，协议 v2），串流严格按 `FileID` 寻址并校验已注册库根目录（`ResolveLocalStreamFile`），阻止 `..`、URL 编码穿越与符号链接逃逸。任何 `/peer/v1` 路由均不暴露 `root_path`；暂停保护仅向已授权/快照对端返回 `423 Locked`（陌生节点返回 `403`）。
 
-## 自启动、签名更新与安全回滚
+## 自启动、签名更新与回滚
 
-- **用户态自启动与系统凭据存储**（`internal/platform`）：在 Windows 生成 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 项、在 Linux 写入 `~/.config/autostart/momo-mygo.desktop`、在 macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`（已通过 `plutil -lint` 校验），统一携带 `--mygo-opened-at-login` 以单实例静默驻留托盘/菜单栏，全程零提权；`internal/platform/secrets.go` 封装 MyGo 原生系统凭据存储（Keychain / 凭据管理器 / Secret Service），由 `cmd/momo` 注入 `core.Node`（指定 `--profile` 或 `--data-dir` 时独立隔离）以持久化可选 Fetch API Key/Cookie；设置页仅在已挂载系统凭据库时如实显示「已加密」，否则显示「仅内存」。
-- **单实例与数据目录锁、签名更新及安全回滚**（`cmd/momo`、`internal/platform`、`internal/gui/update.go`、`internal/updater`）：GUI 启动时先调用 `mygo.App.RequestSingleInstanceLock()`（在 Windows 与 Linux 上将 `momo://` 深链接参数转发至已运行实例），且 GUI 与 `--headless` 模式均在 `core.Open` **之前**获取由操作系统内核托管的 `<dataDir>/momo.instance.lock` 排他锁（`platform.LockDataDir`），彻底杜绝跨模式并发读写同一组 SQLite 数据库或抢占节点端口。启动时若 `mygo.Updater.RolledBack()` 非空，则在打开数据库前自动恢复对应 `upgrade-backup-<version>` 快照，并在 `WhenReady` 调用 `mygo.Updater.ConfirmStart()`。`internal/updater` 校验 Ed25519 发布清单签名与安装包 SHA-256；调用 `mygo.Update.Install` 前先通过 `PrepareSafeUpgrade` 对 `catalog.db`、`media.db` 与 `userdata.db` 执行 `VACUUM INTO` 一致性快照备份；若迁移或启动自检失败，可通过 `RollbackUpgrade` / `StageLocalDBRestore` 完整回滚三库。
+- **纯用户态自启动与系统凭据存储（`internal/platform`）：** 在 Windows 写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`（调用 `reg.exe` 时设置 `CREATE_NO_WINDOW` `0x08000000` 与 `HideWindow = true`，不闪烁控制台窗口），在 Linux 写入 `~/.config/autostart/momo-mygo.desktop`，在 macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`（经 `plutil -lint` 校验），均传入 `--mygo-opened-at-login`——零管理员提权。`SecretStore.IsAvailable()` 执行只读探测（`__momo_probe__`，遇到 `ErrSecretNotFound` 返回 `true`，系统后端不可达如无 Secret Service 的无头 Linux/Docker 返回 `false`）。`cmd/momo` 在启动时调用一次，仅在可用时挂载 `SecretStore` 并加载已存 Fetch 凭据；设置页仅在挂载后如实显示「已加密」（否则显示「仅内存」）。
+- **单实例与数据目录锁、签名更新与回滚（`cmd/momo`、`internal/platform`、`internal/gui/update.go`、`internal/updater`）：** GUI 启动调用 `mygo.App.RequestSingleInstanceLock()`（在 Windows/Linux 转发 `momo://` 深链接），GUI 与 `--headless` 均在 `core.Open` 前获取 `<dataDir>/momo.instance.lock` 内核排他锁（`platform.LockDataDir`）。启动时 `mygo.Updater.RolledBack()` 在打开数据库前恢复对应 `upgrade-backup-<version>` 快照（错误经脱敏记录），`WhenReady` 调用 `mygo.Updater.ConfirmStart()`。`internal/updater` 校验 Ed25519 清单与产物 SHA-256 并通过 `VACUUM INTO` 创建快照（`PrepareSafeUpgrade`）。`RollbackUpgrade` 将全部三个数据库暂存至 `<dataDir>/db/.rollback.tmp`，并对每个暂存文件执行只读 `PRAGMA integrity_check`（在 Windows 上先关闭句柄再重命名），**全部通过后**才移动或移除任何运行中的数据库文件及 WAL/SHM 伴随文件。
 
-## 跨平台打包与无窗口部署
+## 打包、品牌图标与无窗口部署
 
-单一 PC 二进制（`cmd/momo`）支持全 6 桌面目标构建（`windows/{arm64,amd64}` 与 `linux/{arm64,amd64}` 均支持 `CGO_ENABLED=0`，`darwin/{arm64,amd64}` 支持原生构建且全部核心包通过 `CGO_ENABLED=0` 验证），并以完全相同的核心运行在桌面 GUI 模式或 `--headless` 无窗口模式（适用于 Linux 服务器、NAS 与基于根目录 `Dockerfile` 的非特权多阶段容器）。在 macOS 上可通过 `go tool mygo build -platform darwin/arm64` 打包 `Momo MyGo.app`，包含 `packaging/icon.png`（`AppIcon.icns`）、`Info.plist`、四种 `.lproj` 语言包并通过 `codesign -vv --deep --strict` 校验。
+每个 PC 二进制文件（`cmd/momo`）均支持全部六个桌面目标构建（`windows/{arm64,amd64}` 与 `linux/{arm64,amd64}` `CGO_ENABLED=0`，以及原生 `darwin/{arm64,amd64}` 与纯 Go `CGO_ENABLED=0` 核心包），并在桌面 GUI 与 `--headless` 模式（含 Linux 服务器、NAS 与基于 `Dockerfile` 的非特权多阶段 Docker 容器）下保持完全一致。
 
-## 持续集成与签名发布
+- **统一应用图标与 Retina 托盘模板：** `packaging/icon.png`（1024×1024 macOS 圆角矩形留白、`#FFB38A → #F0627E` 渐变、白色双叶弧形桃纹）与 `packaging/android/foreground.png`（432×432 透明底，居中置于 `mygo.json` `#161213` 背景的 66/108 自适应安全区内）与应用内标识保持一致。桌面托盘资产（`internal/gui/assets/tray-darwin.png` 36×36、`internal/gui/assets/tray.png` 48×48）为纯黑 `#000000` + Alpha 模板，以 `IconIsTemplate: true` 加载。在 macOS 上 `go tool mygo build -platform darwin/arm64` 打包 `Momo MyGo.app`，包含 `AppIcon.icns`、`Info.plist`、四套 `.lproj` 本地化与有效的 `codesign -vv --deep --strict` 签名。
 
-`.github/workflows/ci.yml` 在每次推送与 Pull Request 时执行格式检查、跨系统 `go vet`、四语言 ARB 对齐检查、`tools/checkdocs`、`govulncheck`、`gitleaks`、Linux/macOS/Windows 测试矩阵（默认、`CGO_ENABLED=0`、`-race` 与 `mygo vet`）及 16 KB 页对齐 Android `arm64-v8a` APK 校验。`.github/workflows/release.yml` 参照 Kyokai 的发布签名约定，且无需额外的提权辅助程序签名密钥（Momo MyGo 为单一用户态二进制）：
+## CI 与发布签名
 
-- **应用更新（Ed25519）：** `mygo.json` 仅保存 MyGo 更新器公钥（`updates.publicKey`）。配置 GitHub 密钥 `MYGO_UPDATER_PRIVATE_KEY` 后，发布构建会为更新归档、增量包与 `update-<target>.json` 签名。
-- **macOS 代码签名：** 发布构建通过 `MOMO_MYGO_MACOS_CERT_P12` 与 `MOMO_MYGO_MACOS_CERT_PASSWORD` 将维护者共享的 Apple Development 证书导入临时钥匙串，使隐私与钥匙串授权在更新后保持有效（未经过 Apple 公证；未配置密钥时回退为 ad hoc 签名）。
-- **Android 正式签名：** 发布构建使用独立的 PKCS12 RSA-4096 密钥库对 `momo-mygo-<version>.apk` 与 `.aab`（`arm64-v8a`，经 `zipalign -c -P 16 4` 校验 16 KB 页对齐）签名，由 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS`（`momomygo`）与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 提供（未配置时回退为调试签名）。
-- **Windows：** 安装包未进行 Authenticode 代码签名，首次运行可能触发 SmartScreen 提示。
-- **密钥保管：** 私钥、证书与密码绝不提交至本仓库，仅保存在 GitHub 密钥与维护者的离线副本中。
+`.github/workflows/ci.yml` 在推送与拉取请求时运行格式检查、多系统 `go vet`、四语言 ARB 一致性、`tools/checkdocs`、`govulncheck`、`gitleaks`、Linux/macOS/Windows 测试（默认、`CGO_ENABLED=0`、`-race` 与 `mygo vet`）及 16 KB 页对齐 Android `arm64-v8a` APK 校验。`.github/workflows/release.yml` 沿用 Kyokai 的发布签名约定，且无需提权辅助包密钥（Momo MyGo 仅分发单个用户态二进制文件）：
+
+- **更新（Ed25519）：** `mygo.json` 携带 `updates.publicKey`；配置 `MYGO_UPDATER_PRIVATE_KEY` 时，发布构建为更新归档、增量包与 `update-<target>.json` 签名。
+- **macOS 代码签名：** 发布构建经 `MOMO_MYGO_MACOS_CERT_P12` 与 `MOMO_MYGO_MACOS_CERT_PASSWORD` 导入 Apple Development 证书（未公证；未配置时回退临时签名）。
+- **Android 发布签名：** 发布构建使用 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS`（`momomygo`）与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 签名 `momo-mygo-<version>.apk` 与 `.aab`（`arm64-v8a`，经 `zipalign -c -P 16 4` 校验 16 KB 页对齐；未配置时回退调试签名）。
+- **Windows：** 安装包未进行 Authenticode 签名；首次启动时 SmartScreen 会提示。
+- **密钥保管：** 私钥、证书与密码绝不提交至本仓库，仅保存于 GitHub Secrets 与维护者离线副本中。

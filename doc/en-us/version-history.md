@@ -1,5 +1,35 @@
 # Version history
 
+## Unreleased (in progress; version stays 0.1.0)
+
+2026-12-18 Post-`v0.1.0` review & redesign (`#1–#24`, no version bump or release tag yet;
+`internal/version` and `mygo.json` remain `0.1.0`):
+- **Landed foundation & engine commits (`6fe7c50`..`19eb6e0`, unit-tested on Windows 11 ARM64 with
+  `go1.27.5` `CGO_ENABLED=0`):** v0.2 static interface drafts (`design/`), Kyokai-aligned 3D setup
+  illustration (`internal/gui/tourart.go`), unified twin-leaf curved-crease peach icons & Retina
+  monochrome tray templates (`IconIsTemplate: true`), platform/privacy/updater/resolver/streaming
+  hardening (Windows `CREATE_NO_WINDOW`, `SecretStore.IsAvailable()`, persisted `LockState`
+  lockout counters, `RollbackUpgrade` `PRAGMA integrity_check`, `ResolveFailoverWithCaps`,
+  `Candidate.FileRole`, `RevokePeer` active-stream cancellation, `ResponseHeaderTimeout`), 1,092
+  four-locale ARB messages, primitives (`config` device-local `AV1*`/`Sync*`, `probe.FastHash`,
+  `safefs` root guards & two-hop case-only rename, `identity` `#23` `SameReencode` & `#24`
+  multi-part `ParseCode`), additive zero-wipe storage migrations (`catalog.db` v3, `media.db` v10,
+  `userdata.db` v5, fixed `backupExistingBeforeMigrate` `VACUUM INTO`, 30-minute watch-history
+  coalescing, 3-PC transitive oplog replay), `fetch`/`optimizer`/`backup` S3 fixes,
+  `scanner`/`organize`/`watcher` S3 hardening, rewrite-grade single `Peach Data` folder & Jellyfin
+  read-only importer, `internal/peer` protocol v2 + `internal/peersync` symmetric sync engine
+  (`#12`, `#19`–`#23`, 13 `/peer/v1/sync/*` routes), desktop v0.2 chrome/media pages/icon-only
+  player HUD, and Android Material 3 Expressive polish.
+- **Documentation & `design/Sync.html`:** Updated `AGENTS.md`, `PLAN.md`, `ROADMAP.md`, and all
+  mirrored `doc/{en-us,zh-cn}/` docs (including `third-party.md` `tourart.go` attributions and
+  `golang.org/x/image v0.46.0` direct promotion); removed mock remote `D:\Media\Main` path from
+  `design/Sync.html` per zero-`root_path` policy and added a paused/initial-sync preview tab.
+- **Pending integration & verification:** Parallel `internal/core` + `internal/server` S4 wiring,
+  desktop management pages (`Sync`, `Devices`, `Import`, `Sources`, `Organize`, `AV1 Optimize`,
+  `Review`, `Tasks`, `Settings`), dual-node/cross-OS Windows↔WSL2 sync tests, real macOS/Linux/x64/
+  Android/hardware checks, and a fresh CI run remain tracked in `ROADMAP.md`.
+Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-18, unchanged.
+
 ## 0.1.0 · 2026-12-17
 
 2026-12-17 First unified PC (workflows 01–10) and Android (workflows 11–16) release `v0.1.0`

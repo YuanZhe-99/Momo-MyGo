@@ -13,7 +13,7 @@ Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完
 | [migration.md](migration.md) | 只读、幂等的 Peach、Jellyfin 与本地文件联合迁移 |
 | [peer-network.md](peer-network.md) | PC 节点互联、双向 TLS 1.3 配对与按库权限 |
 | [global-catalog.md](global-catalog.md) | 分布式全局媒体库、增量索引同步、按需元数据与搜索 |
-| [backup-and-sync.md](backup-and-sync.md) | 跨节点选择性备份、恢复演练与操作日志用户数据同步 |
+| [backup-and-sync.md](backup-and-sync.md) | 对称对等同步、旧版选择性备份、本地快照、恢复演练与操作日志用户数据同步 |
 | [optimizer.md](optimizer.md) | 永久 AV1 自动优化、编码器探测、质量门槛与恢复区安全替换 |
 | [security-and-packaging.md](security-and-packaging.md) | 安全、应用锁、自启动、安全更新与打包发行 |
 | [mobile-client.md](mobile-client.md) | Android 移动客户端、折叠屏布局、Kotlin Media3 桥接与离线缓存 |
@@ -29,7 +29,7 @@ Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完
 
 ## 上游版本
 
-Go 与 MyGo 不固定旧版本，始终跟进最新稳定发布。下表记录最近一次检查时的最新版本（2026-12-17）。
+Go 与 MyGo 不固定旧版本，始终跟进最新稳定发布。下表记录最近一次检查时的最新版本（2026-12-18）。
 
 | 组件 | 策略 | 最近检查版本 |
 |---|---|---|

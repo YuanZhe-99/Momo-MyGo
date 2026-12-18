@@ -20,7 +20,7 @@ items in `ROADMAP.md`; [implementation-review.md](implementation-review.md) pres
 | [migration.md](migration.md) | Read-only Peach, Jellyfin, and local unified migration |
 | [peer-network.md](peer-network.md) | PC peer networking, mutual TLS 1.3 pairing, and per-library authorization |
 | [global-catalog.md](global-catalog.md) | Distributed global catalog, incremental sync, on-demand metadata, and search |
-| [backup-and-sync.md](backup-and-sync.md) | Selective multi-node backup, restore drill, and op-log user-data sync |
+| [backup-and-sync.md](backup-and-sync.md) | Symmetric peer sync, legacy selective backup, local snapshots, restore drill, and op-log user-data sync |
 | [optimizer.md](optimizer.md) | Permanent AV1 auto-optimizer, encoder probing, quality gate, and recovery area |
 | [security-and-packaging.md](security-and-packaging.md) | Security, App Lock, autostart, safe updates, and packaging |
 | [mobile-client.md](mobile-client.md) | Android mobile client, foldable layout, Kotlin Media3 bridge, and offline cache |
@@ -37,7 +37,7 @@ items in `ROADMAP.md`; [implementation-review.md](implementation-review.md) pres
 ## Upstream versions
 
 Go and MyGo are not pinned: they follow their latest release. The table shows the latest release
-at the last check (2026-12-17).
+at the last check (2026-12-18).
 
 | Component | Policy | Latest at last check |
 |---|---|---|

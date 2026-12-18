@@ -12,10 +12,12 @@
       <i data-icon="refresh" class="ph-icon"></i>
       <span class="ph-title">Sync</span>
       <span class="pill sync" data-panel-group="sync-view" data-panel="paired"><span class="dot"></span>Syncing</span>
+      <span class="pill warn hidden" data-panel-group="sync-view" data-panel="warning"><span class="dot"></span>Needs attention</span>
       <span class="pill muted hidden" data-panel-group="sync-view" data-panel="empty"><span class="dot"></span>Local only</span>
       <span class="grow"></span>
       <span class="seg" data-interactive="sync-view" title="Preview state">
         <span class="on" data-show="paired">Connected</span>
+        <span data-show="warning">Paused</span>
         <span data-show="empty">No devices</span>
       </span>
       <button class="btn sm" data-panel-group="sync-view" data-panel="paired"><i data-icon="refresh"></i>Sync now</button>
@@ -50,7 +52,7 @@
                 <span class="tile"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
                 <div class="col grow">
                   <span class="t">Studio-PC</span>
-                  <span class="s">Online · <span class="mono">D:\Media\Main</span> · Up to date 2 min ago</span>
+                  <span class="s">Online · Main Library · Up to date 2 min ago</span>
                 </div>
                 <span class="seg" data-interactive="m1-studio">
                   <span>Off</span>
@@ -169,6 +171,55 @@
                 </div>
                 <span class="field select" style="min-width:140px;height:30px;font-size:13px"><span>Unlimited</span><i data-icon="chevron-down" data-size="14" class="muted"></i></span>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Paused warning & initial-sync preview state -->
+        <div class="col hidden" style="gap:16px" data-panel-group="sync-view" data-panel="warning">
+          <div class="notice danger">
+            <span class="tile warn"><i data-icon="alert"></i></span>
+            <div class="col grow">
+              <span class="t">Sync paused for Main Library</span>
+              <span class="s">The library folder looks empty or disconnected on Studio-PC. Nothing was deleted. Sync stays paused across restarts until you confirm and resume.</span>
+            </div>
+            <button class="btn sm">Review &amp; resume</button>
+          </div>
+          <div class="card" style="gap:12px;padding:16px">
+            <div class="row" style="gap:8px">
+              <span class="tile accent"><i data-icon="layers"></i></span>
+              <div class="col grow">
+                <span class="bold">First-time sync setup · Documentary Archive</span>
+                <span class="small muted">Both computers already have videos. Choose how to align them and review the preview before anything changes.</span>
+              </div>
+              <span class="capsule accent">Awaiting plan</span>
+            </div>
+            <div class="list on-pane">
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Merge both (recommended)</span>
+                  <span class="s">Matches identical files without re-downloading, copies missing videos both ways, and keeps all unique files.</span>
+                </div>
+                <span class="capsule ok">Selected</span>
+              </div>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Use one computer as baseline</span>
+                  <span class="s">Aligns folder names and videos to either this computer or Studio-PC. Extra files on the other side move to recovery for 14 days.</span>
+                </div>
+                <span class="small muted">This computer / Studio-PC</span>
+              </div>
+              <div class="srow">
+                <div class="col grow">
+                  <span class="t">Different encodes of the same cut</span>
+                  <span class="s">Keep each computer's local copy by default, or prefer AV1, one side, or keep both.</span>
+                </div>
+                <span class="small muted">Keep local copy</span>
+              </div>
+            </div>
+            <div class="row" style="justify-content:flex-end;gap:8px">
+              <button class="btn sm">Refresh preview</button>
+              <button class="btn sm primary">Start sync</button>
             </div>
           </div>
         </div>

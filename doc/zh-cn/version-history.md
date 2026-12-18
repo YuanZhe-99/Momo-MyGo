@@ -1,5 +1,13 @@
 # 版本历史
 
+## 未发布（进行中；版本保持 0.1.0）
+
+2026-12-18 `v0.1.0` 发布后复盘与重设计（`#1–#24`，尚未递增版本号或打新标签；`internal/version` 与 `mygo.json` 保持 `0.1.0`）：
+- **已合入基础与引擎提交（`6fe7c50`..`19eb6e0`，已在 Windows 11 ARM64 通过 `go1.27.5` `CGO_ENABLED=0` 单元测试）：** v0.2 静态界面设计稿（`design/`）、对齐 Kyokai 的 3D 首次引导插图（`internal/gui/tourart.go`）、统一双叶弧形桃纹应用图标与 Retina 单色托盘模板（`IconIsTemplate: true`）、平台/隐私/更新/路由/串流加固（Windows `CREATE_NO_WINDOW`、`SecretStore.IsAvailable()`、持久化 `LockState` 锁定计数、`RollbackUpgrade` `PRAGMA integrity_check`、`ResolveFailoverWithCaps`、`Candidate.FileRole`、`RevokePeer` 活动串流取消、`ResponseHeaderTimeout`）、1,092 条四语言 ARB 消息、基础原语（`config` 本机 `AV1*`/`Sync*`、`probe.FastHash`、`safefs` 根目录保护与两步纯大小写重命名、`identity` `#23` `SameReencode` 与 `#24` 多段 `ParseCode`）、增量零清空存储迁移（`catalog.db` v3、`media.db` v10、`userdata.db` v5、修复 `backupExistingBeforeMigrate` `VACUUM INTO`、30 分钟观看历史合并、3-PC 传递重放）、`fetch`/`optimizer`/`backup` S3 修复、`scanner`/`organize`/`watcher` S3 加固、重写级单 `Peach Data` 文件夹与 Jellyfin 只读导入器、`internal/peer` 协议 v2 + `internal/peersync` 对称同步引擎（`#12`、`#19`–`#23`、13 条 `/peer/v1/sync/*` 路由）、桌面 v0.2 外壳/媒体页/纯图标播放器 HUD 以及 Android Material 3 Expressive 界面打磨。
+- **文档与 `design/Sync.html`：** 同步更新 `AGENTS.md`、`PLAN.md`、`ROADMAP.md` 与全部镜像 `doc/{en-us,zh-cn}/` 文档（含 `third-party.md` `tourart.go` 归属与 `golang.org/x/image v0.46.0` 直接依赖提升）；按零 `root_path` 规则移除 `design/Sync.html` 中的远端 `D:\Media\Main` 示例路径并新增暂停/首次同步预览标签。
+- **待集成与待验证项：** 并行中的 `internal/core` + `internal/server` S4 接线、桌面管理页（`Sync`、`Devices`、`Import`、`Sources`、`Organize`、`AV1 Optimize`、`Review`、`Tasks`、`Settings`）、双节点/跨系统 Windows↔WSL2 同步测试、真实 macOS/Linux/x64/Android/硬件验证以及新一轮 CI 均继续记录于 `ROADMAP.md`。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.0 · 2026-12-17
 
 2026-12-17 首个统一交付 PC（工作流 01–10）与 Android（工作流 11–16）的里程碑版本 `v0.1.0`（在 `v0.0.15` 基础上发布 `ba1ffd8`、`8f15b53`、`1fd011e` 与 `71557a6`；遵循 2026-12-16 取消单独 `v0.2.0` 的决策）。已配置公开 GitHub 远端（`YuanZhe-99/Momo-MyGo`）及全部 7 项仓库签名 Secret（`MYGO_UPDATER_PRIVATE_KEY`、macOS Apple Development `.p12` 与 Android PKCS12 keystore），通过 GitHub Actions CI 运行 `50192729125` 全部 8/8 任务（`Checks`、`Android arm64-v8a`、`windows-latest`、`windows-11-arm`、`ubuntu-24.04` 含 `-race` 与 FFmpeg、`ubuntu-24.04-arm`、`macos-latest` 含 `-race` 与 FFmpeg），并修复首次 CI 暴露的三项跨平台 GUI 问题（`71557a6`）：

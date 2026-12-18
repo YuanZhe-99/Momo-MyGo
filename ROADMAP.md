@@ -6,18 +6,32 @@
 
 ## 当前状态
 
-`0.1.0`（2026-12-17；首个统一交付 PC 工作流 01–10 与 Android 工作流 11–16 的正式里程碑版本，包含 `ba1ffd8`、`8f15b53`、`1fd011e` 与 `71557a6`）已完成 [实现审查](doc/zh-cn/implementation-review.md)、二次审查三项 P0 缺陷修复、计划内全部代码、持续集成（`.github/workflows/ci.yml`）与无头/容器部署（`Dockerfile`）落地；已在公开 GitHub 仓库（`YuanZhe-99/Momo-MyGo`）配置全部 7 项发布签名密钥并首次通过 GitHub Actions CI 全量 8/8 任务（运行 `50192729125`，覆盖 `Checks`、Windows `x64`/`ARM64`、macOS `arm64` 含 `-race` 与 FFmpeg、Ubuntu `x64` 含 `-race` 与 FFmpeg、Ubuntu `ARM64` 及 Android `arm64-v8a` 16 KB 页对齐 APK），并已在真实 Apple M1、Windows 11 ARM64、WSL2 Debian ARM64（`-race`）与 `Pixel_9a_API_36` 模拟器完成本地验证（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）。因下方实体设备与外部环境项尚待实测，保留 `PLAN.md` 与 `ROADMAP.md` 继续跟踪。
+`v0.1.0` 标签于 2026-12-17 落在 `e8406d4`（汇总 `ba1ffd8`、`8f15b53`、`1fd011e`、`71557a6`，并通过 GitHub Actions CI 运行 `50192729125` 全部 8/8 任务）。**诚实复盘（`#18`）：** 2026-12-17 随后开展的逐项源码核查与用户实测确认，`v0.1.0` 标签打得过早——在 `Peach Data` 完整导入（封面/头像/分类/评分/进度）、扫描进度与任务中心联动、观看历史去重、无番号 `LOCAL` 显示、同步模型（`#12`）与边界安全（`#19`–`#24`）以及整体界面话术上均存在真实缺口。当前版本号**保持 `0.1.0`（未发布新标签、未推送）**，正在 `e8406d4` 之上推进 `#1–#24` 系统性重写与加固；因仍有并行集成项与下方实体设备/外部环境项待实测，保留 `PLAN.md` 与 `ROADMAP.md` 继续跟踪（历史平台证据见 [platform-notes.md](doc/zh-cn/platform-notes.md)）。
+
+### 2026-12-17 修订项验收状态（`#1–#24`，未发布变更，版本仍为 `0.1.0`）
+
+| 范围 | 状态（区分已验证与待验证） | 证据与待办 |
+|---|---|---|
+| v0.2 设计稿（`design/`，含 `Sync.html` 零 `root_path` 修正） | 已落地（静态稿） | `6fe7c50` 及本分支 `design/Sync.html`；待全部桌面管理页实现后对照真机截图复核 |
+| 3D 首次引导插图（`tourart.go`）与统一双叶桃子图标/托盘模板 | 已通过 Windows ARM64 单测与交叉编译 | `f22144d`、`5cfb1d3`；macOS/Linux/Windows 实机托盘菜单栏渲染与 `mygo build` 打包待测 |
+| 四语言 ARB 文案（1,092 条消息） | 已通过 `mygo i18n check -generated` | `4fbd197`（`en`/`ja`/`zh-Hans`/`zh-Hant` 各 1,092 条，+2 `mygo.*`）；待真机多语言截断/换行复核 |
+| 基础原语与平台/安全加固（`config`/`probe`/`safefs`/`identity`/`nfo`/`platform`/`privacy`/`updater`/`resolver`/`streaming`） | 已通过 Windows ARM64 `CGO_ENABLED=0` 单测与交叉编译 | `6ca1b3f`、`e20a2c5`（含 `#23` 重编码匹配与 `#24` 多段番号解析、`rootguard`、锁定计数持久化、`SecretStore.IsAvailable`、`PRAGMA integrity_check` 回滚） |
+| 存储层 S1（`catalog.db` v3、`media.db` v10、`userdata.db` v5） | 已通过 Windows ARM64 默认与 `CGO_ENABLED=0` 单测 | `ee3b9a7`（含迁移前 `VACUUM INTO` 修复、30 分钟观看历史合并、3-PC 传递重放、5 万条基准与 `TestCatalogSchemaBoundary`）；待真实 macOS/Linux `-race` 复跑 |
+| 后端引擎 S2/S3（`peer` v2 + `peersync`、`migrate` 重写、`scanner`/`organize`/`watcher`、`fetch`/`optimizer`/`backup`） | 已通过 Windows ARM64 `CGO_ENABLED=0` 单测与交叉编译 | `ab939aa`、`aa1b1ed`、`232c0bc`、`e7a001b`；待跨 OS（Windows↔WSL2）及双实体 PC 真机联测，与真实 `ffmpeg`/外网 Fetch 验证 |
+| 桌面外壳/媒体页/播放器与 Android M3 界面 | 已通过 Windows ARM64 `CGO_ENABLED=0` 单测与 `mygo vet` | `d991883`、`8aedfad`、`19eb6e0`；待桌面真机（Windows/macOS/Linux）截图与 Android 真机/模拟器 APK 实测 |
+| `internal/core` + `internal/server` S4 集成（含双节点同步集成测试） | **待合并/待验证（并行任务进行中）** | 并行分支接线中，尚未合入本分支并完成全仓 `go test ./...` / `-race` 与双节点集成测试 |
+| 桌面管理页（`Sync`/`Devices`/`Import`/`Sources`/`Organize`/`AV1 Optimize`/`Review`/`Tasks`/`Settings`） | **待合并/待验证** | 依赖 S4 `core.Node` 方法；待对齐 v0.2 设计稿并完成全仓编译、单测与截图复核 |
 
 ### v0.1.0 剩余待真机与外部环境验收清单
 
 | 类别 | 待验收事项 | 当前状态与阻塞条件 |
 |---|---|---|
-| 实体多机网络 | 两台以上实体 PC 真实局域网（mDNS/UDP 广播发现）及 EasyTier/Tailscale 跨节点联测 | Windows 11 ARM64 ↔ WSL2 Debian ARM64 及双独立 OS 进程双向 TLS 1.3 已通过；待第二台实体 PC |
+| 实体多机网络 | 两台以上实体 PC 真实局域网（mDNS/UDP 广播发现）、EasyTier/Tailscale 跨节点联测及对等同步 `#19`–`#23` 全场景（含 Windows↔WSL2 真实空挂载点） | `v0.1.0` 曾通过 Windows 11 ARM64 ↔ WSL2 Debian ARM64 双向 TLS 1.3；`#19`–`#23` 新同步引擎待 S4 合并后执行 Windows↔WSL2 与第二台实体 PC 实测 |
 | `x64` 桌面真机 | Windows `x64`、macOS Intel `x64` 与 Linux `x64` 交互式 GUI 运行及 Windows 高 DPI（>100%）/输入法交互 | GitHub Actions 已在原生 `windows-latest`（`x64`）与 `ubuntu-24.04`（`x64`，含 `-race`）通过全量测试与编译；macOS Intel `x64` 仅交叉编译；待对应 `x64` 实体桌面 |
 | Android 实体设备 | 手机、折叠屏与平板真机运行、实体摄像头 ZXing 扫码配对、真机生物识别解锁与长期后台漫游恢复 | `Pixel_9a_API_36` Android 16 模拟器端到端联测与 16 KB 正式签名 APK/AAB 已通过；待 Android 真机 |
 | 独显硬编与 Windows VMAF | NVIDIA `av1_nvenc`、Intel `av1_qsv`、AMD `av1_amf` 独显硬编及含 `libvmaf` 的 Windows FFmpeg 构建 | Apple M1 `libsvtav1` + `libvmaf` 99.09 与 Windows ARM64 `libsvtav1` + SSIM 已通过；待对应独显硬件 |
 | 外部 Fetch 线上源 | 用户授权凭据与真实网络下对各在线元数据来源的端到端请求核验 | 全部适配器及确定性 `httptest` 契约测试已通过，默认关闭并如实标注 `unverified`/`waiting_auth`；待授权实网环境 |
-| 发行渠道与公证 | macOS Apple 公证与可选 Windows 代码签名 | 公开 `github` 远端、7 项签名 Secret 与 GitHub Actions `ci.yml`（8/8 通过）均已就绪；`release.yml` 随 `v0.1.0` 发布；待 Apple Developer ID 公证与 Windows 代码签名凭据 |
+| 发行渠道与公证 | macOS Apple 公证、可选 Windows 代码签名，以及 `#1–#24` 全部合并后的新一轮 CI 全量 8/8 验证 | `v0.1.0` 已通过 GitHub Actions `ci.yml`（8/8）；待 `#1–#24` 合并后复跑 CI，及 Apple Developer ID 公证与 Windows 代码签名凭据 |
 | 上游播放器轨道 API | 桌面内置播放器应用内多音轨/字幕轨切换菜单 | 待上游 `mygo/ui/video` 开放桌面轨道枚举/切换接口（当前桌面通过外部播放器交接，Android Media3 已支持应用内切换） |
 
 ## 开工核验（工作流 01 之前）
@@ -44,16 +58,16 @@ PC 节点提供 Android 客户端复用的协议与核心功能。
 
 | 工作流 | 交付内容 | 状态 |
 |---|---|---|
-| 01 工程与数据基线 | Kyokai/MyGo 工程、Go Core、SQLite、身份模型、双层数据库、API、构建矩阵。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（连接池 URI 统一启用外键与 `busy_timeout`、三库 v1→最新完整升级链、启动批量 O(N) `ReconcileCatalog`、`safefs` 原子防覆盖重命名、5 万条业务基准、6 目标交叉编译）；x64 真机待测 |
-| 02 本地媒体库 | 扫描、完整元数据、搜索、标签、厂家、人物、收藏、NFO、本地播放。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（APFS/NFC-NFD/离线卷、原生 AVPlayer 实播与切页自动落盘、原位换片隔离旧进度、多剪辑与多分段、手工审核与字段锁优先、无 NFO 重扫保留标题与探测字段） |
-| 03 自动化管理 | Peach 全来源 Fetch 兼容、文件监听、模板重命名、批量整理、任务中心、安全撤销。 | 已修复并在 Windows ARM64 / WSL2 `-race` / macOS 实测契约单测与 Dry Run（9 默认来源含自定义 JSON 目录 API、29/29 amane 厂商域与前缀、同源搜索跳详情、EUC-JP 解码、封面/演员头像下载、`ModeFields` 与 `OnlyProviderID` 单来源重试及桌面详情定向获取面板、字段级优先级、批量 NFO 导出、`watcher` 高置信度自动整理、任务暂停/继续/取消、跨卷先提交后删与部分失败撤销）；外部线上 Fetch 上游实测待外部授权/网络环境 |
-| 04 数据迁移 | Peach / Jellyfin / 本地文件联合导入、自动番号匹配、路径映射、字段合并、幂等。 | 已在 Windows ARM64 / WSL2 / macOS 实测（逐条独立解析、最长前缀 `RootMappings`、时长未知多版本暂缓进度、`ImportEditionProgress` 水位防回退与重复历史） |
-| 05 PC 节点互联 | Client/Server 合一、发现、配对、安全连接、权限、后台运行。 | 已在 Windows↔WSL2 及 macOS 双独立进程实测（纯 Go QR 配对、Ed25519 双向 TLS 1.3、按库与按作品作用域、独立 `CanSyncUserdata`、周期同步、撤权清理票据与封面）；双实体 PC 局域网待测 |
-| 06 全局媒体库 | 轻量索引增量交换、按需完整信息、缓存、跨节点去重、分布式查询。 | 已在 Windows↔WSL2 及 macOS 双独立进程实测（跨 500 隐藏条目、增权回填、撤权清理、改名刷新、FTS 重放保护、确定性跨节点分页搜索与过期缓存回收） |
-| 07 播放及路由 | 本地/远程多来源选择、直播放、换封装、按需转码、兼容版本故障恢复。 | 已在 macOS 真实 FFmpeg 9.1 实测（`can_play` 校验、实测 RTT、故障切换、Direct Play HTTP 206 Range、Direct Stream 与 480p/720p 实时转码且原文件零改动、按对端复用连接池实现 `delta=+0` goroutines） |
-| 08 备份及同步 | 多节点选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 | 已在 Windows↔WSL2（含 `-race`）及 macOS 双独立进程实测（P0-1 双向对称授权与 `userdata.db` v4 游标、P0-2 单库白名单 `metadata_only` 导出/恢复、5 种模式、本地归档导入导出与 `MOMOENC1` AES-256-GCM 加密、定时备份、规则编辑/删除、手动选片、可选镜像删除预览与 `.momo-trash/`、跨节点 `ArchiveFileToPeer`、三库快照导出与重启前暂存恢复、断点续传、SHA-256 校验、防循环备份与恢复演练） |
-| 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 | 已在 Windows ARM64 / WSL2 `-race` 及 macOS Apple M1 真实 FFmpeg 9.1 实测（P0-3 哈希校验崩溃恢复与 `needs_attention` 冲突保护、分布式 `can_av1` 工作节点与 `RemoteRunner`、跨节点归档联动、资源保护与过期恢复自动清理、诚实区分 VideoToolbox H.264/HEVC 与 AV1、`libsvtav1` 10-bit + 三点 `libvmaf` 99.09 / -78.5%、4 轨道保留与双向 SHA-256 还原）；独显硬编（`NVENC`/`QSV`/`AMF`）待对应硬件 |
-| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | 已在 Windows ARM64 / WSL2 / macOS Apple M1 实测（MyGo `v1.0.0-beta.14`、26 份设计稿逐屏核对、645 条四语言 ARB、`⌘K`/`Ctrl+K` 命令面板、前置单实例锁与内核托管数据目录锁、`--mygo-opened-at-login` 托盘自启动、OS 凭据库注入与如实徽章、应用内签名更新与 `RolledBack()` 自动回滚、托盘隐藏与脱敏通知、诊断报告原子保存、`Dockerfile` 与 `.github/workflows/{ci,release}.yml`、`Momo MyGo.app` 打包与 `codesign --strict`、LaunchAgent `plutil -lint`、5 万条基准与零泄漏验证）；x64 真机、正式公证与 GitHub 远端 Actions 实跑待测 |
+| 01 工程与数据基线 | Kyokai/MyGo 工程、Go Core、SQLite、身份模型、双层数据库、API、构建矩阵。 | `v0.1.0` 已在 Windows ARM64 / WSL2 / macOS 实测；2026-12-17 已在 Windows ARM64 单测通过 v3/v10/v5 增量迁移与迁移前 `VACUUM INTO` 修复；macOS/Linux `-race` 与 `x64` 真机待复测 |
+| 02 本地媒体库 | 扫描、完整元数据、搜索、标签、厂家、人物、收藏、NFO、本地播放。 | `v0.1.0` 已实测；2026-12-17 已重写两阶段扫描进度、根健康/空挂载/批量删除保护、`missing_streak >= 2`、多段番号（`#24`）与重编码匹配（`#23`）并通过 Windows ARM64 单测；待 S4 任务中心接线与 macOS/Linux 真机复测 |
+| 03 自动化管理 | Peach 全来源 Fetch 兼容、文件监听、模板重命名、批量整理、任务中心、安全撤销。 | 2026-12-17 已修复 `AmaneOfficialProvider`（`T28`/`MEYD2`、5 位 CID）、Gfriends 32 MiB、跳过暂停/限流源、`UndoBatch` 清空原空字段、按库来源覆盖、多段整理（`#24`）与无锁监听并通过 Windows ARM64 单测；待 S4 接线与外网授权 Fetch 实测 |
+| 04 数据迁移 | Peach / Jellyfin / 本地文件联合导入、自动番号匹配、路径映射、字段合并、幂等。 | 2026-12-17 已完成重写级 `Peach Data` 单文件夹只读导入（`DiscoverPeach`、封面/头像/分类/评分/进度）与 Jellyfin 用户名解析/主封面/分页并通过 Windows ARM64 单测；待 S4 任务中心接线、桌面导入页及真实脱敏样本复测 |
+| 05 PC 节点互联 | Client/Server 合一、发现、配对、安全连接、权限、后台运行。 | 2026-12-17 已落地 `PeerProtocolVersion = 2`（`deviceKind`/`preferredAv1Encoder` 协商）、13 条 `/peer/v1/sync/*` 路由与 `NewPinnedStreamingHTTPClient` 并通过 Windows ARM64 单测；待 S4 接线与双实体 PC/WSL2 实测 |
+| 06 全局媒体库 | 轻量索引增量交换、按需完整信息、缓存、跨节点去重、分布式查询。 | `v0.1.0` 已实测；2026-12-17 已增加 `catalog_entries.sync_group_id`（v3，零禁用列）并保持轻量边界；待 S4 合并后复测 |
+| 07 播放及路由 | 本地/远程多来源选择、直播放、换封装、按需转码、兼容版本故障恢复。 | `v0.1.0` 已在 macOS FFmpeg 9.1 实测；2026-12-17 已补齐 `ResolveFailoverWithCaps`、`FileRole`、`RevokePeer` 活动流取消、`ResponseHeaderTimeout` 与紧凑图标 HUD；待 macOS/Windows/Android 真机实播复测 |
+| 08 备份及同步 | 多节点对等同步、选择性备份、增量传输、恢复、收藏、标签、观看进度和冲突处理。 | 2026-12-17 按 `#12`/`#19`–`#23` 新增 `internal/peersync` 对称同步引擎、恢复区（`Off/7/14/30d`）、暂停保护（`#21`）、首次同步策略（`#22`）、异编码 4 层匹配（`#23`）与 3-PC 用户数据传递重放并通过 Windows ARM64 单测（保留旧版 `backup_*` 表与本地 `.tar.gz` 快照）；待 S4 集成、桌面 `Sync` 页与 Windows↔WSL2/双实体 PC 联测 |
+| 09 AV1 自动优化 | 库级策略、编码器检测、质量验证、安全替换、可选分布式任务及备份联动。 | `v0.1.0` 曾实测；2026-12-17 已修复 `av01` 跳过、`BitDepth10`、试编码 `MinScore`、AV1 衍生谱系、`RecoverInterrupted` 清理、工作节点可续租约与本机/库级作用域拆分并通过 Windows ARM64 单测；待 S4 接线、真实 FFmpeg 与独显硬编（`NVENC`/`QSV`/`AMF`）实测 |
+| 10 PC 产品化 | 托盘、自启动、更新、隐私保护、跨平台测试、性能基准、安全审计、发行文档。 | `v0.1.0` 曾通过 CI 8/8；2026-12-17 已落地 v0.2 外壳令牌、3D 引导插图、统一双叶桃子图标/托盘模板、1,092 条四语言 ARB、`LockState` 锁定持久化、`SecretStore.IsAvailable`、`RollbackUpgrade` 完整性校验与 Windows `CREATE_NO_WINDOW`；待管理页对齐、新 CI 全量复跑、macOS/Linux/x64 真机与正式公证 |
 
 ### v0.1.0 PC 端退出条件
 
@@ -70,10 +84,10 @@ PC 节点提供 Android 客户端复用的协议与核心功能。
 
 | 工作流 | 交付内容 | 状态 |
 |---|---|---|
-| 11 Android MyGo | Kyokai 移动架构；手机、折叠屏、平板、自适应导航及主题。 | 已重做并经 `0.0.14` Android 16 模拟器实测（16 KB 页对齐 APK/AAB、`ui/mobile` 悬浮岛、软键盘 Dock 隐藏/恢复、`2208×1840` 折叠屏双栏、`2424×1080` 横屏 3–4 列网格、移动端专属设置）；实体设备待测 |
+| 11 Android MyGo | Kyokai 移动架构；手机、折叠屏、平板、自适应导航及主题。 | `v0.1.0` 曾通过模拟器实测；2026-12-17 已修复 `m3Switch`/`m3Segmented` `syncedSignal`、折叠屏响应式安全区与 `Nodes`→`Devices`/`Backup`→`Sync` 文案并通过 Windows ARM64 单测；待新 APK 模拟器与实体设备实测 |
 | 12 多节点连接 | 扫码配对、发现、手动地址、LAN/虚拟网络、恢复与撤销授权。 | 已修复并经 ADB 反向转发实测（即时表单、`momo://pair` 深链接直达配对表单、大小写不敏感回车配对、权限标签、失效 `peerPerms` 清理、ZXing 扫码集成）；真机相机扫码与真实局域网待测 |
 | 13 移动全局媒体库 | 轻量索引缓存、按需元数据、查询、筛选及离线状态。 | 已修复并实测（3 部样片与远端封面同步、隐藏库零泄露、AV1 与节点筛选、>24 分页单测、切作品重置状态、多版本详情严格按当前版本过滤来源、本地/远端双状态点） |
-| 14 移动播放 | Media3/ExoPlayer 原生视图；AV1 检测、直播放、转码、最佳来源及进度。 | 已修复并经模拟器实测（`cleartextLocalhost` 仅放行回环、`CLEARTEXT=0`、`PlaybackException=0`、Media3 1.5.1 直连与 Windows FFmpeg 480p 实时转码实帧渲染、沉浸式 HUD 与进度条、音字幕轨与旋转接口、切后台自动落盘暂停） |
+| 14 移动播放 | Media3/ExoPlayer 原生视图；AV1 检测、直播放、转码、最佳来源及进度。 | `v0.1.0` 曾通过模拟器实测；2026-12-17 已清理 HUD 内部标签、接入 `ResolveFailoverWithCaps` 与播放态节流落盘（20 s 保存 / 60 s 推送）并通过单测；待新 APK 模拟器与真机实播复测 |
 | 15 远程管理 | 收藏、标签、评分、观看状态双向同步；授权调用 Fetch、整理、备份、优化任务。 | 已修复并实测（收藏/历史/列表三子页、节点级对称 P0-1「同步用户数据」开关与 PC↔Android 双向收藏/评分同步且隐藏库零泄露、目标 PC 选择、按库权限门控与灰态提示） |
 | 16 移动系统集成 | 可选离线媒体、缓存清理、连接恢复、应用锁、生物识别、隐私保护与真模拟器验收。 | 已修复并实测（`.mkv` 后缀保留与 `X-Momo-SHA256` 校验、撤销授权彻底清理全部缓存封面与离线文件、应用锁 PIN 显式设置表单、冷启动约 1.0–2.5 s、Android 正式签名 APK/AAB 校验通过）；真机生物识别与长期后台恢复待测 |
 

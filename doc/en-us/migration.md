@@ -1,31 +1,80 @@
 # Peach, Jellyfin, and Local Unified Migration
 
-Workflow 04 adds a read-only, idempotent migration engine (`internal/migrate`) that merges Peach
-metadata, Jellyfin user state, and local indexed media files into Momo MyGo without modifying any
-source system.
+Momo MyGo's migration engine (`internal/migrate`) performs strictly read-only, idempotent imports
+that merge a single **`Peach Data`** folder, Jellyfin user state, and locally indexed media files
+without modifying any source system.
 
-## Read-only connectors
+## Single `Peach Data` folder connector (`#15`, `#16`)
 
-- **Peach SQLite (`ReadPeachSQLite`):** Opens the source database strictly read-only
-  (`mode=ro` + `PRAGMA query_only = ON`) and inspects `PRAGMA table_info(asset)` to support both
-  Peach `0060` (`catalog_title`/`original_title`/`name`, `maker`/`studio`, `duration`, `rating`,
-  `play_count`, `watch_ratio`) and legacy `asset` schemas, joining `asset_preference` (likes) and
-  `activity_event` (playback position) when present. Source database bytes are never modified.
-- **Jellyfin REST API (`ReadJellyfinItems`):** Issues strictly read-only `GET` requests with
-  deterministic pagination (`StartIndex`/`Limit=100`, `SortBy=SortName,Id`) against
-  `/Users/{UserId}/Items` using `X-Emby-Token` in memory only (tokens are never persisted to
-  `media.db`, `catalog.db`, or `gui.json`).
+- **Discovery (`DiscoverPeach`):** Accepts a `Peach Data` root directory, its `database/` folder, or
+  a direct `ledger.db` path (preserving the legacy `PeachDBPath` JSON alias alongside
+  `PeachDataPath`). Returns counts of assets, excluded rows, covers, front covers, posters,
+  snapshots, avatars, playlists, watch-later items, folder categories, profiles, libraries,
+  suggested mappings, and warnings.
+- **Allowlisted zero-dependency `config.toml` parser:** Reads only `[directories]` (rejecting `..`
+  or paths escaping the selected root), `[media.library_catalog.*]`, `[media.storage_roots.*]`, and
+  legacy `[media.locations]`, `[media.mounts]`, and `[media.libraries]` to map Peach's Windows-style
+  stored paths to host paths. **`[tunnel].token` is never read or logged.** Strictly ignores
+  `secrets/`, `ledger.pre-*.db*`, `config.previous.toml`, `logs/`, `tools/`, `review/`,
+  `generated/covers/.user-cover-originals/`, and `*.rule`/`*.lock`/`*.tmp*`.
+- **WAL-safe temporary snapshot & schema reading:** Copies `database/ledger.db` (plus `-wal` /
+  `-journal` when present) into a temporary snapshot opened strictly read-only (`mode=ro` +
+  `PRAGMA query_only = ON`; structured `ErrPeachDBBusy` / `ErrPeachDBNotFound`). Filters active
+  videos (`medium = 'video' AND disposal IS NULL AND location != 'online'`) and remains compatible
+  with Peach `0060` and legacy schemas.
+- **Rating & playback progress fidelity:**
+  - **Rating scale (`0–100` → `1–5`):** Peach stores `0–100` (`NULL` = unrated; 1★=20 … 5★=100).
+    Values `> 5` normalize via `clamp(round(min(r, 100) / 20), 1, 5)`; values `0 < r <= 5` preserve
+    legacy 1–5 fixtures.
+  - **Progress precedence:** Reads `activity_event` (latest `ORDER BY occurred_at DESC, id DESC`),
+    falling back to `leave_ratio * duration`, then `watch_ratio * duration`, preserving timestamps
+    via `ImportEditionProgressAt`.
+- **Entities, categories & lists:** Imports performers (with aliases via `AddEntityAliasByName`),
+  tags, folder categories, collections/playlists, favorites/notes, and watch-later items
+  (`WatchLaterListName`, default `"Watch Later"`), using `EnsureCustomListByName` and
+  `AddCustomListItemIfAbsent` (no `userdata_oplog` churn when already present).
+- **Full `generated/` artwork & `.img` avatars:** Copies JPEG/PNG/WebP/GIF assets verbatim from
+  `generated/covers/<key>.jpg`, `generated/covers/front/<key>.jpg`, `generated/cover-thumbs/*.webp`,
+  and `generated/posters/<asset_id>_4.jpg` (`_0`..`_8`). Skips JavDB covers when
+  `<key>.scraping.json` lacks `watermarked: true`. When falling back to `generated/snapshots/...`
+  3×3 tiled contact sheets, crops the center cell `(w/3, h/3, 2w/3, 2h/3)` in pure Go
+  (JPEG/PNG/GIF). Imports performer avatars from `generated/avatars/performer-<id>.img` (literal
+  `.img` extension; MIME detected from magic bytes with `.img.ct` sidecar fallback, or
+  `avatar-thumbs/*.webp`; never confused with `<asset_id>.jpg` 160×160 video-frame crops). Supports
+  optional secondary synopsis fallback from `sources/library-metadata/<code>-<source>.json`.
 
-## Identity matching, timeline protection, and idempotency
+## Jellyfin REST connector
 
-- **Four-stage resolution:** Prior `external_identities` lookup -> canonical catalog code match ->
-  mapped file basename/path match (with auto-inferred root path mappings) -> unmatched skip.
-- **Field lock protection:** Imports run with `Source = storage.SourceImport`; user-locked fields
-  are never overwritten.
-- **Timeline protection (`identity.SameTimeline`):** Playback progress from Jellyfin or Peach is
-  applied to a local `Edition` **only** when the source duration matches that local edition. When
-  durations diverge (such as a Theatrical cut vs. a Director's Cut), progress is held back and
-  queued in `review_items` (`edition_mismatch`) instead of inheriting the wrong timestamp.
-- **Idempotency:** Recording `external_identities` and deterministic review keys guarantees that
-  re-running `Apply` produces zero duplicate works, editions, or review items, and logs each batch
-  in `import_batches` (`media.db` migration `4`).
+- **Username → UUID lookup:** If `JellyfinOptions.UserID` is not a 32-hex UUID (ignoring `-`),
+  resolves it via `GET /Users` with `X-Emby-Token` (falling back to `GET /Users/Me` on `401`/`403`;
+  returns `ErrJellyfinUserLookupDenied` or `ErrJellyfinUserNotFound` on failure). Tokens stay in
+  memory only; URLs must use `http`/`https` and strip userinfo before logging.
+- **Deterministic parsing, pagination & primary covers:** Sorts `ProviderIds` keys before parsing
+  codes (skipping pure-numeric `Tmdb`/`Tvdb`/`Imdb` IDs), paginates with
+  `SortOrder=Ascending&EnableUserData=true` and per-ID deduplication, parses RFC 3339
+  `UserData.LastPlayedDate` into `ImportEditionProgressAt`, and when `ImportCovers` is enabled and
+  no local/Peach cover exists, downloads `ImageTags["Primary"]` (`maxWidth=1200`, 10 MiB cap,
+  magic-byte MIME check).
+
+## Strict online matching, preview codes, and Task Center (`#3`, `#17`)
+
+- **Target library & online-on-disk-only matching:** When `TargetLibraryID` is supplied, validates
+  it (`ErrUnknownTargetLibrary`) and loads strictly `store.ListLibraryAvailableFiles` verified with
+  `os.Stat` (non-directory). Stage 1 `external_identities` lookup is gated on the same live set so
+  offline or deleted-from-disk entries never leak into an import. Matching runs across
+  `external_id`, `content_hash`, `root_mapping`, `namespace_code`, and `unique_basename`.
+- **Structured preview rows & timeline protection:** `PreviewRow` keeps `Code` empty for codeless
+  items (never leaking internal `UNM:...` keys) and populates `Title`, `MatchedBy`, `PeachFlags`
+  (`metadata`, `cover`, `performers`, `tags`, `categories`, `favorite`, `rating`, `progress`), and a
+  localized `ReasonCode`:
+  - `merge_auto`
+  - `hold_no_edition`, `hold_duration_mismatch`, `hold_ambiguous_editions`, `hold_unknown_duration`
+  - `skip_no_local_file`, `skip_ambiguous_code`
+- **Field locks & idempotency:** Imports write with `Source = storage.SourceImport` so user-locked
+  fields win; mismatched cuts hold playback progress in `review_items` instead of inheriting the
+  wrong timestamp; re-running `Apply` is idempotent and logs batches in `import_batches`.
+- **Task Center progress & cancellation:** Emits monotonic `ProgressUpdate{Phase, Current, Total,
+  Percent}` (`read_peach`, `read_jellyfin`, `index_local`, `match`, `apply`, `lists`, `done`) and
+  checks `ctx.Err()` on every loop, page, and file copy. `Apply` does not emit a duplicate post-hoc
+  task row; `core.Node.ApplyMigration` owns the `import` `TaskRecord`, cancellation registration,
+  and throttled progress updates.

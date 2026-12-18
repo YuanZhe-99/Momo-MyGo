@@ -370,6 +370,53 @@ func (s *Store) UserdataOpsSince(ctx context.Context, afterSeq int64, limit int)
 	return out, rows.Err()
 }
 
+// UserdataOpsSinceExcluding returns incremental userdata_oplog entries with
+// seq > afterSeq excluding ops originated by excludeNode (when non-empty) so
+// transitive 3-PC sync never echoes a peer's own re-appended ops back to it.
+// Returns: matching ops, nextSeq (the highest seq scanned or overall head seq
+// when hasMore is false), hasMore, and any error.
+func (s *Store) UserdataOpsSinceExcluding(ctx context.Context, excludeNode identity.NodeID, afterSeq int64, limit int) ([]UserdataOp, int64, bool, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	var headSeq int64
+	_ = s.userdataDB.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM userdata_oplog`).Scan(&headSeq)
+	rows, err := s.userdataDB.QueryContext(ctx, `
+		SELECT seq, entity_kind, entity_id, op_json, device_id, logical_rev, created_at
+		FROM userdata_oplog
+		WHERE seq > ? AND (? = '' OR device_id != ?)
+		ORDER BY seq ASC LIMIT ?`,
+		afterSeq, string(excludeNode), string(excludeNode), limit+1)
+	if err != nil {
+		return nil, afterSeq, false, err
+	}
+	defer rows.Close()
+	var out []UserdataOp
+	for rows.Next() {
+		var op UserdataOp
+		if err := rows.Scan(&op.Seq, &op.EntityKind, &op.EntityID, &op.OpJSON, &op.DeviceID, &op.LogicalRev, &op.CreatedAt); err != nil {
+			return nil, afterSeq, false, err
+		}
+		out = append(out, op)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, afterSeq, false, err
+	}
+	hasMore := false
+	if len(out) > limit {
+		hasMore = true
+		out = out[:limit]
+	}
+	nextSeq := afterSeq
+	if len(out) > 0 && out[len(out)-1].Seq > nextSeq {
+		nextSeq = out[len(out)-1].Seq
+	}
+	if !hasMore && headSeq > nextSeq {
+		nextSeq = headSeq
+	}
+	return out, nextSeq, hasMore, nil
+}
+
 // GetWorkCustomListNames returns active custom list names containing mediaID.
 func (s *Store) GetWorkCustomListNames(ctx context.Context, mediaID identity.MediaID) ([]string, error) {
 	rows, err := s.userdataDB.QueryContext(ctx, `
@@ -552,12 +599,26 @@ func (s *Store) SetUserdataPeerCursor(ctx context.Context, peerNode identity.Nod
 	return err
 }
 
+func appendReplayedUserdataOpTx(ctx context.Context, tx *sql.Tx, op UserdataOp) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		op.EntityKind, op.EntityID, op.OpJSON, string(op.DeviceID), op.LogicalRev, op.CreatedAt)
+	return err
+}
+
 // ApplyPeerUserdataOps deterministically merges remote userdata_oplog entries
 // using logical versions + device tie-breakers, preserving explicit unfavorite
-// tombstones, watch history events, custom lists, and rewatch epochs (never
-// blindly taking max(position_ms)).
-// Notes: Callers manage pull/push cursors explicitly via SetUserdataPullCursorState
-// and SetUserdataPushCursorState so inbound pushes never clobber pull cursors.
+// tombstones, watch history events and tombstones, custom lists, and rewatch
+// epochs (never blindly taking max(position_ms)).
+// Notes:
+//   - Winning remote operations are re-appended to userdata_oplog preserving
+//     their original device_id and logical_rev so 3-PC transitive sync (A<->B<->C)
+//     propagates changes without losing origin attribution. Callers sending ops
+//     to a peer should skip op.DeviceID == peerNode (e.g. via
+//     UserdataOpsSinceExcluding) to avoid echo loops.
+//   - Callers manage pull/push cursors explicitly via SetUserdataPullCursorState
+//     and SetUserdataPushCursorState so inbound pushes never clobber pull cursors.
 func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.NodeID, ops []UserdataOp) (int, error) {
 	if len(ops) == 0 {
 		return 0, nil
@@ -609,6 +670,9 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 			); err != nil {
 				return applied, err
 			}
+			if err := appendReplayedUserdataOpTx(ctx, tx, op); err != nil {
+				return applied, err
+			}
 			applied++
 
 		case "edition_progress":
@@ -618,6 +682,7 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 			var p struct {
 				MediaID      string `json:"mediaId"`
 				EventID      string `json:"eventId"`
+				EventRev     int64  `json:"eventRev"`
 				PositionMs   int64  `json:"positionMs"`
 				DurationMs   int64  `json:"durationMs"`
 				Completed    bool   `json:"completed"`
@@ -667,13 +732,77 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 				evID = fmt.Sprintf("sync:%s:%d", op.DeviceID, op.Seq)
 			}
 			if evID != "" {
+				evRev := p.EventRev
+				if evRev <= 0 {
+					evRev = op.LogicalRev
+				}
 				if _, err := tx.ExecContext(ctx, `
-					INSERT OR IGNORE INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id)
-					VALUES (?, ?, ?, ?, ?, ?)`,
-					evID, p.MediaID, op.EntityID, p.PositionMs, op.CreatedAt, string(op.DeviceID),
+					INSERT INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id, deleted, logical_rev, updated_at)
+					VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+					ON CONFLICT (event_id) DO UPDATE SET
+						position_ms = excluded.position_ms,
+						played_at   = MAX(watch_history.played_at, excluded.played_at),
+						device_id   = excluded.device_id,
+						logical_rev = excluded.logical_rev,
+						updated_at  = MAX(watch_history.updated_at, excluded.updated_at)
+					WHERE watch_history.deleted = 0
+					  AND (excluded.logical_rev > watch_history.logical_rev
+					       OR (excluded.logical_rev = watch_history.logical_rev AND excluded.device_id > watch_history.device_id))`,
+					evID, p.MediaID, op.EntityID, p.PositionMs, op.CreatedAt, string(op.DeviceID), evRev, op.CreatedAt,
 				); err != nil {
 					return applied, err
 				}
+			}
+			if err := appendReplayedUserdataOpTx(ctx, tx, op); err != nil {
+				return applied, err
+			}
+			applied++
+
+		case "watch_history":
+			if op.EntityID == "" {
+				continue
+			}
+			var p struct {
+				MediaID    string `json:"mediaId"`
+				EditionID  string `json:"editionId"`
+				PositionMs int64  `json:"positionMs"`
+				PlayedAt   int64  `json:"playedAt"`
+				Deleted    bool   `json:"deleted"`
+			}
+			if json.Unmarshal([]byte(op.OpJSON), &p) != nil || !identity.ValidID(p.MediaID) {
+				continue
+			}
+			playedAt := p.PlayedAt
+			if playedAt <= 0 {
+				playedAt = op.CreatedAt
+			}
+			if p.PositionMs < 0 {
+				p.PositionMs = 0
+			}
+			var curRev int64
+			var curDev string
+			err := tx.QueryRowContext(ctx, `SELECT logical_rev, device_id FROM watch_history WHERE event_id = ?`, op.EntityID).Scan(&curRev, &curDev)
+			if err == nil && (op.LogicalRev < curRev || (op.LogicalRev == curRev && string(op.DeviceID) <= curDev)) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id, deleted, logical_rev, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (event_id) DO UPDATE SET
+					position_ms = excluded.position_ms,
+					played_at   = MAX(watch_history.played_at, excluded.played_at),
+					device_id   = excluded.device_id,
+					deleted     = excluded.deleted,
+					logical_rev = excluded.logical_rev,
+					updated_at  = excluded.updated_at
+				WHERE excluded.logical_rev > watch_history.logical_rev
+				   OR (excluded.logical_rev = watch_history.logical_rev AND excluded.device_id > watch_history.device_id)`,
+				op.EntityID, p.MediaID, p.EditionID, p.PositionMs, playedAt, string(op.DeviceID), boolInt(p.Deleted), op.LogicalRev, op.CreatedAt,
+			); err != nil {
+				return applied, err
+			}
+			if err := appendReplayedUserdataOpTx(ctx, tx, op); err != nil {
+				return applied, err
 			}
 			applied++
 
@@ -705,6 +834,9 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 					deleted     = excluded.deleted`,
 				op.EntityID, p.Name, op.CreatedAt, op.CreatedAt, op.LogicalRev, string(op.DeviceID), boolInt(p.Deleted),
 			); err != nil {
+				return applied, err
+			}
+			if err := appendReplayedUserdataOpTx(ctx, tx, op); err != nil {
 				return applied, err
 			}
 			applied++
@@ -747,6 +879,9 @@ func (s *Store) ApplyPeerUserdataOps(ctx context.Context, peerNode identity.Node
 					deleted     = excluded.deleted`,
 				p.ListID, p.MediaID, op.CreatedAt, op.LogicalRev, string(op.DeviceID), boolInt(p.Deleted),
 			); err != nil {
+				return applied, err
+			}
+			if err := appendReplayedUserdataOpTx(ctx, tx, op); err != nil {
 				return applied, err
 			}
 			applied++

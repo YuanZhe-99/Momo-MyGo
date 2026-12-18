@@ -29,16 +29,25 @@ const (
 
 // Library represents a local media library configuration and its root folders.
 type Library struct {
-	LibraryID    identity.LibraryID
-	Name         string
-	Mode         string
-	PathTemplate string
-	AutoFetch    bool
-	BackupMode   string
-	AV1Enabled   bool
-	Roots        []string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	LibraryID            identity.LibraryID
+	Name                 string
+	Mode                 string
+	PathTemplate         string
+	AutoFetch            bool
+	BackupMode           string
+	AV1Enabled           bool
+	SyncGroupID          string
+	OrganizeTemplateRev  int64
+	OrganizeTemplateNode identity.NodeID
+	MoveSidecars         bool
+	SanitizeFilenames    bool
+	FetchSourceScope     string
+	FetchMode            string
+	PolicyRev            int64
+	PolicyNode           identity.NodeID
+	Roots                []string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 // WorkMetadataUpdate carries metadata fields proposed by a user, Fetch, or
@@ -64,6 +73,7 @@ type WorkMetadataUpdate struct {
 	ReplaceTags     bool
 	ReviewState     string
 	Source          string
+	ClearFields     []string
 }
 
 var mediaMigrations = []migration{
@@ -652,10 +662,286 @@ CREATE TABLE IF NOT EXISTS fetch_field_priorities (
 );
 `,
 	},
+	{
+		version: 10,
+		sql: `
+ALTER TABLE libraries ADD COLUMN sync_group_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE libraries ADD COLUMN organize_template_rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE libraries ADD COLUMN organize_template_node TEXT NOT NULL DEFAULT '';
+ALTER TABLE libraries ADD COLUMN move_sidecars INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE libraries ADD COLUMN sanitize_filenames INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE libraries ADD COLUMN fetch_source_scope TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE libraries ADD COLUMN fetch_mode TEXT NOT NULL DEFAULT 'missing';
+ALTER TABLE libraries ADD COLUMN policy_rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE libraries ADD COLUMN policy_node TEXT NOT NULL DEFAULT '';
+UPDATE libraries
+SET organize_template_rev = 1
+WHERE mode = 'organize'
+   OR (TRIM(path_template) != ''
+       AND path_template != '{Studio}/{Code}/{Code}.{Ext}'
+       AND path_template != '{Year}/{Studio}/{Code} - {Title}/{Code}.{Ext}');
+
+ALTER TABLE library_roots ADD COLUMN root_token TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_roots ADD COLUMN marker_present INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE library_roots ADD COLUMN last_healthy_at INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE media_files ADD COLUMN sync_file_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN fast_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN path_rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media_files ADD COLUMN path_node TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN content_rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media_files ADD COLUMN content_node TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN missing_streak INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media_files ADD COLUMN missing_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media_files ADD COLUMN derived_from_sha256 TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN derived_from_sync_file_id TEXT NOT NULL DEFAULT '';
+UPDATE media_files SET sync_file_id = file_id WHERE file_role != 'offline_cache' AND sync_file_id = '';
+UPDATE media_files SET content_rev = 1 WHERE available = 1 AND content_rev = 0;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_media_files_sync_id ON media_files (library_id, sync_file_id) WHERE sync_file_id != '';
+CREATE INDEX IF NOT EXISTS idx_media_files_size_fast ON media_files (library_id, size_bytes, fast_hash);
+CREATE INDEX IF NOT EXISTS idx_media_files_lib_seq ON media_files (library_id, sync_seq);
+CREATE INDEX IF NOT EXISTS idx_media_files_derived_sha ON media_files (library_id, derived_from_sha256) WHERE derived_from_sha256 != '';
+
+CREATE TABLE IF NOT EXISTS sync_file_tombstones (
+	library_id        TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	sync_file_id      TEXT NOT NULL,
+	media_id          TEXT NOT NULL DEFAULT '',
+	edition_id        TEXT NOT NULL DEFAULT '',
+	last_rel_path     TEXT NOT NULL DEFAULT '',
+	last_content_hash TEXT NOT NULL DEFAULT '',
+	deleted_rev       INTEGER NOT NULL DEFAULT 0,
+	deleted_node      TEXT NOT NULL DEFAULT '',
+	deleted_at        INTEGER NOT NULL DEFAULT 0,
+	sync_seq          INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (library_id, sync_file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_sync_file_tombstones_lib_seq ON sync_file_tombstones (library_id, sync_seq);
+
+CREATE TABLE IF NOT EXISTS media_sidecars (
+	library_id   TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	sync_file_id TEXT NOT NULL,
+	kind         TEXT NOT NULL,
+	rel_path     TEXT NOT NULL,
+	content_hash TEXT NOT NULL DEFAULT '',
+	size_bytes   INTEGER NOT NULL DEFAULT 0,
+	mtime_ns     INTEGER NOT NULL DEFAULT 0,
+	rev          INTEGER NOT NULL DEFAULT 0,
+	node_id      TEXT NOT NULL DEFAULT '',
+	deleted      INTEGER NOT NULL DEFAULT 0,
+	sync_seq     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (library_id, sync_file_id, rel_path)
+);
+CREATE INDEX IF NOT EXISTS idx_media_sidecars_lib_seq ON media_sidecars (library_id, sync_seq);
+
+CREATE TABLE IF NOT EXISTS sync_seq_counters (
+	scope TEXT PRIMARY KEY,
+	seq   INTEGER NOT NULL DEFAULT 0
+);
+
+ALTER TABLE works ADD COLUMN metadata_node TEXT NOT NULL DEFAULT '';
+ALTER TABLE works ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_works_sync_seq ON works (sync_seq);
+
+CREATE TABLE IF NOT EXISTS work_field_revs (
+	media_id    TEXT NOT NULL REFERENCES works(media_id) ON DELETE CASCADE,
+	field_name  TEXT NOT NULL,
+	logical_rev INTEGER NOT NULL DEFAULT 0,
+	node_id     TEXT NOT NULL DEFAULT '',
+	source      TEXT NOT NULL DEFAULT 'user',
+	updated_at  INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (media_id, field_name)
+);
+
+ALTER TABLE field_locks ADD COLUMN logical_rev INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE field_locks ADD COLUMN node_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE field_locks ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE editions ADD COLUMN logical_rev INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE editions ADD COLUMN node_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE editions ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE editions ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+UPDATE editions SET updated_at = created_at WHERE updated_at = 0;
+
+ALTER TABLE review_items ADD COLUMN library_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE review_items ADD COLUMN logical_rev INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE review_items ADD COLUMN node_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE review_items ADD COLUMN conflict_key TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_review_items_lib_status ON review_items (library_id, status);
+
+ALTER TABLE performers ADD COLUMN avatar_rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE performers ADD COLUMN avatar_node TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE paired_peers ADD COLUMN device_kind TEXT NOT NULL DEFAULT 'desktop';
+UPDATE paired_peers SET device_kind = 'mobile' WHERE LOWER(platform) LIKE 'android%' OR LOWER(platform) LIKE 'ios%';
+
+ALTER TABLE peer_library_permissions ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'off';
+ALTER TABLE peer_library_permissions ADD COLUMN remote_library_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE peer_library_permissions ADD COLUMN sync_group_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE peer_library_permissions ADD COLUMN can_sync INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE peer_library_permissions ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+UPDATE peer_library_permissions SET sync_mode = 'stream' WHERE (can_browse = 1 OR can_play = 1) AND sync_mode = 'off';
+
+CREATE TABLE IF NOT EXISTS sync_peer_library_state (
+	node_id                  TEXT NOT NULL REFERENCES paired_peers(node_id) ON DELETE CASCADE,
+	library_id               TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	remote_library_id        TEXT NOT NULL DEFAULT '',
+	state                    TEXT NOT NULL DEFAULT 'off',
+	last_file_seq            INTEGER NOT NULL DEFAULT 0,
+	last_meta_seq            INTEGER NOT NULL DEFAULT 0,
+	last_remote_perm_ver     INTEGER NOT NULL DEFAULT 0,
+	last_policy_rev_seen     INTEGER NOT NULL DEFAULT 0,
+	initial_dedup_done       INTEGER NOT NULL DEFAULT 0,
+	pending_files            INTEGER NOT NULL DEFAULT 0,
+	pending_bytes            INTEGER NOT NULL DEFAULT 0,
+	transferred_bytes        INTEGER NOT NULL DEFAULT 0,
+	dedup_linked_files       INTEGER NOT NULL DEFAULT 0,
+	conflict_count           INTEGER NOT NULL DEFAULT 0,
+	last_error               TEXT NOT NULL DEFAULT '',
+	last_sync_at             INTEGER NOT NULL DEFAULT 0,
+	updated_at               INTEGER NOT NULL DEFAULT 0,
+	pause_reason             TEXT NOT NULL DEFAULT '',
+	pause_origin_node_id     TEXT NOT NULL DEFAULT '',
+	pause_guard_rev          INTEGER NOT NULL DEFAULT 0,
+	initial_mode             TEXT NOT NULL DEFAULT 'merge',
+	initial_baseline_node_id TEXT NOT NULL DEFAULT '',
+	initial_plan_id          TEXT NOT NULL DEFAULT '',
+	initial_plan_hash        TEXT NOT NULL DEFAULT '',
+	initial_plan_json        TEXT NOT NULL DEFAULT '',
+	initial_plan_expires_at  INTEGER NOT NULL DEFAULT 0,
+	encode_diff_policy       TEXT NOT NULL DEFAULT 'keep_each_local',
+	PRIMARY KEY (node_id, library_id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_deferred_ops (
+	library_id    TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	sync_file_id  TEXT NOT NULL,
+	peer_node_id  TEXT NOT NULL DEFAULT '',
+	op_kind       TEXT NOT NULL,
+	payload_json  TEXT NOT NULL DEFAULT '{}',
+	reason        TEXT NOT NULL DEFAULT '',
+	attempts      INTEGER NOT NULL DEFAULT 0,
+	next_retry_at INTEGER NOT NULL DEFAULT 0,
+	created_at    INTEGER NOT NULL DEFAULT 0,
+	updated_at    INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (library_id, sync_file_id, op_kind)
+);
+
+CREATE TABLE IF NOT EXISTS sync_recovery (
+	recovery_id    TEXT PRIMARY KEY,
+	library_id     TEXT NOT NULL,
+	sync_file_id   TEXT NOT NULL DEFAULT '',
+	media_id       TEXT NOT NULL DEFAULT '',
+	edition_id     TEXT NOT NULL DEFAULT '',
+	reason         TEXT NOT NULL,
+	source_node_id TEXT NOT NULL DEFAULT '',
+	orig_root_path TEXT NOT NULL DEFAULT '',
+	orig_rel_path  TEXT NOT NULL DEFAULT '',
+	recovery_path  TEXT NOT NULL DEFAULT '',
+	orig_sha256    TEXT NOT NULL DEFAULT '',
+	orig_bytes     INTEGER NOT NULL DEFAULT 0,
+	orig_meta_json TEXT NOT NULL DEFAULT '{}',
+	state          TEXT NOT NULL DEFAULT 'committed',
+	expires_at     INTEGER NOT NULL DEFAULT 0,
+	restored_at    INTEGER NOT NULL DEFAULT 0,
+	created_at     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sync_recovery_lib_state ON sync_recovery (library_id, state, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sync_move_journal (
+	op_id        TEXT PRIMARY KEY,
+	library_id   TEXT NOT NULL,
+	sync_file_id TEXT NOT NULL DEFAULT '',
+	root_path    TEXT NOT NULL,
+	src_rel      TEXT NOT NULL,
+	tmp_rel      TEXT NOT NULL DEFAULT '',
+	dst_rel      TEXT NOT NULL,
+	content_hash TEXT NOT NULL DEFAULT '',
+	stage        TEXT NOT NULL DEFAULT 'to_tmp',
+	created_at   INTEGER NOT NULL DEFAULT 0
+);
+
+-- Deliberately has NO foreign key to libraries so removed-library guards
+-- survive DELETE FROM libraries and offline peers learn of the removal on reconnect.
+CREATE TABLE IF NOT EXISTS sync_library_guards (
+	library_id         TEXT PRIMARY KEY,
+	sync_group_id      TEXT NOT NULL DEFAULT '',
+	library_name       TEXT NOT NULL DEFAULT '',
+	paused             INTEGER NOT NULL DEFAULT 0,
+	reason             TEXT NOT NULL DEFAULT '',
+	detail_code        TEXT NOT NULL DEFAULT '',
+	origin_node_id     TEXT NOT NULL DEFAULT '',
+	detail             TEXT NOT NULL DEFAULT '',
+	affected_root_hash TEXT NOT NULL DEFAULT '',
+	expected_files     INTEGER NOT NULL DEFAULT 0,
+	observed_missing   INTEGER NOT NULL DEFAULT 0,
+	tripped_at         INTEGER NOT NULL DEFAULT 0,
+	resumed_at         INTEGER NOT NULL DEFAULT 0,
+	guard_rev          INTEGER NOT NULL DEFAULT 0,
+	peer_bindings_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS library_fetch_providers (
+	library_id  TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	provider_id TEXT NOT NULL REFERENCES fetch_providers(provider_id) ON DELETE CASCADE,
+	enabled     INTEGER NOT NULL DEFAULT 0,
+	priority    INTEGER NOT NULL DEFAULT 100,
+	updated_at  INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (library_id, provider_id)
+);
+
+CREATE TABLE IF NOT EXISTS library_fetch_field_priorities (
+	library_id     TEXT NOT NULL REFERENCES libraries(library_id) ON DELETE CASCADE,
+	field_name     TEXT NOT NULL,
+	providers_json TEXT NOT NULL DEFAULT '[]',
+	updated_at     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (library_id, field_name)
+);
+
+ALTER TABLE optimizer_policies ADD COLUMN encode_locally INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE optimizer_policies ADD COLUMN worker_node_ids_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE optimizer_policies ADD COLUMN policy_rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE optimizer_policies ADD COLUMN policy_node TEXT NOT NULL DEFAULT '';
+`,
+	},
+}
+
+const libraryCols = `library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
+
+func scanLibrary(scan func(dest ...any) error) (Library, error) {
+	var l Library
+	var af, av1, moveSidecars, sanitize int
+	var orgNode, polNode string
+	var created, updated int64
+	if err := scan(
+		&l.LibraryID, &l.Name, &l.Mode, &l.PathTemplate, &af, &l.BackupMode, &av1,
+		&l.SyncGroupID, &l.OrganizeTemplateRev, &orgNode, &moveSidecars, &sanitize,
+		&l.FetchSourceScope, &l.FetchMode, &l.PolicyRev, &polNode, &created, &updated,
+	); err != nil {
+		return Library{}, err
+	}
+	l.AutoFetch = af != 0
+	l.AV1Enabled = av1 != 0
+	l.OrganizeTemplateNode = identity.NodeID(orgNode)
+	l.MoveSidecars = moveSidecars != 0
+	l.SanitizeFilenames = sanitize != 0
+	l.PolicyNode = identity.NodeID(polNode)
+	if l.FetchSourceScope == "" {
+		l.FetchSourceScope = "default"
+	}
+	if l.FetchMode == "" {
+		l.FetchMode = "missing"
+	}
+	l.CreatedAt = time.Unix(created, 0).UTC()
+	l.UpdatedAt = time.Unix(updated, 0).UTC()
+	return l, nil
 }
 
 // CreateLibrary inserts a new local library and its root folders into media.db.
-// Notes: Mode defaults to ModeIndexOnly and AV1Enabled defaults to false.
+// Notes: Mode defaults to ModeIndexOnly, AV1Enabled defaults to false, and
+// MoveSidecars / SanitizeFilenames initialize to true (the schema default) so
+// callers supplying a partial Library struct preserve safe defaults; use
+// UpdateLibrarySettings to disable them explicitly.
 func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error) {
 	if lib.LibraryID == "" {
 		lib.LibraryID = identity.NewLibraryID()
@@ -672,6 +958,14 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 	if lib.BackupMode == "" {
 		lib.BackupMode = "index_only"
 	}
+	if lib.FetchSourceScope == "" {
+		lib.FetchSourceScope = "default"
+	}
+	if lib.FetchMode == "" {
+		lib.FetchMode = "missing"
+	}
+	lib.MoveSidecars = true
+	lib.SanitizeFilenames = true
 	now := s.nowUnix()
 	lib.CreatedAt = time.Unix(now, 0).UTC()
 	lib.UpdatedAt = lib.CreatedAt
@@ -683,9 +977,16 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO libraries (library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		string(lib.LibraryID), lib.Name, lib.Mode, lib.PathTemplate, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled), now, now,
+		INSERT INTO libraries (
+			library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled,
+			sync_group_id, organize_template_rev, organize_template_node,
+			move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
+			policy_rev, policy_node, created_at, updated_at
+		)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
+		string(lib.LibraryID), lib.Name, lib.Mode, lib.PathTemplate, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
+		lib.SyncGroupID, lib.OrganizeTemplateRev, string(lib.OrganizeTemplateNode),
+		lib.FetchSourceScope, lib.FetchMode, lib.PolicyRev, string(lib.PolicyNode), now, now,
 	); err != nil {
 		return Library{}, err
 	}
@@ -708,10 +1009,155 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 	return lib, nil
 }
 
+// GetLibrary loads one configured local library and its root paths, or returns
+// sql.ErrNoRows if libraryID does not exist.
+func (s *Store) GetLibrary(ctx context.Context, libraryID identity.LibraryID) (Library, error) {
+	l, err := scanLibrary(s.mediaDB.QueryRowContext(ctx, `SELECT `+libraryCols+` FROM libraries WHERE library_id = ?`, string(libraryID)).Scan)
+	if err != nil {
+		return Library{}, err
+	}
+	rrows, err := s.mediaDB.QueryContext(ctx, `SELECT root_path FROM library_roots WHERE library_id = ? ORDER BY root_path ASC`, string(l.LibraryID))
+	if err != nil {
+		return Library{}, err
+	}
+	defer rrows.Close()
+	for rrows.Next() {
+		var rp string
+		if err := rrows.Scan(&rp); err != nil {
+			return Library{}, err
+		}
+		l.Roots = append(l.Roots, rp)
+	}
+	return l, rrows.Err()
+}
+
+// RenameLibrary changes the display name of an existing local library.
+func (s *Store) RenameLibrary(ctx context.Context, libraryID identity.LibraryID, name string) (Library, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return Library{}, errors.New("storage: empty library name")
+	}
+	res, err := s.mediaDB.ExecContext(ctx, `UPDATE libraries SET name = ?, updated_at = ? WHERE library_id = ?`, trimmed, s.nowUnix(), string(libraryID))
+	if err != nil {
+		return Library{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Library{}, sql.ErrNoRows
+	}
+	return s.GetLibrary(ctx, libraryID)
+}
+
+// AddLibraryRoot attaches a cleaned absolute root folder to libraryID.
+func (s *Store) AddLibraryRoot(ctx context.Context, libraryID identity.LibraryID, rootPath string) (Library, error) {
+	if strings.TrimSpace(rootPath) == "" {
+		return Library{}, errors.New("storage: empty root path")
+	}
+	abs, err := filepath.Abs(rootPath)
+	if err != nil {
+		return Library{}, err
+	}
+	clean := filepath.Clean(abs)
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return Library{}, err
+	}
+	defer tx.Rollback()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM libraries WHERE library_id = ?`, string(libraryID)).Scan(&exists); err != nil {
+		return Library{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO library_roots (library_id, root_path, available) VALUES (?, ?, 1)`, string(libraryID), clean); err != nil {
+		return Library{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE libraries SET updated_at = ? WHERE library_id = ?`, s.nowUnix(), string(libraryID)); err != nil {
+		return Library{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Library{}, err
+	}
+	return s.GetLibrary(ctx, libraryID)
+}
+
+// RemoveLibraryRoot detaches rootPath from libraryID, removes its indexed
+// media_files rows without touching files on disk or emitting sync tombstones,
+// and reconciles affected local catalog entries.
+func (s *Store) RemoveLibraryRoot(ctx context.Context, libraryID identity.LibraryID, rootPath string) error {
+	clean := filepath.Clean(rootPath)
+	if abs, err := filepath.Abs(rootPath); err == nil {
+		clean = filepath.Clean(abs)
+	}
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT DISTINCT media_id FROM media_files WHERE library_id = ? AND root_path = ?`, string(libraryID), clean)
+	if err != nil {
+		return err
+	}
+	var affected []identity.MediaID
+	for rows.Next() {
+		var mid string
+		if rows.Scan(&mid) == nil && mid != "" {
+			affected = append(affected, identity.MediaID(mid))
+		}
+	}
+	_ = rows.Close()
+
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM media_files WHERE library_id = ? AND root_path = ?`, string(libraryID), clean); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM library_roots WHERE library_id = ? AND root_path = ?`, string(libraryID), clean)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE libraries SET updated_at = ? WHERE library_id = ?`, s.nowUnix(), string(libraryID)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, mid := range affected {
+		var remain int
+		if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE media_id = ? AND library_id = ?`, string(mid), string(libraryID)).Scan(&remain); err != nil {
+			return err
+		}
+		if remain == 0 {
+			if _, err := s.MarkLocalCatalogDeleted(ctx, mid, libraryID); err != nil {
+				return err
+			}
+		} else if err := s.SyncLocalCatalogAvailability(ctx, mid, libraryID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteLibrary deletes a local library row (cascading its roots, indexed
+// media_files, and per-library peer permissions) and marks its local
+// catalog_entries deleted without deleting files on disk or emitting
+// sync_file_tombstones.
+// Notes: Use DeleteLibraryWithGuard when removing a library that may have
+// active sync peers so offline peers receive a library_removed guard.
+func (s *Store) DeleteLibrary(ctx context.Context, libraryID identity.LibraryID) error {
+	res, err := s.mediaDB.ExecContext(ctx, `DELETE FROM libraries WHERE library_id = ?`, string(libraryID))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	_, err = s.MarkLocalCatalogLibraryDeleted(ctx, libraryID)
+	return err
+}
+
 // ListLibraries returns all configured local libraries with their root paths.
 func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, created_at, updated_at
+		SELECT `+libraryCols+`
 		FROM libraries
 		ORDER BY created_at ASC, name ASC`)
 	if err != nil {
@@ -721,16 +1167,10 @@ func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
 
 	var libs []Library
 	for rows.Next() {
-		var l Library
-		var af, av1 int
-		var created, updated int64
-		if err := rows.Scan(&l.LibraryID, &l.Name, &l.Mode, &l.PathTemplate, &af, &l.BackupMode, &av1, &created, &updated); err != nil {
+		l, err := scanLibrary(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		l.AutoFetch = af != 0
-		l.AV1Enabled = av1 != 0
-		l.CreatedAt = time.Unix(created, 0).UTC()
-		l.UpdatedAt = time.Unix(updated, 0).UTC()
 		libs = append(libs, l)
 	}
 	if err := rows.Err(); err != nil {
@@ -779,7 +1219,7 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 
 	locks := map[string]bool{}
 	if found && u.Source != SourceUser {
-		lrows, err := tx.QueryContext(ctx, `SELECT field_name FROM field_locks WHERE media_id = ?`, string(u.MediaID))
+		lrows, err := tx.QueryContext(ctx, `SELECT field_name FROM field_locks WHERE media_id = ? AND deleted = 0`, string(u.MediaID))
 		if err != nil {
 			return identity.Work{}, err
 		}
@@ -824,8 +1264,18 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 		}
 	}
 	reviewedProtected := found && existing.ReviewState == "reviewed" && u.Source != SourceUser
+	clearSet := map[string]bool{}
+	for _, cf := range u.ClearFields {
+		if c := CanonicalFieldLockName(cf); c != "" {
+			clearSet[c] = true
+		}
+	}
 	applyField := func(name, incoming string, dst *string) {
 		if incoming == "" {
+			if clearSet[name] && !locks[name] && *dst != "" {
+				*dst = ""
+				changed = true
+			}
 			return
 		}
 		if locks[name] {
@@ -968,20 +1418,137 @@ func (s *Store) UpsertWork(ctx context.Context, u WorkMetadataUpdate) (identity.
 		}
 	}
 
-	if found && changed {
-		next.MetadataRevision++
-		if _, err := tx.ExecContext(ctx, `UPDATE works SET metadata_revision = ?, updated_at = ? WHERE media_id = ?`,
-			next.MetadataRevision, now, string(next.MediaID)); err != nil {
+	if changed {
+		if found {
+			next.MetadataRevision++
+		}
+		metaSeq, err := nextSyncSeqTx(ctx, tx, SyncScopeMeta)
+		if err != nil {
 			return identity.Work{}, err
 		}
-	}
-
-	if changed {
+		if _, err := tx.ExecContext(ctx, `UPDATE works SET metadata_revision = ?, metadata_node = ?, sync_seq = ?, updated_at = ? WHERE media_id = ?`,
+			next.MetadataRevision, string(s.localNode), metaSeq, now, string(next.MediaID)); err != nil {
+			return identity.Work{}, err
+		}
 		if err := refreshWorkFTSTx(ctx, tx, string(next.MediaID)); err != nil {
 			return identity.Work{}, err
 		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		return identity.Work{}, err
+	}
+	return next, nil
+}
+
+// UpdateWorkFields explicitly updates named metadata fields on an existing work,
+// allowing empty string values to clear fields that were previously populated
+// (unlike UpsertWork, which ignores empty strings unless listed in ClearFields).
+// Inputs: ctx, mediaID, map of canonical field names to values (title,
+// translated_title, studio, publisher, series, release_date, synopsis, cover,
+// review_state), and source (SourceUser overrides locks).
+// Returns: the updated Work (sql.ErrNoRows if absent) or an error.
+func (s *Store) UpdateWorkFields(ctx context.Context, mediaID identity.MediaID, fields map[string]string, source string) (identity.Work, error) {
+	if !identity.ValidID(string(mediaID)) {
+		return identity.Work{}, fmt.Errorf("storage: invalid mediaID %q", mediaID)
+	}
+	if source == "" {
+		source = SourceUser
+	}
+	if len(fields) == 0 {
+		return s.GetWork(ctx, mediaID)
+	}
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return identity.Work{}, err
+	}
+	defer tx.Rollback()
+
+	next, found, err := getWorkTx(ctx, tx, mediaID)
+	if err != nil {
+		return identity.Work{}, err
+	}
+	if !found {
+		return identity.Work{}, sql.ErrNoRows
+	}
+	locks := map[string]bool{}
+	if source != SourceUser {
+		lrows, err := tx.QueryContext(ctx, `SELECT field_name FROM field_locks WHERE media_id = ? AND deleted = 0`, string(mediaID))
+		if err != nil {
+			return identity.Work{}, err
+		}
+		for lrows.Next() {
+			var f string
+			if err := lrows.Scan(&f); err != nil {
+				_ = lrows.Close()
+				return identity.Work{}, err
+			}
+			locks[CanonicalFieldLockName(f)] = true
+		}
+		if err := lrows.Close(); err != nil {
+			return identity.Work{}, err
+		}
+	}
+	changed := false
+	setStr := func(name, val string, dst *string) {
+		if locks[name] {
+			return
+		}
+		if *dst != val {
+			*dst = val
+			changed = true
+		}
+	}
+	for k, val := range fields {
+		switch CanonicalFieldLockName(k) {
+		case "title":
+			setStr("title", val, &next.Title)
+		case "translated_title":
+			setStr("translated_title", val, &next.TranslatedTitle)
+		case "studio":
+			setStr("studio", val, &next.StudioID)
+		case "publisher":
+			setStr("publisher", val, &next.PublisherID)
+		case "series":
+			setStr("series", val, &next.SeriesID)
+		case "release_date":
+			setStr("release_date", val, &next.ReleaseDate)
+		case "synopsis":
+			setStr("synopsis", val, &next.Synopsis)
+		case "cover":
+			setStr("cover", val, &next.CoverAsset)
+		case "review_state":
+			if val != "" && (source == SourceUser || next.ReviewState != "reviewed") && next.ReviewState != val {
+				next.ReviewState = val
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return next, nil
+	}
+	now := s.nowUnix()
+	next.MetadataRevision++
+	next.UpdatedAt = time.Unix(now, 0).UTC()
+	metaSeq, err := nextSyncSeqTx(ctx, tx, SyncScopeMeta)
+	if err != nil {
+		return identity.Work{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE works
+		SET title = ?, translated_title = ?, studio_id = ?, publisher_id = ?, series_id = ?,
+		    release_date = ?, synopsis = ?, cover_asset = ?, review_state = ?,
+		    metadata_revision = ?, metadata_node = ?, sync_seq = ?, updated_at = ?
+		WHERE media_id = ?`,
+		next.Title, next.TranslatedTitle, next.StudioID, next.PublisherID, next.SeriesID,
+		next.ReleaseDate, next.Synopsis, next.CoverAsset, next.ReviewState,
+		next.MetadataRevision, string(s.localNode), metaSeq, now, string(mediaID),
+	); err != nil {
+		return identity.Work{}, err
+	}
+	if err := refreshWorkFTSTx(ctx, tx, string(mediaID)); err != nil {
+		return identity.Work{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return identity.Work{}, err
 	}
@@ -1048,7 +1615,8 @@ func CanonicalFieldLockName(field string) string {
 	}
 }
 
-// SetFieldLock sets or clears a user lock on a metadata field of mediaID.
+// SetFieldLock sets or clears (tombstones) a user lock on a metadata field of
+// mediaID, advancing logical_rev so unlock tombstones propagate to sync peers.
 func (s *Store) SetFieldLock(ctx context.Context, mediaID identity.MediaID, field string, locked bool) error {
 	if !identity.ValidID(string(mediaID)) {
 		return fmt.Errorf("storage: invalid mediaID %q", mediaID)
@@ -1057,22 +1625,33 @@ func (s *Store) SetFieldLock(ctx context.Context, mediaID identity.MediaID, fiel
 	if canon == "" {
 		return errors.New("storage: empty field lock name")
 	}
+	now := s.nowUnix()
 	if locked {
 		_, err := s.mediaDB.ExecContext(ctx, `
-			INSERT INTO field_locks (media_id, field_name, locked_by, locked_at)
-			VALUES (?, ?, 'user', ?)
-			ON CONFLICT (media_id, field_name) DO UPDATE SET locked_at = excluded.locked_at`,
-			string(mediaID), canon, s.nowUnix(),
+			INSERT INTO field_locks (media_id, field_name, locked_by, locked_at, logical_rev, node_id, deleted)
+			VALUES (?, ?, 'user', ?, 1, ?, 0)
+			ON CONFLICT (media_id, field_name) DO UPDATE SET
+				locked_by   = 'user',
+				locked_at   = excluded.locked_at,
+				logical_rev = CASE WHEN field_locks.deleted = 1 THEN field_locks.logical_rev + 1 ELSE field_locks.logical_rev END,
+				node_id     = excluded.node_id,
+				deleted     = 0`,
+			string(mediaID), canon, now, string(s.localNode),
 		)
 		return err
 	}
-	_, err := s.mediaDB.ExecContext(ctx, `DELETE FROM field_locks WHERE media_id = ? AND field_name = ?`, string(mediaID), canon)
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE field_locks
+		SET deleted = 1, logical_rev = logical_rev + 1, node_id = ?, locked_at = ?
+		WHERE media_id = ? AND field_name = ? AND deleted = 0`,
+		string(s.localNode), now, string(mediaID), canon,
+	)
 	return err
 }
 
-// ListFieldLocks returns all locked field names for mediaID.
+// ListFieldLocks returns all active (non-deleted) locked field names for mediaID.
 func (s *Store) ListFieldLocks(ctx context.Context, mediaID identity.MediaID) ([]string, error) {
-	rows, err := s.mediaDB.QueryContext(ctx, `SELECT field_name FROM field_locks WHERE media_id = ? ORDER BY field_name ASC`, string(mediaID))
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT field_name FROM field_locks WHERE media_id = ? AND deleted = 0 ORDER BY field_name ASC`, string(mediaID))
 	if err != nil {
 		return nil, err
 	}
@@ -1109,24 +1688,40 @@ func (s *Store) AddEdition(ctx context.Context, ed identity.Edition) (identity.E
 		return identity.Edition{}, fmt.Errorf("storage: edition %s already belongs to media %s, cannot bind to %s", ed.EditionID, existingMedia, ed.MediaID)
 	}
 	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at, logical_rev, node_id, deleted, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?)
 		ON CONFLICT (edition_id) DO UPDATE SET
 			label       = CASE WHEN excluded.label != '' THEN excluded.label ELSE editions.label END,
 			cut_kind    = excluded.cut_kind,
 			duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE editions.duration_ms END,
-			part_count  = excluded.part_count
+			part_count  = excluded.part_count,
+			logical_rev = CASE WHEN editions.deleted = 1 THEN editions.logical_rev + 1 ELSE editions.logical_rev END,
+			node_id     = excluded.node_id,
+			deleted     = 0,
+			updated_at  = excluded.updated_at
 		WHERE editions.media_id = excluded.media_id`,
-		string(ed.EditionID), string(ed.MediaID), ed.Label, ed.CutKind, ed.DurationMs, ed.PartCount, now,
+		string(ed.EditionID), string(ed.MediaID), ed.Label, ed.CutKind, ed.DurationMs, ed.PartCount, now, string(s.localNode), now,
 	)
 	return ed, err
 }
 
-// ListEditions returns all distinct editions of mediaID ordered by creation time.
+// SoftDeleteEdition marks an edition row as deleted with an incremented
+// logical_rev so peers observe the edition tombstone during metadata sync.
+func (s *Store) SoftDeleteEdition(ctx context.Context, editionID identity.EditionID) error {
+	_, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE editions
+		SET deleted = 1, logical_rev = logical_rev + 1, node_id = ?, updated_at = ?
+		WHERE edition_id = ? AND deleted = 0`,
+		string(s.localNode), s.nowUnix(), string(editionID),
+	)
+	return err
+}
+
+// ListEditions returns all active (non-deleted) editions of mediaID ordered by creation time.
 func (s *Store) ListEditions(ctx context.Context, mediaID identity.MediaID) ([]identity.Edition, error) {
 	rows, err := s.mediaDB.QueryContext(ctx, `
 		SELECT edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at
-		FROM editions WHERE media_id = ? ORDER BY created_at ASC, edition_id ASC`, string(mediaID))
+		FROM editions WHERE media_id = ? AND deleted = 0 ORDER BY created_at ASC, edition_id ASC`, string(mediaID))
 	if err != nil {
 		return nil, err
 	}
@@ -1179,7 +1774,8 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 	if !identity.ValidID(string(f.MediaID)) || !identity.ValidID(string(f.EditionID)) || !identity.ValidID(string(f.LibraryID)) {
 		return identity.MediaFile{}, errors.New("storage: invalid IDs for media file")
 	}
-	if f.FileRole == "" {
+	explicitRole := strings.TrimSpace(f.FileRole) != ""
+	if !explicitRole {
 		if f.OriginFileID != "" {
 			f.FileRole = identity.FileRoleBackupCopy
 		} else if f.DerivedFromFileID != "" {
@@ -1214,14 +1810,23 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 	f.RootPath = cleanRoot
 	f.RelPath = cleanRel
 	f.UpdatedAt = time.Unix(now, 0).UTC()
+	syncFileID := ""
+	if f.FileRole != identity.FileRoleOfflineCache {
+		syncFileID = string(f.FileID)
+	}
+	initContentRev := int64(0)
+	if f.Available {
+		initContentRev = 1
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO media_files (
 			file_id, media_id, edition_id, library_id, root_path, rel_path,
 			content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
 			container, width, height, origin_file_id, origin_node_id,
-			derived_from_file_id, file_role, part_number, available, updated_at
+			derived_from_file_id, file_role, part_number, available, updated_at,
+			sync_file_id, content_rev
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (file_id) DO UPDATE SET
 			media_id             = excluded.media_id,
 			edition_id           = excluded.edition_id,
@@ -1253,10 +1858,19 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 				ELSE ''
 			END,
 			file_role            = CASE
+				WHEN ? = 1 THEN excluded.file_role
 				WHEN excluded.origin_file_id != '' THEN excluded.file_role
 				WHEN excluded.derived_from_file_id != '' THEN excluded.file_role
 				WHEN (excluded.content_hash = '' OR media_files.content_hash = '' OR excluded.content_hash = media_files.content_hash) AND media_files.file_role != 'original' THEN media_files.file_role
 				ELSE excluded.file_role
+			END,
+			sync_file_id         = CASE
+				WHEN media_files.sync_file_id != '' THEN media_files.sync_file_id
+				ELSE excluded.sync_file_id
+			END,
+			content_rev          = CASE
+				WHEN media_files.content_rev > 0 THEN media_files.content_rev
+				ELSE excluded.content_rev
 			END,
 			part_number          = excluded.part_number,
 			available            = excluded.available,
@@ -1266,6 +1880,7 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 		f.ContentHash, f.SizeBytes, f.MtimeNs, f.DurationMs, f.VideoCodec, f.AudioCodec, f.Container,
 		f.Width, f.Height, string(f.OriginFileID), string(f.OriginNodeID),
 		string(f.DerivedFromFileID), f.FileRole, f.PartNumber, boolInt(f.Available), now,
+		syncFileID, initContentRev, boolInt(explicitRole),
 	)
 	if err != nil {
 		return identity.MediaFile{}, err
@@ -1302,8 +1917,28 @@ func (s *Store) ListMediaFiles(ctx context.Context, mediaID identity.MediaID) ([
 	return out, rows.Err()
 }
 
-// DeleteMediaFile removes a single media_files row and synchronizes catalog
-// availability for its (media_id, library_id).
+// ListLibraryAvailableFiles returns all available (available = 1) media_files
+// rows inside libraryID ordered deterministically by rel_path and file_id.
+func (s *Store) ListLibraryAvailableFiles(ctx context.Context, libraryID identity.LibraryID) ([]identity.MediaFile, error) {
+	rows, err := s.mediaDB.QueryContext(ctx, `SELECT `+mediaFileCols+` FROM media_files WHERE library_id = ? AND available = 1 ORDER BY rel_path ASC, file_id ASC`, string(libraryID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []identity.MediaFile
+	for rows.Next() {
+		f, err := s.scanMediaFile(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// DeleteMediaFile removes a single media_files row and either marks its local
+// catalog entry deleted when zero files remain for (media_id, library_id) or
+// recalculates availability when other files still exist.
 func (s *Store) DeleteMediaFile(ctx context.Context, fileID identity.FileID) error {
 	var mediaID, libID string
 	err := s.mediaDB.QueryRowContext(ctx, `SELECT media_id, library_id FROM media_files WHERE file_id = ?`, string(fileID)).Scan(&mediaID, &libID)
@@ -1314,6 +1949,14 @@ func (s *Store) DeleteMediaFile(ctx context.Context, fileID identity.FileID) err
 		return err
 	}
 	if _, err := s.mediaDB.ExecContext(ctx, `DELETE FROM media_files WHERE file_id = ?`, string(fileID)); err != nil {
+		return err
+	}
+	var totalCount int
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE media_id = ? AND library_id = ?`, mediaID, libID).Scan(&totalCount); err != nil {
+		return err
+	}
+	if totalCount == 0 {
+		_, err = s.MarkLocalCatalogDeleted(ctx, identity.MediaID(mediaID), identity.LibraryID(libID))
 		return err
 	}
 	return s.SyncLocalCatalogAvailability(ctx, identity.MediaID(mediaID), identity.LibraryID(libID))
@@ -1460,30 +2103,32 @@ func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
 		lid identity.LibraryID
 	}
 	type entryState struct {
-		ns    string
-		code  string
-		avail int
-		rev   int64
-		del   int
+		ns          string
+		code        string
+		syncGroupID string
+		avail       int
+		rev         int64
+		del         int
 	}
 	expected := map[key]entryState{}
 	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT mf.media_id, mf.library_id, w.namespace, w.code, MAX(mf.available), w.metadata_revision
+		SELECT mf.media_id, mf.library_id, l.sync_group_id, w.namespace, w.code, MAX(mf.available), w.metadata_revision
 		FROM media_files mf
 		JOIN works w ON w.media_id = mf.media_id
+		JOIN libraries l ON l.library_id = mf.library_id
 		GROUP BY mf.media_id, mf.library_id`)
 	if err != nil {
 		return 0, err
 	}
 	for rows.Next() {
-		var mid, lid, ns, code string
+		var mid, lid, sg, ns, code string
 		var av int
 		var rev int64
-		if err := rows.Scan(&mid, &lid, &ns, &code, &av, &rev); err != nil {
+		if err := rows.Scan(&mid, &lid, &sg, &ns, &code, &av, &rev); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
-		expected[key{identity.MediaID(mid), identity.LibraryID(lid)}] = entryState{ns: ns, code: code, avail: av, rev: rev}
+		expected[key{identity.MediaID(mid), identity.LibraryID(lid)}] = entryState{ns: ns, code: code, syncGroupID: sg, avail: av, rev: rev}
 	}
 	if err := rows.Close(); err != nil {
 		return 0, err
@@ -1492,20 +2137,20 @@ func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
 	// Load all local catalog_entries in ONE bulk scan instead of N+1 queries.
 	existing := make(map[key]entryState, len(expected))
 	crows, err := s.catalogDB.QueryContext(ctx, `
-		SELECT media_id, library_id, namespace, code, availability, metadata_revision, deleted
+		SELECT media_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, deleted
 		FROM catalog_entries WHERE node_id = ?`, string(s.localNode))
 	if err != nil {
 		return 0, err
 	}
 	for crows.Next() {
-		var mid, lid, ns, code string
+		var mid, lid, sg, ns, code string
 		var av, del int
 		var rev int64
-		if err := crows.Scan(&mid, &lid, &ns, &code, &av, &rev, &del); err != nil {
+		if err := crows.Scan(&mid, &lid, &sg, &ns, &code, &av, &rev, &del); err != nil {
 			_ = crows.Close()
 			return 0, err
 		}
-		existing[key{identity.MediaID(mid), identity.LibraryID(lid)}] = entryState{ns: ns, code: code, avail: av, rev: rev, del: del}
+		existing[key{identity.MediaID(mid), identity.LibraryID(lid)}] = entryState{ns: ns, code: code, syncGroupID: sg, avail: av, rev: rev, del: del}
 	}
 	if err := crows.Close(); err != nil {
 		return 0, err
@@ -1514,16 +2159,17 @@ func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
 	repaired := 0
 	for k, want := range expected {
 		cur, ok := existing[k]
-		if !ok || cur.del != 0 || cur.ns != want.ns || cur.code != want.code || cur.avail != want.avail || cur.rev != want.rev {
-			if _, err := s.UpsertLocalCatalogEntry(ctx, k.mid, k.lid, want.ns, want.code, want.avail, want.rev); err != nil {
+		if !ok || cur.del != 0 || cur.ns != want.ns || cur.code != want.code || cur.syncGroupID != want.syncGroupID || cur.avail != want.avail || cur.rev != want.rev {
+			if _, err := s.UpsertLocalCatalogEntryWithGroup(ctx, k.mid, k.lid, want.syncGroupID, want.ns, want.code, want.avail, want.rev); err != nil {
 				return repaired, err
 			}
 			repaired++
 		}
 	}
 
-	// Reconcile active catalog rows that have no media_files row: mark deleted
-	// if their work no longer exists in media.db, or sync drifted work revision.
+	// Mark any active local catalog entry with zero remaining media_files as
+	// deleted (even if its works metadata row still exists in media.db) so
+	// offline/unavailable ghost rows never persist after file deletion.
 	for k, cur := range existing {
 		if cur.del != 0 {
 			continue
@@ -1531,19 +2177,10 @@ func (s *Store) ReconcileCatalog(ctx context.Context) (int, error) {
 		if _, ok := expected[k]; ok {
 			continue
 		}
-		var wNS, wCode string
-		var wRev int64
-		if s.mediaDB.QueryRowContext(ctx, `SELECT namespace, code, metadata_revision FROM works WHERE media_id = ?`, string(k.mid)).Scan(&wNS, &wCode, &wRev) != nil {
-			if _, err := s.MarkLocalCatalogDeleted(ctx, k.mid, k.lid); err != nil {
-				return repaired, err
-			}
-			repaired++
-		} else if wNS != cur.ns || wCode != cur.code || wRev != cur.rev {
-			if _, err := s.UpsertLocalCatalogEntry(ctx, k.mid, k.lid, wNS, wCode, cur.avail, wRev); err != nil {
-				return repaired, err
-			}
-			repaired++
+		if _, err := s.MarkLocalCatalogDeleted(ctx, k.mid, k.lid); err != nil {
+			return repaired, err
 		}
+		repaired++
 	}
 	return repaired, nil
 }

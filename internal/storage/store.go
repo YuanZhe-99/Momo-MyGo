@@ -339,7 +339,10 @@ func backupExistingBeforeMigrate(ctx context.Context, dir, dbDir string) {
 	}
 	for _, sp := range specs {
 		p := filepath.Join(dbDir, sp.name)
-		dsn, err := sqliteDSN(p, true)
+		// Open without query_only(1) / mode=ro because SQLite rejects VACUUM INTO
+		// when query_only is set and on WAL databases needing shm creation. No
+		// writes are executed against p itself.
+		dsn, err := sqliteDSN(p, false)
 		if err != nil {
 			_ = os.RemoveAll(tmpDir)
 			return
@@ -349,6 +352,7 @@ func backupExistingBeforeMigrate(ctx context.Context, dir, dbDir string) {
 			_ = os.RemoveAll(tmpDir)
 			return
 		}
+		db.SetMaxOpenConns(1)
 		err = vacuumSnapshot(ctx, db, filepath.Join(tmpDir, sp.name))
 		_ = db.Close()
 		if err != nil {

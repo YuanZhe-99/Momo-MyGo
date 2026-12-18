@@ -48,6 +48,17 @@ type WatchHistoryEntry struct {
 	PositionMs int64
 	PlayedAt   time.Time
 	DeviceID   identity.NodeID
+	LogicalRev int64
+	UpdatedAt  time.Time
+	Deleted    bool
+}
+
+// EditionProgressOptions configures optional behavior of
+// RecordEditionProgressWithOpts.
+type EditionProgressOptions struct {
+	// ForceFlush bypasses the early no-op check and userdata_oplog throttle so
+	// callers (e.g. pause, close, complete) immediately persist and enqueue an op.
+	ForceFlush bool
 }
 
 var userdataMigrations = []migration{
@@ -158,6 +169,32 @@ ALTER TABLE custom_list_items ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE userdata_peer_cursors ADD COLUMN pull_perm_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE userdata_peer_cursors ADD COLUMN pull_scope_hash TEXT NOT NULL DEFAULT '';
 ALTER TABLE userdata_peer_cursors ADD COLUMN push_scope_hash TEXT NOT NULL DEFAULT '';
+`,
+	},
+	{
+		version: 5,
+		sql: `
+CREATE INDEX IF NOT EXISTS idx_watch_history_dev_played ON watch_history (device_id, played_at DESC);
+
+DELETE FROM watch_history
+WHERE event_id NOT LIKE 'imp:%'
+  AND event_id IN (
+      SELECT event_id FROM (
+          SELECT event_id, media_id, edition_id, played_at,
+                 LEAD(media_id) OVER w AS nm,
+                 LEAD(edition_id) OVER w AS ne,
+                 LEAD(played_at) OVER w AS np
+          FROM watch_history
+          WHERE event_id NOT LIKE 'imp:%'
+          WINDOW w AS (PARTITION BY device_id ORDER BY played_at ASC, event_id ASC)
+      )
+      WHERE nm = media_id AND ne = edition_id AND np - played_at <= 1800
+  );
+
+ALTER TABLE watch_history ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE watch_history ADD COLUMN logical_rev INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE watch_history ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+UPDATE watch_history SET updated_at = played_at WHERE updated_at = 0;
 `,
 	},
 }
@@ -285,9 +322,35 @@ func (s *Store) ListFavorites(ctx context.Context, limit, offset int) ([]Favorit
 	return out, total, rows.Err()
 }
 
+const (
+	watchHistoryCoalesceWindowSec = 1800   // 30 minutes
+	progressOplogMinDeltaMs       = 15_000 // 15 seconds
+	progressOplogMinIntervalSec   = 30     // 30 seconds
+)
+
 // RecordEditionProgress saves playback progress for one specific EditionID
 // without affecting any other edition of the same work.
+// Notes: Delegates to RecordEditionProgressWithOpts with default options
+// (no-op skip when unchanged, 30-minute same-session watch_history coalescing,
+// and throttled userdata_oplog emission).
 func (s *Store) RecordEditionProgress(ctx context.Context, mediaID identity.MediaID, editionID identity.EditionID, positionMs, durationMs int64, completed bool) (EditionProgress, error) {
+	return s.RecordEditionProgressWithOpts(ctx, mediaID, editionID, positionMs, durationMs, completed, EditionProgressOptions{})
+}
+
+// RecordEditionProgressWithOpts saves playback progress for one specific
+// EditionID with optional forced oplog flushing.
+// Notes:
+//   - Returns immediately without writing or bumping revisions when position,
+//     duration, and completed are unchanged (unless opts.ForceFlush is true).
+//   - Reuses the latest non-deleted, non-imported local watch_history event_id
+//     when it matches (mediaID, editionID) within 30 minutes, bumping its
+//     logical_rev and updated_at.
+//   - Prevents rapid back-and-forth scrubbing inside the same session from
+//     incrementing rewatch_epoch or play_count more than once.
+//   - Emits userdata_oplog unconditionally on first record, completion/rewatch/
+//     play-count transitions, new session, or opts.ForceFlush; otherwise
+//     throttles to |delta| >= 15s or dt >= 30s since the last emitted op.
+func (s *Store) RecordEditionProgressWithOpts(ctx context.Context, mediaID identity.MediaID, editionID identity.EditionID, positionMs, durationMs int64, completed bool, opts EditionProgressOptions) (EditionProgress, error) {
 	if !identity.ValidID(string(mediaID)) || !identity.ValidID(string(editionID)) {
 		return EditionProgress{}, errors.New("storage: invalid mediaID or editionID")
 	}
@@ -300,22 +363,76 @@ func (s *Store) RecordEditionProgress(ctx context.Context, mediaID identity.Medi
 	}
 	defer tx.Rollback()
 
-	var curRev int64
-	var playCount, rewatchEpoch int
-	var prevCompleted int
+	var curPos, curDur, curRev, curLastPlayed int64
+	var playCount, rewatchEpoch, prevCompleted int
+	var curDev string
 	err = tx.QueryRowContext(ctx, `
-		SELECT logical_rev, play_count, rewatch_epoch, completed
-		FROM edition_progress WHERE edition_id = ?`, string(editionID)).Scan(&curRev, &playCount, &rewatchEpoch, &prevCompleted)
+		SELECT position_ms, duration_ms, logical_rev, play_count, rewatch_epoch, completed, device_id, last_played_at
+		FROM edition_progress WHERE edition_id = ?`, string(editionID)).Scan(
+		&curPos, &curDur, &curRev, &playCount, &rewatchEpoch, &prevCompleted, &curDev, &curLastPlayed,
+	)
+	hasCur := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return EditionProgress{}, err
 	}
+	if hasCur && curPos == positionMs && curDur == durationMs && (prevCompleted != 0) == completed && !opts.ForceFlush {
+		return EditionProgress{
+			EditionID:    editionID,
+			MediaID:      mediaID,
+			PositionMs:   curPos,
+			DurationMs:   curDur,
+			Completed:    prevCompleted != 0,
+			PlayCount:    playCount,
+			RewatchEpoch: rewatchEpoch,
+			LogicalRev:   curRev,
+			DeviceID:     identity.NodeID(curDev),
+			LastPlayedAt: time.Unix(curLastPlayed, 0).UTC(),
+		}, nil
+	}
+
+	now := s.nowUnix()
+	var lastEvID, lastMediaID, lastEditionID string
+	var lastPlayedAt, lastEvRev int64
+	evErr := tx.QueryRowContext(ctx, `
+		SELECT event_id, media_id, edition_id, played_at, logical_rev
+		FROM watch_history
+		WHERE device_id = ? AND deleted = 0
+		ORDER BY played_at DESC, rowid DESC
+		LIMIT 1`, string(s.localNode),
+	).Scan(&lastEvID, &lastMediaID, &lastEditionID, &lastPlayedAt, &lastEvRev)
+	if evErr != nil && !errors.Is(evErr, sql.ErrNoRows) {
+		return EditionProgress{}, evErr
+	}
+	sameSession := evErr == nil &&
+		!strings.HasPrefix(lastEvID, "imp:") &&
+		lastMediaID == string(mediaID) &&
+		lastEditionID == string(editionID) &&
+		now-lastPlayedAt >= 0 &&
+		now-lastPlayedAt <= watchHistoryCoalesceWindowSec
+
+	prevPlayCount := playCount
+	prevRewatchEpoch := rewatchEpoch
 	curRev++
 	if completed && prevCompleted == 0 {
-		playCount++
-	} else if !completed && prevCompleted == 1 && durationMs > 0 && positionMs < durationMs/4 {
+		alreadyCompletedInSession := false
+		if sameSession {
+			var dummy int
+			if qerr := tx.QueryRowContext(ctx, `
+				SELECT 1 FROM userdata_oplog
+				WHERE entity_kind = 'edition_progress' AND entity_id = ? AND device_id = ?
+				  AND op_json LIKE ? AND op_json LIKE '%"completed":true%'
+				LIMIT 1`,
+				string(editionID), string(s.localNode), `%"eventId":"`+lastEvID+`"%`,
+			).Scan(&dummy); qerr == nil {
+				alreadyCompletedInSession = true
+			}
+		}
+		if !alreadyCompletedInSession {
+			playCount++
+		}
+	} else if !completed && prevCompleted == 1 && durationMs > 0 && positionMs < durationMs/4 && !sameSession {
 		rewatchEpoch++
 	}
-	now := s.nowUnix()
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO edition_progress (edition_id, media_id, position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, device_id, last_played_at)
@@ -334,30 +451,81 @@ func (s *Store) RecordEditionProgress(ctx context.Context, mediaID identity.Medi
 		return EditionProgress{}, err
 	}
 
-	evID := string(identity.NewFileID())
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		evID, string(mediaID), string(editionID), positionMs, now, string(s.localNode),
-	); err != nil {
-		return EditionProgress{}, err
+	var evID string
+	var evRev int64
+	if sameSession {
+		evID = lastEvID
+		evRev = lastEvRev + 1
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE watch_history
+			SET position_ms = ?, played_at = ?, logical_rev = logical_rev + 1, updated_at = ?
+			WHERE event_id = ?`,
+			positionMs, now, now, evID,
+		); err != nil {
+			return EditionProgress{}, err
+		}
+	} else {
+		evID = string(identity.NewFileID())
+		evRev = 1
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id, deleted, logical_rev, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)`,
+			evID, string(mediaID), string(editionID), positionMs, now, string(s.localNode), now,
+		); err != nil {
+			return EditionProgress{}, err
+		}
 	}
 
-	op, _ := json.Marshal(map[string]any{
-		"mediaId":      string(mediaID),
-		"positionMs":   positionMs,
-		"durationMs":   durationMs,
-		"completed":    completed,
-		"playCount":    playCount,
-		"rewatchEpoch": rewatchEpoch,
-		"eventId":      evID,
-	})
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
-		VALUES ('edition_progress', ?, ?, ?, ?, ?)`,
-		string(editionID), string(op), string(s.localNode), curRev, now,
-	); err != nil {
-		return EditionProgress{}, err
+	emitOplog := !hasCur || opts.ForceFlush || !sameSession ||
+		completed != (prevCompleted != 0) ||
+		rewatchEpoch != prevRewatchEpoch ||
+		playCount != prevPlayCount
+	if !emitOplog {
+		var lastOpJSON string
+		var lastOpAt int64
+		lerr := tx.QueryRowContext(ctx, `
+			SELECT op_json, created_at FROM userdata_oplog
+			WHERE entity_kind = 'edition_progress' AND entity_id = ? AND device_id = ?
+			ORDER BY seq DESC LIMIT 1`,
+			string(editionID), string(s.localNode),
+		).Scan(&lastOpJSON, &lastOpAt)
+		if errors.Is(lerr, sql.ErrNoRows) {
+			emitOplog = true
+		} else if lerr != nil {
+			return EditionProgress{}, lerr
+		} else {
+			var prev struct {
+				PositionMs int64 `json:"positionMs"`
+			}
+			_ = json.Unmarshal([]byte(lastOpJSON), &prev)
+			delta := positionMs - prev.PositionMs
+			if delta < 0 {
+				delta = -delta
+			}
+			if delta >= progressOplogMinDeltaMs || now-lastOpAt >= progressOplogMinIntervalSec {
+				emitOplog = true
+			}
+		}
+	}
+
+	if emitOplog {
+		op, _ := json.Marshal(map[string]any{
+			"mediaId":      string(mediaID),
+			"positionMs":   positionMs,
+			"durationMs":   durationMs,
+			"completed":    completed,
+			"playCount":    playCount,
+			"rewatchEpoch": rewatchEpoch,
+			"eventId":      evID,
+			"eventRev":     evRev,
+		})
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
+			VALUES ('edition_progress', ?, ?, ?, ?, ?)`,
+			string(editionID), string(op), string(s.localNode), curRev, now,
+		); err != nil {
+			return EditionProgress{}, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -434,6 +602,14 @@ func (s *Store) ListContinueWatching(ctx context.Context, limit int) ([]EditionP
 // fabricating duplicate watch history / oplog entries on repeated imports.
 // Returns (changed, error).
 func (s *Store) ImportEditionProgress(ctx context.Context, sourceType, sourceInstance, externalID string, mediaID identity.MediaID, editionID identity.EditionID, positionMs, durationMs int64, completed bool, playCount int) (bool, error) {
+	return s.ImportEditionProgressAt(ctx, sourceType, sourceInstance, externalID, mediaID, editionID, positionMs, durationMs, completed, playCount, time.Time{})
+}
+
+// ImportEditionProgressAt imports playback progress from an external system
+// while preserving lastPlayedAt when non-zero (never regressing a newer local
+// last_played_at timestamp).
+// Returns: (changed, error).
+func (s *Store) ImportEditionProgressAt(ctx context.Context, sourceType, sourceInstance, externalID string, mediaID identity.MediaID, editionID identity.EditionID, positionMs, durationMs int64, completed bool, playCount int, lastPlayedAt time.Time) (bool, error) {
 	if !identity.ValidID(string(mediaID)) || !identity.ValidID(string(editionID)) {
 		return false, errors.New("storage: invalid mediaID or editionID")
 	}
@@ -467,13 +643,13 @@ func (s *Store) ImportEditionProgress(ctx context.Context, sourceType, sourceIns
 		return false, nil
 	}
 
-	var curRev int64
+	var curRev, curLastPlayed int64
 	var curPos, curDur int64
 	var curPC, curEpoch, curComp int
 	curErr := tx.QueryRowContext(ctx, `
-		SELECT position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev
+		SELECT position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, last_played_at
 		FROM edition_progress WHERE edition_id = ?`, string(editionID),
-	).Scan(&curPos, &curDur, &curComp, &curPC, &curEpoch, &curRev)
+	).Scan(&curPos, &curDur, &curComp, &curPC, &curEpoch, &curRev, &curLastPlayed)
 	hasCur := curErr == nil
 	if curErr != nil && !errors.Is(curErr, sql.ErrNoRows) {
 		return false, curErr
@@ -511,6 +687,14 @@ func (s *Store) ImportEditionProgress(ctx context.Context, sourceType, sourceIns
 	}
 
 	now := s.nowUnix()
+	playedAt := now
+	if !lastPlayedAt.IsZero() && lastPlayedAt.UTC().Unix() > 0 {
+		playedAt = lastPlayedAt.UTC().Unix()
+	}
+	nextLastPlayed := playedAt
+	if hasCur && curLastPlayed > nextLastPlayed {
+		nextLastPlayed = curLastPlayed
+	}
 	changed := !hasCur || nextPos != curPos || nextDur != curDur || nextComp != (curComp != 0) || nextPC != curPC
 	if changed {
 		curRev++
@@ -525,7 +709,7 @@ func (s *Store) ImportEditionProgress(ctx context.Context, sourceType, sourceIns
 				logical_rev    = excluded.logical_rev,
 				device_id      = excluded.device_id,
 				last_played_at = excluded.last_played_at`,
-			string(editionID), string(mediaID), nextPos, nextDur, boolInt(nextComp), nextPC, curEpoch, curRev, string(s.localNode), now,
+			string(editionID), string(mediaID), nextPos, nextDur, boolInt(nextComp), nextPC, curEpoch, curRev, string(s.localNode), nextLastPlayed,
 		); err != nil {
 			return false, err
 		}
@@ -533,9 +717,9 @@ func (s *Store) ImportEditionProgress(ctx context.Context, sourceType, sourceIns
 		// when no history event already exists for it.
 		evID := fmt.Sprintf("imp:%s:%s", sourceType, externalID)
 		if _, err := tx.ExecContext(ctx, `
-			INSERT OR IGNORE INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			evID, string(mediaID), string(editionID), nextPos, now, string(s.localNode),
+			INSERT OR IGNORE INTO watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id, deleted, logical_rev, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)`,
+			evID, string(mediaID), string(editionID), nextPos, playedAt, string(s.localNode), playedAt,
 		); err != nil {
 			return false, err
 		}
@@ -709,7 +893,105 @@ func (s *Store) ListCustomListAllMediaIDs(ctx context.Context, listID string) ([
 	return out, rows.Err()
 }
 
-// ListWatchHistory returns paginated watch history events, newest first.
+// EnsureCustomListByName finds an active custom list matching name
+// (trimmed, case-insensitive) or creates it if absent inside one transaction.
+// Returns: the list, created (true only when newly inserted), or an error.
+func (s *Store) EnsureCustomListByName(ctx context.Context, name string) (CustomList, bool, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return CustomList{}, false, errors.New("storage: empty custom list name")
+	}
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return CustomList{}, false, err
+	}
+	defer tx.Rollback()
+
+	var l CustomList
+	var cr, up int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT cl.list_id, cl.name,
+		       (SELECT COUNT(*) FROM custom_list_items cli WHERE cli.list_id = cl.list_id AND cli.deleted = 0),
+		       cl.created_at, cl.updated_at
+		FROM custom_lists cl
+		WHERE cl.deleted = 0 AND LOWER(TRIM(cl.name)) = LOWER(?)
+		ORDER BY cl.created_at ASC, cl.list_id ASC
+		LIMIT 1`, trimmed).Scan(&l.ListID, &l.Name, &l.ItemCount, &cr, &up)
+	if err == nil {
+		l.CreatedAt = time.Unix(cr, 0).UTC()
+		l.UpdatedAt = time.Unix(up, 0).UTC()
+		return l, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return CustomList{}, false, err
+	}
+	listID := string(identity.NewFileID())
+	now := s.nowUnix()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO custom_lists (list_id, name, created_at, updated_at, logical_rev, device_id, deleted)
+		VALUES (?, ?, ?, ?, 1, ?, 0)`,
+		listID, trimmed, now, now, string(s.localNode)); err != nil {
+		return CustomList{}, false, err
+	}
+	op, _ := json.Marshal(map[string]any{"name": trimmed, "deleted": false})
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
+		VALUES ('custom_list', ?, ?, ?, 1, ?)`, listID, string(op), string(s.localNode), now); err != nil {
+		return CustomList{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CustomList{}, false, err
+	}
+	return CustomList{ListID: listID, Name: trimmed, CreatedAt: time.Unix(now, 0).UTC(), UpdatedAt: time.Unix(now, 0).UTC()}, true, nil
+}
+
+// AddCustomListItemIfAbsent inserts mediaID into listID only when it is not
+// already an active member (deleted = 0).
+// Returns: added (false with zero userdata_oplog writes when already present), or an error.
+func (s *Store) AddCustomListItemIfAbsent(ctx context.Context, listID string, mediaID identity.MediaID) (bool, error) {
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var deleted int
+	var rev int64
+	err = tx.QueryRowContext(ctx, `SELECT deleted, logical_rev FROM custom_list_items WHERE list_id = ? AND media_id = ?`, listID, string(mediaID)).Scan(&deleted, &rev)
+	if err == nil && deleted == 0 {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	rev++
+	now := s.nowUnix()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO custom_list_items (list_id, media_id, added_at, logical_rev, device_id, deleted)
+		VALUES (?, ?, ?, ?, ?, 0)
+		ON CONFLICT (list_id, media_id) DO UPDATE SET
+			added_at    = excluded.added_at,
+			logical_rev = excluded.logical_rev,
+			device_id   = excluded.device_id,
+			deleted     = 0`,
+		listID, string(mediaID), now, rev, string(s.localNode)); err != nil {
+		return false, err
+	}
+	var listName string
+	_ = tx.QueryRowContext(ctx, `SELECT name FROM custom_lists WHERE list_id = ?`, listID).Scan(&listName)
+	op, _ := json.Marshal(map[string]any{"listId": listID, "listName": listName, "mediaId": string(mediaID), "deleted": false})
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
+		VALUES ('custom_list_item', ?, ?, ?, ?, ?)`,
+		listID+":"+string(mediaID), string(op), string(s.localNode), rev, now); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ListWatchHistory returns paginated active (non-deleted) watch history events, newest first.
 func (s *Store) ListWatchHistory(ctx context.Context, limit, offset int) ([]WatchHistoryEntry, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -718,8 +1000,9 @@ func (s *Store) ListWatchHistory(ctx context.Context, limit, offset int) ([]Watc
 		offset = 0
 	}
 	rows, err := s.userdataDB.QueryContext(ctx, `
-		SELECT event_id, media_id, edition_id, position_ms, played_at, device_id
+		SELECT event_id, media_id, edition_id, position_ms, played_at, device_id, logical_rev, updated_at
 		FROM watch_history
+		WHERE deleted = 0
 		ORDER BY played_at DESC, event_id ASC
 		LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
@@ -729,30 +1012,235 @@ func (s *Store) ListWatchHistory(ctx context.Context, limit, offset int) ([]Watc
 	var out []WatchHistoryEntry
 	for rows.Next() {
 		var e WatchHistoryEntry
-		var ts int64
-		if err := rows.Scan(&e.EventID, &e.MediaID, &e.EditionID, &e.PositionMs, &ts, &e.DeviceID); err != nil {
+		var ts, upd int64
+		if err := rows.Scan(&e.EventID, &e.MediaID, &e.EditionID, &e.PositionMs, &ts, &e.DeviceID, &e.LogicalRev, &upd); err != nil {
 			return nil, err
 		}
 		e.PlayedAt = time.Unix(ts, 0).UTC()
+		if upd > 0 {
+			e.UpdatedAt = time.Unix(upd, 0).UTC()
+		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
 }
 
-// DeleteWatchHistoryEntry removes one watch history event by eventID.
-// Inputs: eventID of the watch_history row to remove.
-// Side effects: deletes the matching local watch_history row in userdata.db.
+// DeleteWatchHistoryEntry tombstones one watch history event by eventID and
+// appends a watch_history tombstone entry to userdata_oplog so peers do not
+// resurrect it during sync.
 func (s *Store) DeleteWatchHistoryEntry(ctx context.Context, eventID string) error {
-	if strings.TrimSpace(eventID) == "" {
+	eventID = strings.TrimSpace(eventID)
+	if eventID == "" {
 		return nil
 	}
-	_, err := s.userdataDB.ExecContext(ctx, `DELETE FROM watch_history WHERE event_id = ?`, eventID)
-	return err
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var mediaID, editionID string
+	var posMs, playedAt, curRev int64
+	var deleted int
+	err = tx.QueryRowContext(ctx, `
+		SELECT media_id, edition_id, position_ms, played_at, logical_rev, deleted
+		FROM watch_history WHERE event_id = ?`, eventID).Scan(&mediaID, &editionID, &posMs, &playedAt, &curRev, &deleted)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted != 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	nextRev := curRev + 1
+	now := s.nowUnix()
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE watch_history
+		SET deleted = 1, logical_rev = ?, device_id = ?, updated_at = ?
+		WHERE event_id = ?`, nextRev, string(s.localNode), now, eventID); err != nil {
+		return err
+	}
+	op, _ := json.Marshal(map[string]any{
+		"mediaId":    mediaID,
+		"editionId":  editionID,
+		"positionMs": posMs,
+		"playedAt":   playedAt,
+		"deleted":    true,
+	})
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
+		VALUES ('watch_history', ?, ?, ?, ?, ?)`,
+		eventID, string(op), string(s.localNode), nextRev, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// ClearWatchHistory deletes all local watch history rows in userdata.db while
-// preserving favorites, custom lists, and edition playback bookmarks.
+// ClearWatchHistory tombstones all active local watch history rows in
+// userdata.db and emits tombstone oplog entries while preserving favorites,
+// custom lists, and edition playback bookmarks.
 func (s *Store) ClearWatchHistory(ctx context.Context) error {
-	_, err := s.userdataDB.ExecContext(ctx, `DELETE FROM watch_history`)
-	return err
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	type row struct {
+		eventID, mediaID, editionID string
+		posMs, playedAt, rev        int64
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT event_id, media_id, edition_id, position_ms, played_at, logical_rev
+		FROM watch_history WHERE deleted = 0`)
+	if err != nil {
+		return err
+	}
+	var items []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.eventID, &r.mediaID, &r.editionID, &r.posMs, &r.playedAt, &r.rev); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		items = append(items, r)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	now := s.nowUnix()
+	for _, r := range items {
+		nextRev := r.rev + 1
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE watch_history
+			SET deleted = 1, logical_rev = ?, device_id = ?, updated_at = ?
+			WHERE event_id = ?`, nextRev, string(s.localNode), now, r.eventID); err != nil {
+			return err
+		}
+		op, _ := json.Marshal(map[string]any{
+			"mediaId":    r.mediaID,
+			"editionId":  r.editionID,
+			"positionMs": r.posMs,
+			"playedAt":   r.playedAt,
+			"deleted":    true,
+		})
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO userdata_oplog (entity_kind, entity_id, op_json, device_id, logical_rev, created_at)
+			VALUES ('watch_history', ?, ?, ?, ?, ?)`,
+			r.eventID, string(op), string(s.localNode), nextRev, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// RemapUserdataIDs remaps private user data in userdata.db when #20 initial
+// deduplication unifies an edition or local work ID into its canonical ID.
+// Inputs: ctx, optional oldMediaID/newMediaID (skipped when empty or equal),
+// and optional oldEditionID/newEditionID (skipped when empty or equal).
+// Side effects: merges favorites, custom_list_items, edition_progress,
+// watch_history, and imported_progress_state using LWW conflict resolution
+// without losing higher-revision rows.
+func (s *Store) RemapUserdataIDs(ctx context.Context, oldMediaID, newMediaID identity.MediaID, oldEditionID, newEditionID identity.EditionID) error {
+	remapMedia := oldMediaID != "" && newMediaID != "" && oldMediaID != newMediaID
+	remapEd := oldEditionID != "" && newEditionID != "" && oldEditionID != newEditionID
+	if !remapMedia && !remapEd {
+		return nil
+	}
+	tx, err := s.userdataDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if remapMedia {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO favorites (media_id, favored, rating, note, logical_rev, device_id, updated_at)
+			SELECT ?, favored, rating, note, logical_rev, device_id, updated_at FROM favorites WHERE media_id = ?
+			ON CONFLICT (media_id) DO UPDATE SET
+				favored     = excluded.favored,
+				rating      = excluded.rating,
+				note        = excluded.note,
+				logical_rev = excluded.logical_rev,
+				device_id   = excluded.device_id,
+				updated_at  = excluded.updated_at
+			WHERE excluded.logical_rev > favorites.logical_rev
+			   OR (excluded.logical_rev = favorites.logical_rev AND excluded.device_id > favorites.device_id)`,
+			string(newMediaID), string(oldMediaID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM favorites WHERE media_id = ?`, string(oldMediaID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO custom_list_items (list_id, media_id, added_at, logical_rev, device_id, deleted)
+			SELECT list_id, ?, added_at, logical_rev, device_id, deleted FROM custom_list_items WHERE media_id = ?
+			ON CONFLICT (list_id, media_id) DO UPDATE SET
+				added_at    = excluded.added_at,
+				logical_rev = excluded.logical_rev,
+				device_id   = excluded.device_id,
+				deleted     = excluded.deleted
+			WHERE excluded.logical_rev > custom_list_items.logical_rev
+			   OR (excluded.logical_rev = custom_list_items.logical_rev AND excluded.device_id > custom_list_items.device_id)`,
+			string(newMediaID), string(oldMediaID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM custom_list_items WHERE media_id = ?`, string(oldMediaID)); err != nil {
+			return err
+		}
+	}
+
+	if remapEd {
+		targetMediaExpr := `media_id`
+		var edArgs []any
+		edArgs = append(edArgs, string(newEditionID))
+		if remapMedia {
+			targetMediaExpr = `CASE WHEN media_id = ? THEN ? ELSE media_id END`
+			edArgs = append(edArgs, string(oldMediaID), string(newMediaID))
+		}
+		edArgs = append(edArgs, string(oldEditionID))
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO edition_progress (edition_id, media_id, position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, device_id, last_played_at)
+			SELECT ?, `+targetMediaExpr+`, position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, device_id, last_played_at
+			FROM edition_progress WHERE edition_id = ?
+			ON CONFLICT (edition_id) DO UPDATE SET
+				media_id       = excluded.media_id,
+				position_ms    = excluded.position_ms,
+				duration_ms    = excluded.duration_ms,
+				completed      = excluded.completed,
+				play_count     = MAX(edition_progress.play_count, excluded.play_count),
+				rewatch_epoch  = excluded.rewatch_epoch,
+				logical_rev    = excluded.logical_rev,
+				device_id      = excluded.device_id,
+				last_played_at = excluded.last_played_at
+			WHERE excluded.rewatch_epoch > edition_progress.rewatch_epoch
+			   OR (excluded.rewatch_epoch = edition_progress.rewatch_epoch
+			       AND (excluded.logical_rev > edition_progress.logical_rev
+			            OR (excluded.logical_rev = edition_progress.logical_rev AND excluded.device_id > edition_progress.device_id)))`,
+			edArgs...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM edition_progress WHERE edition_id = ?`, string(oldEditionID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE watch_history SET edition_id = ? WHERE edition_id = ?`, string(newEditionID), string(oldEditionID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE imported_progress_state SET edition_id = ? WHERE edition_id = ?`, string(newEditionID), string(oldEditionID)); err != nil {
+			return err
+		}
+	}
+
+	if remapMedia {
+		if _, err := tx.ExecContext(ctx, `UPDATE edition_progress SET media_id = ? WHERE media_id = ?`, string(newMediaID), string(oldMediaID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE watch_history SET media_id = ? WHERE media_id = ?`, string(newMediaID), string(oldMediaID)); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
 }

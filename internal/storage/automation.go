@@ -67,16 +67,20 @@ type ReviewCandidate struct {
 // ReviewItem represents one conflict, ambiguous code, or edition mismatch
 // waiting for explicit user confirmation.
 type ReviewItem struct {
-	ReviewID   string            `json:"reviewId"`
-	MediaID    identity.MediaID  `json:"mediaId"`
-	WorkCode   string            `json:"workCode"`
-	WorkTitle  string            `json:"workTitle"`
-	Kind       string            `json:"kind"`
-	Summary    string            `json:"summary"`
-	Candidates []ReviewCandidate `json:"candidates"`
-	Status     string            `json:"status"`
-	CreatedAt  time.Time         `json:"createdAt"`
-	ResolvedAt time.Time         `json:"resolvedAt,omitempty"`
+	ReviewID    string             `json:"reviewId"`
+	MediaID     identity.MediaID   `json:"mediaId"`
+	LibraryID   identity.LibraryID `json:"libraryId,omitempty"`
+	WorkCode    string             `json:"workCode"`
+	WorkTitle   string             `json:"workTitle"`
+	Kind        string             `json:"kind"`
+	Summary     string             `json:"summary"`
+	Candidates  []ReviewCandidate  `json:"candidates"`
+	Status      string             `json:"status"`
+	LogicalRev  int64              `json:"logicalRev,omitempty"`
+	NodeID      identity.NodeID    `json:"nodeId,omitempty"`
+	ConflictKey string             `json:"conflictKey,omitempty"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	ResolvedAt  time.Time          `json:"resolvedAt,omitempty"`
 }
 
 // CompanionMove records one sidecar file (NFO, poster, subtitle) moved alongside
@@ -134,18 +138,22 @@ type TaskRecord struct {
 }
 
 var (
-	reSecretKV   = regexp.MustCompile(`(?i)(token|apikey|api_key|cookie|authorization|password|secret)\s*[:=]\s*[^\s,;]+`)
+	reCookieHdr  = regexp.MustCompile(`(?i)\b(set-cookie|cookie)\s*[:=]\s*[^\r\n]+`)
+	reSecretKV   = regexp.MustCompile(`(?i)(x-momo-token|token|apikey|api_key|authorization|password|secret)\s*[:=]\s*[^\s,;]+`)
 	reBearer     = regexp.MustCompile(`(?i)\bBearer\s+[^\s,;"']+`)
 	reWinPath    = regexp.MustCompile(`[A-Za-z]:\\[^\s"']+`)
-	reUnixSecret = regexp.MustCompile(`/(Users|home)/[^\s"']+`)
+	reUNCPath    = regexp.MustCompile(`\\\\[^\s"']+`)
+	reUnixSecret = regexp.MustCompile(`/(Users|home|Volumes|mnt|media)/[^\s"']+`)
 )
 
 // RedactLog strips bearer tokens, cookies, API keys, and machine-specific user
-// paths from diagnostic log lines before persisting or displaying them.
+// or mount paths from diagnostic log lines before persisting or displaying them.
 func RedactLog(raw string) string {
-	out := reSecretKV.ReplaceAllString(raw, "$1=[redacted]")
+	out := reCookieHdr.ReplaceAllString(raw, "$1=[redacted]")
+	out = reSecretKV.ReplaceAllString(out, "$1=[redacted]")
 	out = reBearer.ReplaceAllString(out, "Bearer [redacted]")
 	out = reWinPath.ReplaceAllString(out, "[redacted-path]")
+	out = reUNCPath.ReplaceAllString(out, "[redacted-path]")
 	out = reUnixSecret.ReplaceAllString(out, "[redacted-path]")
 	return out
 }
@@ -435,17 +443,33 @@ func (s *Store) UpsertReviewItem(ctx context.Context, item ReviewItem) (ReviewIt
 	if item.Status == "" {
 		item.Status = "pending"
 	}
+	if item.LogicalRev <= 0 {
+		item.LogicalRev = 1
+	}
+	if item.NodeID == "" {
+		item.NodeID = s.localNode
+	}
 	candJSON, _ := json.Marshal(item.Candidates)
 	now := s.nowUnix()
+	var resolvedAt int64
+	if !item.ResolvedAt.IsZero() {
+		resolvedAt = item.ResolvedAt.UTC().Unix()
+	}
 	_, err := s.mediaDB.ExecContext(ctx, `
-		INSERT INTO review_items (review_id, media_id, kind, summary, candidates_json, status, created_at, resolved_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+		INSERT INTO review_items (review_id, media_id, library_id, kind, summary, candidates_json, status, logical_rev, node_id, conflict_key, created_at, resolved_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (review_id) DO UPDATE SET
+			library_id      = CASE WHEN excluded.library_id != '' THEN excluded.library_id ELSE review_items.library_id END,
 			kind            = excluded.kind,
 			summary         = excluded.summary,
 			candidates_json = excluded.candidates_json,
-			status          = excluded.status`,
-		item.ReviewID, string(item.MediaID), item.Kind, item.Summary, string(candJSON), item.Status, now,
+			status          = excluded.status,
+			logical_rev     = excluded.logical_rev,
+			node_id         = excluded.node_id,
+			conflict_key    = CASE WHEN excluded.conflict_key != '' THEN excluded.conflict_key ELSE review_items.conflict_key END,
+			resolved_at     = CASE WHEN excluded.resolved_at > 0 THEN excluded.resolved_at ELSE review_items.resolved_at END`,
+		item.ReviewID, string(item.MediaID), string(item.LibraryID), item.Kind, item.Summary, string(candJSON),
+		item.Status, item.LogicalRev, string(item.NodeID), item.ConflictKey, now, resolvedAt,
 	)
 	if err != nil {
 		return ReviewItem{}, err
@@ -457,26 +481,61 @@ func (s *Store) UpsertReviewItem(ctx context.Context, item ReviewItem) (ReviewIt
 	return item, nil
 }
 
+// UpsertReviewItemByConflictKey creates or updates a review item deduplicated
+// by (library_id, conflict_key) so repeated sync path or collision detections
+// do not spam duplicate queue rows.
+func (s *Store) UpsertReviewItemByConflictKey(ctx context.Context, item ReviewItem) (ReviewItem, error) {
+	if item.ConflictKey != "" && item.ReviewID == "" {
+		var existingID string
+		var curRev int64
+		err := s.mediaDB.QueryRowContext(ctx, `
+			SELECT review_id, logical_rev FROM review_items
+			WHERE library_id = ? AND conflict_key = ?
+			ORDER BY created_at DESC LIMIT 1`,
+			string(item.LibraryID), item.ConflictKey).Scan(&existingID, &curRev)
+		if err == nil && existingID != "" {
+			item.ReviewID = existingID
+			if item.LogicalRev <= curRev {
+				item.LogicalRev = curRev + 1
+			}
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return ReviewItem{}, err
+		}
+	}
+	return s.UpsertReviewItem(ctx, item)
+}
+
 // ListReviewItems returns review items filtered by status ("pending",
 // "resolved", "dismissed", or "" for all), joined with work code and title.
 func (s *Store) ListReviewItems(ctx context.Context, status string, limit int) ([]ReviewItem, error) {
+	return s.ListReviewItemsByLibrary(ctx, "", status, limit)
+}
+
+// ListReviewItemsByLibrary returns review items filtered by optional libraryID
+// and status ("pending", "resolved", "dismissed", or "" for all), joined with
+// work code and title.
+// Notes: Legacy rows with empty library_id match when their media_id has at
+// least one media_file in libraryID.
+func (s *Store) ListReviewItemsByLibrary(ctx context.Context, libraryID identity.LibraryID, status string, limit int) ([]ReviewItem, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	var rows *sql.Rows
-	var err error
-	if status == "" {
-		rows, err = s.mediaDB.QueryContext(ctx, `
-			SELECT r.review_id, r.media_id, COALESCE(w.code,''), COALESCE(w.title,''), r.kind, r.summary, r.candidates_json, r.status, r.created_at, r.resolved_at
-			FROM review_items r LEFT JOIN works w ON w.media_id = r.media_id
-			ORDER BY r.created_at DESC LIMIT ?`, limit)
-	} else {
-		rows, err = s.mediaDB.QueryContext(ctx, `
-			SELECT r.review_id, r.media_id, COALESCE(w.code,''), COALESCE(w.title,''), r.kind, r.summary, r.candidates_json, r.status, r.created_at, r.resolved_at
-			FROM review_items r LEFT JOIN works w ON w.media_id = r.media_id
-			WHERE r.status = ?
-			ORDER BY r.created_at DESC LIMIT ?`, status, limit)
+	where := []string{"1=1"}
+	var args []any
+	if status != "" {
+		where = append(where, `r.status = ?`)
+		args = append(args, status)
 	}
+	if libraryID != "" {
+		where = append(where, `(r.library_id = ? OR (r.library_id = '' AND EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = r.media_id AND mf.library_id = ?)))`)
+		args = append(args, string(libraryID), string(libraryID))
+	}
+	args = append(args, limit)
+	rows, err := s.mediaDB.QueryContext(ctx, `
+		SELECT r.review_id, r.media_id, r.library_id, COALESCE(w.code,''), COALESCE(w.title,''), r.kind, r.summary, r.candidates_json, r.status, r.logical_rev, r.node_id, r.conflict_key, r.created_at, r.resolved_at
+		FROM review_items r LEFT JOIN works w ON w.media_id = r.media_id
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY r.created_at DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +545,7 @@ func (s *Store) ListReviewItems(ctx context.Context, status string, limit int) (
 		var it ReviewItem
 		var candJSON string
 		var created, resolved int64
-		if err := rows.Scan(&it.ReviewID, &it.MediaID, &it.WorkCode, &it.WorkTitle, &it.Kind, &it.Summary, &candJSON, &it.Status, &created, &resolved); err != nil {
+		if err := rows.Scan(&it.ReviewID, &it.MediaID, &it.LibraryID, &it.WorkCode, &it.WorkTitle, &it.Kind, &it.Summary, &candJSON, &it.Status, &it.LogicalRev, &it.NodeID, &it.ConflictKey, &created, &resolved); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(candJSON), &it.Candidates)
@@ -510,7 +569,10 @@ func (s *Store) ResolveReviewItem(ctx context.Context, reviewID, status string) 
 		return "", err
 	}
 	now := s.nowUnix()
-	if _, err := s.mediaDB.ExecContext(ctx, `UPDATE review_items SET status = ?, resolved_at = ? WHERE review_id = ?`, status, now, reviewID); err != nil {
+	if _, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE review_items
+		SET status = ?, resolved_at = ?, logical_rev = logical_rev + 1, node_id = ?
+		WHERE review_id = ?`, status, now, string(s.localNode), reviewID); err != nil {
 		return "", err
 	}
 	var remaining int
@@ -728,26 +790,51 @@ func (s *Store) CreateTask(ctx context.Context, t TaskRecord) (TaskRecord, error
 }
 
 // UpdateTask updates a task's status, progress percentage, detail, and redacted log.
+// Notes: Passing a negative progressPct preserves the task's existing progress_pct.
 func (s *Store) UpdateTask(ctx context.Context, taskID, status, detail string, progressPct int, logAppend string) error {
 	now := s.nowUnix()
 	if logAppend != "" {
 		redacted := RedactLog(logAppend)
 		_, err := s.mediaDB.ExecContext(ctx, `
 			UPDATE tasks
-			SET status = ?, detail = ?, progress_pct = ?,
+			SET status = ?, detail = ?,
+			    progress_pct = CASE WHEN ? >= 0 THEN ? ELSE progress_pct END,
 			    redacted_log = CASE WHEN redacted_log = '' THEN ? ELSE redacted_log || char(10) || ? END,
 			    updated_at = ?
 			WHERE task_id = ?`,
-			status, detail, progressPct, redacted, redacted, now, taskID,
+			status, detail, progressPct, progressPct, redacted, redacted, now, taskID,
 		)
 		return err
 	}
 	_, err := s.mediaDB.ExecContext(ctx, `
-		UPDATE tasks SET status = ?, detail = ?, progress_pct = ?, updated_at = ?
+		UPDATE tasks
+		SET status = ?, detail = ?,
+		    progress_pct = CASE WHEN ? >= 0 THEN ? ELSE progress_pct END,
+		    updated_at = ?
 		WHERE task_id = ?`,
-		status, detail, progressPct, now, taskID,
+		status, detail, progressPct, progressPct, now, taskID,
 	)
 	return err
+}
+
+// CleanupStaleRunningTasks transitions any tasks left in 'running' or 'paused'
+// state (typically after an unexpected crash or restart) to 'failed' while
+// preserving their last recorded progress percentage.
+// Returns: the number of tasks updated, or an error.
+func (s *Store) CleanupStaleRunningTasks(ctx context.Context, detail string) (int64, error) {
+	if strings.TrimSpace(detail) == "" {
+		detail = "interrupted"
+	}
+	res, err := s.mediaDB.ExecContext(ctx, `
+		UPDATE tasks
+		SET status = 'failed', detail = ?, updated_at = ?
+		WHERE status IN ('running', 'paused')`,
+		RedactLog(detail), s.nowUnix(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // ListTasks returns recent Task Center entries ordered by updated_at descending.

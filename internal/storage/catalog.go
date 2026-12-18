@@ -28,6 +28,7 @@ type CatalogEntry struct {
 	MediaID          identity.MediaID
 	NodeID           identity.NodeID
 	LibraryID        identity.LibraryID
+	SyncGroupID      string
 	Namespace        string
 	Code             string
 	Availability     int
@@ -52,11 +53,12 @@ type GlobalCatalogItem struct {
 
 // CatalogQuery configures a paginated global catalog lookup.
 type CatalogQuery struct {
-	Scope    string          // "", "all", "local", "remote"
-	NodeID   identity.NodeID // optional filter for a specific node
-	Query    string          // normalized code or prefix filter
-	Page     int             // 1-based
-	PageSize int             // capped at 100
+	Scope     string             // "", "all", "local", "remote"
+	NodeID    identity.NodeID    // optional filter for a specific node
+	LibraryID identity.LibraryID // optional filter for a specific library
+	Query     string             // normalized code or prefix filter
+	Page      int                // 1-based
+	PageSize  int                // capped at 100
 }
 
 // CatalogPage holds one page of deduplicated works and the total matching count.
@@ -122,14 +124,34 @@ ALTER TABLE peer_cursors ADD COLUMN last_snapshot_hash TEXT NOT NULL DEFAULT '';
 ALTER TABLE peer_cursors ADD COLUMN allowed_libs_json TEXT NOT NULL DEFAULT '[]';
 `,
 	},
+	{
+		version: 3,
+		sql: `
+ALTER TABLE catalog_entries ADD COLUMN sync_group_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_catalog_node_lib ON catalog_entries (node_id, library_id, deleted, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_catalog_sync_group ON catalog_entries (sync_group_id, deleted);
+`,
+	},
 }
 
 // UpsertLocalCatalogEntry writes or updates a local work's lightweight catalog
-// record and assigns the next monotonic local sequence number.
+// record and assigns the next monotonic local sequence number, preserving any
+// existing sync_group_id on update.
 // Inputs: ctx, mediaID, libraryID, namespace, normalized code, availability,
 // and metadataRevision already committed in media.db.
 // Returns: the assigned monotonic sequence number or an error.
 func (s *Store) UpsertLocalCatalogEntry(ctx context.Context, mediaID identity.MediaID, libraryID identity.LibraryID, namespace, code string, availability int, metadataRevision int64) (int64, error) {
+	return s.upsertLocalCatalogEntry(ctx, mediaID, libraryID, "", false, namespace, code, availability, metadataRevision)
+}
+
+// UpsertLocalCatalogEntryWithGroup writes or updates a local work's lightweight
+// catalog record including its sync_group_id and assigns the next monotonic
+// local sequence number.
+func (s *Store) UpsertLocalCatalogEntryWithGroup(ctx context.Context, mediaID identity.MediaID, libraryID identity.LibraryID, syncGroupID, namespace, code string, availability int, metadataRevision int64) (int64, error) {
+	return s.upsertLocalCatalogEntry(ctx, mediaID, libraryID, syncGroupID, true, namespace, code, availability, metadataRevision)
+}
+
+func (s *Store) upsertLocalCatalogEntry(ctx context.Context, mediaID identity.MediaID, libraryID identity.LibraryID, syncGroupID string, setGroup bool, namespace, code string, availability int, metadataRevision int64) (int64, error) {
 	if !identity.ValidID(string(mediaID)) {
 		return 0, fmt.Errorf("storage: invalid mediaID %q", mediaID)
 	}
@@ -145,9 +167,10 @@ func (s *Store) UpsertLocalCatalogEntry(ctx context.Context, mediaID identity.Me
 	}
 	now := s.nowUnix()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO catalog_entries (media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+		INSERT INTO catalog_entries (media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
 		ON CONFLICT (media_id, node_id, library_id) DO UPDATE SET
+			sync_group_id     = CASE WHEN ? = 1 THEN excluded.sync_group_id ELSE catalog_entries.sync_group_id END,
 			namespace         = excluded.namespace,
 			code              = excluded.code,
 			availability      = excluded.availability,
@@ -155,7 +178,7 @@ func (s *Store) UpsertLocalCatalogEntry(ctx context.Context, mediaID identity.Me
 			seq               = excluded.seq,
 			deleted           = 0,
 			updated_at        = excluded.updated_at`,
-		string(mediaID), string(s.localNode), string(libraryID), namespace, code, availability, metadataRevision, seq, now,
+		string(mediaID), string(s.localNode), string(libraryID), syncGroupID, namespace, code, availability, metadataRevision, seq, now, boolInt(setGroup),
 	); err != nil {
 		return 0, err
 	}
@@ -166,6 +189,61 @@ func (s *Store) UpsertLocalCatalogEntry(ctx context.Context, mediaID identity.Me
 		return 0, err
 	}
 	return seq, nil
+}
+
+// MarkLocalCatalogLibraryDeleted marks every active local catalog entry for
+// libraryID as deleted with fresh monotonic sequence numbers and prunes FTS5
+// rows for works with no remaining active entries.
+func (s *Store) MarkLocalCatalogLibraryDeleted(ctx context.Context, libraryID identity.LibraryID) (int, error) {
+	tx, err := s.catalogDB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT media_id FROM catalog_entries
+		WHERE node_id = ? AND library_id = ? AND deleted = 0`,
+		string(s.localNode), string(libraryID))
+	if err != nil {
+		return 0, err
+	}
+	var mids []string
+	for rows.Next() {
+		var mid string
+		if err := rows.Scan(&mid); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		mids = append(mids, mid)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if len(mids) == 0 {
+		return 0, nil
+	}
+	now := s.nowUnix()
+	for _, mid := range mids {
+		seq, err := nextNodeSeqTx(ctx, tx, s.localNode)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE catalog_entries
+			SET deleted = 1, availability = 0, seq = ?, updated_at = ?
+			WHERE media_id = ? AND node_id = ? AND library_id = ?`,
+			seq, now, mid, string(s.localNode), string(libraryID)); err != nil {
+			return 0, err
+		}
+		if err := pruneCatalogFTSTx(ctx, tx, mid); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(mids), nil
 }
 
 // MarkLocalCatalogDeleted records a deletion tombstone in catalog.db with a new
@@ -288,9 +366,10 @@ func (s *Store) ApplyPeerCatalogBatchWithCursor(ctx context.Context, peerNode id
 			upd = now
 		}
 		res, err := tx.ExecContext(ctx, `
-			INSERT INTO catalog_entries (media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO catalog_entries (media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (media_id, node_id, library_id) DO UPDATE SET
+				sync_group_id     = excluded.sync_group_id,
 				namespace         = excluded.namespace,
 				code              = excluded.code,
 				availability      = excluded.availability,
@@ -299,7 +378,7 @@ func (s *Store) ApplyPeerCatalogBatchWithCursor(ctx context.Context, peerNode id
 				deleted           = excluded.deleted,
 				updated_at        = excluded.updated_at
 			WHERE excluded.seq >= catalog_entries.seq`,
-			string(e.MediaID), string(peerNode), string(e.LibraryID), e.Namespace, e.Code, avail, e.MetadataRevision, e.Seq, delInt, upd,
+			string(e.MediaID), string(peerNode), string(e.LibraryID), e.SyncGroupID, e.Namespace, e.Code, avail, e.MetadataRevision, e.Seq, delInt, upd,
 		)
 		if err != nil {
 			return 0, err
@@ -449,9 +528,9 @@ func (s *Store) ReplacePeerCatalogFromSnapshot(ctx context.Context, peerNode ide
 			upd = now
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO catalog_entries (media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-			string(e.MediaID), string(peerNode), string(e.LibraryID), e.Namespace, e.Code, e.Availability, e.MetadataRevision, e.Seq, upd,
+			INSERT INTO catalog_entries (media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+			string(e.MediaID), string(peerNode), string(e.LibraryID), e.SyncGroupID, e.Namespace, e.Code, e.Availability, e.MetadataRevision, e.Seq, upd,
 		); err != nil {
 			return nil, err
 		}
@@ -572,7 +651,7 @@ func (s *Store) ChangesSince(ctx context.Context, nodeID identity.NodeID, afterS
 		limit = 200
 	}
 	rows, err := s.catalogDB.QueryContext(ctx, `
-		SELECT media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
+		SELECT media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
 		FROM catalog_entries
 		WHERE node_id = ? AND seq > ?
 		ORDER BY seq ASC
@@ -589,7 +668,7 @@ func (s *Store) ChangesSince(ctx context.Context, nodeID identity.NodeID, afterS
 		var e CatalogEntry
 		var delInt int
 		var upd int64
-		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
+		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.SyncGroupID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
 			return nil, err
 		}
 		e.Deleted = delInt != 0
@@ -625,7 +704,7 @@ func (s *Store) ChangesSinceForLibraries(ctx context.Context, nodeID identity.No
 	}
 	args = append(args, limit+1)
 	rows, err := s.catalogDB.QueryContext(ctx, `
-		SELECT media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
+		SELECT media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
 		FROM catalog_entries
 		WHERE node_id = ? AND seq > ? AND library_id IN (`+strings.Join(placeholders, ",")+`)
 		ORDER BY seq ASC
@@ -639,7 +718,7 @@ func (s *Store) ChangesSinceForLibraries(ctx context.Context, nodeID identity.No
 		var e CatalogEntry
 		var delInt int
 		var upd int64
-		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
+		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.SyncGroupID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
 			return nil, afterSeq, false, err
 		}
 		e.Deleted = delInt != 0
@@ -680,7 +759,7 @@ func (s *Store) ActiveCatalogSnapshot(ctx context.Context, nodeID identity.NodeI
 		args = append(args, string(lid))
 	}
 	rows, err := s.catalogDB.QueryContext(ctx, `
-		SELECT media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
+		SELECT media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
 		FROM catalog_entries
 		WHERE node_id = ? AND deleted = 0 AND library_id IN (`+strings.Join(placeholders, ",")+`)
 		ORDER BY library_id ASC, media_id ASC`, args...)
@@ -693,7 +772,7 @@ func (s *Store) ActiveCatalogSnapshot(ctx context.Context, nodeID identity.NodeI
 		var e CatalogEntry
 		var delInt int
 		var upd int64
-		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
+		if err := rows.Scan(&e.MediaID, &e.NodeID, &e.LibraryID, &e.SyncGroupID, &e.Namespace, &e.Code, &e.Availability, &e.MetadataRevision, &e.Seq, &delInt, &upd); err != nil {
 			return nil, 0, err
 		}
 		e.Deleted = delInt != 0
@@ -747,6 +826,10 @@ func (s *Store) QueryGlobalCatalog(ctx context.Context, q CatalogQuery) (Catalog
 	if q.NodeID != "" {
 		where = append(where, `ce.node_id = ?`)
 		args = append(args, string(q.NodeID))
+	}
+	if q.LibraryID != "" {
+		where = append(where, `ce.library_id = ?`)
+		args = append(args, string(q.LibraryID))
 	}
 	if trimmed := strings.TrimSpace(q.Query); trimmed != "" {
 		like := "%" + strings.ToUpper(trimmed) + "%"

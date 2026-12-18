@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -36,6 +37,10 @@ type OptimizerPolicy struct {
 	MinSavingsPct      int                `json:"minSavingsPct"`
 	RetentionDays      int                `json:"retentionDays"`
 	AllowRemoteWorkers bool               `json:"allowRemoteWorkers"`
+	EncodeLocally      bool               `json:"encodeLocally"`
+	WorkerNodeIDs      []identity.NodeID  `json:"workerNodeIds,omitempty"`
+	PolicyRev          int64              `json:"policyRev,omitempty"`
+	PolicyNode         identity.NodeID    `json:"policyNode,omitempty"`
 	ArchiveNodeID      identity.NodeID    `json:"archiveNodeId,omitempty"`
 	MaxThreads         int                `json:"maxThreads,omitempty"`
 	OnlyOnAC           bool               `json:"onlyOnAc,omitempty"`
@@ -108,6 +113,7 @@ func DefaultOptimizerPolicy(libID identity.LibraryID) OptimizerPolicy {
 		ReplaceMode:   OptModeReplace,
 		MinSavingsPct: 20,
 		RetentionDays: 14,
+		EncodeLocally: true,
 		MinFreeGB:     2,
 	}
 }
@@ -115,14 +121,16 @@ func DefaultOptimizerPolicy(libID identity.LibraryID) OptimizerPolicy {
 // GetOptimizerPolicy returns the configured policy for libID, or defaults if unset.
 func (s *Store) GetOptimizerPolicy(ctx context.Context, libID identity.LibraryID) (OptimizerPolicy, error) {
 	p := DefaultOptimizerPolicy(libID)
-	var enabled, allowRemote, onlyAC, onlyIdle int
-	var archiveNode string
+	var enabled, allowRemote, encodeLocally, onlyAC, onlyIdle int
+	var archiveNode, workersJSON, policyNode string
 	var updated int64
 	err := s.mediaDB.QueryRowContext(ctx, `
 		SELECT enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers,
+		       encode_locally, worker_node_ids_json, policy_rev, policy_node,
 		       archive_node_id, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at
 		FROM optimizer_policies WHERE library_id = ?`, string(libID),
 	).Scan(&enabled, &p.Profile, &p.ReplaceMode, &p.MinSavingsPct, &p.RetentionDays, &allowRemote,
+		&encodeLocally, &workersJSON, &p.PolicyRev, &policyNode,
 		&archiveNode, &p.MaxThreads, &onlyAC, &onlyIdle, &p.MinFreeGB, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, nil
@@ -132,6 +140,11 @@ func (s *Store) GetOptimizerPolicy(ctx context.Context, libID identity.LibraryID
 	}
 	p.Enabled = enabled != 0
 	p.AllowRemoteWorkers = allowRemote != 0
+	p.EncodeLocally = encodeLocally != 0
+	p.PolicyNode = identity.NodeID(policyNode)
+	if workersJSON != "" && workersJSON != "[]" {
+		_ = json.Unmarshal([]byte(workersJSON), &p.WorkerNodeIDs)
+	}
 	p.ArchiveNodeID = identity.NodeID(archiveNode)
 	p.OnlyOnAC = onlyAC != 0
 	p.OnlyWhenIdle = onlyIdle != 0
@@ -142,6 +155,9 @@ func (s *Store) GetOptimizerPolicy(ctx context.Context, libID identity.LibraryID
 }
 
 // UpsertOptimizerPolicy saves per-library AV1 optimization settings.
+// Notes: When EncodeLocally is false and neither WorkerNodeIDs nor
+// AllowRemoteWorkers is set (e.g. legacy callers constructing a zero-value
+// struct), EncodeLocally defaults to true so local encoding stays enabled.
 func (s *Store) UpsertOptimizerPolicy(ctx context.Context, p OptimizerPolicy) (OptimizerPolicy, error) {
 	if p.Profile == "" {
 		p.Profile = OptProfileVisualFirst
@@ -155,19 +171,29 @@ func (s *Store) UpsertOptimizerPolicy(ctx context.Context, p OptimizerPolicy) (O
 	if p.RetentionDays <= 0 {
 		p.RetentionDays = 14
 	}
+	if !p.EncodeLocally && len(p.WorkerNodeIDs) == 0 && !p.AllowRemoteWorkers {
+		p.EncodeLocally = true
+	}
 	if p.MinFreeGB < 0 {
 		p.MinFreeGB = 0
 	}
 	if p.MaxThreads < 0 {
 		p.MaxThreads = 0
 	}
+	workersJSON := "[]"
+	if len(p.WorkerNodeIDs) > 0 {
+		if b, err := json.Marshal(p.WorkerNodeIDs); err == nil {
+			workersJSON = string(b)
+		}
+	}
 	now := s.nowUnix()
 	p.UpdatedAt = time.Unix(now, 0).UTC()
 	_, err := s.mediaDB.ExecContext(ctx, `
 		INSERT INTO optimizer_policies
 			(library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers,
+			 encode_locally, worker_node_ids_json, policy_rev, policy_node,
 			 archive_node_id, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(library_id) DO UPDATE SET
 			enabled = excluded.enabled,
 			profile = excluded.profile,
@@ -175,6 +201,10 @@ func (s *Store) UpsertOptimizerPolicy(ctx context.Context, p OptimizerPolicy) (O
 			min_savings_pct = excluded.min_savings_pct,
 			retention_days = excluded.retention_days,
 			allow_remote_workers = excluded.allow_remote_workers,
+			encode_locally = excluded.encode_locally,
+			worker_node_ids_json = excluded.worker_node_ids_json,
+			policy_rev = excluded.policy_rev,
+			policy_node = excluded.policy_node,
 			archive_node_id = excluded.archive_node_id,
 			max_threads = excluded.max_threads,
 			only_on_ac = excluded.only_on_ac,
@@ -183,6 +213,7 @@ func (s *Store) UpsertOptimizerPolicy(ctx context.Context, p OptimizerPolicy) (O
 			updated_at = excluded.updated_at`,
 		string(p.LibraryID), boolInt(p.Enabled), p.Profile, p.ReplaceMode,
 		p.MinSavingsPct, p.RetentionDays, boolInt(p.AllowRemoteWorkers),
+		boolInt(p.EncodeLocally), workersJSON, p.PolicyRev, string(p.PolicyNode),
 		string(p.ArchiveNodeID), p.MaxThreads, boolInt(p.OnlyOnAC), boolInt(p.OnlyWhenIdle), p.MinFreeGB, now,
 	)
 	if err != nil {
@@ -268,14 +299,30 @@ func (s *Store) UpdateOptimizerJob(ctx context.Context, j OptimizerJob) error {
 
 // ListOptimizerJobs returns recent AV1 optimization jobs ordered by updated_at desc.
 func (s *Store) ListOptimizerJobs(ctx context.Context, limit int) ([]OptimizerJob, error) {
+	return s.ListOptimizerJobsByLibrary(ctx, "", limit)
+}
+
+// ListOptimizerJobsByLibrary returns recent AV1 optimization jobs optionally
+// filtered to libraryID, ordered by updated_at descending.
+func (s *Store) ListOptimizerJobsByLibrary(ctx context.Context, libraryID identity.LibraryID, limit int) ([]OptimizerJob, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT job_id, library_id, media_id, src_edition_id, src_file_id, worker_node_id, encoder, stage,
-		       quality_metric, quality_score, est_savings_pct, actual_savings_pct, out_quality_metric, out_quality_score,
-		       orig_bytes, out_bytes, out_file_id, recovery_id, tmp_path, final_path, recovery_path, detail, created_at, updated_at
-		FROM optimizer_jobs ORDER BY updated_at DESC LIMIT ?`, limit)
+	var rows *sql.Rows
+	var err error
+	if libraryID == "" {
+		rows, err = s.mediaDB.QueryContext(ctx, `
+			SELECT job_id, library_id, media_id, src_edition_id, src_file_id, worker_node_id, encoder, stage,
+			       quality_metric, quality_score, est_savings_pct, actual_savings_pct, out_quality_metric, out_quality_score,
+			       orig_bytes, out_bytes, out_file_id, recovery_id, tmp_path, final_path, recovery_path, detail, created_at, updated_at
+			FROM optimizer_jobs ORDER BY updated_at DESC LIMIT ?`, limit)
+	} else {
+		rows, err = s.mediaDB.QueryContext(ctx, `
+			SELECT job_id, library_id, media_id, src_edition_id, src_file_id, worker_node_id, encoder, stage,
+			       quality_metric, quality_score, est_savings_pct, actual_savings_pct, out_quality_metric, out_quality_score,
+			       orig_bytes, out_bytes, out_file_id, recovery_id, tmp_path, final_path, recovery_path, detail, created_at, updated_at
+			FROM optimizer_jobs WHERE library_id = ? ORDER BY updated_at DESC LIMIT ?`, string(libraryID), limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -372,9 +419,23 @@ func (s *Store) GetOptimizerRecovery(ctx context.Context, recoveryID string) (Op
 // (needs_attention), un-restored recovery entries so both normal backups and
 // crash-recovery conflicts remain visible for user action.
 func (s *Store) ListActiveOptimizerRecoveries(ctx context.Context) ([]OptimizerRecovery, error) {
-	rows, err := s.mediaDB.QueryContext(ctx, `
-		SELECT `+optimizerRecoveryCols+`
-		FROM optimizer_recovery WHERE restored_at = 0 AND state IN ('committed', 'needs_attention') ORDER BY created_at DESC`)
+	return s.ListActiveOptimizerRecoveriesByLibrary(ctx, "")
+}
+
+// ListActiveOptimizerRecoveriesByLibrary returns active (committed or
+// needs_attention), un-restored recovery entries optionally scoped to libraryID.
+func (s *Store) ListActiveOptimizerRecoveriesByLibrary(ctx context.Context, libraryID identity.LibraryID) ([]OptimizerRecovery, error) {
+	var rows *sql.Rows
+	var err error
+	if libraryID == "" {
+		rows, err = s.mediaDB.QueryContext(ctx, `
+			SELECT `+optimizerRecoveryCols+`
+			FROM optimizer_recovery WHERE restored_at = 0 AND state IN ('committed', 'needs_attention') ORDER BY created_at DESC`)
+	} else {
+		rows, err = s.mediaDB.QueryContext(ctx, `
+			SELECT `+optimizerRecoveryCols+`
+			FROM optimizer_recovery WHERE library_id = ? AND restored_at = 0 AND state IN ('committed', 'needs_attention') ORDER BY created_at DESC`, string(libraryID))
+	}
 	if err != nil {
 		return nil, err
 	}

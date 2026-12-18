@@ -128,11 +128,11 @@ func (s *Store) SetPerformerAvatarByName(ctx context.Context, name, assetName st
 	}
 	res, err := s.mediaDB.ExecContext(ctx, `
 		UPDATE performers
-		SET avatar_asset = ?
+		SET avatar_asset = ?, avatar_rev = avatar_rev + 1, avatar_node = ?
 		WHERE (avatar_asset = '' OR ? = 1)
 		  AND (LOWER(TRIM(name)) = LOWER(?)
 		       OR performer_id IN (SELECT entity_id FROM entity_aliases WHERE entity_kind = 'performer' AND LOWER(TRIM(alias)) = LOWER(?)))`,
-		assetName, boolInt(overwrite), name, name)
+		assetName, string(s.localNode), boolInt(overwrite), name, name)
 	if err != nil {
 		return false, err
 	}
@@ -246,6 +246,40 @@ func (s *Store) AddEntityAlias(ctx context.Context, kind, entityID, alias string
 	}
 	_, err := s.mediaDB.ExecContext(ctx, `INSERT OR IGNORE INTO entity_aliases (entity_kind, entity_id, alias) VALUES (?, ?, ?)`, kind, entityID, alias)
 	return err
+}
+
+// AddEntityAliasByName resolves an existing entity of kind case-insensitively
+// by name (falling back to existing aliases) and inserts alias idempotently.
+// Returns: sql.ErrNoRows if no matching entity exists, or an error on invalid
+// kind or database failure.
+func (s *Store) AddEntityAliasByName(ctx context.Context, kind, name, alias string) error {
+	name = strings.TrimSpace(name)
+	alias = strings.TrimSpace(alias)
+	if name == "" || alias == "" || strings.EqualFold(name, alias) {
+		return nil
+	}
+	var table, col string
+	switch kind {
+	case EntityStudio:
+		table, col = "studios", "studio_id"
+	case EntitySeries:
+		table, col = "series", "series_id"
+	case EntityPerformer:
+		table, col = "performers", "performer_id"
+	case EntityTag:
+		table, col = "tags", "tag_id"
+	default:
+		return fmt.Errorf("storage: unknown entity kind %q", kind)
+	}
+	var entityID string
+	err := s.mediaDB.QueryRowContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE LOWER(TRIM(name)) = LOWER(?) LIMIT 1`, col, table), name).Scan(&entityID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = s.mediaDB.QueryRowContext(ctx, `SELECT entity_id FROM entity_aliases WHERE entity_kind = ? AND LOWER(TRIM(alias)) = LOWER(?) LIMIT 1`, kind, name).Scan(&entityID)
+	}
+	if err != nil {
+		return err
+	}
+	return s.AddEntityAlias(ctx, kind, entityID, alias)
 }
 
 // MergeEntities safely merges sourceID into targetID for kind, re-pointing all

@@ -253,8 +253,17 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 		args []any
 	}{
 		{
-			`INSERT INTO main.libraries (library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, created_at, updated_at)
-			 SELECT library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, created_at, updated_at
+			`INSERT INTO main.libraries (
+				library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled,
+				sync_group_id, organize_template_rev, organize_template_node,
+				move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
+				policy_rev, policy_node, created_at, updated_at
+			 )
+			 SELECT
+				library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled,
+				sync_group_id, organize_template_rev, organize_template_node,
+				move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
+				policy_rev, policy_node, created_at, updated_at
 			 FROM src.libraries WHERE library_id = ?`,
 			[]any{string(libraryID)},
 		},
@@ -267,30 +276,57 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			[]any{string(libraryID)},
 		},
 		{
-			`INSERT INTO main.works (media_id, namespace, code, raw_codes_json, title, translated_title, studio_id, publisher_id, series_id, release_date, synopsis, cover_asset, review_state, metadata_revision, updated_at)
-			 SELECT w.media_id, w.namespace, w.code, w.raw_codes_json, w.title, w.translated_title, w.studio_id, w.publisher_id, w.series_id, w.release_date, w.synopsis, w.cover_asset, w.review_state, w.metadata_revision, w.updated_at
+			`INSERT INTO main.works (
+				media_id, namespace, code, raw_codes_json, title, translated_title,
+				studio_id, publisher_id, series_id, release_date, synopsis, cover_asset,
+				review_state, metadata_revision, metadata_node, sync_seq, updated_at
+			 )
+			 SELECT
+				w.media_id, w.namespace, w.code, w.raw_codes_json, w.title, w.translated_title,
+				w.studio_id, w.publisher_id, w.series_id, w.release_date, w.synopsis, w.cover_asset,
+				w.review_state, w.metadata_revision, w.metadata_node, 0, w.updated_at
 			 FROM src.works w
 			 WHERE w.media_id IN (SELECT media_id FROM scope_works)`,
 			nil,
 		},
 		{
-			`INSERT INTO main.field_locks (media_id, field_name, locked_by, locked_at)
-			 SELECT fl.media_id, fl.field_name, fl.locked_by, fl.locked_at
+			`INSERT INTO main.work_field_revs (media_id, field_name, logical_rev, node_id, source, updated_at)
+			 SELECT wfr.media_id, wfr.field_name, wfr.logical_rev, wfr.node_id, wfr.source, wfr.updated_at
+			 FROM src.work_field_revs wfr
+			 WHERE wfr.media_id IN (SELECT media_id FROM main.works)`,
+			nil,
+		},
+		{
+			`INSERT INTO main.field_locks (media_id, field_name, locked_by, locked_at, logical_rev, node_id, deleted)
+			 SELECT fl.media_id, fl.field_name, fl.locked_by, fl.locked_at, fl.logical_rev, fl.node_id, fl.deleted
 			 FROM src.field_locks fl
 			 WHERE fl.media_id IN (SELECT media_id FROM main.works)`,
 			nil,
 		},
 		{
-			`INSERT INTO main.editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at)
-			 SELECT e.edition_id, e.media_id, e.label, e.cut_kind, e.duration_ms, e.part_count, e.created_at
+			`INSERT INTO main.editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at, logical_rev, node_id, deleted, updated_at)
+			 SELECT e.edition_id, e.media_id, e.label, e.cut_kind, e.duration_ms, e.part_count, e.created_at, e.logical_rev, e.node_id, e.deleted, e.updated_at
 			 FROM src.editions e
 			 WHERE e.edition_id IN (SELECT edition_id FROM scope_editions)
 			   AND e.media_id IN (SELECT media_id FROM main.works)`,
 			nil,
 		},
 		{
-			`INSERT INTO main.media_files (file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, origin_node_id, derived_from_file_id, file_role, part_number, available, updated_at)
-			 SELECT mf.file_id, mf.media_id, mf.edition_id, mf.library_id, COALESCE(rm.logical_root, 'root://0'), mf.rel_path, mf.content_hash, mf.size_bytes, mf.mtime_ns, mf.duration_ms, mf.video_codec, mf.audio_codec, mf.container, mf.width, mf.height, mf.origin_file_id, mf.origin_node_id, mf.derived_from_file_id, mf.file_role, mf.part_number, mf.available, mf.updated_at
+			`INSERT INTO main.media_files (
+				file_id, media_id, edition_id, library_id, root_path, rel_path,
+				content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
+				container, width, height, origin_file_id, origin_node_id, derived_from_file_id,
+				file_role, part_number, available, updated_at,
+				sync_file_id, fast_hash, path_rev, path_node, content_rev, content_node,
+				derived_from_sha256, derived_from_sync_file_id
+			 )
+			 SELECT
+				mf.file_id, mf.media_id, mf.edition_id, mf.library_id, COALESCE(rm.logical_root, 'root://0'), mf.rel_path,
+				mf.content_hash, mf.size_bytes, mf.mtime_ns, mf.duration_ms, mf.video_codec, mf.audio_codec,
+				mf.container, mf.width, mf.height, mf.origin_file_id, mf.origin_node_id, mf.derived_from_file_id,
+				mf.file_role, mf.part_number, mf.available, mf.updated_at,
+				mf.sync_file_id, mf.fast_hash, mf.path_rev, mf.path_node, mf.content_rev, mf.content_node,
+				mf.derived_from_sha256, mf.derived_from_sync_file_id
 			 FROM src.media_files mf
 			 LEFT JOIN root_map rm ON rm.orig_root = mf.root_path
 			 WHERE mf.library_id = ?
@@ -315,8 +351,8 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			nil,
 		},
 		{
-			`INSERT INTO main.performers (performer_id, name, avatar_asset)
-			 SELECT p.performer_id, p.name, COALESCE(p.avatar_asset, '') FROM src.performers p
+			`INSERT INTO main.performers (performer_id, name, avatar_asset, avatar_rev, avatar_node)
+			 SELECT p.performer_id, p.name, COALESCE(p.avatar_asset, ''), p.avatar_rev, p.avatar_node FROM src.performers p
 			 WHERE p.performer_id IN (
 				SELECT DISTINCT wp.performer_id FROM src.work_performers wp
 				WHERE wp.media_id IN (SELECT media_id FROM main.works)
@@ -364,10 +400,11 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			nil,
 		},
 		{
-			`INSERT INTO main.review_items (review_id, media_id, kind, summary, candidates_json, status, created_at, resolved_at)
-			 SELECT ri.review_id, ri.media_id, ri.kind, ri.summary, ri.candidates_json, ri.status, ri.created_at, ri.resolved_at
+			`INSERT INTO main.review_items (review_id, media_id, library_id, kind, summary, candidates_json, status, logical_rev, node_id, conflict_key, created_at, resolved_at)
+			 SELECT ri.review_id, ri.media_id, ri.library_id, ri.kind, ri.summary, ri.candidates_json, ri.status, ri.logical_rev, ri.node_id, ri.conflict_key, ri.created_at, ri.resolved_at
 			 FROM src.review_items ri
-			 WHERE ri.media_id IN (SELECT media_id FROM main.works)`,
+			 WHERE ri.media_id IN (SELECT media_id FROM main.works)
+			   AND ri.kind != 'sync_path_conflict'`,
 			nil,
 		},
 		{
@@ -378,8 +415,15 @@ func (s *Store) exportScopedMediaDB(ctx context.Context, rawMedia, rawCatalog, o
 			nil,
 		},
 		{
-			`INSERT INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at)
-			 SELECT op.library_id, op.enabled, op.profile, op.replace_mode, op.min_savings_pct, op.retention_days, op.allow_remote_workers, op.max_threads, op.only_on_ac, op.only_when_idle, op.min_free_gb, op.updated_at
+			`INSERT INTO main.library_fetch_field_priorities (library_id, field_name, providers_json, updated_at)
+			 SELECT lffp.library_id, lffp.field_name, lffp.providers_json, lffp.updated_at
+			 FROM src.library_fetch_field_priorities lffp
+			 WHERE lffp.library_id = ?`,
+			[]any{string(libraryID)},
+		},
+		{
+			`INSERT INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, encode_locally, worker_node_ids_json, policy_rev, policy_node, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at)
+			 SELECT op.library_id, op.enabled, op.profile, op.replace_mode, op.min_savings_pct, op.retention_days, op.allow_remote_workers, op.encode_locally, op.worker_node_ids_json, op.policy_rev, op.policy_node, op.max_threads, op.only_on_ac, op.only_when_idle, op.min_free_gb, op.updated_at
 			 FROM src.optimizer_policies op
 			 WHERE op.library_id = ?`,
 			[]any{string(libraryID)},
@@ -486,8 +530,8 @@ func (s *Store) exportScopedCatalogDB(ctx context.Context, rawCatalog, outCatalo
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO main.catalog_entries (media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
-		SELECT media_id, node_id, library_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
+		INSERT INTO main.catalog_entries (media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at)
+		SELECT media_id, node_id, library_id, sync_group_id, namespace, code, availability, metadata_revision, seq, deleted, updated_at
 		FROM src.catalog_entries
 		WHERE node_id = ? AND library_id = ? AND deleted = 0`,
 		string(s.localNode), string(libraryID)); err != nil {
@@ -554,8 +598,8 @@ func (s *Store) exportScopedUserdataDB(ctx context.Context, rawUserdata, scopedM
 		 WHERE ep.edition_id IN (SELECT edition_id FROM med.editions)
 		   AND ep.media_id IN (SELECT media_id FROM med.works)`,
 
-		`INSERT INTO main.watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id)
-		 SELECT wh.event_id, wh.media_id, wh.edition_id, wh.position_ms, wh.played_at, wh.device_id
+		`INSERT INTO main.watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id, deleted, logical_rev, updated_at)
+		 SELECT wh.event_id, wh.media_id, wh.edition_id, wh.position_ms, wh.played_at, wh.device_id, wh.deleted, wh.logical_rev, wh.updated_at
 		 FROM src.watch_history wh
 		 WHERE wh.edition_id IN (SELECT edition_id FROM med.editions)
 		   AND wh.media_id IN (SELECT media_id FROM med.works)`,
@@ -584,6 +628,7 @@ func (s *Store) exportScopedUserdataDB(ctx context.Context, rawUserdata, scopedM
 		 FROM src.userdata_oplog op
 		 WHERE (op.entity_kind = 'favorite' AND op.entity_id IN (SELECT media_id FROM med.works))
 		    OR (op.entity_kind = 'edition_progress' AND op.entity_id IN (SELECT edition_id FROM med.editions))
+		    OR (op.entity_kind = 'watch_history' AND op.entity_id IN (SELECT event_id FROM main.watch_history))
 		    OR (op.entity_kind = 'custom_list' AND op.entity_id IN (SELECT list_id FROM main.custom_lists))
 		    OR (op.entity_kind = 'custom_list_item'
 		        AND instr(op.entity_id, ':') > 1
@@ -657,29 +702,137 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 		rootArgs = []any{targetRoot}
 	}
 
+	colOr := func(table, col, fallback string) string {
+		if tableHasColumnTx(ctx, tx, "src", table, col) {
+			return col
+		}
+		return fallback
+	}
+
+	libSQL := `INSERT OR IGNORE INTO main.libraries (
+			library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled,
+			sync_group_id, organize_template_rev, organize_template_node,
+			move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
+			policy_rev, policy_node, created_at, updated_at
+		 )
+		 SELECT
+			library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, ` +
+		colOr("libraries", "sync_group_id", "''") + `, ` +
+		colOr("libraries", "organize_template_rev", "0") + `, ` +
+		colOr("libraries", "organize_template_node", "''") + `, ` +
+		colOr("libraries", "move_sidecars", "1") + `, ` +
+		colOr("libraries", "sanitize_filenames", "1") + `, ` +
+		colOr("libraries", "fetch_source_scope", "'default'") + `, ` +
+		colOr("libraries", "fetch_mode", "'missing'") + `, ` +
+		colOr("libraries", "policy_rev", "0") + `, ` +
+		colOr("libraries", "policy_node", "''") + `, created_at, updated_at FROM src.libraries`
+
 	perfSQL := `INSERT OR IGNORE INTO main.performers (performer_id, name) SELECT performer_id, name FROM src.performers`
 	if tableHasColumnTx(ctx, tx, "src", "performers", "avatar_asset") {
-		perfSQL = `INSERT INTO main.performers (performer_id, name, avatar_asset)
-			 SELECT performer_id, name, COALESCE(avatar_asset, '') FROM src.performers WHERE 1=1
+		perfSQL = `INSERT INTO main.performers (performer_id, name, avatar_asset, avatar_rev, avatar_node)
+			 SELECT performer_id, name, COALESCE(avatar_asset, ''), ` +
+			colOr("performers", "avatar_rev", "0") + `, ` +
+			colOr("performers", "avatar_node", "''") + ` FROM src.performers WHERE 1=1
 			 ON CONFLICT (performer_id) DO UPDATE SET
-				avatar_asset = CASE WHEN main.performers.avatar_asset = '' AND excluded.avatar_asset != '' THEN excluded.avatar_asset ELSE main.performers.avatar_asset END`
+				avatar_asset = CASE WHEN main.performers.avatar_asset = '' AND excluded.avatar_asset != '' THEN excluded.avatar_asset ELSE main.performers.avatar_asset END,
+				avatar_rev   = CASE WHEN excluded.avatar_rev > main.performers.avatar_rev THEN excluded.avatar_rev ELSE main.performers.avatar_rev END,
+				avatar_node  = CASE WHEN excluded.avatar_rev > main.performers.avatar_rev THEN excluded.avatar_node ELSE main.performers.avatar_node END`
 	}
-	optPolSQL := `INSERT OR IGNORE INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at)
-			 SELECT library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, updated_at FROM src.optimizer_policies`
-	if tableHasColumnTx(ctx, tx, "src", "optimizer_policies", "max_threads") {
-		optPolSQL = `INSERT OR IGNORE INTO main.optimizer_policies (library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at)
-			 SELECT library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at FROM src.optimizer_policies`
+
+	optPolSQL := `INSERT OR IGNORE INTO main.optimizer_policies (
+			library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers,
+			encode_locally, worker_node_ids_json, policy_rev, policy_node,
+			max_threads, only_on_ac, only_when_idle, min_free_gb, updated_at
+		 )
+		 SELECT
+			library_id, enabled, profile, replace_mode, min_savings_pct, retention_days, allow_remote_workers, ` +
+		colOr("optimizer_policies", "encode_locally", "1") + `, ` +
+		colOr("optimizer_policies", "worker_node_ids_json", "'[]'") + `, ` +
+		colOr("optimizer_policies", "policy_rev", "0") + `, ` +
+		colOr("optimizer_policies", "policy_node", "''") + `, ` +
+		colOr("optimizer_policies", "max_threads", "0") + `, ` +
+		colOr("optimizer_policies", "only_on_ac", "0") + `, ` +
+		colOr("optimizer_policies", "only_when_idle", "0") + `, ` +
+		colOr("optimizer_policies", "min_free_gb", "2") + `, updated_at FROM src.optimizer_policies`
+
+	worksSQL := `INSERT INTO main.works (
+			media_id, namespace, code, raw_codes_json, title, translated_title,
+			studio_id, publisher_id, series_id, release_date, synopsis, cover_asset,
+			review_state, metadata_revision, metadata_node, sync_seq, updated_at
+		 )
+		 SELECT
+			media_id, namespace, code, raw_codes_json, title, translated_title,
+			studio_id, publisher_id, series_id, release_date, synopsis, cover_asset,
+			review_state, metadata_revision, ` + colOr("works", "metadata_node", "''") + `, 0, updated_at FROM src.works WHERE 1=1
+		 ON CONFLICT (media_id) DO UPDATE SET
+			title             = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.title ELSE main.works.title END,
+			translated_title  = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.translated_title ELSE main.works.translated_title END,
+			studio_id         = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.studio_id ELSE main.works.studio_id END,
+			publisher_id      = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.publisher_id ELSE main.works.publisher_id END,
+			series_id         = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.series_id ELSE main.works.series_id END,
+			release_date      = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.release_date ELSE main.works.release_date END,
+			synopsis          = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.synopsis ELSE main.works.synopsis END,
+			cover_asset       = CASE WHEN excluded.cover_asset != '' AND excluded.metadata_revision >= main.works.metadata_revision THEN excluded.cover_asset ELSE main.works.cover_asset END,
+			review_state      = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.review_state ELSE main.works.review_state END,
+			metadata_revision = MAX(main.works.metadata_revision, excluded.metadata_revision),
+			metadata_node     = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision AND excluded.metadata_node != '' THEN excluded.metadata_node ELSE main.works.metadata_node END,
+			updated_at        = MAX(main.works.updated_at, excluded.updated_at)`
+
+	locksSQL := `INSERT OR IGNORE INTO main.field_locks (media_id, field_name, locked_by, locked_at, logical_rev, node_id, deleted)
+		 SELECT media_id, field_name, locked_by, locked_at, ` +
+		colOr("field_locks", "logical_rev", "1") + `, ` +
+		colOr("field_locks", "node_id", "''") + `, ` +
+		colOr("field_locks", "deleted", "0") + ` FROM src.field_locks`
+
+	editionsSQL := `INSERT OR IGNORE INTO main.editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at, logical_rev, node_id, deleted, updated_at)
+		 SELECT edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at, ` +
+		colOr("editions", "logical_rev", "1") + `, ` +
+		colOr("editions", "node_id", "''") + `, ` +
+		colOr("editions", "deleted", "0") + `, ` +
+		colOr("editions", "updated_at", "created_at") + ` FROM src.editions`
+
+	syncFileExpr := `CASE WHEN file_role != 'offline_cache' THEN file_id ELSE '' END`
+	if tableHasColumnTx(ctx, tx, "src", "media_files", "sync_file_id") {
+		syncFileExpr = `CASE WHEN sync_file_id != '' THEN sync_file_id WHEN file_role != 'offline_cache' THEN file_id ELSE '' END`
 	}
+	contentRevExpr := `CASE WHEN available = 1 THEN 1 ELSE 0 END`
+	if tableHasColumnTx(ctx, tx, "src", "media_files", "content_rev") {
+		contentRevExpr = `content_rev`
+	}
+	filesSQL := `INSERT OR IGNORE INTO main.media_files (
+			file_id, media_id, edition_id, library_id, root_path, rel_path,
+			content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
+			container, width, height, origin_file_id, origin_node_id, derived_from_file_id,
+			file_role, part_number, available, updated_at,
+			sync_file_id, fast_hash, path_rev, path_node, content_rev, content_node,
+			derived_from_sha256, derived_from_sync_file_id
+		 )
+		 SELECT
+			file_id, media_id, edition_id, library_id, ` + rootExpr + `, rel_path,
+			content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
+			container, width, height, origin_file_id, origin_node_id, derived_from_file_id,
+			file_role, part_number, available, updated_at, ` +
+		syncFileExpr + `, ` +
+		colOr("media_files", "fast_hash", "''") + `, ` +
+		colOr("media_files", "path_rev", "0") + `, ` +
+		colOr("media_files", "path_node", "''") + `, ` +
+		contentRevExpr + `, ` +
+		colOr("media_files", "content_node", "''") + `, ` +
+		colOr("media_files", "derived_from_sha256", "''") + `, ` +
+		colOr("media_files", "derived_from_sync_file_id", "''") + ` FROM src.media_files`
+
+	reviewSQL := `INSERT OR IGNORE INTO main.review_items (review_id, media_id, library_id, kind, summary, candidates_json, status, logical_rev, node_id, conflict_key, created_at, resolved_at)
+		 SELECT review_id, media_id, ` +
+		colOr("review_items", "library_id", "''") + `, kind, summary, candidates_json, status, ` +
+		colOr("review_items", "logical_rev", "1") + `, ` +
+		colOr("review_items", "node_id", "''") + `, ` +
+		colOr("review_items", "conflict_key", "''") + `, created_at, resolved_at FROM src.review_items`
 
 	restoreStmts := []struct {
 		sql  string
 		args []any
 	}{
-		{
-			`INSERT OR IGNORE INTO main.libraries (library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, created_at, updated_at)
-			 SELECT library_id, name, mode, path_template, auto_fetch, backup_mode, av1_enabled, created_at, updated_at FROM src.libraries`,
-			nil,
-		},
+		{libSQL, nil},
 		{
 			`INSERT OR IGNORE INTO main.library_roots (library_id, root_path, available)
 			 SELECT library_id, ` + rootExpr + `, available FROM src.library_roots`,
@@ -693,10 +846,7 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			`INSERT OR IGNORE INTO main.series (series_id, name) SELECT series_id, name FROM src.series`,
 			nil,
 		},
-		{
-			perfSQL,
-			nil,
-		},
+		{perfSQL, nil},
 		{
 			`INSERT OR IGNORE INTO main.tags (tag_id, name) SELECT tag_id, name FROM src.tags`,
 			nil,
@@ -705,39 +855,10 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			`INSERT OR IGNORE INTO main.entity_aliases (entity_kind, entity_id, alias) SELECT entity_kind, entity_id, alias FROM src.entity_aliases`,
 			nil,
 		},
-		{
-			`INSERT INTO main.works (media_id, namespace, code, raw_codes_json, title, translated_title, studio_id, publisher_id, series_id, release_date, synopsis, cover_asset, review_state, metadata_revision, updated_at)
-			 SELECT media_id, namespace, code, raw_codes_json, title, translated_title, studio_id, publisher_id, series_id, release_date, synopsis, cover_asset, review_state, metadata_revision, updated_at FROM src.works WHERE 1=1
-			 ON CONFLICT (media_id) DO UPDATE SET
-				title             = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.title ELSE main.works.title END,
-				translated_title  = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.translated_title ELSE main.works.translated_title END,
-				studio_id         = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.studio_id ELSE main.works.studio_id END,
-				publisher_id      = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.publisher_id ELSE main.works.publisher_id END,
-				series_id         = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.series_id ELSE main.works.series_id END,
-				release_date      = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.release_date ELSE main.works.release_date END,
-				synopsis          = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.synopsis ELSE main.works.synopsis END,
-				cover_asset       = CASE WHEN excluded.cover_asset != '' AND excluded.metadata_revision >= main.works.metadata_revision THEN excluded.cover_asset ELSE main.works.cover_asset END,
-				review_state      = CASE WHEN excluded.metadata_revision >= main.works.metadata_revision THEN excluded.review_state ELSE main.works.review_state END,
-				metadata_revision = MAX(main.works.metadata_revision, excluded.metadata_revision),
-				updated_at        = MAX(main.works.updated_at, excluded.updated_at)`,
-			nil,
-		},
-		{
-			`INSERT OR IGNORE INTO main.field_locks (media_id, field_name, locked_by, locked_at)
-			 SELECT media_id, field_name, locked_by, locked_at FROM src.field_locks`,
-			nil,
-		},
-		{
-			`INSERT OR IGNORE INTO main.editions (edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at)
-			 SELECT edition_id, media_id, label, cut_kind, duration_ms, part_count, created_at FROM src.editions`,
-			nil,
-		},
-		{
-			`INSERT OR IGNORE INTO main.media_files (file_id, media_id, edition_id, library_id, root_path, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, origin_node_id, derived_from_file_id, file_role, part_number, available, updated_at)
-			 SELECT file_id, media_id, edition_id, library_id, ` + rootExpr + `, rel_path, content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec, container, width, height, origin_file_id, origin_node_id, derived_from_file_id, file_role, part_number, available, updated_at
-			 FROM src.media_files`,
-			rootArgs,
-		},
+		{worksSQL, nil},
+		{locksSQL, nil},
+		{editionsSQL, nil},
+		{filesSQL, rootArgs},
 		{
 			`INSERT OR IGNORE INTO main.work_performers (media_id, performer_id) SELECT media_id, performer_id FROM src.work_performers`,
 			nil,
@@ -751,25 +872,46 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			 SELECT source_type, source_instance, external_id, media_id, edition_id, confidence, evidence_json, import_revision, updated_at FROM src.external_identities`,
 			nil,
 		},
-		{
-			`INSERT OR IGNORE INTO main.review_items (review_id, media_id, kind, summary, candidates_json, status, created_at, resolved_at)
-			 SELECT review_id, media_id, kind, summary, candidates_json, status, created_at, resolved_at FROM src.review_items`,
-			nil,
-		},
+		{reviewSQL, nil},
 		{
 			`INSERT OR IGNORE INTO main.fetch_provenance (batch_id, media_id, provider_id, prev_snapshot_json, applied_fields_json, created_at, undone_at)
 			 SELECT batch_id, media_id, provider_id, prev_snapshot_json, applied_fields_json, created_at, undone_at FROM src.fetch_provenance`,
 			nil,
 		},
-		{
-			optPolSQL,
+		{optPolSQL, nil},
+	}
+	if tableHasColumnTx(ctx, tx, "src", "work_field_revs", "field_name") {
+		restoreStmts = append(restoreStmts, struct {
+			sql  string
+			args []any
+		}{
+			`INSERT OR IGNORE INTO main.work_field_revs (media_id, field_name, logical_rev, node_id, source, updated_at)
+			 SELECT media_id, field_name, logical_rev, node_id, source, updated_at FROM src.work_field_revs`,
 			nil,
-		},
-		{
+		})
+	}
+	if tableHasColumnTx(ctx, tx, "src", "library_fetch_field_priorities", "field_name") {
+		restoreStmts = append(restoreStmts, struct {
+			sql  string
+			args []any
+		}{
+			`INSERT OR IGNORE INTO main.library_fetch_field_priorities (library_id, field_name, providers_json, updated_at)
+			 SELECT library_id, field_name, providers_json, updated_at FROM src.library_fetch_field_priorities`,
+			nil,
+		})
+	}
+	restoreStmts = append(restoreStmts,
+		struct {
+			sql  string
+			args []any
+		}{
 			`DELETE FROM main.works_fts WHERE media_id IN (SELECT media_id FROM src.works)`,
 			nil,
 		},
-		{
+		struct {
+			sql  string
+			args []any
+		}{
 			`INSERT INTO main.works_fts (media_id, code, title, translated_title, studio_name, series_name, performers_text, tags_text, synopsis)
 			 SELECT
 				w.media_id,
@@ -785,7 +927,7 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 			 WHERE w.media_id IN (SELECT media_id FROM src.works)`,
 			nil,
 		},
-	}
+	)
 	for _, st := range restoreStmts {
 		if _, err := tx.ExecContext(ctx, st.sql, st.args...); err != nil {
 			return LibraryMetadataImportReport{}, fmt.Errorf("storage: restore media query failed: %w", err)
@@ -815,15 +957,25 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 	}
 	defer func() { _, _ = catConn.ExecContext(context.Background(), `DETACH DATABASE srccat;`) }()
 
-	catRows, err := catConn.QueryContext(ctx, `
-		SELECT media_id, library_id, namespace, code, availability, metadata_revision
+	catTx, err := catConn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return LibraryMetadataImportReport{}, err
+	}
+	catSGExpr := `''`
+	if tableHasColumnTx(ctx, catTx, "srccat", "catalog_entries", "sync_group_id") {
+		catSGExpr = `sync_group_id`
+	}
+	catRows, err := catTx.QueryContext(ctx, `
+		SELECT media_id, library_id, `+catSGExpr+`, namespace, code, availability, metadata_revision
 		FROM srccat.catalog_entries WHERE deleted = 0`)
 	if err != nil {
+		_ = catTx.Rollback()
 		return LibraryMetadataImportReport{}, err
 	}
 	type catRec struct {
 		mid   identity.MediaID
 		lid   identity.LibraryID
+		sg    string
 		ns    string
 		code  string
 		avail int
@@ -833,17 +985,18 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 	for catRows.Next() {
 		var r catRec
 		var mid, lid string
-		if catRows.Scan(&mid, &lid, &r.ns, &r.code, &r.avail, &r.rev) == nil {
+		if catRows.Scan(&mid, &lid, &r.sg, &r.ns, &r.code, &r.avail, &r.rev) == nil {
 			r.mid = identity.MediaID(mid)
 			r.lid = identity.LibraryID(lid)
 			cats = append(cats, r)
 		}
 	}
 	_ = catRows.Close()
+	_ = catTx.Rollback()
 	_, _ = catConn.ExecContext(ctx, `DETACH DATABASE srccat;`)
 	_ = catConn.Close()
 	for _, r := range cats {
-		if _, err := s.UpsertLocalCatalogEntry(ctx, r.mid, r.lid, r.ns, r.code, r.avail, r.rev); err != nil {
+		if _, err := s.UpsertLocalCatalogEntryWithGroup(ctx, r.mid, r.lid, r.sg, r.ns, r.code, r.avail, r.rev); err != nil {
 			return LibraryMetadataImportReport{}, err
 		}
 	}
@@ -887,6 +1040,18 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 				return LibraryMetadataImportReport{}, err
 			}
 			defer udTx.Rollback()
+			whDelExpr := `0`
+			if tableHasColumnTx(ctx, udTx, "srcud", "watch_history", "deleted") {
+				whDelExpr = `deleted`
+			}
+			whRevExpr := `1`
+			if tableHasColumnTx(ctx, udTx, "srcud", "watch_history", "logical_rev") {
+				whRevExpr = `logical_rev`
+			}
+			whUpdExpr := `played_at`
+			if tableHasColumnTx(ctx, udTx, "srcud", "watch_history", "updated_at") {
+				whUpdExpr = `updated_at`
+			}
 			udStmts := []string{
 				`INSERT INTO main.favorites (media_id, favored, rating, note, logical_rev, device_id, updated_at)
 				 SELECT media_id, favored, rating, note, logical_rev, device_id, updated_at FROM srcud.favorites WHERE 1=1
@@ -916,8 +1081,17 @@ func (s *Store) ImportLibraryMetadataSnapshot(ctx context.Context, dbDir, assets
 				        AND (excluded.logical_rev > main.edition_progress.logical_rev
 				             OR (excluded.logical_rev = main.edition_progress.logical_rev AND excluded.device_id > main.edition_progress.device_id)))`,
 
-				`INSERT OR IGNORE INTO main.watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id)
-				 SELECT event_id, media_id, edition_id, position_ms, played_at, device_id FROM srcud.watch_history`,
+				`INSERT INTO main.watch_history (event_id, media_id, edition_id, position_ms, played_at, device_id, deleted, logical_rev, updated_at)
+				 SELECT event_id, media_id, edition_id, position_ms, played_at, device_id, ` + whDelExpr + `, ` + whRevExpr + `, ` + whUpdExpr + ` FROM srcud.watch_history WHERE 1=1
+				 ON CONFLICT (event_id) DO UPDATE SET
+					position_ms = excluded.position_ms,
+					played_at   = MAX(main.watch_history.played_at, excluded.played_at),
+					device_id   = excluded.device_id,
+					deleted     = excluded.deleted,
+					logical_rev = excluded.logical_rev,
+					updated_at  = excluded.updated_at
+				 WHERE excluded.logical_rev > main.watch_history.logical_rev
+				    OR (excluded.logical_rev = main.watch_history.logical_rev AND excluded.device_id > main.watch_history.device_id)`,
 
 				`INSERT OR IGNORE INTO main.custom_lists (list_id, name, created_at, updated_at, logical_rev, device_id, deleted)
 				 SELECT list_id, name, created_at, updated_at, logical_rev, device_id, deleted FROM srcud.custom_lists`,

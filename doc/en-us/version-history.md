@@ -1,9 +1,9 @@
 # Version history
 
-## Unreleased (version stays 0.1.0)
+## 0.1.1 · 2026-12-18
 
-2026-12-18 Post-`v0.1.0` review & redesign (`#1–#24`, no version bump or release tag yet;
-`internal/version` and `mygo.json` remain `0.1.0`):
+2026-12-18 Release `v0.1.1` — post-`v0.1.0` overhaul & redesign (`#1–#24`, 19 commits on top of
+`v0.1.0`; `internal/version` and `mygo.json` updated to `0.1.1`):
 - **Landed foundation & engine commits (`6fe7c50`..`19eb6e0`, unit-tested on Windows 11 ARM64 with
   `go1.27.5` `CGO_ENABLED=0`):** v0.2 static interface drafts (`design/`), Kyokai-aligned 3D setup
   illustration (`internal/gui/tourart.go`), unified twin-leaf curved-crease peach icons & Retina

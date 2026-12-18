@@ -2,7 +2,9 @@ package peer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -119,6 +121,111 @@ func TestMutualTLS13PairingPinningBruteForceAndRevocation(t *testing.T) {
 	}
 	if _, err := PingPeer(ctx, idB, peerAOnB); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("expected 403 after revocation, got err=%v", err)
+	}
+}
+
+func TestProtocolV2NegotiationPermissionsAndStreamingClientTimeouts(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+
+	idA, err := LoadOrCreateIdentity(t.TempDir(), identity.NewNodeID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	idB, err := LoadOrCreateIdentity(t.TempDir(), identity.NewNodeID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stA, err := storage.Open(ctx, t.TempDir(), idA.NodeID, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stA.Close() })
+
+	secretRoot := t.TempDir()
+	libA, err := stA.CreateLibrary(ctx, storage.Library{Name: "MainVault", Roots: []string{secretRoot}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srvA := NewServer(idA, "Node-A", stA, nil)
+	srvA.SetDeviceKind(storage.DeviceKindDesktop)
+	srvA.SetPreferredAV1EncoderFunc(func() string { return "libsvtav1" })
+	srvA.RegisterManageRoute(nil)
+	if err := srvA.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srvA.Stop(context.Background()) })
+
+	inv, err := srvA.IssuePairingInvite(5 * time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerAOnB, err := PairWithPeer(ctx, idB, "Node-B", "", srvA.Addr(), inv.Code, idA.CertSHA256)
+	if err != nil {
+		t.Fatalf("PairWithPeer: %v", err)
+	}
+	if peerAOnB.DeviceKind != storage.DeviceKindDesktop {
+		t.Fatalf("expected desktop deviceKind, got %q", peerAOnB.DeviceKind)
+	}
+
+	info, err := PingPeerInfo(ctx, idB, peerAOnB)
+	if err != nil {
+		t.Fatalf("PingPeerInfo: %v", err)
+	}
+	if info.ProtocolVersion != PeerProtocolVersion || PeerProtocolVersion != 2 {
+		t.Fatalf("expected protocolVersion=2, got %d (const=%d)", info.ProtocolVersion, PeerProtocolVersion)
+	}
+	if info.DeviceKind != storage.DeviceKindDesktop || info.PreferredAV1Encoder != "libsvtav1" {
+		t.Fatalf("unexpected ping capabilities: %+v", info)
+	}
+
+	if got := EffectiveSyncModeForProtocol(storage.SyncModeSync, 1); got != storage.SyncModeStream {
+		t.Fatalf("expected v1 peer capped at stream, got %q", got)
+	}
+	if got := EffectiveSyncModeForProtocol(storage.SyncModeSync, 2); got != storage.SyncModeSync {
+		t.Fatalf("expected v2 peer to allow sync, got %q", got)
+	}
+
+	// Grant sync and verify permissions/me carries syncMode + libraryName without root_path.
+	if _, err := stA.SetPeerLibrarySyncMode(ctx, idB.NodeID, libA.LibraryID, storage.SyncModeSync, "", "grp-1", true); err != nil {
+		t.Fatal(err)
+	}
+	perms, err := FetchPeerSelfPermissions(ctx, idB, peerAOnB)
+	if err != nil {
+		t.Fatalf("FetchPeerSelfPermissions: %v", err)
+	}
+	if perms.ProtocolVersion != 2 || len(perms.Libraries) != 1 {
+		t.Fatalf("unexpected perms: %+v", perms)
+	}
+	if perms.Libraries[0].SyncMode != storage.SyncModeSync || !perms.Libraries[0].CanSync {
+		t.Fatalf("expected sync mode on permissions/me: %+v", perms.Libraries[0])
+	}
+	if perms.LibraryNames[libA.LibraryID] != "MainVault" {
+		t.Fatalf("expected libraryName MainVault, got %q", perms.LibraryNames[libA.LibraryID])
+	}
+	raw, _ := json.Marshal(perms)
+	if strings.Contains(string(raw), secretRoot) || strings.Contains(string(raw), `"libraryName":"MainVault"`) == false {
+		t.Fatalf("permissions/me wire check failed: %s", string(raw))
+	}
+
+	// Streaming client must leave Client.Timeout == 0 (unlike NewPinnedHTTPClient's 10s default).
+	legacy := NewPinnedHTTPClient(idB, idA.CertSHA256, 0)
+	if legacy.Timeout != 10*time.Second {
+		t.Fatalf("expected legacy NewPinnedHTTPClient(0) timeout=10s, got %v", legacy.Timeout)
+	}
+	streamCli := NewPinnedStreamingHTTPClient(idB, idA.CertSHA256, 15*time.Second)
+	if streamCli.Timeout != 0 {
+		t.Fatalf("expected streaming client Timeout=0, got %v", streamCli.Timeout)
+	}
+	tr, ok := streamCli.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout != 15*time.Second {
+		t.Fatalf("expected ResponseHeaderTimeout=15s, got %+v", tr)
+	}
+	sc := NewSyncClient(idB, peerAOnB)
+	defer sc.CloseIdleConnections()
+	if sc.HTTPClient().Timeout != 0 {
+		t.Fatalf("expected SyncClient HTTPClient.Timeout=0, got %v", sc.HTTPClient().Timeout)
 	}
 }
 

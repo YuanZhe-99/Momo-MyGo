@@ -30,11 +30,85 @@ type ManageTriggerRequest struct {
 
 // PeerSelfPermissions reports the calling peer's own effective permissions on a
 // remote node (returned by GET /peer/v1/permissions/me).
+// Notes: Libraries stays typed as []storage.PeerLibraryPermission for caller
+// compatibility; each wire item also carries libraryName (never root_path),
+// which UnmarshalJSON records into LibraryNames.
 type PeerSelfPermissions struct {
 	NodeID             identity.NodeID                 `json:"nodeId"`
+	ProtocolVersion    int                             `json:"protocolVersion,omitempty"`
 	CanSyncUserdata    bool                            `json:"canSyncUserdata"`
 	GrantedPermVersion int64                           `json:"grantedPermVersion"`
 	Libraries          []storage.PeerLibraryPermission `json:"libraries"`
+	LibraryNames       map[identity.LibraryID]string   `json:"libraryNames,omitempty"`
+}
+
+type peerSelfLibraryWire struct {
+	storage.PeerLibraryPermission
+	LibraryName string `json:"libraryName,omitempty"`
+}
+
+// MarshalJSON emits each library permission entry enriched with its display
+// libraryName (never exposing filesystem root paths).
+func (p PeerSelfPermissions) MarshalJSON() ([]byte, error) {
+	libs := make([]peerSelfLibraryWire, 0, len(p.Libraries))
+	for _, lp := range p.Libraries {
+		libs = append(libs, peerSelfLibraryWire{
+			PeerLibraryPermission: lp,
+			LibraryName:           p.LibraryNames[lp.LibraryID],
+		})
+	}
+	return json.Marshal(struct {
+		NodeID             identity.NodeID               `json:"nodeId"`
+		ProtocolVersion    int                           `json:"protocolVersion,omitempty"`
+		CanSyncUserdata    bool                          `json:"canSyncUserdata"`
+		GrantedPermVersion int64                         `json:"grantedPermVersion"`
+		Libraries          []peerSelfLibraryWire         `json:"libraries"`
+		LibraryNames       map[identity.LibraryID]string `json:"libraryNames,omitempty"`
+	}{
+		NodeID:             p.NodeID,
+		ProtocolVersion:    p.ProtocolVersion,
+		CanSyncUserdata:    p.CanSyncUserdata,
+		GrantedPermVersion: p.GrantedPermVersion,
+		Libraries:          libs,
+		LibraryNames:       p.LibraryNames,
+	})
+}
+
+// UnmarshalJSON parses a permissions/me payload, populating both Libraries and
+// LibraryNames from either per-item libraryName fields or the top-level map.
+func (p *PeerSelfPermissions) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		NodeID             identity.NodeID               `json:"nodeId"`
+		ProtocolVersion    int                           `json:"protocolVersion,omitempty"`
+		CanSyncUserdata    bool                          `json:"canSyncUserdata"`
+		GrantedPermVersion int64                         `json:"grantedPermVersion"`
+		Libraries          []peerSelfLibraryWire         `json:"libraries"`
+		LibraryNames       map[identity.LibraryID]string `json:"libraryNames,omitempty"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	p.NodeID = wire.NodeID
+	p.ProtocolVersion = wire.ProtocolVersion
+	p.CanSyncUserdata = wire.CanSyncUserdata
+	p.GrantedPermVersion = wire.GrantedPermVersion
+	p.Libraries = make([]storage.PeerLibraryPermission, 0, len(wire.Libraries))
+	p.LibraryNames = map[identity.LibraryID]string{}
+	for k, v := range wire.LibraryNames {
+		if v != "" {
+			p.LibraryNames[k] = v
+		}
+	}
+	for _, item := range wire.Libraries {
+		p.Libraries = append(p.Libraries, item.PeerLibraryPermission)
+		if item.LibraryName != "" {
+			p.LibraryNames[item.LibraryID] = item.LibraryName
+		}
+	}
+	if len(p.LibraryNames) == 0 {
+		p.LibraryNames = nil
+	}
+	return nil
 }
 
 // ManageTriggerResponse reports the accepted task summary from the target PC.
@@ -61,12 +135,29 @@ func (s *Server) RegisterManageRoute(handler func(ctx context.Context, req Manag
 			http.Error(w, "permission lookup failed", http.StatusInternalServerError)
 			return
 		}
+		names := map[identity.LibraryID]string{}
+		if libs, lerr := s.store.ListLibraries(r.Context()); lerr == nil {
+			byID := make(map[identity.LibraryID]string, len(libs))
+			for _, lib := range libs {
+				byID[lib.LibraryID] = lib.Name
+			}
+			for _, lp := range perms {
+				if name, ok := byID[lp.LibraryID]; ok && name != "" {
+					names[lp.LibraryID] = name
+				}
+			}
+		}
+		if len(names) == 0 {
+			names = nil
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(PeerSelfPermissions{
 			NodeID:             s.id.NodeID,
+			ProtocolVersion:    PeerProtocolVersion,
 			CanSyncUserdata:    caller.CanSyncUserdata,
 			GrantedPermVersion: caller.GrantedPermVersion,
 			Libraries:          perms,
+			LibraryNames:       names,
 		})
 	})
 

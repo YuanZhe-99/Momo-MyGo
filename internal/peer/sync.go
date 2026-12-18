@@ -686,3 +686,294 @@ func SearchRemotePeer(ctx context.Context, localID Identity, peerRec storage.Pai
 	}
 	return wire, nil
 }
+
+// Default timeouts for /peer/v1/sync/* RPCs and chunked Range downloads.
+const (
+	DefaultSyncRPCTimeout            = 30 * time.Second
+	DefaultSyncChunkTimeout          = 60 * time.Second
+	DefaultSyncResponseHeaderTimeout = 30 * time.Second
+)
+
+// HTTPError reports a non-2xx HTTP status returned by a remote peer RPC.
+// Notes: Body holds up to 64 KiB of the raw response so callers can inspect
+// structured 409/423 payloads; Error() returns a redacted summary.
+type HTTPError struct {
+	Method     string
+	Path       string
+	StatusCode int
+	Body       []byte
+}
+
+// Error returns a concise, redacted description of the HTTP failure.
+func (e *HTTPError) Error() string {
+	msg := strings.TrimSpace(string(e.Body))
+	if len(msg) > 256 {
+		msg = msg[:256]
+	}
+	msg = storage.RedactLog(msg)
+	if msg == "" {
+		return fmt.Sprintf("peer: %s %s HTTP %d", e.Method, e.Path, e.StatusCode)
+	}
+	return fmt.Sprintf("peer: %s %s HTTP %d: %s", e.Method, e.Path, e.StatusCode, msg)
+}
+
+// SyncChunkResponse holds the open body and metadata headers for one chunked
+// GET /peer/v1/sync/files/{fileID}/download Range request.
+// Side effects: callers MUST call Body.Close() to release the connection and
+// cancel the per-chunk timeout context.
+type SyncChunkResponse struct {
+	StatusCode int
+	Body       io.ReadCloser
+	SHA256     string
+	TotalSize  int64
+	SyncFileID string
+}
+
+type cancelReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelReadCloser) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
+}
+
+// SyncClient wraps a pinned mTLS 1.3 HTTP client configured specifically for
+// /peer/v1/sync/* RPCs and chunked Range downloads (Client.Timeout == 0 with
+// ResponseHeaderTimeout and per-request/per-chunk context deadlines).
+type SyncClient struct {
+	baseURL      string
+	httpClient   *http.Client
+	rpcTimeout   time.Duration
+	chunkTimeout time.Duration
+}
+
+// NewSyncClient creates a pinned mTLS 1.3 SyncClient targeting peerRec.
+// Notes: Uses NewPinnedStreamingHTTPClient so Client.Timeout is 0 and long
+// chunked transfers are never aborted by NewPinnedHTTPClient's 10s default.
+func NewSyncClient(localID Identity, peerRec storage.PairedPeer) *SyncClient {
+	cli := NewPinnedStreamingHTTPClient(localID, peerRec.CertSHA256, DefaultSyncResponseHeaderTimeout)
+	return &SyncClient{
+		baseURL:      "https://" + strings.TrimSpace(peerRec.Address),
+		httpClient:   cli,
+		rpcTimeout:   DefaultSyncRPCTimeout,
+		chunkTimeout: DefaultSyncChunkTimeout,
+	}
+}
+
+// NewSyncClientWithHTTP creates a SyncClient backed by a caller-supplied base
+// URL (e.g. from httptest.NewTLSServer) and HTTP client.
+func NewSyncClientWithHTTP(baseURL string, cli *http.Client) *SyncClient {
+	return &SyncClient{
+		baseURL:      strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		httpClient:   cli,
+		rpcTimeout:   DefaultSyncRPCTimeout,
+		chunkTimeout: DefaultSyncChunkTimeout,
+	}
+}
+
+// HTTPClient returns the underlying *http.Client (useful for inspecting
+// transport timeout settings in tests).
+func (c *SyncClient) HTTPClient() *http.Client { return c.httpClient }
+
+// CloseIdleConnections releases any idle pooled TLS connections.
+func (c *SyncClient) CloseIdleConnections() {
+	if c != nil && c.httpClient != nil {
+		c.httpClient.CloseIdleConnections()
+	}
+}
+
+func withMinTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d <= 0 {
+		return context.WithCancel(ctx)
+	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= d {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, d)
+}
+
+// DoJSON sends a JSON request to path on the remote peer and decodes the 2xx
+// JSON response into out (when out != nil).
+func (c *SyncClient) DoJSON(ctx context.Context, method, path string, in, out any, maxRespBytes int64) error {
+	if c.baseURL == "" || c.baseURL == "https://" {
+		return fmt.Errorf("peer: empty address")
+	}
+	rctx, cancel := withMinTimeout(ctx, c.rpcTimeout)
+	defer cancel()
+	var bodyReader io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		bodyReader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(rctx, method, c.baseURL+path, bodyReader)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return &HTTPError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: b}
+	}
+	if out == nil {
+		return nil
+	}
+	if maxRespBytes <= 0 {
+		maxRespBytes = 16 << 20
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, maxRespBytes)).Decode(out)
+}
+
+// GetSyncLibraries calls GET /peer/v1/sync/libraries.
+func (c *SyncClient) GetSyncLibraries(ctx context.Context, out any) error {
+	return c.DoJSON(ctx, http.MethodGet, "/peer/v1/sync/libraries", nil, out, 8<<20)
+}
+
+// BindSyncLibrary calls POST /peer/v1/sync/libraries/{libraryID}/bind.
+func (c *SyncClient) BindSyncLibrary(ctx context.Context, libraryID identity.LibraryID, in, out any) error {
+	return c.DoJSON(ctx, http.MethodPost, "/peer/v1/sync/libraries/"+string(libraryID)+"/bind", in, out, 1<<20)
+}
+
+// GetSyncPolicy calls GET /peer/v1/sync/libraries/{libraryID}/policy.
+func (c *SyncClient) GetSyncPolicy(ctx context.Context, libraryID identity.LibraryID, out any) error {
+	return c.DoJSON(ctx, http.MethodGet, "/peer/v1/sync/libraries/"+string(libraryID)+"/policy", nil, out, 4<<20)
+}
+
+// FetchSyncFingerprintIndex calls POST /peer/v1/sync/libraries/{libraryID}/fingerprint-index.
+func (c *SyncClient) FetchSyncFingerprintIndex(ctx context.Context, libraryID identity.LibraryID, in, out any) error {
+	return c.DoJSON(ctx, http.MethodPost, "/peer/v1/sync/libraries/"+string(libraryID)+"/fingerprint-index", in, out, 32<<20)
+}
+
+// FetchSyncHashes calls POST /peer/v1/sync/libraries/{libraryID}/hashes.
+func (c *SyncClient) FetchSyncHashes(ctx context.Context, libraryID identity.LibraryID, in, out any) error {
+	return c.DoJSON(ctx, http.MethodPost, "/peer/v1/sync/libraries/"+string(libraryID)+"/hashes", in, out, 4<<20)
+}
+
+// GetSyncFileChanges calls GET /peer/v1/sync/libraries/{libraryID}/files/changes.
+func (c *SyncClient) GetSyncFileChanges(ctx context.Context, libraryID identity.LibraryID, afterSeq int64, limit int, out any) error {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	p := fmt.Sprintf("/peer/v1/sync/libraries/%s/files/changes?afterSeq=%d&limit=%d", libraryID, afterSeq, limit)
+	return c.DoJSON(ctx, http.MethodGet, p, nil, out, 32<<20)
+}
+
+// GetSyncMetadataChanges calls GET /peer/v1/sync/libraries/{libraryID}/metadata/changes.
+func (c *SyncClient) GetSyncMetadataChanges(ctx context.Context, libraryID identity.LibraryID, afterSeq int64, limit int, out any) error {
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	p := fmt.Sprintf("/peer/v1/sync/libraries/%s/metadata/changes?afterSeq=%d&limit=%d", libraryID, afterSeq, limit)
+	return c.DoJSON(ctx, http.MethodGet, p, nil, out, 32<<20)
+}
+
+// ApplySyncInitial calls POST /peer/v1/sync/libraries/{libraryID}/initial-sync/apply.
+func (c *SyncClient) ApplySyncInitial(ctx context.Context, libraryID identity.LibraryID, in, out any) error {
+	return c.DoJSON(ctx, http.MethodPost, "/peer/v1/sync/libraries/"+string(libraryID)+"/initial-sync/apply", in, out, 8<<20)
+}
+
+// PushSyncGuard calls POST /peer/v1/sync/guard.
+func (c *SyncClient) PushSyncGuard(ctx context.Context, in any) error {
+	return c.DoJSON(ctx, http.MethodPost, "/peer/v1/sync/guard", in, nil, 1<<20)
+}
+
+// PostSyncNotify calls POST /peer/v1/sync/notify.
+func (c *SyncClient) PostSyncNotify(ctx context.Context, in any) error {
+	return c.DoJSON(ctx, http.MethodPost, "/peer/v1/sync/notify", in, nil, 1<<20)
+}
+
+// DownloadSyncFileRange requests the inclusive byte range [start, end] of
+// GET /peer/v1/sync/files/{fileID}/download using a per-chunk 60s timeout
+// context (never bounded by a whole-request Client.Timeout).
+// Inputs: start >= 0 and end >= start.
+// Returns: SyncChunkResponse whose Body must be closed by the caller.
+func (c *SyncClient) DownloadSyncFileRange(ctx context.Context, fileID identity.FileID, start, end int64) (SyncChunkResponse, error) {
+	if c.baseURL == "" || c.baseURL == "https://" {
+		return SyncChunkResponse{}, fmt.Errorf("peer: empty address")
+	}
+	path := "/peer/v1/sync/files/" + string(fileID) + "/download"
+	cctx, cancel := withMinTimeout(ctx, c.chunkTimeout)
+	req, err := http.NewRequestWithContext(cctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		cancel()
+		return SyncChunkResponse{}, err
+	}
+	if start >= 0 && end >= start {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		cancel()
+		return SyncChunkResponse{}, err
+	}
+	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		cancel()
+		return SyncChunkResponse{}, &HTTPError{Method: http.MethodGet, Path: path, StatusCode: resp.StatusCode, Body: b}
+	}
+	totalSize, _ := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("X-Momo-Size")), 10, 64)
+	return SyncChunkResponse{
+		StatusCode: resp.StatusCode,
+		Body:       &cancelReadCloser{ReadCloser: resp.Body, cancel: cancel},
+		SHA256:     strings.TrimSpace(resp.Header.Get("X-Momo-SHA256")),
+		TotalSize:  totalSize,
+		SyncFileID: strings.TrimSpace(resp.Header.Get("X-Momo-Sync-File-ID")),
+	}, nil
+}
+
+// DownloadSyncSidecar fetches GET /peer/v1/sync/libraries/{libraryID}/sidecars/{sidecarHash}.
+func (c *SyncClient) DownloadSyncSidecar(ctx context.Context, libraryID identity.LibraryID, sidecarHash string, maxBytes int64) ([]byte, error) {
+	path := fmt.Sprintf("/peer/v1/sync/libraries/%s/sidecars/%s", libraryID, url.PathEscape(sidecarHash))
+	return c.downloadBytes(ctx, path, maxBytes)
+}
+
+// DownloadSyncAsset fetches GET /peer/v1/sync/assets/{assetName}?libraryId={libraryID}.
+func (c *SyncClient) DownloadSyncAsset(ctx context.Context, assetName string, libraryID identity.LibraryID, maxBytes int64) ([]byte, error) {
+	path := fmt.Sprintf("/peer/v1/sync/assets/%s?libraryId=%s", url.PathEscape(assetName), url.QueryEscape(string(libraryID)))
+	return c.downloadBytes(ctx, path, maxBytes)
+}
+
+func (c *SyncClient) downloadBytes(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	if c.baseURL == "" || c.baseURL == "https://" {
+		return nil, fmt.Errorf("peer: empty address")
+	}
+	if maxBytes <= 0 {
+		maxBytes = 32 << 20
+	}
+	rctx, cancel := withMinTimeout(ctx, c.chunkTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return nil, &HTTPError{Method: http.MethodGet, Path: path, StatusCode: resp.StatusCode, Body: b}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("peer: %s response exceeds %d byte limit", path, maxBytes)
+	}
+	return data, nil
+}

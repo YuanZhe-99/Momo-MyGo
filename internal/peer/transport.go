@@ -24,9 +24,50 @@ import (
 )
 
 // PeerProtocolVersion is the version of the mTLS /peer/v1 protocol.
-const PeerProtocolVersion = 1
+// Version 2 adds deviceKind/preferredAv1Encoder negotiation and symmetric
+// library sync under /peer/v1/sync/*. Peers advertising protocolVersion < 2
+// are capped at "stream" mode.
+const PeerProtocolVersion = 2
+
+// DefaultDeviceKind returns the device_kind ("mobile" or "desktop") for the
+// current runtime operating system.
+func DefaultDeviceKind() string {
+	return NormalizeDeviceKind("", runtime.GOOS)
+}
+
+// NormalizeDeviceKind returns "mobile" or "desktop", honoring an explicit
+// value when valid and otherwise inferring from platform (android*/ios*).
+func NormalizeDeviceKind(kind, platform string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case storage.DeviceKindMobile:
+		return storage.DeviceKindMobile
+	case storage.DeviceKindDesktop:
+		return storage.DeviceKindDesktop
+	}
+	lp := strings.ToLower(strings.TrimSpace(platform))
+	if strings.HasPrefix(lp, "android") || strings.HasPrefix(lp, "ios") {
+		return storage.DeviceKindMobile
+	}
+	return storage.DeviceKindDesktop
+}
+
+// EffectiveSyncModeForProtocol caps a requested local sync mode when talking
+// to an older peer whose protocolVersion is below 2 (downgrading "sync" to
+// "stream" so legacy peers continue browsing and streaming cleanly).
+func EffectiveSyncModeForProtocol(localMode string, remoteProtocolVersion int) string {
+	if remoteProtocolVersion < 2 && localMode == storage.SyncModeSync {
+		return storage.SyncModeStream
+	}
+	return localMode
+}
 
 type peerCtxKey struct{}
+
+// WithCallerContext returns a child context carrying caller as the
+// authenticated paired peer (primarily for handler tests and mounted routers).
+func WithCallerContext(ctx context.Context, caller storage.PairedPeer) context.Context {
+	return context.WithValue(ctx, peerCtxKey{}, caller)
+}
 
 // CallerFromContext returns the authenticated paired peer attached by mTLS middleware.
 func CallerFromContext(ctx context.Context) (storage.PairedPeer, bool) {
@@ -37,16 +78,18 @@ func CallerFromContext(ctx context.Context) (storage.PairedPeer, bool) {
 // Server hosts the mutual-TLS 1.3 /peer/v1 HTTPS listener for one Momo MyGo
 // node. It is started only when RemoteAccessEnabled is true.
 type Server struct {
-	mu           sync.Mutex
-	id           Identity
-	displayName  string
-	store        *storage.Store
-	pairing      *pairingManager
-	mux          *http.ServeMux
-	srv          *http.Server
-	ln           net.Listener
-	onPaired     func(storage.PairedPeer)
-	canTranscode func() bool
+	mu                  sync.Mutex
+	id                  Identity
+	displayName         string
+	store               *storage.Store
+	pairing             *pairingManager
+	mux                 *http.ServeMux
+	srv                 *http.Server
+	ln                  net.Listener
+	onPaired            func(storage.PairedPeer)
+	canTranscode        func() bool
+	preferredAV1Encoder func() string
+	deviceKind          string
 }
 
 // NewServer constructs a peer Server backed by id and store.
@@ -155,6 +198,44 @@ func (s *Server) CanTranscode() bool {
 	return fn()
 }
 
+// SetDeviceKind overrides the advertised device_kind ("desktop" or "mobile")
+// returned in /pair and /ping responses.
+func (s *Server) SetDeviceKind(kind string) {
+	s.mu.Lock()
+	s.deviceKind = NormalizeDeviceKind(kind, runtime.GOOS)
+	s.mu.Unlock()
+}
+
+// DeviceKind returns the node's advertised device_kind ("desktop" or "mobile").
+func (s *Server) DeviceKind() string {
+	s.mu.Lock()
+	k := s.deviceKind
+	s.mu.Unlock()
+	if k == "" {
+		return DefaultDeviceKind()
+	}
+	return k
+}
+
+// SetPreferredAV1EncoderFunc registers an optional callback returning this
+// node's preferred AV1 encoder label for /pair and /ping capability negotiation.
+func (s *Server) SetPreferredAV1EncoderFunc(fn func() string) {
+	s.mu.Lock()
+	s.preferredAV1Encoder = fn
+	s.mu.Unlock()
+}
+
+// PreferredAV1Encoder returns this node's advertised preferred AV1 encoder label.
+func (s *Server) PreferredAV1Encoder() string {
+	s.mu.Lock()
+	fn := s.preferredAV1Encoder
+	s.mu.Unlock()
+	if fn == nil {
+		return ""
+	}
+	return strings.TrimSpace(fn())
+}
+
 // AdvertisedAddr returns a client-connectable host:port for this server,
 // replacing wildcard bind addresses (0.0.0.0 / ::) with a detected LAN IPv4
 // address while preserving explicit hosts such as 127.0.0.1.
@@ -242,18 +323,21 @@ type pairRequest struct {
 	NodeID      identity.NodeID `json:"nodeId"`
 	DisplayName string          `json:"displayName"`
 	Platform    string          `json:"platform"`
+	DeviceKind  string          `json:"deviceKind,omitempty"`
 	PeerAddr    string          `json:"peerAddr"`
 	Code        string          `json:"code"`
 	Proof       string          `json:"proof"`
 }
 
 type pairResponse struct {
-	ProtocolVersion int             `json:"protocolVersion"`
-	NodeID          identity.NodeID `json:"nodeId"`
-	DisplayName     string          `json:"displayName"`
-	Platform        string          `json:"platform"`
-	CertSHA256      string          `json:"certSha256"`
-	Proof           string          `json:"proof"`
+	ProtocolVersion     int             `json:"protocolVersion"`
+	NodeID              identity.NodeID `json:"nodeId"`
+	DisplayName         string          `json:"displayName"`
+	Platform            string          `json:"platform"`
+	DeviceKind          string          `json:"deviceKind,omitempty"`
+	PreferredAV1Encoder string          `json:"preferredAv1Encoder,omitempty"`
+	CertSHA256          string          `json:"certSha256"`
+	Proof               string          `json:"proof"`
 }
 
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
@@ -282,6 +366,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		Address:     strings.TrimSpace(req.PeerAddr),
 		CertSHA256:  CertFingerprintHex(clientDER),
 		Platform:    req.Platform,
+		DeviceKind:  NormalizeDeviceKind(req.DeviceKind, req.Platform),
 		Online:      true,
 	}
 	if peerRec.DisplayName == "" {
@@ -298,25 +383,44 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	serverProof := hex.EncodeToString(computePairingProof(strings.ReplaceAll(strings.TrimSpace(req.Code), " ", ""), clientDER, s.id.CertDER, "server"))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(pairResponse{
-		ProtocolVersion: PeerProtocolVersion,
-		NodeID:          s.id.NodeID,
-		DisplayName:     s.displayName,
-		Platform:        runtime.GOOS + "/" + runtime.GOARCH,
-		CertSHA256:      s.id.CertSHA256,
-		Proof:           serverProof,
+		ProtocolVersion:     PeerProtocolVersion,
+		NodeID:              s.id.NodeID,
+		DisplayName:         s.displayName,
+		Platform:            runtime.GOOS + "/" + runtime.GOARCH,
+		DeviceKind:          s.DeviceKind(),
+		PreferredAV1Encoder: s.PreferredAV1Encoder(),
+		CertSHA256:          s.id.CertSHA256,
+		Proof:               serverProof,
 	})
+}
+
+// PingInfo carries the authenticated capability payload returned by
+// GET /peer/v1/ping along with the measured round-trip time in milliseconds.
+type PingInfo struct {
+	OK                  bool            `json:"ok"`
+	ProtocolVersion     int             `json:"protocolVersion"`
+	NodeID              identity.NodeID `json:"nodeId"`
+	DisplayName         string          `json:"displayName"`
+	Platform            string          `json:"platform"`
+	DeviceKind          string          `json:"deviceKind,omitempty"`
+	PreferredAV1Encoder string          `json:"preferredAv1Encoder,omitempty"`
+	CanTranscode        bool            `json:"canTranscode"`
+	ServerAddr          string          `json:"serverAddr,omitempty"`
+	RTTMs               int             `json:"-"`
 }
 
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"ok":              true,
-		"protocolVersion": PeerProtocolVersion,
-		"nodeId":          s.id.NodeID,
-		"displayName":     s.displayName,
-		"platform":        runtime.GOOS + "/" + runtime.GOARCH,
-		"canTranscode":    s.CanTranscode(),
-		"serverAddr":      s.AdvertisedAddr(),
+	_ = json.NewEncoder(w).Encode(PingInfo{
+		OK:                  true,
+		ProtocolVersion:     PeerProtocolVersion,
+		NodeID:              s.id.NodeID,
+		DisplayName:         s.displayName,
+		Platform:            runtime.GOOS + "/" + runtime.GOARCH,
+		DeviceKind:          s.DeviceKind(),
+		PreferredAV1Encoder: s.PreferredAV1Encoder(),
+		CanTranscode:        s.CanTranscode(),
+		ServerAddr:          s.AdvertisedAddr(),
 	})
 }
 
@@ -367,6 +471,7 @@ func PairWithPeer(ctx context.Context, localID Identity, localName, localPeerAdd
 		NodeID:      localID.NodeID,
 		DisplayName: localName,
 		Platform:    runtime.GOOS + "/" + runtime.GOARCH,
+		DeviceKind:  DefaultDeviceKind(),
 		PeerAddr:    localPeerAddr,
 		Code:        code,
 		Proof:       clientProof,
@@ -401,6 +506,7 @@ func PairWithPeer(ctx context.Context, localID Identity, localName, localPeerAdd
 		Address:     addr,
 		CertSHA256:  CertFingerprintHex(serverDER),
 		Platform:    pr.Platform,
+		DeviceKind:  NormalizeDeviceKind(pr.DeviceKind, pr.Platform),
 		Online:      true,
 	}, nil
 }
@@ -433,28 +539,69 @@ func NewPinnedHTTPClient(localID Identity, expectedCertSHA256 string, timeout ti
 	}
 }
 
+// NewPinnedStreamingHTTPClient returns a pinned mTLS 1.3 HTTPS client suitable
+// for long-running streaming or chunked Range transfers. Unlike
+// NewPinnedHTTPClient (which substitutes a 10s whole-request Timeout when passed
+// 0), it leaves Client.Timeout at 0 so per-chunk context deadlines control body
+// reads, while bounding connection setup and response headers.
+// Inputs: localID, expectedCertSHA256, and responseHeaderTimeout (defaults to 30s).
+// Returns: a configured *http.Client with Timeout == 0.
+func NewPinnedStreamingHTTPClient(localID Identity, expectedCertSHA256 string, responseHeaderTimeout time.Duration) *http.Client {
+	if responseHeaderTimeout <= 0 {
+		responseHeaderTimeout = 30 * time.Second
+	}
+	cli := NewPinnedHTTPClient(localID, expectedCertSHA256, 10*time.Second)
+	cli.Timeout = 0
+	if tr, ok := cli.Transport.(*http.Transport); ok && tr != nil {
+		tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+		tr.TLSHandshakeTimeout = 10 * time.Second
+		tr.ResponseHeaderTimeout = responseHeaderTimeout
+		tr.IdleConnTimeout = 90 * time.Second
+	}
+	return cli
+}
+
 // PingPeer sends an authenticated mTLS GET /peer/v1/ping and returns RTT in ms.
 func PingPeer(ctx context.Context, localID Identity, peerRec storage.PairedPeer) (int, error) {
+	info, err := PingPeerInfo(ctx, localID, peerRec)
+	if err != nil {
+		return 0, err
+	}
+	return info.RTTMs, nil
+}
+
+// PingPeerInfo sends an authenticated mTLS GET /peer/v1/ping and returns the
+// peer's protocol version, device kind, optional preferred AV1 encoder, and RTT.
+func PingPeerInfo(ctx context.Context, localID Identity, peerRec storage.PairedPeer) (PingInfo, error) {
 	if strings.TrimSpace(peerRec.Address) == "" {
-		return 0, errors.New("peer: empty address")
+		return PingInfo{}, errors.New("peer: empty address")
 	}
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 5*time.Second)
 	defer cli.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+peerRec.Address+"/peer/v1/ping", nil)
 	if err != nil {
-		return 0, err
+		return PingInfo{}, err
 	}
 	start := time.Now()
 	resp, err := cli.Do(req)
 	if err != nil {
-		return 0, err
+		return PingInfo{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden {
-		return 0, errors.New("peer: access revoked (403)")
+		return PingInfo{}, errors.New("peer: access revoked (403)")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("peer: ping HTTP %d", resp.StatusCode)
+		return PingInfo{}, fmt.Errorf("peer: ping HTTP %d", resp.StatusCode)
 	}
-	return int(time.Since(start).Milliseconds()), nil
+	var info PingInfo
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<10)).Decode(&info); err != nil {
+		return PingInfo{}, err
+	}
+	if info.ProtocolVersion <= 0 {
+		info.ProtocolVersion = 1
+	}
+	info.DeviceKind = NormalizeDeviceKind(info.DeviceKind, info.Platform)
+	info.RTTMs = int(time.Since(start).Milliseconds())
+	return info, nil
 }

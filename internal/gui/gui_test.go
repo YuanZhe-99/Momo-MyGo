@@ -405,8 +405,8 @@ func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
 	a.page = pageSources
 	a.changed()
 	tt.Frame()
-	if !tt.HasText("Official studio catalogs") || !tt.HasText("FC2 catalogs") {
-		t.Fatal("Sources page missing Peach source categories")
+	if !tt.HasText(L.In("en").SourceNameOfficial()) || !tt.HasText(L.In("en").SourceNameFC2()) {
+		t.Fatal("Sources page missing localized source categories")
 	}
 	shoot(t, tt, "w03-sources-en-light")
 
@@ -433,6 +433,7 @@ func TestWorkflow04UnifiedMigrationPreviewApplyAndTimelineGuard(t *testing.T) {
 	tt.SetLocale("en")
 
 	a.page = pageImport
+	a.importStep = 1
 	a.importPreview = &migrate.PreviewReport{
 		PeachCount:     3,
 		JellyfinCount:  2,
@@ -441,16 +442,16 @@ func TestWorkflow04UnifiedMigrationPreviewApplyAndTimelineGuard(t *testing.T) {
 		UnmatchedCount: 1,
 		DuplicateCount: 0,
 		Rows: []migrate.PreviewRow{
-			{Code: "MOMO-104", PeachSummary: "Metadata + Favorite", JellyfinSummary: "Watched 68% · 118m", LocalSummary: "MOMO-104.mkv (118m)", Decision: "merge", Reason: "Merge automatically"},
-			{Code: "SORA-042", PeachSummary: "Metadata + Favorite", JellyfinSummary: "Watched 50% · 120m", LocalSummary: "SORA-042_DC.mkv (134m)", Decision: "hold_edition", Reason: "Hold progress · different edition duration"},
-			{Code: "KIRI-091", PeachSummary: "Metadata", JellyfinSummary: "—", LocalSummary: "Root not mapped yet", Decision: "unmapped_skip", Reason: "No matching local media file found"},
+			{Code: "MOMO-104", PeachFlags: []string{"metadata", "favorite"}, JellyfinPct: 68, JellyfinDurationMs: 118 * 60_000, LocalFileName: "MOMO-104.mkv", LocalDurationMs: 118 * 60_000, Decision: "merge", ReasonCode: migrate.ReasonMergeAuto, Reason: "Merge automatically"},
+			{Code: "SORA-042", PeachFlags: []string{"metadata", "favorite"}, JellyfinPct: 50, JellyfinDurationMs: 120 * 60_000, LocalFileName: "SORA-042_DC.mkv", LocalDurationMs: 134 * 60_000, Decision: "hold_edition", ReasonCode: migrate.ReasonHoldDurationMismatch, Reason: "Hold progress · different edition duration"},
+			{Code: "KIRI-091", PeachFlags: []string{"metadata"}, Decision: "unmapped_skip", ReasonCode: migrate.ReasonSkipNoLocalFile, Reason: "No matching local media file found"},
 		},
 	}
 	a.changed()
 	tt.Frame()
 
-	if !tt.HasText("MOMO-104") || !tt.HasText("SORA-042") || !tt.HasText("Hold progress · different edition duration") {
-		t.Fatal("Import page missing preview rows or timeline guard decision")
+	if !tt.HasText("MOMO-104") || !tt.HasText("SORA-042") || !tt.HasText(L.In("en").ImportReasonHoldDurationMismatch()) {
+		t.Fatal("Import page missing preview rows or localized timeline guard decision")
 	}
 	shoot(t, tt, "w04-import-en-light")
 }
@@ -600,8 +601,8 @@ func TestWorkflow09OptimizerPageAndRecovery(t *testing.T) {
 	a.changed()
 	tt.Frame()
 
-	if !tt.HasText(L.In("en").OptPipelineTitle()) || !tt.HasText("MOMO-104 · Summer Harbor Walk") || !tt.HasText(L.In("en").OptRestore()) {
-		t.Fatal("Optimizer page missing pipeline card or recovery-area original entry")
+	if !tt.HasText(L.In("en").OptDeviceSectionTitle()) || !tt.HasText("MOMO-104 · Summer Harbor Walk") || !tt.HasText(L.In("en").OptRestore()) {
+		t.Fatal("Optimizer page missing device section or recovery-area original entry")
 	}
 	if tt.HasText(".momo-recovery") {
 		t.Fatal("Optimizer page leaked internal recovery path")
@@ -759,8 +760,8 @@ func TestPhase6MacOSDesktopPolishRegressions(t *testing.T) {
 	if tt.HasText("0x7c92c34000") || tt.HasText("Unknown encoder") {
 		t.Fatal("Optimizer main UI leaked raw FFmpeg stderr into Detected AV1 encoders")
 	}
-	if !tt.HasText(L.In("en").OptEncoderUnavailable()) || !tt.HasText("libsvtav1") {
-		t.Fatal("Optimizer probe card missing clean Available/Unavailable status")
+	if !tt.HasText(L.In("en").OptEncoderUnavailable()) || !tt.HasText("SVT-AV1 (CPU)") {
+		t.Fatal("Optimizer probe card missing clean friendly encoder or Unavailable status")
 	}
 
 	// 3. Work Detail hides raw "std" namespace and ".mp4" aliases, and labels title lock as "Title".

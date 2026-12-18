@@ -2,201 +2,679 @@ package gui
 
 import (
 	"fmt"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"weak"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/fetch"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/migrate"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
-// reviewPage renders the Review Queue for resolving Fetch conflicts, ambiguous
-// codes, and edition mismatches while keeping user-locked fields protected.
+// manageOpsState stores lightweight per-App transient state for the Review,
+// Organize, Sources, Tasks, Import, and AV1 Optimizer management views without
+// altering App's struct layout.
+type manageOpsState struct {
+	mu sync.Mutex
+
+	// Review per-library scope state.
+	reviewLibID  identity.LibraryID
+	reviewScoped bool
+	reviewItems  []storage.ReviewItem
+	reviewSeq    uint64
+	reviewErr    string
+
+	// Organize state.
+	orgSyncedLibID  identity.LibraryID
+	orgSyncedPeers  []string
+	orgPeerSeq      uint64
+	orgBusy         bool
+	orgShowBatches  bool
+	orgTplLoadedLib identity.LibraryID
+
+	// Sources per-library override & filter state.
+	srcFilter      string // "", "works", "people", "setup"
+	srcOverrideLib identity.LibraryID
+	srcOverrides   []storage.LibraryFetchProvider
+	srcOverrideSeq uint64
+	srcLibPrioLib  identity.LibraryID
+	srcLibPrios    map[string][]string
+	srcChecking    bool
+
+	// Tasks detail disclosure state (true = collapsed; defaults expanded so
+	// redacted diagnostics remain inspectable on attention items).
+	taskLogCollapsed map[string]bool
+
+	// Import wizard state.
+	importCovers       *ui.Signal[bool]
+	importEntities     *ui.Signal[bool]
+	importWatchLater   *ui.Signal[string]
+	importJellyfinOpen bool
+	importMappingsOpen bool
+	importDiscovery    *migrate.PeachDiscovery
+	importDiscoverDir  string
+	importDiscoverBusy bool
+	importDiscoverSeq  uint64
+	importDiscoverErr  string
+	importProfileID    string
+	importBusy         bool
+	importApplying     bool
+	importDoneNotice   string
+
+	// Optimizer transient load/busy flags.
+	optPolicySeq uint64
+	optProbing   bool
+	optScanning  bool
+}
+
+var (
+	manageOpsMu     sync.Mutex
+	manageOpsStates = map[weak.Pointer[App]]*manageOpsState{}
+)
+
+// getManageState returns the lazily initialized manageOpsState for a and binds
+// a cleanup callback so entries are reclaimed when a is garbage-collected.
+func (a *App) getManageState() *manageOpsState {
+	wp := weak.Make(a)
+	manageOpsMu.Lock()
+	defer manageOpsMu.Unlock()
+	if st, ok := manageOpsStates[wp]; ok {
+		return st
+	}
+	st := &manageOpsState{
+		taskLogCollapsed: map[string]bool{},
+		importCovers:     ui.NewSignal(true),
+		importEntities:   ui.NewSignal(true),
+		importWatchLater: ui.NewSignal("Watch Later"),
+	}
+	manageOpsStates[wp] = st
+	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
+		manageOpsMu.Lock()
+		delete(manageOpsStates, k)
+		manageOpsMu.Unlock()
+	}, wp)
+	return st
+}
+
+// sectionGroupHeader renders the compact section heading bar matching
+// design/momo.css .sgroup, with optional scope tag, right hint, and action.
+func sectionGroupHeader(p *palette, title, tag, right string, trail func()) {
+	ui.Row().Style(
+		s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(0, 2), s.MarginBottom(6),
+	).Children(func() {
+		ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+		if tag != "" {
+			scopeTag(p, tag)
+		}
+		ui.Box().Style(s.Grow(1))
+		if right != "" {
+			ui.Text(right).Style(s.FontSize(11.5), s.TextColor(p.faint), s.NoWrap(true))
+		}
+		if trail != nil {
+			trail()
+		}
+	})
+}
+
+// findLibrary returns a pointer to the library matching id inside a.libraries,
+// or nil when absent.
+func (a *App) findLibrary(id identity.LibraryID) *storage.Library {
+	if id == "" {
+		return nil
+	}
+	for i := range a.libraries {
+		if a.libraries[i].LibraryID == id {
+			return &a.libraries[i]
+		}
+	}
+	return nil
+}
+
+// resolveManagedLibrary returns preferred when present, falling back to the
+// shared selectedLibraryID or the first library so the active library is always
+// explicitly rendered in the view's scopeBar (never hidden). Returns nil when
+// no libraries exist.
+func (a *App) resolveManagedLibrary(preferred identity.LibraryID) *storage.Library {
+	if l := a.findLibrary(preferred); l != nil {
+		return l
+	}
+	if l := a.findLibrary(a.selectedLibraryID); l != nil {
+		return l
+	}
+	if len(a.libraries) > 0 {
+		return &a.libraries[0]
+	}
+	return nil
+}
+
+// patchLocalLibrary updates a single library entry inside a.libraries on the
+// main thread so toggles and edits reflect immediately before Refresh returns.
+func (a *App) patchLocalLibrary(updated storage.Library) {
+	for i := range a.libraries {
+		if a.libraries[i].LibraryID == updated.LibraryID {
+			a.libraries[i] = updated
+			return
+		}
+	}
+}
+
+// libraryScopePicker renders the explicit library dropdown inside scopeBar.
+// Inputs: includeAll adds an "All libraries" ("") option; read returns the
+// currently selected LibraryID; onSelect receives the user's new pick.
+func (a *App) libraryScopePicker(p *palette, key string, includeAll bool, current identity.LibraryID, read func() identity.LibraryID, onSelect func(identity.LibraryID)) {
+	if len(a.libraries) == 0 && !includeAll {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(radiusCtl), s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border)).Children(func() {
+			ui.Icon(icFolder).Style(s.Width(14), s.Height(14), s.TextColor(p.faint), s.NoShrink(true))
+			ui.Text(L.ScopeNoLibraries()).Style(s.FontSize(13), s.TextColor(p.muted), s.NoWrap(true))
+		})
+		return
+	}
+
+	opts := make([]string, 0, len(a.libraries)+1)
+	names := make(map[string]string, len(a.libraries)+1)
+	if includeAll {
+		opts = append(opts, "")
+		names[""] = L.ScopeAllLibraries()
+	}
+	for _, lib := range a.libraries {
+		id := string(lib.LibraryID)
+		opts = append(opts, id)
+		names[id] = lib.Name
+	}
+
+	curStr := string(current)
+	if _, ok := names[curStr]; !ok && len(opts) > 0 {
+		curStr = opts[0]
+	}
+
+	sig := syncedSignal(func() string {
+		a.rev.Get()
+		if read != nil {
+			v := string(read())
+			if _, ok := names[v]; ok {
+				return v
+			}
+		}
+		return curStr
+	})
+
+	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+		ui.Icon(icFolder).Style(s.Width(14), s.Height(14), s.TextColor(p.accentText), s.NoShrink(true))
+		el := ui.SelectNamed(sig, opts, func(v string) string {
+			if n, ok := names[v]; ok {
+				return n
+			}
+			return L.ScopeSelectLibrary()
+		}).Key(key).Label(L.ScopeSelectLibrary()).Style(
+			s.MinWidth(190), s.Height(30), s.FontSize(13),
+		)
+		if onSelect != nil {
+			el.OnChange(func() {
+				next := identity.LibraryID(sig.Peek())
+				if next != current {
+					onSelect(next)
+				}
+			})
+		}
+	})
+}
+
+// reviewKindMeta maps a ReviewItem.Kind token to its semantic tone, localized
+// badge label, and filter category ("conflict", "edition", or "sync").
+func reviewKindMeta(kind string) (tone, label, category string) {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	switch {
+	case k == "encode_diff":
+		return "accent", L.ReviewKindSync(), "sync"
+	case k == "sync_path_conflict" || strings.HasPrefix(k, "sync"):
+		return "warn", L.ReviewKindSync(), "sync"
+	case strings.Contains(k, "edition"):
+		return "accent", L.ReviewKindEdition(), "edition"
+	case strings.Contains(k, "unmatched"):
+		return "warn", L.ReviewKindUnmatched(), "conflict"
+	default:
+		return "warn", L.ReviewKindMatch(), "conflict"
+	}
+}
+
+// reviewSourceLabel converts a ReviewCandidate.Source identifier into calm
+// localized copy without surfacing raw snake_case tokens.
+func reviewSourceLabel(source string) string {
+	raw := strings.TrimSpace(source)
+	low := strings.ToLower(raw)
+	switch {
+	case raw == "", low == "current":
+		return L.ReviewCurrent()
+	case low == "local":
+		return L.SourceNameLocal()
+	case strings.HasPrefix(low, "imported"):
+		if strings.Contains(low, "jellyfin") {
+			return L.HistoryImportedFrom("Jellyfin")
+		}
+		if strings.Contains(low, "peach") {
+			return L.HistoryImportedFrom("Peach")
+		}
+		return L.ImportTitle()
+	case strings.HasPrefix(low, "sync"):
+		return L.NavSync()
+	case isBuiltinProviderID(low):
+		return localizedProviderName(low, "")
+	default:
+		return raw
+	}
+}
+
+// reviewFieldLabel resolves a review candidate field key to localized copy,
+// returning ok=false for internal or unsupported keys.
+func reviewFieldLabel(field string) (label string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(field)) {
+	case "title", "studio", "series", "release_date", "performers", "tags", "synopsis", "cover":
+		return workFieldLabel(field), true
+	case "translated_title":
+		return L.WorkTranslatedTitle(), true
+	case "publisher":
+		return L.WorkPublisher(), true
+	default:
+		return "", false
+	}
+}
+
+// reviewSummaryText returns a redacted, localized summary for a review item.
+func reviewSummaryText(item storage.ReviewItem) string {
+	if strings.EqualFold(item.Kind, "encode_diff") {
+		return L.SyncReasonEncodeDiff()
+	}
+	return storage.RedactLog(item.Summary)
+}
+
+// reviewPage renders the v0.2 Review Queue matching design/Review.html, with
+// per-library scoping, filter pills (All / Matches / Editions / Sync),
+// localized field labels via workFieldLabel, and clean sync-conflict handling.
 func (a *App) reviewPage() {
 	p := a.pal()
+	st := a.getManageState()
+
+	// Clear stale library filter when a library is deleted.
+	if st.reviewLibID != "" && a.findLibrary(st.reviewLibID) == nil {
+		st.reviewLibID = ""
+		st.reviewScoped = false
+		st.reviewItems = nil
+	}
+
+	allItems := a.reviewItems
+	if st.reviewLibID != "" {
+		if st.reviewScoped {
+			allItems = st.reviewItems
+		} else {
+			var scoped []storage.ReviewItem
+			for _, it := range a.reviewItems {
+				if it.LibraryID == st.reviewLibID {
+					scoped = append(scoped, it)
+				}
+			}
+			allItems = scoped
+		}
+	}
+
+	var countConf, countEd, countSync int
+	for _, it := range allItems {
+		_, _, cat := reviewKindMeta(it.Kind)
+		switch cat {
+		case "edition":
+			countEd++
+		case "sync":
+			countSync++
+		default:
+			countConf++
+		}
+	}
+
+	var filtered []storage.ReviewItem
+	for _, it := range allItems {
+		_, _, cat := reviewKindMeta(it.Kind)
+		if a.reviewFilter != "" && cat != a.reviewFilter {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+
+	var active *storage.ReviewItem
+	activeIdx := -1
+	for i := range filtered {
+		if filtered[i].ReviewID == a.selectedReview {
+			active = &filtered[i]
+			activeIdx = i
+			break
+		}
+	}
+	if active == nil && len(filtered) > 0 {
+		active = &filtered[0]
+		activeIdx = 0
+	}
+
+	canApplyPicks := active != nil && len(a.reviewPicks) > 0
+	nextReviewID := ""
+	if activeIdx >= 0 && activeIdx+1 < len(filtered) {
+		nextReviewID = filtered[activeIdx+1].ReviewID
+	} else if activeIdx > 0 {
+		nextReviewID = filtered[activeIdx-1].ReviewID
+	}
+
+	resolveActive := func(lock bool) {
+		if a.node == nil || active == nil || len(a.reviewPicks) == 0 {
+			return
+		}
+		rid := active.ReviewID
+		nxt := nextReviewID
+		picks := make(map[string]string, len(a.reviewPicks))
+		for k, v := range a.reviewPicks {
+			picks[k] = v
+		}
+		a.async(func() {
+			err := a.node.ResolveReviewItem(a.ctx, rid, picks, lock)
+			a.later(func() {
+				if err != nil {
+					st.reviewErr = uiErr(err)
+					return
+				}
+				st.reviewErr = ""
+				a.reviewPicks = map[string]string{}
+				a.selectedReview = nxt
+				if st.reviewLibID != "" {
+					a.loadReviewItemsByLibrary(st.reviewLibID)
+				}
+			})
+		})
+	}
+
+	dismissActive := func() {
+		if a.node == nil || active == nil {
+			return
+		}
+		rid := active.ReviewID
+		nxt := nextReviewID
+		a.async(func() {
+			err := a.node.DismissReviewItem(a.ctx, rid)
+			a.later(func() {
+				if err != nil {
+					st.reviewErr = uiErr(err)
+					return
+				}
+				st.reviewErr = ""
+				a.reviewPicks = map[string]string{}
+				a.selectedReview = nxt
+				if st.reviewLibID != "" {
+					a.loadReviewItemsByLibrary(st.reviewLibID)
+				}
+			})
+		})
+	}
+
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icInbox).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
 		title: L.ReviewTitle(),
 		sub:   L.ReviewSubtitle(),
 		badge: func() {
-			if len(a.reviewItems) > 0 {
-				a.pill(strconv.Itoa(len(a.reviewItems)), p.warn, p.warnBg)
+			if len(allItems) > 0 {
+				statusPill(p, "warn", L.ReviewWaitingCount(len(allItems)))
 			}
 		},
 		actions: func() {
-			a.segButtons([]choiceOpt{
-				{key: "rev-f-all", label: L.ReviewFilterAll(), active: a.reviewFilter == "", onClick: a.act(func() { a.reviewFilter = "" })},
-				{key: "rev-f-conf", label: L.ReviewFilterConflict(), active: a.reviewFilter == "conflict", onClick: a.act(func() { a.reviewFilter = "conflict" })},
-				{key: "rev-f-ed", label: L.ReviewFilterEdition(), active: a.reviewFilter == "edition", onClick: a.act(func() { a.reviewFilter = "edition" })},
+			btn(p, btnOpts{
+				key:      "rev-hdr-keep",
+				label:    L.ReviewKeepCurrent(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: active == nil,
+				onClick:  dismissActive,
+			})
+			btn(p, btnOpts{
+				key:      "rev-hdr-apply-next",
+				icon:     icCheck,
+				label:    L.ReviewApplyNext(),
+				variant:  btnPrimary,
+				small:    true,
+				disabled: !canApplyPicks,
+				onClick:  func() { resolveActive(true) },
 			})
 		},
 	})
 
-	var filtered []storage.ReviewItem
-	for _, it := range a.reviewItems {
-		if a.reviewFilter == "conflict" && !strings.Contains(it.Kind, "conflict") {
-			continue
-		}
-		if a.reviewFilter == "edition" && !strings.Contains(it.Kind, "edition") {
-			continue
-		}
-		filtered = append(filtered, it)
-	}
-	if len(filtered) == 0 {
-		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(28)).Children(func() {
-			ui.Text(L.ReviewEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-		})
-		return
-	}
-
-	var active *storage.ReviewItem
-	for i := range filtered {
-		if filtered[i].ReviewID == a.selectedReview {
-			active = &filtered[i]
-			break
-		}
-	}
-	if active == nil {
-		active = &filtered[0]
-	}
-
-	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16), s.Gap(16)).Children(func() {
-		// Left queue list.
-		ui.ScrollView().Style(s.Width(260), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				for i, item := range filtered {
-					id := item.ReviewID
-					bg, border := p.subtle, p.border
-					if id == active.ReviewID {
-						bg, border = p.tint, p.tintBorder
-					}
-					code := item.WorkCode
-					if code == "" {
-						code = a.displayTitle(item.WorkTitle)
-					}
-					ui.ButtonBase().Key("rev-it-"+strconv.Itoa(i)).Label(code).Style(
-						s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
-						s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-					).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-								ui.Text(code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-								if item.Kind != "" {
-									a.pill(humanizeToken(item.Kind), p.warn, p.warnBg)
-								}
-							})
-							ui.Text(item.Summary).Style(s.FontSize(11), s.TextColor(p.muted))
-						})
-					}).OnClick(a.act(func() {
-						a.selectedReview = id
-						a.reviewPicks = map[string]string{}
-					}))
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(16, 20), s.Gap(14)).Children(func() {
+		scopeBar(p, L.ScopeLibrary(), func() {
+			a.libraryScopePicker(p, "rev-lib-sel", true, st.reviewLibID, func() identity.LibraryID {
+				return st.reviewLibID
+			}, func(lid identity.LibraryID) {
+				st.reviewLibID = lid
+				a.reviewPicks = map[string]string{}
+				a.selectedReview = ""
+				if lid == "" {
+					st.reviewScoped = false
+					st.reviewItems = nil
+					a.changed()
+					return
 				}
+				a.loadReviewItemsByLibrary(lid)
+			})
+			ui.Box().Style(s.Grow(1))
+			segControl(p, "rev-filter", []segOpt{
+				{key: "rev-f-all", label: L.ReviewFilterAll(), count: strconv.Itoa(len(allItems)), active: a.reviewFilter == "", onClick: a.act(func() { a.reviewFilter = "" })},
+				{key: "rev-f-conf", label: L.ReviewFilterConflict(), count: strconv.Itoa(countConf), active: a.reviewFilter == "conflict", onClick: a.act(func() { a.reviewFilter = "conflict" })},
+				{key: "rev-f-ed", label: L.ReviewFilterEdition(), count: strconv.Itoa(countEd), active: a.reviewFilter == "edition", onClick: a.act(func() { a.reviewFilter = "edition" })},
+				{key: "rev-f-sync", label: L.ReviewFilterSync(), count: strconv.Itoa(countSync), active: a.reviewFilter == "sync", onClick: a.act(func() { a.reviewFilter = "sync" })},
 			})
 		})
 
-		// Right side-by-side field cherry-pick comparison matching design/Review.html.
-		ui.ScrollView().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-				rid := active.ReviewID
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(8), s.Wrap(true),
-				).Children(func() {
-					ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
-						ui.Text(active.WorkCode+" · "+a.displayTitle(active.WorkTitle)).Style(
-							s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text),
-						)
-						ui.Text(active.Summary).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-					})
-					if len(a.reviewPicks) > 0 {
-						picks := map[string]string{}
-						for k, v := range a.reviewPicks {
-							picks[k] = v
+		if st.reviewErr != "" {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl), s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder)).Children(func() {
+				ui.Text(st.reviewErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
+			})
+		}
+
+		if len(filtered) == 0 {
+			emptyBox(p, icInbox, L.ReviewEmpty(), L.ReviewSubtitle(), nil)
+			return
+		}
+
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(16)).Children(func() {
+			// Left queue list.
+			ui.ScrollView().Key("rev-list-scroll").Style(s.Width(276), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+				rows := make([]func(), 0, len(filtered))
+				for i, item := range filtered {
+					it := item
+					idx := i
+					rows = append(rows, func() {
+						id := it.ReviewID
+						bg := s.Transparent
+						if id == active.ReviewID {
+							bg = p.tint
 						}
-						ui.Button(L.ReviewApplySelected()).Key("rev-apply-sel").Style(
-							s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
-							s.BorderWidth(1), s.BorderColor(p.border),
-						).OnClick(func() {
-							a.async(func() {
-								_ = a.node.ResolveReviewItem(a.ctx, rid, picks, false)
-								a.later(func() { a.reviewPicks = map[string]string{} })
+						primary := displayTitle(it.WorkCode, a.displayTitle(it.WorkTitle), L.WorkTitle())
+						tone, kindLbl, _ := reviewKindMeta(it.Kind)
+						ui.ButtonBase().Key("rev-it-"+strconv.Itoa(idx)+"-"+id).Label(primary).Style(
+							s.Width(s.Fill), s.Padding(11, 12), s.Background(bg),
+							s.Hover(s.Background(p.hover)), s.Align(s.Start),
+						).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Start)).Children(func() {
+								a.deskMiniThumbWithTitle(it.MediaID, it.WorkCode, a.displayTitle(it.WorkTitle), "", 34, 48)
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+										ui.Text(primary).Style(
+											s.FontSize(13), s.FontWeight(600), s.TextColor(p.text),
+											s.Grow(1), s.SingleLine(true), s.Ellipsis("…"),
+										)
+										statusPill(p, tone, kindLbl)
+									})
+									if sum := reviewSummaryText(it); sum != "" {
+										ui.Text(sum).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+									}
+								})
 							})
+						}).OnClick(a.act(func() {
+							a.selectedReview = id
+							a.reviewPicks = map[string]string{}
+						}))
+					})
+				}
+				insetList(p, false, rows...)
+			})
+
+			// Right comparison pane.
+			ui.ScrollView().Key("rev-detail-scroll").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+					rid := active.ReviewID
+					tone, kindLbl, cat := reviewKindMeta(active.Kind)
+					heading := displayTitle(active.WorkCode, a.displayTitle(active.WorkTitle), L.WorkTitle())
+					if active.WorkCode != "" && strings.TrimSpace(active.WorkTitle) != "" {
+						heading = active.WorkCode + " · " + a.displayTitle(active.WorkTitle)
+					}
+
+					// Item header card.
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+						s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+						s.Align(s.Center), s.Gap(12),
+					).Children(func() {
+						a.deskMiniThumbWithTitle(active.MediaID, active.WorkCode, a.displayTitle(active.WorkTitle), "", 42, 60)
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+								ui.Text(heading).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
+								statusPill(p, tone, kindLbl)
+								if lib := a.findLibrary(active.LibraryID); lib != nil {
+									scopeTag(p, lib.Name)
+								}
+							})
+							ui.Text(L.ReviewSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							if sum := reviewSummaryText(*active); sum != "" {
+								ui.Text(sum).Style(s.FontSize(fontSmall), s.TextColor(p.text))
+							}
 						})
-						ui.Button(L.ReviewLockAndConfirm()).Key("rev-lock-confirm").Style(
-							s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(6, 12),
-						).OnClick(func() {
-							a.async(func() {
-								_ = a.node.ResolveReviewItem(a.ctx, rid, picks, true)
-								a.later(func() { a.reviewPicks = map[string]string{} })
+					})
+
+					// Current local summary row.
+					insetList(p, false, func() {
+						curVal := a.displayTitle(active.WorkTitle)
+						if curVal == "" {
+							curVal = "—"
+						}
+						insetRow(p, nil, L.ReviewCurrent(), curVal, nil)
+					})
+
+					// Sync-specific conflict card (encode_diff / sync_path_conflict).
+					if cat == "sync" && len(active.Candidates) == 0 {
+						insetList(p, false, func() {
+							ic := icSwitch
+							if strings.EqualFold(active.Kind, "sync_path_conflict") {
+								ic = icAlertTriangle
+							}
+							sub := reviewSummaryText(*active)
+							insetRow(p, func() { iconTile(p, ic, 34, tone) }, kindLbl, sub, func() {
+								btn(p, btnOpts{
+									key:     "rev-open-sync",
+									icon:    icSync,
+									label:   L.NavSync(),
+									variant: btnDefault,
+									small:   true,
+									onClick: func() { a.navigateTo(pageBackup) },
+								})
 							})
 						})
 					}
-					ui.Button(L.ReviewDismiss()).Key("rev-dismiss").Style(
-						s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(6, 12),
-					).OnClick(func() {
-						a.async(func() { _ = a.node.DismissReviewItem(a.ctx, rid) })
-					})
-				})
 
-				// Current local value summary row.
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-					s.Align(s.Center), s.Gap(10),
-				).Children(func() {
-					ui.Text(L.ReviewCurrent()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(130))
-					ui.Text(a.displayTitle(active.WorkTitle)).Style(s.FontSize(13), s.TextColor(p.text), s.Grow(1))
-				})
+					// Candidate field comparison cards.
+					fieldOrder := []string{"title", "translated_title", "studio", "publisher", "series", "release_date", "performers", "tags", "synopsis"}
+					for i, cand := range active.Candidates {
+						idx := i
+						cFields := cand.Fields
+						srcLbl := reviewSourceLabel(cand.Source)
+						isCurrent := strings.EqualFold(strings.TrimSpace(cand.Source), "current")
 
-				for i, cand := range active.Candidates {
-					cFields := cand.Fields
-					ui.Column().Style(
-						s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
-					).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Text(humanizeToken(cand.Source)).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-							a.pill(fmt.Sprintf("%d%%", int(cand.Confidence*100)), p.success, p.successBg)
-							ui.Button(L.ReviewApply()).Key("rev-apply-"+strconv.Itoa(i)).Style(
-								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-							).OnClick(func() {
-								a.async(func() { _ = a.node.ResolveReviewItem(a.ctx, rid, cFields, true) })
-							})
-						})
-						for _, field := range []string{"title", "studio", "series", "release_date", "performers", "tags"} {
-							if v := strings.TrimSpace(cand.Fields[field]); v != "" {
-								fName, fVal := field, v
-								fieldLbl := humanizeToken(field)
-								switch field {
-								case "studio":
-									fieldLbl = L.WorkStudio()
-								case "series":
-									fieldLbl = L.WorkSeries()
-								case "release_date":
-									fieldLbl = L.WorkReleaseDate()
-								case "performers":
-									fieldLbl = L.WorkPerformers()
-								case "tags":
-									fieldLbl = L.WorkTags()
+						ui.Column().Key("rev-cand-"+strconv.Itoa(idx)).Style(
+							s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+						).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+								ui.Text(srcLbl).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+								if cand.Confidence > 0 {
+									statusPill(p, "ok", fmt.Sprintf("%d%%", int(cand.Confidence*100)))
 								}
+								if !isCurrent && len(cFields) > 0 {
+									btn(p, btnOpts{
+										key:     "rev-apply-" + strconv.Itoa(idx),
+										icon:    icCheck,
+										label:   L.ReviewApply(),
+										variant: btnPrimary,
+										small:   true,
+										onClick: func() {
+											if a.node == nil {
+												return
+											}
+											filteredFields := make(map[string]string, len(cFields))
+											for k, v := range cFields {
+												if _, ok := reviewFieldLabel(k); ok && strings.TrimSpace(v) != "" {
+													filteredFields[k] = v
+												}
+											}
+											a.async(func() {
+												err := a.node.ResolveReviewItem(a.ctx, rid, filteredFields, true)
+												a.later(func() {
+													if err != nil {
+														st.reviewErr = uiErr(err)
+														return
+													}
+													st.reviewErr = ""
+													a.reviewPicks = map[string]string{}
+													a.selectedReview = nextReviewID
+													if st.reviewLibID != "" {
+														a.loadReviewItemsByLibrary(st.reviewLibID)
+													}
+												})
+											})
+										},
+									})
+								}
+							})
+
+							if rc := strings.TrimSpace(cFields["reasonCode"]); rc != "" {
+								rTone, rLbl := importReasonMeta(rc, "")
+								ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+									statusPill(p, rTone, rLbl)
+								})
+							}
+
+							for _, field := range fieldOrder {
+								v := strings.TrimSpace(cFields[field])
+								if v == "" {
+									continue
+								}
+								fieldLbl, ok := reviewFieldLabel(field)
+								if !ok {
+									continue
+								}
+								fName, fVal := field, v
 								picked := a.reviewPicks[fName] == fVal
 								rowBg, rowBorder := p.pane, p.border
 								if picked {
 									rowBg, rowBorder = p.tint, p.tintBorder
 								}
-								ui.ButtonBase().Key(fmt.Sprintf("rev-pick-%d-%s", i, fName)).Label(fieldLbl+": "+fVal).Style(
-									s.Width(s.Fill), s.Padding(6, 10), s.Radius(radiusCtl),
+								ui.ButtonBase().Key(fmt.Sprintf("rev-pick-%d-%s", idx, fName)).Label(fieldLbl+": "+fVal).Style(
+									s.Width(s.Fill), s.Padding(7, 10), s.Radius(radiusCtl),
 									s.Background(rowBg), s.BorderWidth(1), s.BorderColor(rowBorder),
+									s.Hover(s.BorderColor(p.borderStrong)),
 								).Children(func() {
 									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-										ui.Text(fieldLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(100))
-										ui.Text(fVal).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1))
+										ui.Text(fieldLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.Width(116), s.NoShrink(true))
+										ui.Text(fVal).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
 										if picked {
 											ui.Icon(icCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.accentText), s.NoShrink(true))
 										}
@@ -212,228 +690,604 @@ func (a *App) reviewPage() {
 									}
 								}))
 							}
-						}
+						})
+					}
+
+					// Bottom action row.
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End), s.Wrap(true)).Children(func() {
+						btn(p, btnOpts{
+							key:      "rev-dismiss",
+							label:    L.ReviewKeepCurrent(),
+							variant:  btnDefault,
+							disabled: active == nil,
+							onClick:  dismissActive,
+						})
+						btn(p, btnOpts{
+							key:      "rev-apply-sel",
+							label:    L.ReviewApplySelected(),
+							variant:  btnDefault,
+							disabled: !canApplyPicks,
+							onClick:  func() { resolveActive(false) },
+						})
+						btn(p, btnOpts{
+							key:      "rev-lock-confirm",
+							icon:     icCheck,
+							label:    L.ReviewLockAndConfirm(),
+							variant:  btnPrimary,
+							disabled: !canApplyPicks,
+							onClick:  func() { resolveActive(true) },
+						})
 					})
-				}
+				})
 			})
 		})
 	})
 }
 
-// organizePage renders the File Organizer matching design/Organize.html with
-// path template editor, Dry Run preview, conflict protection, Apply, and Undo.
+// loadReviewItemsByLibrary fetches pending review items for libraryID off the
+// UI thread and updates manageOpsState, discarding stale responses.
+func (a *App) loadReviewItemsByLibrary(libraryID identity.LibraryID) {
+	if a.node == nil || libraryID == "" {
+		return
+	}
+	st := a.getManageState()
+	st.reviewSeq++
+	seq := st.reviewSeq
+	a.async(func() {
+		items, err := a.node.ListReviewItemsByLibrary(a.ctx, libraryID, "pending", 100)
+		a.later(func() {
+			if st.reviewSeq != seq || st.reviewLibID != libraryID {
+				return
+			}
+			if err != nil {
+				st.reviewErr = uiErr(err)
+				return
+			}
+			st.reviewErr = ""
+			st.reviewScoped = true
+			st.reviewItems = items
+		})
+	})
+}
+
+// organizePage renders the v0.2 File Organizer matching design/Organize.html:
+// explicit library scopeBar, Index-only vs Organize mode cards, calm index-only
+// placeholder, live synthetic multi-part-aware template preview, switches for
+// MoveSidecars and SanitizeFilenames, preview table, and undoable batches.
 func (a *App) organizePage() {
 	p := a.pal()
+	st := a.getManageState()
+	curOrgLib := a.resolveManagedLibrary(a.selectedOrgLib)
+	isOrganize := curOrgLib != nil && curOrgLib.Mode == storage.ModeOrganize
+
+	// Fetch active synced peer badges once per library selection (template input
+	// updates happen strictly inside the picker OnChange handler, never in build).
+	if curOrgLib != nil && st.orgTplLoadedLib != curOrgLib.LibraryID {
+		st.orgTplLoadedLib = curOrgLib.LibraryID
+		if len(a.peerOverview.Paired) > 0 {
+			a.loadOrganizeSyncedPeers(curOrgLib.LibraryID)
+		}
+	}
+
+	var latestUndoBatchID string
+	for _, b := range a.organizeBatches {
+		if b.Status != "undone" {
+			latestUndoBatchID = b.BatchID
+			break
+		}
+	}
+
+	readyCount := 0
+	if a.organizePlan != nil {
+		readyCount = a.organizePlan.ReadyCount
+	}
+	applyLbl := L.OrganizeApplyBtn()
+	if readyCount > 0 {
+		applyLbl = L.OrgApplyCount(strconv.Itoa(readyCount))
+	}
+
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icFolderTree).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
 		title: L.OrganizeTitle(),
 		sub:   L.OrganizeSubtitle(),
 		actions: func() {
-			ui.Button(L.OrgExportNFOAll()).Key("org-export-nfos").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-			).OnClick(func() { a.exportAllLibraryNFOs() })
-			ui.Button(L.OrganizeRunDryRun()).Key("org-dryrun").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-			).OnClick(func() { a.runOrganizeDryRun() })
-			if a.organizePlan != nil && a.organizePlan.ReadyCount > 0 {
-				ui.Button(L.OrgApplyCount(strconv.Itoa(a.organizePlan.ReadyCount))).Key("org-apply").Style(
-					s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-				).OnClick(func() { a.applyOrganizePlan() })
-			}
+			btn(p, btnOpts{
+				key:      "org-undo-latest",
+				icon:     icUndo,
+				label:    L.OrganizeUndoBtn(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: latestUndoBatchID == "" || st.orgBusy,
+				onClick: func() {
+					if a.node == nil || latestUndoBatchID == "" {
+						return
+					}
+					bid := latestUndoBatchID
+					a.undoOrganizeBatch(bid)
+				},
+			})
+			btn(p, btnOpts{
+				key:      "org-export-nfos",
+				label:    L.OrgExportNFOAll(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: curOrgLib == nil || st.orgBusy,
+				onClick:  func() { a.exportAllLibraryNFOs() },
+			})
+			btn(p, btnOpts{
+				key:      "org-dryrun",
+				label:    L.OrganizePreviewBtn(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: curOrgLib == nil || !isOrganize || st.orgBusy,
+				onClick:  func() { a.runOrganizeDryRun() },
+			})
+			btn(p, btnOpts{
+				key:      "org-apply",
+				icon:     icCheck,
+				label:    applyLbl,
+				variant:  btnPrimary,
+				small:    true,
+				disabled: curOrgLib == nil || !isOrganize || readyCount == 0 || st.orgBusy,
+				onClick:  func() { a.applyOrganizePlan() },
+			})
 		},
 	})
 
-	var curOrgLib *storage.Library
-	for i := range a.libraries {
-		if a.libraries[i].LibraryID == a.selectedOrgLib {
-			curOrgLib = &a.libraries[i]
-			break
-		}
-	}
-	if curOrgLib == nil && len(a.libraries) > 0 {
-		curOrgLib = &a.libraries[0]
-	}
-
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
-			if len(a.libraries) > 1 {
-				var opts []choiceOpt
-				for _, lib := range a.libraries {
-					l := lib
-					opts = append(opts, choiceOpt{
-						key: "orgl-" + string(l.LibraryID), label: l.Name, active: curOrgLib != nil && curOrgLib.LibraryID == l.LibraryID,
-						onClick: a.act(func() {
-							a.selectedOrgLib = l.LibraryID
-							if l.PathTemplate != "" {
-								a.organizeTpl.Set(l.PathTemplate)
-							}
-							a.organizePlan = nil
-						}),
-					})
+	ui.ScrollView().Key("org-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
+			// Prominent library scope bar (always visible, never silently defaulting).
+			scopeBar(p, L.ScopeLibrary(), func() {
+				var curID identity.LibraryID
+				if curOrgLib != nil {
+					curID = curOrgLib.LibraryID
 				}
-				a.choiceRow(L.ActionSelectLibrary(), opts)
-			}
-			if a.organizeNotice != "" {
-				ui.Text(a.organizeNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
-			}
-			// Library mode & template policy card matching design/Organize.html.
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
-				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
-			).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-					ui.Text(L.OrganizeTemplateLabel()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-					if curOrgLib != nil {
-						l := *curOrgLib
-						a.segButtons([]choiceOpt{
-							{key: "org-mode-idx", label: L.SetupModeIndex(), active: l.Mode != storage.ModeOrganize, onClick: func() {
-								a.updateLibrarySettings(l.LibraryID, storage.ModeIndexOnly, a.organizeTpl.Peek(), l.AutoFetch)
-							}},
-							{key: "org-mode-org", label: L.NavOrganize(), active: l.Mode == storage.ModeOrganize, onClick: func() {
-								a.updateLibrarySettings(l.LibraryID, storage.ModeOrganize, a.organizeTpl.Peek(), l.AutoFetch)
-							}},
-						})
-						ui.Button(L.OrgSavePolicy()).Key("org-save-pol").Style(
-							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-							s.BorderWidth(1), s.BorderColor(p.border),
-						).OnClick(func() {
-							a.updateLibrarySettings(l.LibraryID, l.Mode, a.organizeTpl.Peek(), l.AutoFetch)
-						})
+				a.libraryScopePicker(p, "org-lib-sel", false, curID, func() identity.LibraryID {
+					if l := a.resolveManagedLibrary(a.selectedOrgLib); l != nil {
+						return l.LibraryID
 					}
-					a.pill(L.OrganizeNoFilesYet(), p.success, p.successBg)
-				})
-				ui.TextInput(a.organizeTpl).Key("org-tpl").Style(s.Width(s.Fill))
-				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-					for i, tok := range []string{"{Year}", "{Studio}", "{Code}", "{Title}", "{Series}", "{Edition}", "{Resolution}", "{Part}"} {
-						t := tok
-						ui.ButtonBase().Key("org-tok-"+strconv.Itoa(i)).Label(t).Style(
-							s.Padding(3, 8), s.Radius(radiusCtl), s.Background(p.tint),
-						).Children(func() {
-							ui.Text(t).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.accentText))
-						}).OnClick(func() {
-							a.organizeTpl.Set(a.organizeTpl.Peek() + t)
-						})
+					return ""
+				}, func(lid identity.LibraryID) {
+					a.selectedOrgLib = lid
+					a.selectedLibraryID = lid
+					a.organizePlan = nil
+					a.organizeNotice = ""
+					st.orgTplLoadedLib = lid
+					if l := a.findLibrary(lid); l != nil && l.PathTemplate != "" {
+						a.organizeTpl.Set(l.PathTemplate)
+					} else {
+						a.organizeTpl.Set(organize.DefaultTemplate)
 					}
+					if len(a.peerOverview.Paired) > 0 {
+						a.loadOrganizeSyncedPeers(lid)
+					} else {
+						st.orgSyncedLibID = lid
+						st.orgSyncedPeers = nil
+					}
+					a.changed()
 				})
-				ui.Text(L.OrganizeConflictProtected()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				ui.Box().Style(s.Grow(1))
+				if curOrgLib != nil && st.orgSyncedLibID == curOrgLib.LibraryID && len(st.orgSyncedPeers) > 0 {
+					statusPill(p, "accent", L.OrganizeSyncsToPeer(strings.Join(st.orgSyncedPeers, ", ")))
+				}
 			})
 
-			// Dry Run summary & preview list.
-			if pl := a.organizePlan; pl != nil {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-					a.statTile(L.OrganizeReadyCount(), strconv.Itoa(pl.ReadyCount), pl.LibraryName)
-					a.statTile(L.OrganizeCrossVolCount(), strconv.Itoa(pl.CrossVolCount), "SHA-256")
-					a.statTile(L.OrganizeConflictCount(), strconv.Itoa(pl.ConflictCount), L.OrganizeConflictProtected())
+			if a.organizeNotice != "" {
+				ui.Row().Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
+					s.Background(p.tint), s.BorderWidth(1), s.BorderColor(p.tintBorder),
+				).Children(func() {
+					ui.Text(a.organizeNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
+				})
+			}
+
+			if curOrgLib == nil {
+				emptyBox(p, icFolderTree, L.ScopeNoLibraries(), L.OrganizeSubtitle(), nil)
+				return
+			}
+
+			lib := *curOrgLib
+
+			// Step 1: 2-option library mode selector.
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				sectionGroupHeader(p, L.OrganizeModeHeading(lib.Name), "", "", nil)
+				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
+					modeOptionCard(p, "org-mode-idx", !isOrganize, st.orgBusy,
+						L.OrganizeModeIndexTitle(), L.OrganizeModeIndexDesc(),
+						func() {
+							if !isOrganize {
+								return
+							}
+							next := lib
+							next.Mode = storage.ModeIndexOnly
+							a.saveLibrarySettings(next, func() { a.organizePlan = nil })
+						},
+					)
+					modeOptionCard(p, "org-mode-org", isOrganize, st.orgBusy,
+						L.OrganizeModeOrganizeTitle(), L.OrganizeModeOrganizeDesc(),
+						func() {
+							if isOrganize {
+								return
+							}
+							next := lib
+							next.Mode = storage.ModeOrganize
+							a.saveLibrarySettings(next, nil)
+						},
+					)
+				})
+			})
+
+			// Index-only calm placeholder (hides template editor).
+			if !isOrganize {
+				emptyBox(p, icFolder, L.OrganizeIndexPlaceholder(lib.Name), L.OrganizeIndexPlaceholderDesc(), nil)
+			} else {
+				// Folder & filename template editor + live rendered synthetic example.
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.OrganizeTemplateLabel(), "", "", nil)
+					ui.Column().Style(
+						s.Width(s.Fill), s.Padding(16), s.Radius(radiusCard),
+						s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(12),
+					).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.TextInput(a.organizeTpl).Key("org-tpl").Style(s.Grow(1), s.MinWidth(0))
+							btn(p, btnOpts{
+								key:      "org-save-pol",
+								label:    L.ActionSave(),
+								variant:  btnDefault,
+								disabled: st.orgBusy,
+								onClick:  func() { a.saveOrganizeTemplate(lib.LibraryID) },
+							})
+						})
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+							tokens := []string{"{Year}", "{Studio}", "{Code}", "{Title}", "{Series}", "{Edition}", "{Resolution}", "{Part}", "{Ext}"}
+							for i, tok := range tokens {
+								t := tok
+								ui.ButtonBase().Key("org-tok-"+strconv.Itoa(i)).Label(t).Style(
+									s.Padding(3, 9), s.Radius(6), s.Background(p.tint),
+									s.Hover(s.Background(p.surface2)),
+								).Children(func() {
+									ui.Text(t).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.accentText), s.NoWrap(true))
+								}).OnClick(func() {
+									a.organizeTpl.Set(a.organizeTpl.Peek() + t)
+								})
+							}
+						})
+						// Live rendered example using strictly synthetic multi-part-aware fields.
+						ui.DynamicOn(func() string {
+							a.rev.Get()
+							return a.organizeTpl.Get()
+						}, func(tpl string) {
+							ex, err := organize.RenderTemplate(tpl, organize.TemplateFields{
+								Year:       "2026",
+								Studio:     "Kaze Pictures",
+								Series:     "Harbor Walk",
+								Code:       "MOMO-104",
+								Title:      "Summer Harbor Walk",
+								Edition:    "Standard",
+								Resolution: "1080p",
+								Part:       "cd1",
+								Ext:        "mkv",
+							})
+							ui.Row().Key("org-example").Style(
+								s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
+								s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.hairline),
+								s.Align(s.Center), s.Gap(8),
+							).Children(func() {
+								ui.Text(L.OrganizeExampleLabel()).Style(s.FontSize(12), s.TextColor(p.faint), s.NoShrink(true))
+								ui.Icon(icArrowRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint), s.NoShrink(true))
+								if err != nil {
+									ui.Text(uiErr(err)).Style(s.FontSize(12), s.TextColor(p.warn), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+								} else {
+									ui.Text(ex).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.text), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+								}
+							})
+						})
+					})
 				})
 
+				// Library organize switches (MoveSidecars, SanitizeFilenames).
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					insetList(p, false,
+						func() {
+							insetRow(p, nil, L.OrganizeMoveSidecars(), L.OrganizeMoveSidecarsDesc(), func() {
+								toggleSwitch("org-sw-sidecars", lib.MoveSidecars, st.orgBusy, func(nextVal bool) {
+									next := lib
+									next.MoveSidecars = nextVal
+									a.saveLibrarySettings(next, nil)
+								}).Label(L.OrganizeMoveSidecars())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.OrganizeSanitizeNames(), L.OrganizeSanitizeNamesDesc(), func() {
+								toggleSwitch("org-sw-sanitize", lib.SanitizeFilenames, st.orgBusy, func(nextVal bool) {
+									next := lib
+									next.SanitizeFilenames = nextVal
+									a.saveLibrarySettings(next, nil)
+								}).Label(L.OrganizeSanitizeNames())
+							})
+						},
+					)
+					ui.Text(L.OrganizeConflictProtected()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Padding(0, 4))
+				})
+			}
+
+			// Preview summary & file move list (never shows raw "SHA-256").
+			if pl := a.organizePlan; pl != nil {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(L.OrganizePreviewTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
+						statusPill(p, "ok", L.OrganizeToMoveCount(pl.ReadyCount))
+						if pl.ConflictCount > 0 {
+							statusPill(p, "warn", L.OrganizeSkippedCount(pl.ConflictCount))
+						}
+						ui.Text(L.OrganizeAlreadyMatchCount(pl.NoopCount)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					})
+
+					ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+						a.statTile(L.OrganizeReadyCount(), strconv.Itoa(pl.ReadyCount), pl.LibraryName)
+						a.statTile(L.OrganizeCrossVolCount(), strconv.Itoa(pl.CrossVolCount), L.OrgCrossVolume())
+						a.statTile(L.OrganizeConflictCount(), strconv.Itoa(pl.ConflictCount), L.OrganizeNoFilesYet())
+					})
+
+					if pl.ConflictCount > 0 {
+						ui.Row().Style(
+							s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
+							s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
+							s.Align(s.Center), s.Gap(10),
+						).Children(func() {
+							iconTile(p, icAlertTriangle, 30, "warn")
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Text(L.OrganizeSkippedExistsTitle(pl.ConflictCount)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+								ui.Text(L.OrganizeConflictProtected()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							})
+						})
+					}
+
+					var rows []func()
 					for _, it := range pl.Items {
 						if it.Status == "noop" {
 							continue
 						}
-						bg, border := p.subtle, p.border
-						if it.Status == "skipped_conflict" {
-							bg, border = p.warnBg, p.warn
-						}
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-							s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-							s.Align(s.Center), s.Gap(10), s.Wrap(true),
-						).Children(func() {
-							ui.Text(it.Code).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.accentText), s.Width(96))
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-								ui.Text(it.SrcRel+" → "+it.DstRel).Style(s.FontSize(12), s.TextColor(p.text))
-								if it.Reason != "" {
-									ui.Text(it.Reason).Style(s.FontSize(11), s.TextColor(p.warn))
+						item := it
+						rows = append(rows, func() {
+							ui.Row().Style(
+								s.Width(s.Fill), s.Padding(10, 14), s.Align(s.Center), s.Gap(10),
+							).Children(func() {
+								ui.Text(item.SrcRel).Style(s.FontSize(12), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+								if item.Status == "skipped_conflict" {
+									ui.Icon(icAlertTriangle).Style(s.Width(14), s.Height(14), s.TextColor(p.warn), s.NoShrink(true))
+									ui.Text(L.OrganizeSkippedExists()).Style(s.FontSize(12), s.TextColor(p.warn), s.Grow(1), s.MinWidth(0))
+								} else {
+									ui.Icon(icArrowRight).Style(s.Width(14), s.Height(14), s.TextColor(p.faint), s.NoShrink(true))
+									ui.Text(item.DstRel).Style(s.FontSize(12), s.TextColor(p.text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+								}
+								if len(item.Companions) > 0 {
+									scopeTag(p, L.OrgCompanionsCount(strconv.Itoa(len(item.Companions))))
+								}
+								if item.CrossVolume {
+									statusPill(p, "accent", L.OrgCrossVolume())
 								}
 							})
-							if len(it.Companions) > 0 {
-								a.pill(L.OrgCompanionsCount(strconv.Itoa(len(it.Companions))), p.muted, p.pane)
-							}
-							if it.CrossVolume {
-								a.pill(L.OrgCrossVolume(), p.accentText, p.tint)
-							}
-							if it.Status == "skipped_conflict" {
-								a.pill(L.OrganizeConflictCount(), p.warn, p.warnBg)
-							}
 						})
+					}
+					if len(rows) > 0 {
+						allRows := make([]func(), 0, len(rows)+1)
+						allRows = append(allRows, func() {
+							ui.Row().Style(s.Width(s.Fill), s.Padding(8, 14), s.Background(p.surface2), s.Align(s.Center), s.Gap(10)).Children(func() {
+								ui.Text(L.OrganizeColCurrent()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Grow(1))
+								ui.Box().Style(s.Width(14), s.NoShrink(true))
+								ui.Text(L.OrganizeColNew()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted), s.Grow(1))
+							})
+						})
+						allRows = append(allRows, rows...)
+						insetList(p, false, allRows...)
 					}
 				})
 			}
 
 			// Recent batches with one-click Undo.
 			if len(a.organizeBatches) > 0 {
-				ui.Text(L.OrganizeRecentBatches()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.OrganizeRecentBatches(), "", "", nil)
+					rows := make([]func(), 0, len(a.organizeBatches))
 					for i, b := range a.organizeBatches {
-						bid := b.BatchID
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
-							s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Align(s.Center), s.Gap(12),
-						).Children(func() {
-							ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-								ui.Text(L.OrgBatchSummary(b.LibraryName, strconv.Itoa(b.MovedCount), strconv.Itoa(b.ConflictCount))).Style(
-									s.FontSize(13), s.FontWeight(600), s.TextColor(p.text),
-								)
-								ui.Text(b.Template).Style(s.FontSize(11), s.TextColor(p.muted))
-							})
-							if b.Status == "undone" {
-								a.pill(L.OrganizeBatchUndone(), p.muted, p.pane)
-							} else {
-								ui.Button(L.OrganizeUndoBatch()).Key("org-undo-"+strconv.Itoa(i)).Style(
-									s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-								).OnClick(func() {
-									a.async(func() { _ = a.node.UndoOrganizeBatch(a.ctx, bid) })
+						batch := b
+						idx := i
+						rows = append(rows, func() {
+							title := L.OrgBatchSummary(batch.LibraryName, strconv.Itoa(batch.MovedCount), strconv.Itoa(batch.ConflictCount))
+							insetRow(p, nil, title, batch.Template, func() {
+								if batch.Status == "undone" {
+									statusPill(p, "muted", L.OrganizeBatchUndone())
+									return
+								}
+								btn(p, btnOpts{
+									key:      "org-undo-" + strconv.Itoa(idx) + "-" + batch.BatchID,
+									icon:     icUndo,
+									label:    L.OrganizeUndoBtn(),
+									variant:  btnDefault,
+									small:    true,
+									disabled: st.orgBusy,
+									onClick:  func() { a.undoOrganizeBatch(batch.BatchID) },
 								})
-							}
+							})
 						})
 					}
+					insetList(p, false, rows...)
 				})
 			}
 		})
 	})
 }
 
-func (a *App) runOrganizeDryRun() {
-	if a.node == nil || len(a.libraries) == 0 {
+// loadOrganizeSyncedPeers loads the display names of paired devices actively
+// syncing libraryID so Organize can show the peer-sync badge in scopeBar.
+func (a *App) loadOrganizeSyncedPeers(libraryID identity.LibraryID) {
+	if a.node == nil || libraryID == "" {
 		return
 	}
-	lid := a.selectedOrgLib
-	if lid == "" {
-		lid = a.libraries[0].LibraryID
+	st := a.getManageState()
+	st.orgSyncedLibID = libraryID
+	st.orgPeerSeq++
+	seq := st.orgPeerSeq
+	peerNames := make(map[identity.NodeID]string, len(a.peerOverview.Paired))
+	for _, pr := range a.peerOverview.Paired {
+		peerNames[pr.NodeID] = pr.DisplayName
 	}
-	tpl := a.organizeTpl.Peek()
 	a.async(func() {
-		pl, err := a.node.PlanLibraryOrganize(a.ctx, lid, tpl)
-		if err == nil {
-			p := pl
-			a.later(func() { a.organizePlan = &p })
+		states, err := a.node.ListSyncPeerLibraryStates(a.ctx, libraryID)
+		if err != nil {
+			return
 		}
+		var names []string
+		for _, ps := range states {
+			if ps.State == "idle" || ps.State == "syncing" || ps.State == "preparing" {
+				if n := peerNames[ps.NodeID]; n != "" {
+					names = append(names, n)
+				}
+			}
+		}
+		sort.Strings(names)
+		a.laterQuiet(func() {
+			if st.orgPeerSeq != seq || st.orgSyncedLibID != libraryID {
+				return
+			}
+			if strings.Join(st.orgSyncedPeers, "\x00") != strings.Join(names, "\x00") {
+				st.orgSyncedPeers = names
+				a.changed()
+			}
+		})
 	})
 }
 
+// saveLibrarySettings persists updated library settings via UpdateLibrarySettings
+// and patches the local library slice on completion.
+func (a *App) saveLibrarySettings(lib storage.Library, onDone func()) {
+	if a.node == nil || lib.LibraryID == "" {
+		return
+	}
+	a.async(func() {
+		out, err := a.node.UpdateLibrarySettings(a.ctx, lib)
+		a.later(func() {
+			if err != nil {
+				a.organizeNotice = uiErr(err)
+				return
+			}
+			a.organizeNotice = ""
+			a.patchLocalLibrary(out)
+			if onDone != nil {
+				onDone()
+			}
+		})
+	})
+}
+
+// saveOrganizeTemplate validates and saves the library's organize path template
+// via SaveLibraryTemplate.
+func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
+	if a.node == nil || libID == "" {
+		return
+	}
+	tpl := a.organizeTpl.Peek()
+	a.async(func() {
+		out, err := a.node.SaveLibraryTemplate(a.ctx, libID, tpl)
+		a.later(func() {
+			if err != nil {
+				a.organizeNotice = uiErr(err)
+				return
+			}
+			a.organizeNotice = ""
+			a.patchLocalLibrary(out)
+			a.organizePlan = nil
+		})
+	})
+}
+
+// undoOrganizeBatch reverts a committed organize batch asynchronously.
+func (a *App) undoOrganizeBatch(batchID string) {
+	if a.node == nil || batchID == "" {
+		return
+	}
+	st := a.getManageState()
+	st.orgBusy = true
+	a.changed()
+	a.async(func() {
+		err := a.node.UndoOrganizeBatch(a.ctx, batchID)
+		a.later(func() {
+			st.orgBusy = false
+			if err != nil {
+				a.organizeNotice = uiErr(err)
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// runOrganizeDryRun computes a non-destructive organize preview plan for the
+// selected library and stores it in a.organizePlan.
+func (a *App) runOrganizeDryRun() {
+	if a.node == nil {
+		return
+	}
+	lib := a.resolveManagedLibrary(a.selectedOrgLib)
+	if lib == nil {
+		return
+	}
+	lid := lib.LibraryID
+	tpl := a.organizeTpl.Peek()
+	st := a.getManageState()
+	st.orgBusy = true
+	a.changed()
+	a.async(func() {
+		pl, err := a.node.PlanLibraryOrganize(a.ctx, lid, tpl)
+		a.later(func() {
+			st.orgBusy = false
+			if err != nil {
+				a.organizeNotice = uiErr(err)
+				return
+			}
+			a.organizeNotice = ""
+			p := pl
+			a.organizePlan = &p
+		})
+	})
+}
+
+// applyOrganizePlan executes the currently previewed organize plan and clears
+// a.organizePlan once committed.
 func (a *App) applyOrganizePlan() {
 	if a.node == nil || a.organizePlan == nil {
 		return
 	}
 	plan := *a.organizePlan
+	st := a.getManageState()
+	st.orgBusy = true
+	a.changed()
 	a.async(func() {
 		_, err := a.node.ApplyLibraryOrganizePlan(a.ctx, plan)
-		if err == nil {
-			a.later(func() { a.organizePlan = nil })
-		}
+		a.later(func() {
+			st.orgBusy = false
+			if err != nil {
+				a.organizeNotice = uiErr(err)
+				return
+			}
+			a.organizeNotice = ""
+			a.organizePlan = nil
+			a.Refresh()
+		})
 	})
 }
 
+// exportAllLibraryNFOs exports companion .nfo sidecar files for the selected
+// library without overwriting existing files.
 func (a *App) exportAllLibraryNFOs() {
-	if a.node == nil || len(a.libraries) == 0 {
+	if a.node == nil {
 		return
 	}
-	lid := a.selectedOrgLib
-	if lid == "" {
-		lid = a.libraries[0].LibraryID
+	lib := a.resolveManagedLibrary(a.selectedOrgLib)
+	if lib == nil {
+		return
 	}
+	lid := lib.LibraryID
 	a.async(func() {
 		exp, skip, _, err := a.node.ExportLibraryNFOs(a.ctx, lid, false)
 		a.later(func() {
@@ -446,281 +1300,738 @@ func (a *App) exportAllLibraryNFOs() {
 	})
 }
 
-// sourcesPage renders the 8-category Peach-compatible Fetch & Sources matrix
-// matching design/Fetch.html.
+// isBuiltinProviderID reports whether providerID is one of the 9 built-in
+// metadata source categories that have dedicated localized labels.
+func isBuiltinProviderID(providerID string) bool {
+	switch strings.ToLower(strings.TrimSpace(providerID)) {
+	case "local", "official", "general", "category", "fc2", "amane_opt", "western", "people", "custom":
+		return true
+	default:
+		return false
+	}
+}
+
+// localizedSourceDesc returns the localized description for a provider record
+// without ever printing raw backend SourcesDesc strings.
+func localizedSourceDesc(pr storage.FetchProviderRecord) string {
+	switch strings.ToLower(strings.TrimSpace(pr.ProviderID)) {
+	case "local":
+		return L.SourceDescLocal()
+	case "official":
+		return L.SourceDescOfficial()
+	case "general":
+		return L.SourceDescGeneral()
+	case "category":
+		return L.SourceDescCategory()
+	case "fc2":
+		return L.SourceDescFC2()
+	case "amane_opt":
+		return L.SourceDescAdditional()
+	case "western":
+		return L.SourceDescWestern()
+	case "people":
+		return L.SourceDescPeople()
+	default:
+		return L.SourceDescCustom()
+	}
+}
+
+// localizedSourceCaps joins localized capability labels for a provider,
+// omitting unknown internal tokens.
+func localizedSourceCaps(caps []string) string {
+	out := make([]string, 0, len(caps))
+	seen := make(map[string]bool, len(caps))
+	add := func(lbl string) {
+		if lbl != "" && !seen[lbl] {
+			seen[lbl] = true
+			out = append(out, lbl)
+		}
+	}
+	for _, raw := range caps {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "work", "info":
+			add(L.SourceCapInfo())
+		case "cover":
+			add(L.SourceCapCover())
+		case "studio":
+			add(L.SourceCapStudio())
+		case "series":
+			add(L.SourceCapSeries())
+		case "cast":
+			add(L.SourceCapCast())
+		case "tags":
+			add(L.SourceCapTags())
+		case "creator":
+			add(L.SourceCapCreator())
+		case "performer":
+			add(L.SourceCapPerformer())
+		case "aliases":
+			add(L.SourceCapAliases())
+		case "avatar", "photo":
+			add(L.SourceCapPhoto())
+		}
+	}
+	return strings.Join(out, " · ")
+}
+
+// sourceStatusMeta maps a provider's enabled flag and HealthStatus token to its
+// semantic statusPill tone and localized label (never exposing LastError).
+func sourceStatusMeta(pr storage.FetchProviderRecord) (tone, label string) {
+	hs := strings.ToLower(strings.TrimSpace(pr.HealthStatus))
+	if !pr.Enabled || hs == "disabled" || hs == "off" {
+		return "muted", L.SourceStatusOff()
+	}
+	switch hs {
+	case "ready":
+		return "ok", L.SourceStatusReady()
+	case "paused":
+		return "warn", L.SourceStatusPaused()
+	case "rate_limited":
+		return "warn", L.SourceStatusRateLimited()
+	case "waiting_auth":
+		return "warn", L.SourceStatusWaitingAuth()
+	case "error":
+		return "danger", L.SourceStatusError()
+	case "unverified":
+		return "muted", L.SourceStatusUnverified()
+	default:
+		return "muted", L.SourceStatusUnverified()
+	}
+}
+
+// sourceGroupFor assigns a provider record to one of the four UI groups:
+// "local", "online", "people", or "custom".
+func sourceGroupFor(pr storage.FetchProviderRecord) string {
+	id := strings.ToLower(strings.TrimSpace(pr.ProviderID))
+	cat := strings.ToLower(strings.TrimSpace(pr.Category))
+	switch {
+	case id == "local" || cat == "local":
+		return "local"
+	case id == "people" || cat == "people":
+		return "people"
+	case id == "custom" || cat == "custom":
+		return "custom"
+	default:
+		return "online"
+	}
+}
+
+// sourcesPage renders the v0.2 metadata Sources view matching design/Fetch.html:
+// explicit library scopeBar, default vs custom per-library provider overrides,
+// fetch mode and auto-fetch toggles, grouped inset lists, and strictly localized
+// built-in source labels with no raw provider names, descriptions, or errors.
 func (a *App) sourcesPage() {
 	p := a.pal()
+	st := a.getManageState()
+	curLib := a.resolveManagedLibrary(a.selectedFetchLib)
+	isCustomScope := curLib != nil && curLib.FetchSourceScope == fetch.FetchSourceScopeCustom
+
+	if curLib != nil && isCustomScope && st.srcOverrideLib != curLib.LibraryID {
+		a.loadLibraryFetchProviders(curLib.LibraryID)
+	}
+
+	var fetchLibID identity.LibraryID
+	fetchMode := fetch.ModeFillMissing
+	if curLib != nil {
+		fetchLibID = curLib.LibraryID
+		if curLib.FetchMode == fetch.ModeFullRefresh {
+			fetchMode = fetch.ModeFullRefresh
+		}
+	}
+
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icGlobe).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
 		title: L.SourcesTitle(),
 		sub:   L.SourcesSubtitle(),
 		actions: func() {
-			ui.Button(L.SourcesFetchMissing()).Key("src-fetch-missing").Style(
-				s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-			).OnClick(func() {
-				lid := a.selectedFetchLib
-				a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, lid, fetch.ModeFillMissing) })
+			btn(p, btnOpts{
+				key:      "src-check-conn",
+				icon:     icActivity,
+				label:    L.SourcesCheckConn(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: st.srcChecking || a.node == nil,
+				onClick: func() {
+					a.Refresh()
+					if curLib != nil && isCustomScope {
+						a.loadLibraryFetchProviders(curLib.LibraryID)
+					}
+				},
 			})
-			ui.Button(L.SourcesFullRefresh()).Key("src-fetch-full").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-			).OnClick(func() {
-				lid := a.selectedFetchLib
-				a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, lid, fetch.ModeFullRefresh) })
+			btn(p, btnOpts{
+				key:      "src-fetch-missing",
+				icon:     icRefresh,
+				label:    L.SourcesFetchMissing(),
+				variant:  btnPrimary,
+				small:    true,
+				disabled: len(a.libraries) == 0 || a.node == nil,
+				onClick: func() {
+					lid := fetchLibID
+					mode := fetchMode
+					a.async(func() { _, _ = a.node.RunFetchMissing(a.ctx, lid, mode) })
+				},
 			})
 		},
 	})
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(14)).Children(func() {
-			if len(a.libraries) > 1 {
-				opts := []choiceOpt{{key: "srcl-all", label: L.ScopeAll(), active: a.selectedFetchLib == "", onClick: a.act(func() { a.selectedFetchLib = "" })}}
-				for _, lib := range a.libraries {
-					l := lib
-					opts = append(opts, choiceOpt{
-						key: "srcl-" + string(l.LibraryID), label: l.Name, active: a.selectedFetchLib == l.LibraryID,
-						onClick: a.act(func() { a.selectedFetchLib = l.LibraryID }),
-					})
-				}
-				a.choiceRow(L.ActionSelectLibrary(), opts)
+	// Build effective provider list with optional per-library overrides overlaid.
+	effective := make([]storage.FetchProviderRecord, len(a.fetchProviders))
+	copy(effective, a.fetchProviders)
+	if isCustomScope && curLib != nil && st.srcOverrideLib == curLib.LibraryID && len(st.srcOverrides) > 0 {
+		ovMap := make(map[string]storage.LibraryFetchProvider, len(st.srcOverrides))
+		for _, ov := range st.srcOverrides {
+			ovMap[ov.ProviderID] = ov
+		}
+		for i := range effective {
+			if ov, ok := ovMap[effective[i].ProviderID]; ok {
+				effective[i].Enabled = ov.Enabled
+				effective[i].Priority = ov.Priority
 			}
-			// Per-library Auto-Fetch toggle matching design/Fetch.html.
-			if len(a.libraries) > 0 {
-				var targetLib *storage.Library
-				for i := range a.libraries {
-					if a.selectedFetchLib == "" || a.libraries[i].LibraryID == a.selectedFetchLib {
-						targetLib = &a.libraries[i]
-						break
+		}
+		sort.SliceStable(effective, func(i, j int) bool {
+			return effective[i].Priority < effective[j].Priority
+		})
+	}
+
+	saveCustomOverrides := func(list []storage.FetchProviderRecord) {
+		if a.node == nil || curLib == nil {
+			return
+		}
+		lid := curLib.LibraryID
+		rows := make([]storage.LibraryFetchProvider, 0, len(list))
+		for _, pr := range list {
+			rows = append(rows, storage.LibraryFetchProvider{
+				LibraryID:  lid,
+				ProviderID: pr.ProviderID,
+				Enabled:    pr.Enabled,
+				Priority:   pr.Priority,
+			})
+		}
+		a.async(func() {
+			err := a.node.ReplaceLibraryFetchProviders(a.ctx, lid, rows)
+			a.later(func() {
+				if err != nil {
+					a.fetchCredNotice = uiErr(err)
+					return
+				}
+				st.srcOverrideLib = lid
+				st.srcOverrides = rows
+			})
+		})
+	}
+
+	matchesFilter := func(pr storage.FetchProviderRecord) bool {
+		grp := sourceGroupFor(pr)
+		switch st.srcFilter {
+		case "works":
+			return grp == "local" || grp == "online" || grp == "custom"
+		case "people":
+			return grp == "people"
+		case "setup":
+			hasKey := a.node != nil && a.node.HasFetchCredential(pr.ProviderID)
+			return (pr.AccessMode == "api_key" && !hasKey) || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "error"
+		default:
+			return true
+		}
+	}
+
+	var localProvs, onlineProvs, peopleProvs, customProvs []storage.FetchProviderRecord
+	for _, pr := range effective {
+		if !matchesFilter(pr) {
+			continue
+		}
+		switch sourceGroupFor(pr) {
+		case "local":
+			localProvs = append(localProvs, pr)
+		case "people":
+			peopleProvs = append(peopleProvs, pr)
+		case "custom":
+			customProvs = append(customProvs, pr)
+		default:
+			onlineProvs = append(onlineProvs, pr)
+		}
+	}
+
+	ui.ScrollView().Key("src-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
+			// Library scope bar + Auto-fetch toggle.
+			scopeBar(p, L.ScopeLibrary(), func() {
+				var curID identity.LibraryID
+				if curLib != nil {
+					curID = curLib.LibraryID
+				}
+				a.libraryScopePicker(p, "src-lib-sel", false, curID, func() identity.LibraryID {
+					if l := a.resolveManagedLibrary(a.selectedFetchLib); l != nil {
+						return l.LibraryID
 					}
-				}
-				if targetLib != nil {
-					tl := *targetLib
-					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCard),
-						s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-						s.Align(s.Center), s.Gap(10),
-					).Children(func() {
-						ui.Text(tl.Name+" · "+L.SettingsLibsAutoFetch()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						a.privacyToggleBtn("src-autofetch-tog", tl.AutoFetch, func() {
-							a.updateLibrarySettings(tl.LibraryID, tl.Mode, tl.PathTemplate, !tl.AutoFetch)
+					return ""
+				}, func(lid identity.LibraryID) {
+					a.selectedFetchLib = lid
+					a.selectedLibraryID = lid
+					if l := a.findLibrary(lid); l != nil && l.FetchSourceScope == fetch.FetchSourceScopeCustom {
+						a.loadLibraryFetchProviders(lid)
+					} else {
+						st.srcOverrideLib = ""
+						st.srcOverrides = nil
+					}
+					a.changed()
+				})
+				ui.Box().Style(s.Grow(1))
+				autoOn := curLib != nil && curLib.AutoFetch
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.SourcesAutoFetchNew()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.NoWrap(true))
+					toggleSwitch("src-autofetch-tog", autoOn, curLib == nil, func(nextVal bool) {
+						if curLib == nil {
+							return
+						}
+						next := *curLib
+						next.AutoFetch = nextVal
+						a.saveSourcesLibrarySettings(next, nil)
+					}).Label(L.SourcesAutoFetchNew())
+				})
+			})
+
+			// Per-library source scope & fetch mode inset group.
+			if curLib != nil {
+				lib := *curLib
+				insetList(p, false,
+					func() {
+						insetRow(p, nil, L.SourcesListLabel(), L.SourcesListDesc(lib.Name), func() {
+							segControl(p, "src-scope-seg", []segOpt{
+								{
+									key: "src-scope-def", label: L.SourcesScopeDefault(), active: !isCustomScope,
+									onClick: func() {
+										if !isCustomScope {
+											return
+										}
+										next := lib
+										next.FetchSourceScope = fetch.FetchSourceScopeDefault
+										a.saveSourcesLibrarySettings(next, func() {
+											st.srcOverrideLib = ""
+											st.srcOverrides = nil
+										})
+									},
+								},
+								{
+									key: "src-scope-cust", label: L.SourcesScopeCustom(), active: isCustomScope,
+									onClick: func() {
+										if isCustomScope {
+											return
+										}
+										next := lib
+										next.FetchSourceScope = fetch.FetchSourceScopeCustom
+										a.saveSourcesLibrarySettings(next, func() {
+											if st.srcOverrideLib != lib.LibraryID || len(st.srcOverrides) == 0 {
+												saveCustomOverrides(a.fetchProviders)
+											}
+										})
+									},
+								},
+							})
 						})
-					})
-				}
+					},
+					func() {
+						insetRow(p, nil, L.SourcesWhenFetching(), L.SourcesWhenFetchingDesc(), func() {
+							segControl(p, "src-mode-seg", []segOpt{
+								{
+									key: "src-mode-miss", label: L.SourcesModeMissing(), active: lib.FetchMode != fetch.ModeFullRefresh,
+									onClick: func() {
+										if lib.FetchMode == fetch.ModeFillMissing {
+											return
+										}
+										next := lib
+										next.FetchMode = fetch.ModeFillMissing
+										a.saveSourcesLibrarySettings(next, nil)
+									},
+								},
+								{
+									key: "src-mode-all", label: L.SourcesModeAll(), active: lib.FetchMode == fetch.ModeFullRefresh,
+									onClick: func() {
+										if lib.FetchMode == fetch.ModeFullRefresh {
+											return
+										}
+										next := lib
+										next.FetchMode = fetch.ModeFullRefresh
+										a.saveSourcesLibrarySettings(next, nil)
+									},
+								},
+							})
+						})
+					},
+				)
 			}
 
-			// Compliance notice matching design/Fetch.html.
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(4),
-			).Children(func() {
-				ui.Text(L.SourcesTermsTitle()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
-				ui.Text(L.SourcesTermsBody()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			// Filter bar.
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+				segControl(p, "src-filter-seg", []segOpt{
+					{key: "src-f-all", label: L.SourcesFilterAll(), active: st.srcFilter == "", onClick: a.act(func() { st.srcFilter = "" })},
+					{key: "src-f-works", label: L.SourcesFilterWorks(), active: st.srcFilter == "works", onClick: a.act(func() { st.srcFilter = "works" })},
+					{key: "src-f-people", label: L.SourcesFilterPeople(), active: st.srcFilter == "people", onClick: a.act(func() { st.srcFilter = "people" })},
+					{key: "src-f-setup", label: L.SourcesFilterNeedsSetup(), active: st.srcFilter == "setup", onClick: a.act(func() { st.srcFilter = "setup" })},
+				})
+				ui.Box().Style(s.Grow(1))
+				ui.Text(L.SourcesOrderHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			})
 
 			if a.fetchCredNotice != "" {
-				ui.Text(a.fetchCredNotice).Style(s.FontSize(fontSmall), s.TextColor(p.success))
+				ui.Row().Style(
+					s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
+					s.Background(p.successBg),
+				).Children(func() {
+					ui.Text(a.fetchCredNotice).Style(s.FontSize(fontSmall), s.TextColor(p.success))
+				})
 			}
 
-			for i, prov := range a.fetchProviders {
-				pr := prov
-				idx := i
-				ui.Column().Style(
-					s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCtl),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
-				).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-								ui.Textf("#%d %s", pr.Priority, pr.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
-								if pr.AccessMode != "" {
-									a.pill(humanizeToken(pr.AccessMode), p.muted, p.pane)
-								}
-								if pr.AccessMode != "local" && a.node != nil && a.node.HasFetchCredential(pr.ProviderID) {
-									a.pill(L.FetchKeyBadge(), p.success, p.successBg)
-								}
-								if pr.LastLatencyMs > 0 {
-									ui.Textf("%d ms", pr.LastLatencyMs).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
-								}
-							})
-							ui.Text(pr.SourcesDesc).Style(s.FontSize(11), s.TextColor(p.muted))
-							if pr.EndpointURL != "" {
-								ui.Text(pr.EndpointURL).Style(s.FontSize(10.5), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+			// Helper to render one provider row inside an insetList.
+			renderProviderRow := func(pr storage.FetchProviderRecord, groupList []storage.FetchProviderRecord, pos int, reorderable bool, leadIcon *ui.SVG, leadTone string, isLocal bool) func() {
+				return func() {
+					name := localizedProviderName(pr.ProviderID, pr.Name)
+					desc := localizedSourceDesc(pr)
+					caps := localizedSourceCaps(pr.Capabilities)
+					stTone, stLbl := sourceStatusMeta(pr)
+					hasKey := a.node != nil && a.node.HasFetchCredential(pr.ProviderID)
+
+					ui.Column().Key("src-row-" + pr.ProviderID).Style(s.Width(s.Fill)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
+							if reorderable {
+								ui.Icon(icGrip).Style(s.Width(14), s.Height(14), s.TextColor(p.faint), s.NoShrink(true))
+							} else if leadIcon != nil {
+								iconTile(p, leadIcon, 30, leadTone)
 							}
-							if pr.LastError != "" {
-								ui.Text(pr.LastError).Style(s.FontSize(11), s.TextColor(p.warn))
-							}
-						})
-						ui.Text(strings.Join(pr.Capabilities, " · ")).Style(s.FontSize(11), s.TextColor(p.muted))
-
-						statusColor, statusBg := p.success, p.successBg
-						if pr.HealthStatus == "paused" || pr.HealthStatus == "waiting_auth" || pr.HealthStatus == "rate_limited" || pr.HealthStatus == "unverified" {
-							statusColor, statusBg = p.warn, p.warnBg
-						} else if pr.HealthStatus == "disabled" {
-							statusColor, statusBg = p.muted, p.pane
-						}
-						a.pill(humanizeToken(pr.HealthStatus), statusColor, statusBg)
-
-						// Priority reorder controls (Up / Down) matching design/Fetch.html.
-						if idx > 0 {
-							prev := a.fetchProviders[idx-1]
-							ui.Button(L.FetchMoveUp()).Key("src-up-"+strconv.Itoa(idx)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
-							).OnClick(func() {
-								a.async(func() {
-									_ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, pr.Enabled, prev.Priority)
-									_ = a.node.UpdateFetchProvider(a.ctx, prev.ProviderID, prev.Enabled, pr.Priority)
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+									ui.Text(name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+									if isLocal {
+										statusPill(p, "ok", L.SourcesAlwaysFirst())
+									} else if caps != "" {
+										ui.Box().Style(s.Padding(2, 7), s.Radius(999), s.Background(p.tileBg)).Children(func() {
+											ui.Text(caps).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.muted), s.NoWrap(true))
+										})
+									}
+									if pr.AccessMode == "api_key" && hasKey {
+										statusPill(p, "ok", L.FetchKeyBadge())
+									}
 								})
+								ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 							})
-						}
-						if idx+1 < len(a.fetchProviders) {
-							nextP := a.fetchProviders[idx+1]
-							ui.Button(L.FetchMoveDown()).Key("src-dn-"+strconv.Itoa(idx)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
-							).OnClick(func() {
-								a.async(func() {
-									_ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, pr.Enabled, nextP.Priority)
-									_ = a.node.UpdateFetchProvider(a.ctx, nextP.ProviderID, nextP.Enabled, pr.Priority)
-								})
-							})
-						}
 
-						if pr.AccessMode != "local" {
-							ui.Button(L.FetchSaveKey()).Key("src-key-"+strconv.Itoa(idx)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 9),
-							).OnClick(a.act(func() {
-								if a.fetchCredProv == pr.ProviderID {
-									a.fetchCredProv = ""
-								} else {
-									a.fetchCredProv = pr.ProviderID
-									a.fetchEndpointPrv = ""
-									a.fetchCredKey.Set("")
-								}
-							}))
-						}
-						if pr.Category == "custom" || pr.ProviderID == "custom" {
-							ui.Button(L.FetchCustomEndpoint()).Key("src-ep-"+strconv.Itoa(idx)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 9),
-							).OnClick(a.act(func() {
-								if a.fetchEndpointPrv == pr.ProviderID {
-									a.fetchEndpointPrv = ""
-								} else {
-									a.fetchEndpointPrv = pr.ProviderID
-									a.fetchCredProv = ""
-									a.fetchEndpointIn.Set(pr.EndpointURL)
-								}
-							}))
-							if pr.ProviderID != "custom" {
-								ui.Button(L.BackupDeleteRule()).Key("src-del-"+strconv.Itoa(idx)).Style(
-									s.Background(p.pane), s.TextColor(p.danger), s.Radius(radiusCtl), s.Padding(4, 9),
-								).OnClick(func() {
-									pid := pr.ProviderID
-									a.async(func() {
-										if err := a.node.DeleteCustomFetchProvider(a.ctx, pid); err != nil {
-											a.later(func() { a.fetchCredNotice = uiErr(err) })
-										}
+							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+								statusPill(p, stTone, stLbl)
+								if reorderable {
+									elUp := btn(p, btnOpts{
+										key:      "src-up-" + pr.ProviderID,
+										icon:     icArrowUp,
+										variant:  btnGhost,
+										small:    true,
+										disabled: pos == 0,
+										onClick: func() {
+											if pos <= 0 {
+												return
+											}
+											prev := groupList[pos-1]
+											if isCustomScope {
+												next := make([]storage.FetchProviderRecord, len(effective))
+												copy(next, effective)
+												for i := range next {
+													if next[i].ProviderID == pr.ProviderID {
+														next[i].Priority = prev.Priority
+													} else if next[i].ProviderID == prev.ProviderID {
+														next[i].Priority = pr.Priority
+													}
+												}
+												saveCustomOverrides(next)
+											} else if a.node != nil {
+												a.async(func() {
+													_ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, pr.Enabled, prev.Priority)
+													_ = a.node.UpdateFetchProvider(a.ctx, prev.ProviderID, prev.Enabled, pr.Priority)
+												})
+											}
+										},
 									})
-								})
-							}
-						}
-
-						toggleLbl := L.SourcesDisabled()
-						btnBg, btnFg := p.pane, p.text
-						if pr.Enabled {
-							toggleLbl = L.SourcesEnabled()
-							btnBg, btnFg = p.tint, p.accentText
-						}
-						ui.Button(toggleLbl).Key("src-tog-"+strconv.Itoa(i)).Style(
-							s.Background(btnBg), s.TextColor(btnFg), s.Radius(radiusCtl), s.Padding(4, 10),
-						).OnClick(func() {
-							next := !pr.Enabled
-							a.async(func() { _ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, next, pr.Priority) })
+									elUp.Label(L.FetchMoveUp()).Tooltip(L.FetchMoveUp())
+									elDn := btn(p, btnOpts{
+										key:      "src-dn-" + pr.ProviderID,
+										icon:     icArrowDown,
+										variant:  btnGhost,
+										small:    true,
+										disabled: pos+1 >= len(groupList),
+										onClick: func() {
+											if pos+1 >= len(groupList) {
+												return
+											}
+											nxt := groupList[pos+1]
+											if isCustomScope {
+												next := make([]storage.FetchProviderRecord, len(effective))
+												copy(next, effective)
+												for i := range next {
+													if next[i].ProviderID == pr.ProviderID {
+														next[i].Priority = nxt.Priority
+													} else if next[i].ProviderID == nxt.ProviderID {
+														next[i].Priority = pr.Priority
+													}
+												}
+												saveCustomOverrides(next)
+											} else if a.node != nil {
+												a.async(func() {
+													_ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, pr.Enabled, nxt.Priority)
+													_ = a.node.UpdateFetchProvider(a.ctx, nxt.ProviderID, nxt.Enabled, pr.Priority)
+												})
+											}
+										},
+									})
+									elDn.Label(L.FetchMoveDown()).Tooltip(L.FetchMoveDown())
+								}
+								if pr.AccessMode == "api_key" {
+									btn(p, btnOpts{
+										key:     "src-key-" + pr.ProviderID,
+										icon:    icKey,
+										label:   L.SourcesSetApiKey(),
+										variant: btnDefault,
+										small:   true,
+										onClick: a.act(func() {
+											if a.fetchCredProv == pr.ProviderID {
+												a.fetchCredProv = ""
+											} else {
+												a.fetchCredProv = pr.ProviderID
+												a.fetchEndpointPrv = ""
+												a.fetchCredKey.Set("")
+											}
+										}),
+									})
+								}
+								if sourceGroupFor(pr) == "custom" {
+									btn(p, btnOpts{
+										key:     "src-ep-" + pr.ProviderID,
+										label:   L.FetchCustomEndpoint(),
+										variant: btnDefault,
+										small:   true,
+										onClick: a.act(func() {
+											if a.fetchEndpointPrv == pr.ProviderID {
+												a.fetchEndpointPrv = ""
+											} else {
+												a.fetchEndpointPrv = pr.ProviderID
+												a.fetchCredProv = ""
+												a.fetchEndpointIn.Set(pr.EndpointURL)
+											}
+										}),
+									})
+									if pr.ProviderID != "custom" {
+										btn(p, btnOpts{
+											key:     "src-del-" + pr.ProviderID,
+											icon:    icTrash,
+											label:   L.ActionRemove(),
+											variant: btnDanger,
+											small:   true,
+											onClick: func() {
+												if a.node == nil {
+													return
+												}
+												pid := pr.ProviderID
+												a.async(func() {
+													if err := a.node.DeleteCustomFetchProvider(a.ctx, pid); err != nil {
+														a.later(func() { a.fetchCredNotice = uiErr(err) })
+													}
+												})
+											},
+										})
+									}
+								}
+								toggleSwitch("src-tog-"+pr.ProviderID, pr.Enabled, false, func(nextVal bool) {
+									if isCustomScope {
+										next := make([]storage.FetchProviderRecord, len(effective))
+										copy(next, effective)
+										for i := range next {
+											if next[i].ProviderID == pr.ProviderID {
+												next[i].Enabled = nextVal
+												break
+											}
+										}
+										saveCustomOverrides(next)
+									} else if a.node != nil {
+										a.async(func() { _ = a.node.UpdateFetchProvider(a.ctx, pr.ProviderID, nextVal, pr.Priority) })
+									}
+								}).Label(name)
+							})
 						})
+
+						if a.fetchCredProv == pr.ProviderID {
+							ui.Row().Style(
+								s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Align(s.Center),
+								s.Background(p.pane),
+							).Children(func() {
+								ui.TextInput(a.fetchCredKey).Placeholder(L.FetchCredPlaceholder()).Password(true).Key("src-cred-in").Style(s.Grow(1))
+								btn(p, btnOpts{
+									key:     "src-cred-save",
+									label:   L.ActionSave(),
+									variant: btnPrimary,
+									small:   true,
+									onClick: func() {
+										if a.node == nil {
+											return
+										}
+										secret := strings.TrimSpace(a.fetchCredKey.Peek())
+										pid := pr.ProviderID
+										pname := name
+										a.fetchCredKey.Set("")
+										a.fetchCredProv = ""
+										a.async(func() {
+											if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
+												a.later(func() { a.fetchCredNotice = uiErr(err) })
+												return
+											}
+											msg := L.FetchKeySaved()
+											if a.node.SecretsBackedByOS() {
+												msg = L.FetchKeySavedOS()
+											}
+											a.later(func() { a.fetchCredNotice = pname + ": " + msg })
+										})
+									},
+								})
+								btn(p, btnOpts{
+									key:     "src-cred-clear",
+									label:   L.FetchClearKey(),
+									variant: btnDefault,
+									small:   true,
+									onClick: func() {
+										if a.node == nil {
+											return
+										}
+										pid := pr.ProviderID
+										a.fetchCredKey.Set("")
+										a.fetchCredProv = ""
+										a.async(func() { _ = a.node.DeleteFetchCredential(a.ctx, pid) })
+									},
+								})
+							})
+						}
+						if a.fetchEndpointPrv == pr.ProviderID {
+							ui.Row().Style(
+								s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Align(s.Center),
+								s.Background(p.pane),
+							).Children(func() {
+								ui.TextInput(a.fetchEndpointIn).Placeholder(L.FetchCustomEndpointPlaceholder()).Key("src-ep-in").Style(s.Grow(1))
+								btn(p, btnOpts{
+									key:     "src-ep-save",
+									label:   L.ActionSave(),
+									variant: btnPrimary,
+									small:   true,
+									onClick: func() {
+										if a.node == nil {
+											return
+										}
+										ep := strings.TrimSpace(a.fetchEndpointIn.Peek())
+										pid := pr.ProviderID
+										a.fetchEndpointPrv = ""
+										a.async(func() {
+											if err := a.node.SetFetchProviderEndpoint(a.ctx, pid, ep); err != nil {
+												a.later(func() { a.fetchCredNotice = uiErr(err) })
+											}
+										})
+									},
+								})
+							})
+						}
 					})
+				}
+			}
 
-					if a.fetchCredProv == pr.ProviderID {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.TextInput(a.fetchCredKey).Placeholder(L.FetchCredPlaceholder()).Password(true).Key("src-cred-in").Style(s.Grow(1))
-							ui.Button(L.ActionSave()).Key("src-cred-save").Style(
-								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-							).OnClick(func() {
-								secret := strings.TrimSpace(a.fetchCredKey.Peek())
-								pid := pr.ProviderID
-								pname := pr.Name
-								a.fetchCredKey.Set("")
-								a.fetchCredProv = ""
-								a.async(func() {
-									if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
-										a.later(func() { a.fetchCredNotice = uiErr(err) })
-										return
-									}
-									msg := L.FetchKeySaved()
-									if a.node.SecretsBackedByOS() {
-										msg = L.FetchKeySavedOS()
-									}
-									a.later(func() { a.fetchCredNotice = pname + ": " + msg })
-								})
-							})
-							ui.Button(L.FetchClearKey()).Key("src-cred-clear").Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(5, 10),
-							).OnClick(func() {
-								pid := pr.ProviderID
-								a.fetchCredKey.Set("")
-								a.fetchCredProv = ""
-								a.async(func() { _ = a.node.DeleteFetchCredential(a.ctx, pid) })
-							})
-						})
+			// Group 1: Local files.
+			if len(localProvs) > 0 {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.SourcesGroupLocal(), "", "", nil)
+					rows := make([]func(), 0, len(localProvs))
+					for i, pr := range localProvs {
+						rows = append(rows, renderProviderRow(pr, localProvs, i, false, icFileText, "ok", true))
 					}
-					if a.fetchEndpointPrv == pr.ProviderID {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.TextInput(a.fetchEndpointIn).Placeholder(L.FetchCustomEndpointPlaceholder()).Key("src-ep-in").Style(s.Grow(1))
-							ui.Button(L.ActionSave()).Key("src-ep-save").Style(
-								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-							).OnClick(func() {
-								ep := strings.TrimSpace(a.fetchEndpointIn.Peek())
-								pid := pr.ProviderID
-								a.fetchEndpointPrv = ""
-								a.async(func() {
-									if err := a.node.SetFetchProviderEndpoint(a.ctx, pid, ep); err != nil {
-										a.later(func() { a.fetchCredNotice = uiErr(err) })
-									}
-								})
-							})
+					insetList(p, false, rows...)
+				})
+			}
+
+			// Group 2: Online catalogs.
+			if len(onlineProvs) > 0 {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.SourcesGroupOnline(), "", L.SourcesKeysSharedHint(), nil)
+					rows := make([]func(), 0, len(onlineProvs))
+					for i, pr := range onlineProvs {
+						rows = append(rows, renderProviderRow(pr, onlineProvs, i, true, nil, "", false))
+					}
+					insetList(p, false, rows...)
+				})
+			}
+
+			// Group 3: People & profiles.
+			if len(peopleProvs) > 0 {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.SourcesGroupPeople(), "", "", nil)
+					rows := make([]func(), 0, len(peopleProvs))
+					for i, pr := range peopleProvs {
+						rows = append(rows, renderProviderRow(pr, peopleProvs, i, false, icCompass, "accent", false))
+					}
+					insetList(p, false, rows...)
+				})
+			}
+
+			// Group 4: Custom sources.
+			if st.srcFilter == "" || st.srcFilter == "works" || len(customProvs) > 0 {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.SourcesGroupCustom(), "", "", nil)
+					if len(customProvs) == 0 {
+						insetList(p, false, func() {
+							insetRow(p, nil, L.SourcesEmptyCustom(), "", nil)
 						})
+					} else {
+						rows := make([]func(), 0, len(customProvs))
+						for i, pr := range customProvs {
+							rows = append(rows, renderProviderRow(pr, customProvs, i, false, icLink, "", false))
+						}
+						insetList(p, false, rows...)
 					}
 				})
 			}
 
-			// Add custom JSON catalog API card.
+			// Add custom source card.
 			ui.Column().Key("src-custom-add").Style(
 				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+				s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
 			).Children(func() {
 				ui.Text(L.FetchCustomAddTitle()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ui.TextInput(a.fetchCustomName).Placeholder(L.FetchCustomNamePlaceholder()).Key("src-cn").Style(s.Width(180))
 					ui.TextInput(a.fetchCustomURL).Placeholder(L.FetchCustomEndpointPlaceholder()).Key("src-cu").Style(s.Grow(1), s.MinWidth(220))
-					ui.Button(L.FetchCustomAdd()).Key("src-ca").Style(
-						s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(5, 12),
-					).OnClick(func() {
-						name := strings.TrimSpace(a.fetchCustomName.Peek())
-						ep := strings.TrimSpace(a.fetchCustomURL.Peek())
-						a.async(func() {
-							if _, err := a.node.UpsertCustomFetchProvider(a.ctx, "", name, ep, ""); err != nil {
-								a.later(func() { a.fetchCredNotice = uiErr(err) })
+					btn(p, btnOpts{
+						key:     "src-ca",
+						icon:    icPlus,
+						label:   L.FetchCustomAdd(),
+						variant: btnPrimary,
+						small:   true,
+						onClick: func() {
+							if a.node == nil {
 								return
 							}
-							a.later(func() {
-								a.fetchCustomName.Set("")
-								a.fetchCustomURL.Set("")
+							name := strings.TrimSpace(a.fetchCustomName.Peek())
+							ep := strings.TrimSpace(a.fetchCustomURL.Peek())
+							if name == "" || ep == "" {
+								return
+							}
+							a.async(func() {
+								if _, err := a.node.UpsertCustomFetchProvider(a.ctx, "", name, ep, ""); err != nil {
+									a.later(func() { a.fetchCredNotice = uiErr(err) })
+									return
+								}
+								a.later(func() {
+									a.fetchCustomName.Set("")
+									a.fetchCustomURL.Set("")
+								})
 							})
-						})
+						},
 					})
 				})
 			})
 
-			// Per-field provider priority overrides.
+			// Per-field source priority overrides.
 			ui.Column().Key("src-field-prios").Style(
 				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-				s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+				s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
 			).Children(func() {
 				ui.Text(L.FetchFieldPriority()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 				ui.Text(L.FetchFieldPriorityHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -738,26 +2049,40 @@ func (a *App) sourcesPage() {
 					ui.Row().Key("src-fp-"+f).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Text(fLbl).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Width(100))
 						ui.TextInput(sig).Key("src-fpi-" + f).Style(s.Grow(1))
-						ui.Button(L.ActionSave()).Key("src-fps-"+f).Style(
-							s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-							s.BorderWidth(1), s.BorderColor(p.border),
-						).OnClick(func() {
-							raw := strings.TrimSpace(sig.Peek())
-							var list []string
-							if raw != "" {
-								for _, part := range strings.Split(raw, ",") {
-									if item := strings.TrimSpace(part); item != "" {
-										list = append(list, item)
-									}
-								}
-							}
-							a.async(func() {
-								if err := a.node.SetFetchFieldPriority(a.ctx, f, list); err != nil {
-									a.later(func() { a.fetchCredNotice = uiErr(err) })
+						btn(p, btnOpts{
+							key:     "src-fps-" + f,
+							label:   L.ActionSave(),
+							variant: btnDefault,
+							small:   true,
+							onClick: func() {
+								if a.node == nil {
 									return
 								}
-								a.later(func() { a.fetchCredNotice = L.FetchFieldPrioritySaved(fLbl) })
-							})
+								raw := strings.TrimSpace(sig.Peek())
+								var list []string
+								if raw != "" {
+									for _, part := range strings.Split(raw, ",") {
+										if item := strings.TrimSpace(part); item != "" {
+											list = append(list, item)
+										}
+									}
+								}
+								a.async(func() {
+									var err error
+									if isCustomScope && curLib != nil {
+										err = a.node.SetLibraryFetchFieldPriority(a.ctx, curLib.LibraryID, f, list)
+									} else {
+										err = a.node.SetFetchFieldPriority(a.ctx, f, list)
+									}
+									a.later(func() {
+										if err != nil {
+											a.fetchCredNotice = uiErr(err)
+											return
+										}
+										a.fetchCredNotice = L.FetchFieldPrioritySaved(fLbl)
+									})
+								})
+							},
 						})
 					})
 				}
@@ -766,132 +2091,394 @@ func (a *App) sourcesPage() {
 	})
 }
 
-// tasksPage renders the Task Center matching design/Tasks.html with status
-// filters, redacted logs, and Clear finished.
+// saveSourcesLibrarySettings persists per-library fetch settings and stores any
+// error in a.fetchCredNotice.
+func (a *App) saveSourcesLibrarySettings(lib storage.Library, onDone func()) {
+	if a.node == nil || lib.LibraryID == "" {
+		return
+	}
+	a.async(func() {
+		out, err := a.node.UpdateLibrarySettings(a.ctx, lib)
+		a.later(func() {
+			if err != nil {
+				a.fetchCredNotice = uiErr(err)
+				return
+			}
+			a.fetchCredNotice = ""
+			a.patchLocalLibrary(out)
+			if onDone != nil {
+				onDone()
+			}
+		})
+	})
+}
+
+// loadLibraryFetchProviders fetches custom per-library fetch provider overrides
+// for libraryID asynchronously and caches them in manageOpsState.
+func (a *App) loadLibraryFetchProviders(libraryID identity.LibraryID) {
+	if a.node == nil || libraryID == "" {
+		return
+	}
+	st := a.getManageState()
+	st.srcOverrideLib = libraryID
+	st.srcOverrideSeq++
+	seq := st.srcOverrideSeq
+	a.async(func() {
+		ov, err := a.node.ListLibraryFetchProviders(a.ctx, libraryID)
+		if err != nil {
+			return
+		}
+		a.laterQuiet(func() {
+			if st.srcOverrideSeq != seq || st.srcOverrideLib != libraryID {
+				return
+			}
+			st.srcOverrides = ov
+			a.changed()
+		})
+	})
+}
+
+// taskStatusMeta maps a TaskRecord.Status token to its semantic statusPill tone
+// and localized label without calling humanizeToken.
+func taskStatusMeta(status string) (tone, label string) {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "running":
+		return "sync", L.TaskStatusRunning()
+	case "paused":
+		return "warn", L.TaskStatusPaused()
+	case "completed", "done":
+		return "ok", L.TaskStatusCompleted()
+	case "failed", "error":
+		return "danger", L.TaskStatusFailed()
+	case "cancelled", "canceled", "interrupted":
+		return "muted", L.TaskStatusCancelled()
+	case "needs_attention", "warning":
+		return "warn", L.TaskStatusNeedsAttention()
+	default:
+		return "muted", L.TaskStatusCompleted()
+	}
+}
+
+// taskKindIcon returns the vector icon matching a TaskRecord.Kind.
+func taskKindIcon(kind string) (*ui.SVG, string) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "scan":
+		return icRefresh, "accent"
+	case "import":
+		return icDownload, "accent"
+	case "fetch":
+		return icGlobe, "accent"
+	case "organize":
+		return icFolderTree, "accent"
+	case "sync", "backup":
+		return icSwitch, "ok"
+	case "optimize", "av1", "optimizer":
+		return icZap, "accent"
+	default:
+		return icActivity, ""
+	}
+}
+
+// tasksPage renders the v0.2 Task Center matching design/Tasks.html with
+// grouped running/paused/attention/finished sections, scanBar progress meters,
+// Pause/Resume/Cancel controls, localized status labels, and emptyBox.
 func (a *App) tasksPage() {
 	p := a.pal()
+	st := a.getManageState()
+
+	var running, paused, attention, finished []storage.TaskRecord
+	for _, t := range a.tasks {
+		switch strings.ToLower(strings.TrimSpace(t.Status)) {
+		case "running":
+			running = append(running, t)
+		case "paused":
+			paused = append(paused, t)
+		case "needs_attention", "failed", "error", "warning":
+			attention = append(attention, t)
+		default:
+			finished = append(finished, t)
+		}
+	}
+	activeCount := len(running) + len(paused)
+
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icActivity).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
 		title: L.TasksTitle(),
 		sub:   L.TasksSubtitle(),
+		badge: func() {
+			if len(running) > 0 {
+				statusPill(p, "sync", L.TasksRunningCount(len(running)))
+			}
+		},
 		actions: func() {
-			a.taskFilterPill("tf-all", "", L.TasksFilterAll())
-			a.taskFilterPill("tf-run", "running", L.TasksFilterRunning())
-			a.taskFilterPill("tf-att", "needs_attention", L.TasksFilterAttention())
-			a.taskFilterPill("tf-done", "completed", L.TasksFilterDone())
-			ui.Button(L.TasksClearFinished()).Key("tasks-clear").Style(
-				s.Background(p.subtle), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(4, 10),
-			).OnClick(func() {
-				a.async(func() { _ = a.node.ClearFinishedTasks(a.ctx) })
+			btn(p, btnOpts{
+				key:      "tasks-pause-all",
+				icon:     icPause,
+				label:    L.TasksPauseAll(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: len(running) == 0 || a.node == nil,
+				onClick: func() {
+					ids := make([]string, 0, len(running))
+					for _, t := range running {
+						ids = append(ids, t.TaskID)
+					}
+					a.async(func() {
+						for _, id := range ids {
+							_ = a.node.PauseTask(a.ctx, id)
+						}
+					})
+				},
+			})
+			btn(p, btnOpts{
+				key:      "tasks-clear",
+				icon:     icTrash,
+				label:    L.TasksClearFinished(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: len(finished) == 0 || a.node == nil,
+				onClick: func() {
+					a.async(func() { _ = a.node.ClearFinishedTasks(a.ctx) })
+				},
 			})
 		},
 	})
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(12)).Children(func() {
-			ui.Text(L.TasksRedactedHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-			shown := 0
-			for i, t := range a.tasks {
-				if a.taskFilter != "" && t.Status != a.taskFilter {
-					continue
-				}
-				shown++
-				fg, bg := p.success, p.successBg
-				statusLbl := humanizeToken(t.Status)
-				switch t.Status {
-				case "needs_attention":
-					fg, bg = p.warn, p.warnBg
-					statusLbl = L.TasksFilterAttention()
-				case "failed":
-					fg, bg = p.danger, p.dangerBg
-				case "running":
-					fg, bg = p.accentText, p.tint
-					statusLbl = L.TasksFilterRunning()
-				case "completed":
-					statusLbl = L.TasksFilterDone()
-				}
-				tid := t.TaskID
-				ui.Column().Style(
-					s.Width(s.Fill), s.Padding(12, 16), s.Radius(radiusCard),
-					s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(6),
-				).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.Text(t.Title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-						if !t.CreatedAt.IsZero() && !t.UpdatedAt.IsZero() && t.UpdatedAt.After(t.CreatedAt) {
-							ui.Text(t.UpdatedAt.Sub(t.CreatedAt).Truncate(100*time.Millisecond).String()).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.muted))
-						}
-						ui.Textf("%d%%", t.ProgressPct).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
-						a.pill(statusLbl, fg, bg)
-						if t.Status == "running" {
-							ui.Button(L.TaskPause()).Key("task-pause-"+strconv.Itoa(i)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
-							).OnClick(func() {
-								a.async(func() { _ = a.node.PauseTask(a.ctx, tid) })
+	showRunning := a.taskFilter == "" || a.taskFilter == "running"
+	showAttention := a.taskFilter == "" || a.taskFilter == "needs_attention"
+	showFinished := a.taskFilter == "" || a.taskFilter == "completed"
+
+	visibleCount := 0
+	if showRunning {
+		visibleCount += activeCount
+	}
+	if showAttention {
+		visibleCount += len(attention)
+	}
+	if showFinished {
+		visibleCount += len(finished)
+	}
+
+	ui.ScrollView().Key("tasks-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+				segControl(p, "task-filter-seg", []segOpt{
+					{key: "tf-all", label: L.TasksFilterAll(), count: strconv.Itoa(len(a.tasks)), active: a.taskFilter == "", onClick: a.act(func() { a.taskFilter = "" })},
+					{key: "tf-run", label: L.TasksFilterRunning(), count: strconv.Itoa(activeCount), active: a.taskFilter == "running", onClick: a.act(func() { a.taskFilter = "running" })},
+					{key: "tf-att", label: L.TasksFilterAttention(), count: strconv.Itoa(len(attention)), active: a.taskFilter == "needs_attention", onClick: a.act(func() { a.taskFilter = "needs_attention" })},
+					{key: "tf-done", label: L.TasksFilterDone(), count: strconv.Itoa(len(finished)), active: a.taskFilter == "completed", onClick: a.act(func() { a.taskFilter = "completed" })},
+				})
+				ui.Box().Style(s.Grow(1))
+				ui.Text(L.TasksRedactedHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			})
+
+			if visibleCount == 0 {
+				emptyBox(p, icActivity, L.TasksEmpty(), L.TasksRedactedHint(), nil)
+				return
+			}
+
+			// Running & paused tasks.
+			if showRunning && activeCount > 0 {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					sectionGroupHeader(p, L.TaskRunningNow(), "", strconv.Itoa(activeCount), nil)
+					for _, task := range running {
+						t := task
+						tid := t.TaskID
+						detail := storage.RedactLog(t.Detail)
+						ui.Row().Key("task-run-"+tid).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+								scanBar(p, "task-bar-"+tid, t.Title, detail, fmt.Sprintf("%d%%", t.ProgressPct), float64(t.ProgressPct), nil, func() {
+									if a.node == nil {
+										return
+									}
+									a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
+								})
 							})
-							ui.Button(L.ActionCancel()).Key("task-cancel-"+strconv.Itoa(i)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
-							).OnClick(func() {
-								a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
+							el := btn(p, btnOpts{
+								key:      "task-pause-" + tid,
+								icon:     icPause,
+								label:    L.TaskPause(),
+								variant:  btnDefault,
+								small:    true,
+								disabled: a.node == nil,
+								onClick: func() {
+									a.async(func() { _ = a.node.PauseTask(a.ctx, tid) })
+								},
 							})
-						} else if t.Status == "paused" {
-							ui.Button(L.TaskResume()).Key("task-resume-"+strconv.Itoa(i)).Style(
-								s.Background(p.accent), s.TextColor(p.onAccent), s.Radius(radiusCtl), s.Padding(3, 8),
-							).OnClick(func() {
-								a.async(func() { _ = a.node.ResumeTask(a.ctx, tid) })
-							})
-							ui.Button(L.ActionCancel()).Key("task-cancel-"+strconv.Itoa(i)).Style(
-								s.Background(p.pane), s.TextColor(p.text), s.Radius(radiusCtl), s.Padding(3, 8),
-							).OnClick(func() {
-								a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
-							})
-						}
-					})
-					// Visual progress bar matching design/Tasks.html.
-					if t.Status == "running" || t.Status == "paused" || t.ProgressPct > 0 {
-						pct := float32(t.ProgressPct) / 100.0
-						if pct < 0 {
-							pct = 0
-						}
-						if pct > 1 {
-							pct = 1
-						}
-						barCol := p.accent
-						if t.Status == "completed" {
-							barCol = p.success
-						} else if t.Status == "failed" {
-							barCol = p.danger
-						}
-						ui.Box().Style(s.Width(s.Fill), s.Height(5), s.Radius(3), s.Background(p.border), s.Overflow(s.Clip)).Children(func() {
-							ui.Box().Style(s.Width(s.Percent(pct*100)), s.Height(5), s.Background(barCol))
+							el.Tooltip(L.TaskPause())
 						})
 					}
-					if t.Detail != "" {
-						ui.Text(t.Detail).Style(s.FontSize(12), s.TextColor(p.muted))
-					}
-					if t.RedactedLog != "" {
-						ui.Text(t.RedactedLog).Style(
-							s.FontSize(11), s.TextColor(p.muted),
-							s.Padding(8, 10), s.Radius(radiusCtl), s.Background(p.pane),
-						)
+					if len(paused) > 0 {
+						rows := make([]func(), 0, len(paused))
+						for _, task := range paused {
+							t := task
+							tid := t.TaskID
+							rows = append(rows, func() {
+								ic, _ := taskKindIcon(t.Kind)
+								tone, stLbl := taskStatusMeta(t.Status)
+								ui.Column().Key("task-paused-"+tid).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+										iconTile(p, ic, 32, "warn")
+										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+											ui.Text(t.Title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+											if d := storage.RedactLog(t.Detail); d != "" {
+												ui.Text(d).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+											}
+										})
+										ui.Textf("%d%%", t.ProgressPct).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted))
+										statusPill(p, tone, stLbl)
+										btn(p, btnOpts{
+											key:      "task-resume-" + tid,
+											icon:     icPlayFilled,
+											label:    L.TaskResume(),
+											variant:  btnPrimary,
+											small:    true,
+											disabled: a.node == nil,
+											onClick: func() {
+												a.async(func() { _ = a.node.ResumeTask(a.ctx, tid) })
+											},
+										})
+										btn(p, btnOpts{
+											key:      "task-cancel-" + tid,
+											icon:     icClose,
+											label:    L.ActionCancel(),
+											variant:  btnDefault,
+											small:    true,
+											disabled: a.node == nil,
+											onClick: func() {
+												a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
+											},
+										})
+									})
+									clamped := max(0, min(100, float64(t.ProgressPct)))
+									ui.Meter(clamped, 0, 100, &ui.MeterLevels{NormalColor: p.warn}).Label(t.Title).Style(
+										s.Width(s.Fill), s.Height(5), s.Radius(3), s.Background(p.border),
+									)
+								})
+							})
+						}
+						insetList(p, false, rows...)
 					}
 				})
 			}
-			if shown == 0 {
-				ui.Text(L.TasksEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
+
+			// Needs attention / failed tasks (including #21 sync warning tasks).
+			if showAttention && len(attention) > 0 {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					sectionGroupHeader(p, L.TaskNeedsAttention(), "", strconv.Itoa(len(attention)), nil)
+					for _, task := range attention {
+						t := task
+						tid := t.TaskID
+						tone, stLbl := taskStatusMeta(t.Status)
+						ic := icAlertTriangle
+						if strings.EqualFold(t.Kind, "sync") {
+							ic = icShieldAlert
+						}
+						borderCol := p.warnBorder
+						if tone == "danger" {
+							borderCol = p.dangerBorder
+						}
+						ui.Column().Key("task-att-"+tid).Style(
+							s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(borderCol), s.Gap(8),
+						).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+								iconTile(p, ic, 34, tone)
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+									ui.Text(t.Title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+									if d := storage.RedactLog(t.Detail); d != "" {
+										ui.Text(d).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+									}
+								})
+								statusPill(p, tone, stLbl)
+								if strings.EqualFold(t.Kind, "sync") {
+									btn(p, btnOpts{
+										key:     "task-open-sync-" + tid,
+										label:   L.NavSync(),
+										variant: btnDefault,
+										small:   true,
+										onClick: func() { a.navigateTo(pageBackup) },
+									})
+								} else if strings.EqualFold(t.Kind, "fetch") {
+									btn(p, btnOpts{
+										key:     "task-open-src-" + tid,
+										label:   L.NavSources(),
+										variant: btnDefault,
+										small:   true,
+										onClick: func() { a.navigateTo(pageSources) },
+									})
+								}
+							})
+							if t.RedactedLog != "" {
+								collapsed := st.taskLogCollapsed[tid]
+								togLbl := L.ActionHideDetails()
+								togIc := icChevronDown
+								if collapsed {
+									togLbl = L.ActionShowDetails()
+									togIc = icChevronR
+								}
+								btn(p, btnOpts{
+									key:     "task-log-tog-" + tid,
+									icon:    togIc,
+									label:   togLbl,
+									variant: btnGhost,
+									small:   true,
+									onClick: a.act(func() { st.taskLogCollapsed[tid] = !collapsed }),
+								})
+								if !collapsed {
+									ui.Text(storage.RedactLog(t.RedactedLog)).Style(
+										s.Width(s.Fill), s.FontSize(11.5), s.TextColor(p.muted),
+										s.Padding(8, 10), s.Radius(radiusCtl), s.Background(p.pane),
+									)
+								}
+							}
+						})
+					}
+				})
+			}
+
+			// Finished tasks.
+			if showFinished && len(finished) > 0 {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					sectionGroupHeader(p, L.TaskRecentHistory(), "", strconv.Itoa(len(finished)), nil)
+					rows := make([]func(), 0, len(finished))
+					for _, task := range finished {
+						t := task
+						tid := t.TaskID
+						rows = append(rows, func() {
+							tone, stLbl := taskStatusMeta(t.Status)
+							ic := icCircleCheck
+							if tone != "ok" {
+								ic, _ = taskKindIcon(t.Kind)
+							}
+							sub := storage.RedactLog(t.Detail)
+							durText := ""
+							if !t.CreatedAt.IsZero() && !t.UpdatedAt.IsZero() && t.UpdatedAt.After(t.CreatedAt) {
+								durText = t.UpdatedAt.Sub(t.CreatedAt).Truncate(100 * time.Millisecond).String()
+							}
+							ui.Column().Key("task-fin-" + tid).Style(s.Width(s.Fill)).Children(func() {
+								insetRow(p, func() { iconTile(p, ic, 32, tone) }, t.Title, sub, func() {
+									ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+										if durText != "" {
+											ui.Text(durText).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoWrap(true))
+										}
+										statusPill(p, tone, stLbl)
+									})
+								})
+								if t.RedactedLog != "" {
+									ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16), s.PaddingBottom(10)).Children(func() {
+										ui.Text(storage.RedactLog(t.RedactedLog)).Style(
+											s.Width(s.Fill), s.FontSize(11), s.TextColor(p.muted),
+											s.Padding(6, 10), s.Radius(radiusCtl), s.Background(p.pane),
+										)
+									})
+								}
+							})
+						})
+					}
+					insetList(p, false, rows...)
+				})
 			}
 		})
 	})
-}
-
-func (a *App) taskFilterPill(key, filter, label string) {
-	p := a.pal()
-	bg, fg := p.subtle, p.text
-	if a.taskFilter == filter {
-		bg, fg = p.tint, p.accentText
-	}
-	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Padding(4, 10), s.Radius(999), s.Background(bg), s.Align(s.Center),
-	).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(fg))
-	}).OnClick(a.act(func() { a.taskFilter = filter }))
 }

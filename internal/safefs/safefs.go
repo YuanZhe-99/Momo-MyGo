@@ -12,6 +12,7 @@ package safefs
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -127,7 +128,10 @@ func HashFile(ctx context.Context, path string) (string, error) {
 
 // LinkOrMoveNoOverwrite publishes src at dst without ever overwriting an
 // existing file at dst, even under concurrent writers or on filesystems that
-// do not support hard links (FAT32, exFAT, SMB/NAS).
+// do not support hard links (FAT32, exFAT, SMB/NAS). When src and dst refer to
+// the same file in the same directory and differ only in basename letter case
+// (e.g. "momo-104.mkv" -> "MOMO-104.mkv" on Windows/macOS), it performs a safe
+// two-hop rename through a random sibling temporary name (".momo-case-<rand>").
 // Strategy:
 //  1. Native atomic no-overwrite rename (macOS renameatx_np RENAME_EXCL,
 //     Linux renameat2 RENAME_NOREPLACE, Windows MoveFileExW flags=0).
@@ -136,15 +140,20 @@ func HashFile(ctx context.Context, path string) (string, error) {
 //     removal when neither atomic rename-no-replace nor hard links exist (never
 //     falling back to racy Lstat+os.Rename).
 func LinkOrMoveNoOverwrite(src, dst string) error {
-	if filepath.Clean(src) == filepath.Clean(dst) {
+	cleanSrc := filepath.Clean(src)
+	cleanDst := filepath.Clean(dst)
+	if cleanSrc == cleanDst {
 		return nil
 	}
-	srcInfo, srcErr := os.Lstat(src)
+	srcInfo, srcErr := os.Lstat(cleanSrc)
 	if srcErr != nil {
 		return srcErr
 	}
-	if dstInfo, dstErr := os.Lstat(dst); dstErr == nil {
+	if dstInfo, dstErr := os.Lstat(cleanDst); dstErr == nil {
 		if os.SameFile(srcInfo, dstInfo) {
+			if isCaseOnlySameFile(cleanSrc, cleanDst, srcInfo, dstInfo) {
+				return renameCaseOnly(cleanSrc, cleanDst)
+			}
 			return nil
 		}
 		return os.ErrExist
@@ -178,6 +187,74 @@ func LinkOrMoveNoOverwrite(src, dst string) error {
 	// O_CREATE|O_EXCL, stream-copy + fsync + verify SHA-256, and remove src only
 	// after dst is verified on disk so a concurrent creator is never overwritten.
 	return copyExclusiveAndRemove(src, dst, srcInfo.Mode().Perm())
+}
+
+func isCaseOnlySameFile(cleanSrc, cleanDst string, srcInfo, dstInfo os.FileInfo) bool {
+	if !os.SameFile(srcInfo, dstInfo) {
+		return false
+	}
+	baseSrc := filepath.Base(cleanSrc)
+	baseDst := filepath.Base(cleanDst)
+	if baseSrc == baseDst || !strings.EqualFold(baseSrc, baseDst) {
+		return false
+	}
+	dirSrc := filepath.Dir(cleanSrc)
+	dirDst := filepath.Dir(cleanDst)
+	if SamePath(dirSrc, dirDst) {
+		return true
+	}
+	ds, errS := os.Lstat(dirSrc)
+	dd, errD := os.Lstat(dirDst)
+	return errS == nil && errD == nil && os.SameFile(ds, dd)
+}
+
+func renameCaseOnly(src, dst string) error {
+	dir := filepath.Dir(src)
+	var tmp string
+	for attempt := 0; attempt < 16; attempt++ {
+		var rnd [8]byte
+		if _, err := rand.Read(rnd[:]); err != nil {
+			return fmt.Errorf("safefs: generate temp case-rename name: %w", err)
+		}
+		cand := filepath.Join(dir, ".momo-case-"+hex.EncodeToString(rnd[:]))
+		err := renameStepNoOverwrite(src, cand)
+		if err == nil {
+			tmp = cand
+			break
+		}
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		return err
+	}
+	if tmp == "" {
+		return errors.New("safefs: could not allocate temporary name for case-only rename")
+	}
+	if err := renameStepNoOverwrite(tmp, dst); err != nil {
+		if rbErr := renameStepNoOverwrite(tmp, src); rbErr != nil {
+			return errors.Join(err, fmt.Errorf("safefs: rollback case-only rename failed: %w", rbErr))
+		}
+		return err
+	}
+	return nil
+}
+
+func renameStepNoOverwrite(src, dst string) error {
+	if !testForceNoLinkFallback.Load() {
+		err := renameNoReplace(src, dst)
+		if err == nil || !errors.Is(err, errRenameNoReplaceUnsupported) {
+			return err
+		}
+	}
+	// On filesystems without atomic rename-no-replace (e.g. exFAT/FAT32),
+	// verify dst is absent before renaming because O_CREATE|O_EXCL cannot
+	// allocate a case-only target without duplicating the whole video file.
+	if _, err := os.Lstat(dst); err == nil {
+		return os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(src, dst)
 }
 
 func isCrossDeviceErr(err error) bool {
@@ -338,8 +415,11 @@ func StageCopyNoOverwrite(ctx context.Context, src, dst, expectedHash string) (s
 // Note: when callers must keep src alive until a database transaction commits,
 // call StageCopyNoOverwrite directly and remove src after commit.
 func MoveNoOverwrite(ctx context.Context, src, dst, expectedHash string, crossVolume bool) (bool, string, error) {
-	if _, err := os.Lstat(dst); err == nil {
-		return false, "", os.ErrExist
+	if dstInfo, err := os.Lstat(dst); err == nil {
+		srcInfo, serr := os.Lstat(src)
+		if crossVolume || serr != nil || !isCaseOnlySameFile(filepath.Clean(src), filepath.Clean(dst), srcInfo, dstInfo) {
+			return false, "", os.ErrExist
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, "", err
 	}

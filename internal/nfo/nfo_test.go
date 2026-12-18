@@ -51,7 +51,7 @@ func TestParseKodiAndPeachNFO(t *testing.T) {
 		}
 	})
 
-	t.Run("peach flat set and conflicting codes", func(t *testing.T) {
+	t.Run("peach flat set and conflicting codes prefer num", func(t *testing.T) {
 		xmlDoc := `<movie>
   <title>Conflict Sample</title>
   <uniqueid type="code">SORA-042</uniqueid>
@@ -65,8 +65,51 @@ func TestParseKodiAndPeachNFO(t *testing.T) {
 		if m.Series != "Flat Series" {
 			t.Fatalf("series = %q, want Flat Series", m.Series)
 		}
+		if m.Namespace != identity.NamespaceStandard || m.Code != "KAZE-218" || len(m.ConflictingCodes) != 2 {
+			t.Fatalf("expected KAZE-218 with 2 conflicts, got ns=%q code=%q conflicts=%v", m.Namespace, m.Code, m.ConflictingCodes)
+		}
+	})
+
+	t.Run("conflicting codes prefer default uniqueid when num absent", func(t *testing.T) {
+		xmlDoc := `<movie>
+  <uniqueid type="other">SORA-042</uniqueid>
+  <uniqueid type="code" default="true">MOMO-104</uniqueid>
+  <id>KAZE-218</id>
+</movie>`
+		m, err := Parse(strings.NewReader(xmlDoc))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if m.Code != "MOMO-104" || len(m.ConflictingCodes) != 3 {
+			t.Fatalf("expected MOMO-104 with 3 conflicts, got code=%q conflicts=%v", m.Code, m.ConflictingCodes)
+		}
+	})
+
+	t.Run("conflicting codes without num or default stay empty", func(t *testing.T) {
+		xmlDoc := `<movie>
+  <uniqueid type="a">SORA-042</uniqueid>
+  <id>KAZE-218</id>
+</movie>`
+		m, err := Parse(strings.NewReader(xmlDoc))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
 		if m.Code != "" || len(m.ConflictingCodes) != 2 {
-			t.Fatalf("expected conflicting codes, got code=%q conflicts=%v", m.Code, m.ConflictingCodes)
+			t.Fatalf("expected empty code with 2 conflicts, got code=%q conflicts=%v", m.Code, m.ConflictingCodes)
+		}
+	})
+
+	t.Run("multiple conflicting default uniqueids stay empty", func(t *testing.T) {
+		xmlDoc := `<movie>
+  <uniqueid type="a" default="true">SORA-042</uniqueid>
+  <uniqueid type="b" default="true">KAZE-218</uniqueid>
+</movie>`
+		m, err := Parse(strings.NewReader(xmlDoc))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if m.Code != "" || len(m.ConflictingCodes) != 2 {
+			t.Fatalf("expected empty code with 2 conflicts, got code=%q conflicts=%v", m.Code, m.ConflictingCodes)
 		}
 	})
 }
@@ -106,5 +149,18 @@ func TestWriteFileAtomicNoOverwriteAndCompanionDiscovery(t *testing.T) {
 	}
 	if found := FindCompanionNFO(vid, root); found != nfoPath {
 		t.Fatalf("FindCompanionNFO = %q, want %q", found, nfoPath)
+	}
+
+	// .webp companion cover is discovered when jpg/png are absent.
+	vidWebp := filepath.Join(root, "SORA-042.mp4")
+	if err := os.WriteFile(vidWebp, []byte("mp4"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	posterWebp := filepath.Join(root, "SORA-042-poster.webp")
+	if err := os.WriteFile(posterWebp, []byte("webp"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if found := FindCompanionCover(vidWebp, root); found != posterWebp {
+		t.Fatalf("FindCompanionCover webp = %q, want %q", found, posterWebp)
 	}
 }

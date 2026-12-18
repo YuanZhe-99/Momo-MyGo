@@ -18,18 +18,98 @@ import (
 // listener when remote access is enabled without an explicit override.
 const DefaultPeerListenAddr = "0.0.0.0:42891"
 
+// Default device-local AV1 optimizer and peer sync settings used when a field
+// is omitted or unset in node.json.
+const (
+	DefaultAV1MinFreeGB           = 2
+	DefaultSyncDeleteRecoveryDays = 14
+	DefaultSyncPauseWhilePlaying  = true
+)
+
 // NodeConfig holds persistent per-node settings stored in node.json.
 // Notes: RemoteAccessEnabled defaults to false (local-only until explicitly
-// enabled by the user).
+// enabled by the user). AV1 hardware/scheduling knobs and sync policy overrides
+// below are strictly device-local and never synced to peers.
 type NodeConfig struct {
-	NodeID              identity.NodeID `json:"nodeId"`
-	DisplayName         string          `json:"displayName"`
-	RemoteAccessEnabled bool            `json:"remoteAccessEnabled"`
-	ListenAddr          string          `json:"listenAddr"`
-	PeerListenAddr      string          `json:"peerListenAddr"`
-	PrivacyBlur         bool            `json:"privacyBlur"`
-	HideTitles          bool            `json:"hideTitles"`
-	PlayerInWindow      bool            `json:"playerInWindow"`
+	NodeID                 identity.NodeID `json:"nodeId"`
+	DisplayName            string          `json:"displayName"`
+	RemoteAccessEnabled    bool            `json:"remoteAccessEnabled"`
+	ListenAddr             string          `json:"listenAddr"`
+	PeerListenAddr         string          `json:"peerListenAddr"`
+	PrivacyBlur            bool            `json:"privacyBlur"`
+	HideTitles             bool            `json:"hideTitles"`
+	PlayerInWindow         bool            `json:"playerInWindow"`
+	AV1MaxThreads          int             `json:"av1MaxThreads,omitempty"`
+	AV1OnlyOnAC            bool            `json:"av1OnlyOnAc,omitempty"`
+	AV1OnlyWhenIdle        bool            `json:"av1OnlyWhenIdle,omitempty"`
+	AV1MinFreeGB           int             `json:"av1MinFreeGb,omitempty"`
+	AV1DeviceMigrated      bool            `json:"av1DeviceMigrated,omitempty"`
+	SyncDeleteRecoveryDays *int            `json:"syncDeleteRecoveryDays,omitempty"`
+	SyncPauseWhilePlaying  *bool           `json:"syncPauseWhilePlaying,omitempty"`
+	SyncRateLimitBps       int64           `json:"syncRateLimitBps,omitempty"`
+}
+
+// NormalizeSyncDeleteRecoveryDays clamps a recovery retention window to the
+// allowed set {0, 7, 14, 30}.
+// Inputs: days, requested retention in days (0 disables recovery retention).
+// Returns: 0 when days <= 0; otherwise the smallest allowed positive bucket
+// >= days, capped at 30, so positive requests never silently drop to 0.
+func NormalizeSyncDeleteRecoveryDays(days int) int {
+	switch {
+	case days <= 0:
+		return 0
+	case days <= 7:
+		return 7
+	case days <= 14:
+		return 14
+	default:
+		return 30
+	}
+}
+
+// EffectiveAV1MaxThreads returns the configured AV1 thread cap, or 0 (auto)
+// when unset or negative.
+func (c NodeConfig) EffectiveAV1MaxThreads() int {
+	if c.AV1MaxThreads <= 0 {
+		return 0
+	}
+	return c.AV1MaxThreads
+}
+
+// EffectiveAV1MinFreeGB returns the minimum free disk space in GiB required
+// before starting local AV1 optimization, defaulting to DefaultAV1MinFreeGB (2).
+func (c NodeConfig) EffectiveAV1MinFreeGB() int {
+	if c.AV1MinFreeGB <= 0 {
+		return DefaultAV1MinFreeGB
+	}
+	return c.AV1MinFreeGB
+}
+
+// EffectiveSyncDeleteRecoveryDays returns the normalized sync-delete recovery
+// retention in days ({0, 7, 14, 30}), defaulting to 14 when unset (nil).
+func (c NodeConfig) EffectiveSyncDeleteRecoveryDays() int {
+	if c.SyncDeleteRecoveryDays == nil {
+		return DefaultSyncDeleteRecoveryDays
+	}
+	return NormalizeSyncDeleteRecoveryDays(*c.SyncDeleteRecoveryDays)
+}
+
+// EffectiveSyncPauseWhilePlaying reports whether peer sync transfers pause
+// while local playback is active, defaulting to true when unset (nil).
+func (c NodeConfig) EffectiveSyncPauseWhilePlaying() bool {
+	if c.SyncPauseWhilePlaying == nil {
+		return DefaultSyncPauseWhilePlaying
+	}
+	return *c.SyncPauseWhilePlaying
+}
+
+// EffectiveSyncRateLimitBps returns the sync transfer bandwidth limit in bytes
+// per second, or 0 (unlimited) when unset or negative.
+func (c NodeConfig) EffectiveSyncRateLimitBps() int64 {
+	if c.SyncRateLimitBps <= 0 {
+		return 0
+	}
+	return c.SyncRateLimitBps
 }
 
 // DefaultDataDir returns the per-user configuration and database directory for
@@ -94,6 +174,10 @@ func LoadOrCreate(dir string) (NodeConfig, error) {
 		if cfg.PeerListenAddr == "" {
 			cfg.PeerListenAddr = DefaultPeerListenAddr
 		}
+		if cfg.AV1MinFreeGB <= 0 {
+			cfg.AV1MinFreeGB = DefaultAV1MinFreeGB
+		}
+		normalizeDeviceFields(&cfg)
 		return cfg, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -105,6 +189,7 @@ func LoadOrCreate(dir string) (NodeConfig, error) {
 		RemoteAccessEnabled: false,
 		ListenAddr:          "127.0.0.1:0",
 		PeerListenAddr:      DefaultPeerListenAddr,
+		AV1MinFreeGB:        DefaultAV1MinFreeGB,
 	}
 	if err := Save(dir, cfg); err != nil {
 		return NodeConfig{}, err
@@ -117,6 +202,7 @@ func Save(dir string, cfg NodeConfig) error {
 	if !identity.ValidID(string(cfg.NodeID)) {
 		return errors.New("config: invalid nodeId")
 	}
+	normalizeDeviceFields(&cfg)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -130,6 +216,22 @@ func Save(dir string, cfg NodeConfig) error {
 		return err
 	}
 	return os.Rename(tmp, filepath.Join(dir, "node.json"))
+}
+
+func normalizeDeviceFields(cfg *NodeConfig) {
+	if cfg.AV1MaxThreads < 0 {
+		cfg.AV1MaxThreads = 0
+	}
+	if cfg.AV1MinFreeGB < 0 {
+		cfg.AV1MinFreeGB = 0
+	}
+	if cfg.SyncDeleteRecoveryDays != nil {
+		d := NormalizeSyncDeleteRecoveryDays(*cfg.SyncDeleteRecoveryDays)
+		cfg.SyncDeleteRecoveryDays = &d
+	}
+	if cfg.SyncRateLimitBps < 0 {
+		cfg.SyncRateLimitBps = 0
+	}
 }
 
 func sanitizeProfile(p string) string {

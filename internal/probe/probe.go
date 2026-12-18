@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +18,25 @@ import (
 	"strconv"
 	"strings"
 	"time"
+)
+
+const (
+	// FastHashChunkSize is the head and tail window size (64 KiB) hashed by
+	// FastHash for quick content fingerprinting.
+	FastHashChunkSize = 64 << 10
+
+	// DefaultFFprobeTimeout bounds per-file ffprobe execution and pure-Go
+	// container header parsing so a corrupt or stalled file cannot hang scans.
+	DefaultFFprobeTimeout = 10 * time.Second
+
+	defaultFFprobeWaitDelay = 2 * time.Second
+	maxISOBMFFBoxes         = 4096
+)
+
+var (
+	ffprobeTimeout   = DefaultFFprobeTimeout
+	ffprobeWaitDelay = defaultFFprobeWaitDelay
+	newFFprobeCmd    = exec.CommandContext
 )
 
 // Info holds technical media properties extracted from a file.
@@ -55,7 +75,8 @@ func Analyze(ctx context.Context, path string, computeHash bool) (Info, error) {
 		MtimeNs:   st.ModTime().UnixNano(),
 	}
 
-	// Detect container & parse headers in pure Go.
+	// Detect container & parse headers in pure Go under a bounded timeout.
+	parseCtx, parseCancel := context.WithTimeout(ctx, ffprobeTimeout)
 	var head [12]byte
 	if n, _ := f.ReadAt(head[:], 0); n >= 8 {
 		switch {
@@ -63,12 +84,16 @@ func Analyze(ctx context.Context, path string, computeHash bool) (Info, error) {
 			if info.Container == "" {
 				info.Container = "mp4"
 			}
-			parseISOBMFF(f, st.Size(), &info)
+			parseISOBMFF(parseCtx, f, st.Size(), &info)
 		case head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3:
 			if info.Container != "webm" {
 				info.Container = "mkv"
 			}
 		}
+	}
+	parseCancel()
+	if err := ctx.Err(); err != nil {
+		return Info{}, err
 	}
 
 	if computeHash {
@@ -80,12 +105,75 @@ func Analyze(ctx context.Context, path string, computeHash bool) (Info, error) {
 	}
 
 	// Optional ffprobe enrichment when installed and fields are still missing.
-	if info.VideoCodec == "" || info.DurationMs == 0 || info.Width == 0 {
+	if ctx.Err() == nil && (info.VideoCodec == "" || info.DurationMs == 0 || info.Width == 0) {
 		if ffprobePath, err := exec.LookPath("ffprobe"); err == nil {
 			enrichWithFFprobe(ctx, ffprobePath, path, &info)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return Info{}, err
+	}
 	return info, nil
+}
+
+// FastHash computes the fast content fingerprint of path as
+// "fh1:" + lowercase hex SHA-256 of (uint64le(size) || head || tail), where
+// head is the first min(size, 64 KiB) bytes and tail is the last
+// min(size, 64 KiB) bytes (overlapping when size < 128 KiB; empty for size 0).
+// Inputs: ctx for cancellation, and path to a regular file.
+// Returns: the "fh1:" fingerprint string, the file size in bytes, or an error.
+func FastHash(ctx context.Context, path string) (string, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+
+	st, err := f.Stat()
+	if err != nil {
+		return "", 0, err
+	}
+	if st.IsDir() {
+		return "", 0, errors.New("probe: cannot fast-hash a directory")
+	}
+	size := st.Size()
+	if size < 0 {
+		return "", 0, errors.New("probe: invalid negative file size")
+	}
+
+	h := sha256.New()
+	var sizeBuf [8]byte
+	binary.LittleEndian.PutUint64(sizeBuf[:], uint64(size))
+	_, _ = h.Write(sizeBuf[:])
+
+	if size > 0 {
+		headLen := size
+		if headLen > FastHashChunkSize {
+			headLen = FastHashChunkSize
+		}
+		buf := make([]byte, headLen)
+		if _, err := f.ReadAt(buf, 0); err != nil {
+			return "", 0, err
+		}
+		_, _ = h.Write(buf)
+
+		if size <= FastHashChunkSize {
+			_, _ = h.Write(buf)
+		} else {
+			if err := ctx.Err(); err != nil {
+				return "", 0, err
+			}
+			tailOff := size - FastHashChunkSize
+			if _, err := f.ReadAt(buf[:FastHashChunkSize], tailOff); err != nil {
+				return "", 0, err
+			}
+			_, _ = h.Write(buf[:FastHashChunkSize])
+		}
+	}
+	return "fh1:" + hex.EncodeToString(h.Sum(nil)), size, nil
 }
 
 // HashFile computes the streaming lowercase hex SHA-256 digest of the file at path.
@@ -122,19 +210,24 @@ func hashFile(ctx context.Context, f *os.File) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// parseISOBMFF walks ISO BMFF boxes safely with bounded reads to extract
-// movie duration, track dimensions, and video/audio codec fourccs.
-func parseISOBMFF(r io.ReaderAt, size int64, info *Info) {
-	walkBoxes(r, 0, size, 0, info)
+// parseISOBMFF walks ISO BMFF boxes safely with bounded depth, box count, and
+// context checks to extract duration, dimensions, and codec fourccs.
+func parseISOBMFF(ctx context.Context, r io.ReaderAt, size int64, info *Info) {
+	steps := 0
+	walkBoxes(ctx, r, 0, size, 0, &steps, info)
 }
 
-func walkBoxes(r io.ReaderAt, start, end int64, depth int, info *Info) {
-	if depth > 8 {
+func walkBoxes(ctx context.Context, r io.ReaderAt, start, end int64, depth int, steps *int, info *Info) {
+	if depth > 8 || ctx.Err() != nil {
 		return
 	}
 	pos := start
 	var hdr [16]byte
 	for pos+8 <= end {
+		if *steps >= maxISOBMFFBoxes || ctx.Err() != nil {
+			return
+		}
+		*steps++
 		if _, err := r.ReadAt(hdr[:8], pos); err != nil {
 			return
 		}
@@ -165,7 +258,7 @@ func walkBoxes(r io.ReaderAt, start, end int64, depth int, info *Info) {
 
 		switch boxType {
 		case "moov", "trak", "mdia", "minf", "stbl":
-			walkBoxes(r, payloadStart, payloadEnd, depth+1, info)
+			walkBoxes(ctx, r, payloadStart, payloadEnd, depth+1, steps, info)
 		case "mvhd":
 			parseMVHD(r, payloadStart, payloadEnd, info)
 		case "tkhd":
@@ -273,9 +366,21 @@ func parseSTSD(r io.ReaderAt, start, end int64, info *Info) {
 }
 
 func enrichWithFFprobe(ctx context.Context, ffprobePath, path string, info *Info) {
-	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, ffprobeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(pctx, ffprobePath, "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", path).Output()
+	cmd := newFFprobeCmd(
+		pctx,
+		ffprobePath,
+		"-v", "quiet",
+		"-analyzeduration", "5000000",
+		"-probesize", "5000000",
+		"-print_format", "json",
+		"-show_format",
+		"-show_streams",
+		"-i", path,
+	)
+	cmd.WaitDelay = ffprobeWaitDelay
+	out, err := cmd.Output()
 	if err != nil {
 		return
 	}

@@ -25,8 +25,10 @@ type Performer struct {
 
 // Metadata holds parsed fields from a <movie> NFO document.
 // Notes: ConflictingCodes is non-empty when <uniqueid>, <num>, and <id> yield
-// different canonical catalog codes, signaling callers to queue the work for
-// user review rather than guessing.
+// different canonical catalog codes, signaling callers that a disagreement was
+// observed. When conflicting, Code and Namespace are resolved deterministically
+// by preferring explicit <num>, then a single unambiguous <uniqueid default="true">,
+// and otherwise left empty.
 type Metadata struct {
 	Namespace        string
 	Code             string
@@ -175,17 +177,34 @@ func Parse(r io.Reader) (Metadata, error) {
 		}
 	}
 
-	// Collect candidate catalog codes from <uniqueid>, <num>, <id>, and <sorttitle>.
+	// Collect candidate catalog codes from <uniqueid>, <num>, and <id>.
 	var candidates []string
+	var defaultUIDParsed identity.ParsedCode
+	defaultUIDAmbiguous := false
 	for _, u := range doc.UniqueIDs {
-		if v := strings.TrimSpace(u.Value); v != "" {
-			candidates = append(candidates, v)
+		v := strings.TrimSpace(u.Value)
+		if v == "" {
+			continue
+		}
+		candidates = append(candidates, v)
+		if u.Default && !defaultUIDAmbiguous {
+			if p := identity.ParseCode(v); p.Matched {
+				if !defaultUIDParsed.Matched {
+					defaultUIDParsed = p
+				} else if defaultUIDParsed.Namespace != p.Namespace || defaultUIDParsed.Code != p.Code {
+					defaultUIDParsed = identity.ParsedCode{}
+					defaultUIDAmbiguous = true
+				}
+			}
 		}
 	}
-	for _, raw := range []string{doc.Num, doc.ID} {
-		if v := strings.TrimSpace(raw); v != "" {
-			candidates = append(candidates, v)
-		}
+	var numParsed identity.ParsedCode
+	if v := strings.TrimSpace(doc.Num); v != "" {
+		candidates = append(candidates, v)
+		numParsed = identity.ParseCode(v)
+	}
+	if v := strings.TrimSpace(doc.ID); v != "" {
+		candidates = append(candidates, v)
 	}
 
 	seenCode := map[string]identity.ParsedCode{}
@@ -208,6 +227,14 @@ func Parse(r io.Reader) (Metadata, error) {
 	} else if len(order) > 1 {
 		for _, k := range order {
 			m.ConflictingCodes = append(m.ConflictingCodes, seenCode[k].Code)
+		}
+		switch {
+		case numParsed.Matched:
+			m.Namespace = numParsed.Namespace
+			m.Code = numParsed.Code
+		case defaultUIDParsed.Matched:
+			m.Namespace = defaultUIDParsed.Namespace
+			m.Code = defaultUIDParsed.Code
 		}
 	}
 	return m, nil
@@ -323,7 +350,7 @@ func FindCompanionNFO(videoPath, libraryRoot string) string {
 func FindCompanionCover(videoPath, libraryRoot string) string {
 	dir := filepath.Dir(videoPath)
 	stem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
-	exts := []string{".jpg", ".jpeg", ".png"}
+	exts := []string{".jpg", ".jpeg", ".png", ".webp"}
 	bases := []string{stem + "-poster", stem, "poster", "cover", "folder"}
 	for _, b := range bases {
 		for _, ext := range exts {

@@ -1028,6 +1028,10 @@ func (a *App) Refresh() {
 		tasks, _ := a.node.ListTasks(ctx, 50)
 		impBatches, _ := a.node.ListImportBatches(ctx, 20)
 		peerOv, _ := a.node.ListPeers(ctx)
+		syncGuards, _ := a.node.ListSyncLibraryGuards(ctx, true)
+		syncStates, _ := a.node.ListSyncPeerLibraryStates(ctx, "")
+		syncRecs, _ := a.node.ListSyncRecoveries(ctx, "", "", 100)
+		syncReadable := computeSyncGuardReadability(libs, syncGuards)
 		bRules, _ := a.node.ListBackupRules(ctx)
 		bCopies, _ := a.node.ListVerifiedBackupCopies(ctx, "")
 		bDrill, _ := a.node.LatestRestoreDrill(ctx)
@@ -1184,6 +1188,7 @@ func (a *App) Refresh() {
 				a.libraryNodeID = ""
 			}
 			a.peerOverview = peerOv
+			a.applySyncSnapshot(syncGuards, syncStates, syncRecs, syncReadable)
 			a.syncKeepRunning()
 			a.backupRules = bRules
 			a.backupCopies = bCopies
@@ -1248,7 +1253,7 @@ func (a *App) Refresh() {
 						}
 					}
 					if !valid {
-						a.selectedEd = detail.Editions[0].Edition.EditionID
+						a.selectedEd = selectDefaultWorkEdition(detail, detailSources)
 						if a.mobile != nil {
 							a.mobileLoadSources(detail.Work.MediaID)
 						}

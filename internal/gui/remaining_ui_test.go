@@ -11,6 +11,8 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/optimizer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peersync"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
@@ -74,16 +76,16 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	}
 	a.settingsSearch.Set("")
 
-	// Backup page renders local library archive card with library picker (2 libs) & userdata toggle.
+	// Sync page renders local library snapshot card with library picker (2 libs) & include-personal-data toggle.
 	a.settingsOpen = false
 	a.page = pageBackup
 	a.changed()
 	tt.Frame()
-	if !tt.HasText(L.In("en").BackupLocalArchiveTitle()) || !tt.HasText(L.In("en").BackupExportDB()) {
-		t.Fatal("Backup page missing local library archive export/import card")
+	if !tt.HasText(L.In("en").SyncLocalSnapshotTitle()) || !tt.HasText(L.In("en").SyncLocalSnapshotExport()) {
+		t.Fatal("Sync page missing local library snapshot export/import card")
 	}
-	if !tt.HasText("Archive Lib") || !tt.HasText(L.In("en").BackupIncludeUserdata()) {
-		t.Fatal("Backup local archive card missing library selector or include-userdata toggle")
+	if !tt.HasText("Archive Lib") || !tt.HasText(L.In("en").SyncLocalSnapshotIncludePersonal()) {
+		t.Fatal("Sync local snapshot card missing library selector or include-personal-data toggle")
 	}
 	shoot(t, tt, "refined-backup")
 
@@ -210,5 +212,385 @@ func TestWorkDetailTargetedFetchEditionScopingAndReset(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	if got := relativeTimeLabel(time.Now().Add(-5 * time.Minute)); got != L.In("zh-Hans").TimeMinutesAgo("5") {
 		t.Fatalf("relativeTimeLabel(zh-Hans) = %q, want %q", got, L.In("zh-Hans").TimeMinutesAgo("5"))
+	}
+}
+
+func TestSyncEmptyStateAndPausedWarningsAndRefresh(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	ctx := context.Background()
+	a, node := newTestApp(t, true)
+	libs, err := node.ListLibraries(ctx)
+	if err != nil || len(libs) == 0 {
+		t.Fatalf("ListLibraries: %v (len=%d)", err, len(libs))
+	}
+	lib := libs[0]
+
+	tt := ui.NewTester(a.view, 1280, 840)
+	defer tt.SetLocale("")
+	tt.SetLocale("en")
+
+	// 1. Calm empty state with 0 paired devices disables Sync now and keeps snapshot card.
+	a.page = pageBackup
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SyncEmptyTitle()) || !tt.HasText(L.In("en").SyncEmptyBtn()) {
+		t.Fatal("Sync empty state missing title or connect button")
+	}
+	if info, ok := tt.AccessNamed(L.In("en").SyncNowBtn()); !ok || !info.Disabled {
+		t.Fatalf("Sync now must be disabled with 0 peers, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+	if !tt.HasText(L.In("en").SyncLocalSnapshotTitle()) {
+		t.Fatal("Sync empty state must keep local library snapshot card below it")
+	}
+	for _, banned := range []string{"Backup is not mirroring", "SHA-256", "AES-256", "op-log", ".momo-archive"} {
+		if tt.HasText(banned) {
+			t.Fatalf("Sync page leaked banned jargon %q", banned)
+		}
+	}
+
+	// 2. Refresh() populates a.syncWarnings from a persisted paused guard without raw paths.
+	secretRoot := `C:\Users\private\secret-drive`
+	if err := node.Store().UpsertSyncLibraryGuard(ctx, storage.SyncLibraryGuard{
+		LibraryID:   lib.LibraryID,
+		LibraryName: lib.Name,
+		Paused:      true,
+		Reason:      storage.GuardReasonRootMissing,
+		Detail:      secretRoot,
+		TrippedAt:   time.Now().UTC(),
+		GuardRev:    1,
+	}); err != nil {
+		t.Fatalf("UpsertSyncLibraryGuard: %v", err)
+	}
+	a.Refresh()
+	if len(a.syncWarnings) != 1 {
+		t.Fatalf("expected 1 syncWarning after Refresh(), got %d (%+v)", len(a.syncWarnings), a.syncWarnings)
+	}
+	w := a.syncWarnings[0]
+	if w.Kind != storage.GuardReasonRootMissing || w.LibraryID != string(lib.LibraryID) {
+		t.Fatalf("unexpected syncWarning: %+v", w)
+	}
+	if w.Message == secretRoot || w.Message != L.In("en").SyncReasonRootMissing() {
+		t.Fatalf("syncWarning message leaked or mismatched: %q", w.Message)
+	}
+	tt.Frame()
+	if !tt.HasText(L.In("en").SyncPauseWarnTitle(lib.Name)) || !tt.HasText(L.In("en").SyncReasonRootMissing()) || !tt.HasText(L.In("en").SyncResumeBtn()) {
+		t.Fatal("Sync page missing root_missing paused-warning banner or Resume button")
+	}
+	if tt.HasText(secretRoot) {
+		t.Fatal("Sync warning leaked raw detail path")
+	}
+
+	// 3. mass_delete_guard shows expected/missing counts and explicit confirm button.
+	if err := node.Store().UpsertSyncLibraryGuard(ctx, storage.SyncLibraryGuard{
+		LibraryID:       lib.LibraryID,
+		LibraryName:     lib.Name,
+		Paused:          true,
+		Reason:          storage.GuardReasonMassDeleteGuard,
+		ExpectedFiles:   10,
+		ObservedMissing: 6,
+		TrippedAt:       time.Now().UTC(),
+		GuardRev:        2,
+	}); err != nil {
+		t.Fatalf("UpsertSyncLibraryGuard mass_delete: %v", err)
+	}
+	a.Refresh()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SyncReasonMassDeleteGuard(10, 6)) || !tt.HasText(L.In("en").SyncConfirmMassDelete()) {
+		t.Fatal("Sync page missing mass_delete_guard count message or confirm button")
+	}
+
+	// 4. library_removed surviving guard renders Rebind & Keep unlinked even for a removed library ID.
+	remID := identity.NewLibraryID()
+	if err := node.Store().UpsertSyncLibraryGuard(ctx, storage.SyncLibraryGuard{
+		LibraryID:   remID,
+		LibraryName: "Removed Archive",
+		Paused:      true,
+		Reason:      storage.GuardReasonLibraryRemoved,
+		TrippedAt:   time.Now().UTC(),
+		GuardRev:    1,
+	}); err != nil {
+		t.Fatalf("UpsertSyncLibraryGuard library_removed: %v", err)
+	}
+	a.Refresh()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SyncPauseWarnTitle("Removed Archive")) ||
+		!tt.HasText(L.In("en").SyncRebindResumeBtn()) ||
+		!tt.HasText(L.In("en").SyncKeepUnlinkedBtn()) {
+		t.Fatal("Sync page missing library_removed warning actions")
+	}
+}
+
+func TestSyncMatrixAndInitialSyncStrategyModal(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	ctx := context.Background()
+	a, node := newTestApp(t, true)
+	libs, _ := node.ListLibraries(ctx)
+	lib := libs[0]
+
+	pcID := identity.NewNodeID()
+	phoneID := identity.NewNodeID()
+	a.peerOverview = core.PeerOverview{
+		RemoteAccessEnabled: true,
+		Paired: []storage.PairedPeer{
+			{NodeID: pcID, DisplayName: "Studio-PC", Platform: "windows/amd64", DeviceKind: storage.DeviceKindDesktop, Online: true},
+			{NodeID: phoneID, DisplayName: "Pixel Fold", Platform: "android/arm64", DeviceKind: storage.DeviceKindMobile, Online: true},
+		},
+		Permissions: map[identity.NodeID][]storage.PeerLibraryPermission{
+			pcID: {{NodeID: pcID, LibraryID: lib.LibraryID, SyncMode: storage.SyncModeSync, CanSync: true}},
+		},
+	}
+	a.applySyncSnapshot(nil, []storage.SyncPeerLibraryState{
+		{NodeID: pcID, LibraryID: lib.LibraryID, State: storage.SyncStateAwaitingInitialPlan},
+	}, nil, nil)
+	a.syncSelectedLibID = string(lib.LibraryID)
+	a.page = pageBackup
+
+	tt := ui.NewTester(a.view, 1280, 900)
+	defer tt.SetLocale("")
+	tt.SetLocale("en")
+	tt.Frame()
+
+	for _, want := range []string{
+		"Studio-PC", "Pixel Fold",
+		L.In("en").PlatformWindows(), L.In("en").PlatformAndroid(),
+		L.In("en").SyncModeOff(), L.In("en").SyncModeStream(), L.In("en").SyncModeSync(),
+		L.In("en").SyncPhoneHint(),
+		L.In("en").SyncInitReviewPlanBtn(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Sync matrix missing %q", want)
+		}
+	}
+
+	// Open #22/#23 initial-sync strategy modal with a computed plan preview.
+	st := a.getSyncState()
+	st.mu.Lock()
+	st.initLibID = lib.LibraryID
+	st.initPlan = &peersync.InitialSyncPlan{
+		PlanID:                      "plan-1",
+		LibraryID:                   lib.LibraryID,
+		PeerNodeID:                  pcID,
+		Mode:                        initialModeMerge,
+		EncodeDiffPolicy:            storage.EncodeDiffKeepEachLocal,
+		IdenticalCount:              12,
+		LocalRenameCount:            2,
+		RemoteRenameCount:           1,
+		SendCount:                   3,
+		SendBytes:                   3 << 30,
+		RecvCount:                   4,
+		RecvBytes:                   2 << 30,
+		AlternateEncodeCount:        5,
+		RecoveryLocalCount:          1,
+		RecoveryLocalBytes:          512 << 20,
+		RecoveryRemoteCount:         2,
+		RecoveryRemoteBytes:         1 << 30,
+		RecoveryLocalRetentionDays:  14,
+		RecoveryRemoteRetentionDays: 14,
+		ConflictCount:               1,
+	}
+	st.mu.Unlock()
+	a.syncInitPeerID = string(pcID)
+	a.syncInitMode = initialModeMerge
+	a.syncInitEncodePolicy = storage.EncodeDiffKeepEachLocal
+	a.syncInitModalOpen = true
+	a.changed()
+	tt.Frame()
+
+	localName := a.machineName()
+	for _, want := range []string{
+		L.In("en").SyncInitTitle(),
+		L.In("en").SyncInitMergeTitle(),
+		L.In("en").SyncInitBaselineLocalTitle(localName),
+		L.In("en").SyncInitBaselineRemoteTitle("Studio-PC"),
+		L.In("en").SyncEncodeKeepEach(),
+		L.In("en").SyncEncodePreferAV1(),
+		L.In("en").SyncEncodePreferLocal(),
+		L.In("en").SyncEncodePreferRemote(),
+		L.In("en").SyncEncodeKeepBoth(),
+		L.In("en").SyncInitAltEncode(),
+		L.In("en").SyncInitCountSize(12, fmtBytes(0)),
+		L.In("en").SyncInitCountSize(3, fmtBytes(3<<30)),
+		L.In("en").SyncInitCountSize(4, fmtBytes(2<<30)),
+		L.In("en").SyncInitRecoveryNote(14),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Initial-sync modal missing %q", want)
+		}
+	}
+	if info, ok := tt.AccessNamed(L.In("en").SyncInitStartBtn()); !ok || info.Disabled {
+		t.Fatalf("Start sync button should be enabled with valid plan, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+
+	// Stale plan displays warning banner and disables Start sync.
+	st.mu.Lock()
+	st.initStale = true
+	st.mu.Unlock()
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.In("en").SyncInitPlanStale()) || !tt.HasText(L.In("en").SyncInitRefreshPlanBtn()) {
+		t.Fatal("Stale initial-sync plan missing stale warning or refresh button")
+	}
+	if info, ok := tt.AccessNamed(L.In("en").SyncInitStartBtn()); !ok || !info.Disabled {
+		t.Fatalf("Start sync button must be disabled when plan is stale, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+}
+
+func TestDevicesMirrorMatrixLocalizedPlatformAndNoBuildQRMutation(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	ctx := context.Background()
+	a, node := newTestApp(t, true)
+	libs, _ := node.ListLibraries(ctx)
+	lib := libs[0]
+
+	tt := ui.NewTester(a.view, 1280, 840)
+	defer tt.SetLocale("")
+	tt.SetLocale("en")
+
+	// 1. 0 peers disables Sync now on Devices page.
+	a.page = pageNodes
+	a.changed()
+	tt.Frame()
+	if info, ok := tt.AccessNamed(L.In("en").SyncNowBtn()); !ok || !info.Disabled {
+		t.Fatalf("Devices Sync now must be disabled with 0 peers, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+
+	// 2. Pair modal MUST NOT mutate a.pairQRBmp or a.pairQRURI during Build.
+	a.peerOverview.RemoteAccessEnabled = true
+	a.pairInvite = &peer.PairingInvite{
+		URI:       "momo://pair?node=test&code=482917",
+		Code:      "482917",
+		ExpiresAt: time.Now().Add(5 * time.Minute),
+	}
+	a.pairQRBmp = nil
+	a.pairQRURI = ""
+	a.pairTab = 0
+	a.pairOpen = true
+	a.changed()
+	tt.Frame()
+	if a.pairQRBmp != nil || a.pairQRURI != "" {
+		t.Fatalf("pairShowQRTab mutated QR state during Build: bmp=%v uri=%q", a.pairQRBmp != nil, a.pairQRURI)
+	}
+	// Precomputing via openPairDialog populates QR outside Build.
+	a.openPairDialog()
+	if a.pairQRBmp == nil || a.pairQRURI != a.pairInvite.URI {
+		t.Fatal("openPairDialog did not precompute pairQRBmp")
+	}
+	a.pairOpen = false
+
+	// 3. Mirror matrix, localized platforms, and #21 paused warning pill.
+	pcID := identity.NewNodeID()
+	a.peerOverview.Paired = []storage.PairedPeer{
+		{NodeID: pcID, DisplayName: "Workstation", Platform: "linux/amd64", DeviceKind: storage.DeviceKindDesktop, Online: true, LastRTTMs: 4},
+	}
+	a.peerOverview.Permissions = map[identity.NodeID][]storage.PeerLibraryPermission{
+		pcID: {{NodeID: pcID, LibraryID: lib.LibraryID, SyncMode: storage.SyncModeSync, CanSync: true, CanAV1: true}},
+	}
+	a.selectedDeviceID = pcID
+	a.syncWarnings = []syncWarningItem{{ID: "peer:1", LibraryID: string(lib.LibraryID), PeerID: string(pcID), Kind: storage.GuardReasonRootMissing}}
+	a.applySyncSnapshot(nil, []storage.SyncPeerLibraryState{
+		{NodeID: pcID, LibraryID: lib.LibraryID, State: storage.SyncStatePausedWarning},
+	}, nil, nil)
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{
+		"Workstation",
+		L.In("en").PlatformLinux(),
+		L.In("en").ActionRemove(),
+		L.In("en").OptHelperLabel(),
+		L.In("en").SyncStatePausedWarning(),
+		L.In("en").SyncModeOff(), L.In("en").SyncModeStream(), L.In("en").SyncModeSync(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Devices page missing %q", want)
+		}
+	}
+	if tt.HasText("linux/amd64") {
+		t.Fatal("Devices page leaked raw platform linux/amd64")
+	}
+}
+
+func TestSettingsSearchNoDuplicateKeysIdleLockAndLibraryCRUD(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	ctx := context.Background()
+	a, node := newTestApp(t, true)
+	libs, _ := node.ListLibraries(ctx)
+	lib := libs[0]
+
+	tt := ui.NewTester(a.view, 1280, 840)
+	defer tt.SetLocale("")
+	tt.SetLocale("en")
+
+	// 1. Broad search matching General+Playback and Privacy+Updates produces zero duplicate keys/panics.
+	a.settingsOpen = true
+	for _, q := range []string{"a", "e", "p", "update", "play", "hide"} {
+		a.settingsSearch.Set(q)
+		a.changed()
+		tt.Frame()
+	}
+	a.settingsSearch.Set("")
+
+	// 2. Idle lock options are 1 min / 5 min / 15 min / Never (not 5m/15m/30m).
+	a.settingsTab = settingsTabPrivacy
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{
+		L.In("en").IdleLock1Min(), L.In("en").IdleLock5Min(),
+		L.In("en").IdleLock15Min(), L.In("en").IdleLockNever(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Settings Privacy missing idle lock option %q", want)
+		}
+	}
+	for _, old := range []string{"5m", "15m", "30m"} {
+		if tt.HasExactText(old) {
+			t.Fatalf("Settings Privacy still renders legacy idle lock label %q", old)
+		}
+	}
+
+	// 3. Updates button disabled when updateBusy; DB filenames hidden until Diagnostics is opened.
+	a.diagBundle = &core.DiagnosticsBundle{
+		DatabaseBytes: map[string]int64{"catalog.db": 1024, "media.db": 2048, "userdata.db": 512},
+	}
+	a.settingsTab = settingsTabUpdates
+	a.updateBusy = true
+	a.changed()
+	tt.Frame()
+	if info, ok := tt.AccessNamed(L.In("en").SettingsCheckUpdates()); !ok || !info.Disabled {
+		t.Fatalf("st-check-upd must be disabled while updateBusy, got ok=%v disabled=%v", ok, info.Disabled)
+	}
+	if tt.HasText("catalog.db") {
+		t.Fatal("DB filenames must stay hidden inside collapsed Diagnostics disclosure")
+	}
+	if err := tt.Click(L.In("en").ActionShowDetails()); err != nil {
+		t.Fatalf("Click Diagnostics Show details: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("catalog.db") {
+		t.Fatal("DB filenames missing after expanding Diagnostics disclosure")
+	}
+
+	// 4. Library CRUD: inline delete confirmation and rename.
+	a.settingsTab = settingsTabLibraries
+	a.changed()
+	tt.Frame()
+	if err := tt.Click(L.In("en").BackupDeleteRule()); err != nil {
+		t.Fatalf("Click library Delete: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(L.In("en").SyncReasonLibraryRemoved()) {
+		t.Fatal("Library delete confirmation warning missing")
+	}
+	a.renameLibrary(lib.LibraryID, "Renamed Local")
+	updated, err := node.ListLibraries(ctx)
+	if err != nil || len(updated) != 1 || updated[0].Name != "Renamed Local" {
+		t.Fatalf("renameLibrary did not persist: libs=%+v err=%v", updated, err)
 	}
 }

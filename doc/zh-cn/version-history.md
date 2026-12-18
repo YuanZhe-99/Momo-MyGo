@@ -1,6 +1,13 @@
 # 版本历史
 
-## 未发布（0.0.15 之后） · 2026-12-17
+## 0.1.0 · 2026-12-17
+
+2026-12-17 首个统一交付 PC（工作流 01–10）与 Android（工作流 11–16）的里程碑版本 `v0.1.0`（在 `v0.0.15` 基础上发布 `ba1ffd8`、`8f15b53`、`1fd011e` 与 `71557a6`；遵循 2026-12-16 取消单独 `v0.2.0` 的决策）。已配置公开 GitHub 远端（`YuanZhe-99/Momo-MyGo`）及全部 7 项仓库签名 Secret（`MYGO_UPDATER_PRIVATE_KEY`、macOS Apple Development `.p12` 与 Android PKCS12 keystore），通过 GitHub Actions CI 运行 `50192729125` 全部 8/8 任务（`Checks`、`Android arm64-v8a`、`windows-latest`、`windows-11-arm`、`ubuntu-24.04` 含 `-race` 与 FFmpeg、`ubuntu-24.04-arm`、`macos-latest` 含 `-race` 与 FFmpeg），并修复首次 CI 暴露的三项跨平台 GUI 问题（`71557a6`）：
+- 仅在挂载实时 UI 运行时（`hasDesktopRuntime() || runtime.GOOS == "android"`）启动 `App.runIdleLockLoop`，并在 `TestMobileAdaptiveShellPhoneFoldableTabletAndLocales` 中按 `t.Run` 及时回收每个测试实例，消除 `-race` 下无头测试对 MyGo 单 UI 线程响应式状态的数据竞争。
+- 为 `m3FilterChip` 增加单行省略支持并将移动端节点筛选芯片上限设为 `148` dp，避免长主机名在 390 dp 手机宽度下将 `AV1` 芯片挤出视口（已在 `TestMobileRealInteractivePairSyncFilterPagingAndSettings` 补充固定长主机名回归测试）。
+- 在 `TestQRCodeEncoderAndMacOSVisionDecode` 中由 Swift 将 CoreImage 解码结果写入临时文件再做精确比对，避免虚拟化 macOS VM 的 `IOServiceMatchingfailed` 诊断日志污染输出；同步在 `.github/workflows/release.yml` 补充 `security find-identity` 与 `apksigner verify`。
+- 剩余实体硬件、Apple 公证、Windows Authenticode 与实网授权 Fetch 核验继续记录于 `platform-notes.md` 与 `ROADMAP.md`。
+Go 1.27.5 与 MyGo v1.0.0-beta.14 已检查，版本不变。
 
 2026-12-17 计划终审排查、自启动/无头与容器部署/CI 补齐及文档与 README 重写（基于 `8f15b53`，版本号保持 `0.0.15`，待用户确认发布与打标）：
 - **桌面生命周期与跨模式互斥锁：** 将 `platform.BuildAutostartSpec` 从 `--headless` 更新为 `--mygo-opened-at-login`，使登录自启动静默驻留系统托盘/菜单栏并持有桌面单实例锁；新增跨 GUI 与 `--headless` 模式的内核托管 `<dataDir>/momo.instance.lock` 排他锁（`platform.LockDataDir`，基于 `LockFileEx` / `flock`）；补齐 Windows/Linux 首次及第二实例 `momo://` 深链接参数转发；修复 `StartMinimized` 下 macOS 点击程序坞图标恢复窗口；并保持最小化至托盘启动时的常驻/更新/通知能力（`SetDesktopRuntime`）。

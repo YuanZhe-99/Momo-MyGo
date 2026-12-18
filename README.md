@@ -15,14 +15,15 @@ Docker run is the exact same core, and the Android client connects directly to y
 [Interface design](design/README.md) · [Platform notes](doc/en-us/platform-notes.md) ·
 [Roadmap](ROADMAP.md)
 
-> **0.0.15** (pre-release toward **v0.1.0**) — Targets Windows (`x64`, `ARM64`), macOS 14+ (Apple
-> silicon, Intel), Linux (`x64`, `ARM64`; desktop GUI, `--headless`, and Docker), and Android 8.0+
-> (`arm64-v8a`, 16 KB page-size aligned for phones, foldables, and tablets). All 16 PC and Android
-> workflows are implemented in code and verified on Windows 11 ARM64, Apple M1 macOS ARM64, Debian
-> WSL2 ARM64 (`-race`), and the Android 16 ARM64 emulator, with 6-target `CGO_ENABLED=0` desktop
-> cross-builds and release-signed Android APK/AAB checks passing. Remaining physical hardware and
-> external-network acceptance checks before tagging `v0.1.0` are tracked in
-> [platform-notes.md](doc/en-us/platform-notes.md) and [ROADMAP.md](ROADMAP.md) (in Chinese).
+> **0.1.0** — First unified release delivering both the PC application (Windows `x64`/`ARM64`,
+> macOS 14+ Apple silicon/Intel, Linux `x64`/`ARM64` desktop GUI, `--headless`, and Docker) and the
+> Android 8.0+ client (`arm64-v8a`, 16 KB page-size aligned for phones, foldables, and tablets). All
+> 16 PC and Android workflows are implemented and pass GitHub Actions CI across Windows
+> (`x64`/`ARM64`), macOS (`arm64`, `-race`), Linux (`x64` `-race`, `ARM64`), and Android
+> (`arm64-v8a`), plus local verification on Windows 11 ARM64, Apple M1 macOS ARM64, Debian WSL2
+> ARM64 (`-race`), and the Android 16 ARM64 emulator. Remaining physical hardware, notarization, and
+> external-network checks are tracked in [platform-notes.md](doc/en-us/platform-notes.md) and
+> [ROADMAP.md](ROADMAP.md) (in Chinese).
 
 ## What it does
 

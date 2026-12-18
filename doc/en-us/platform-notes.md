@@ -4,15 +4,33 @@ What is implemented and verified on each platform, with the machine and the evid
 
 | Platform | Architecture | Workflow scope | Verification evidence |
 |---|---|---|---|
-| Windows 11 | x64 | 01–10 | `CGO_ENABLED=0` `windows/amd64` cross-build verified (`MyGo v1.0.0-beta.14`). Native x64 execution pending hardware |
+| Windows 11 | x64 | 01–10 | GitHub Actions `windows-latest` (`x64`, run `50192729125`): full `default` & `CGO_ENABLED=0` tests, `mygo vet`, and `cmd/momo` compile passed (`MyGo v1.0.0-beta.14`). Interactive desktop GUI / high-DPI (>100%) on physical x64 pending |
 | Windows 11 | ARM64 | 01–10 | Native Go and MyGo checks (`gofmt`, `go vet`, `mygo vet`, `i18n check` 645 messages, `checkdocs`), 23/23 test packages (`default` and `CGO_ENABLED=0`), all 6 `CGO_ENABLED=0` `cmd/momo` desktop cross-builds (MyGo `v1.0.0-beta.14`), real NTFS `MoveFileExW` & isolated registry/secret tests, live native `momo.exe` window (Mica, system accent, `Ctrl+K`, `Ctrl+,`, `Ctrl+Shift+B`, 1240×800 96 DPI, plus `v1.0.0-beta.14` smoke launch) and `ui.NewTester` PNG visual review of refined views, temporary portable `jellyfin-ffmpeg 8.1.3-2` (`libsvtav1` 4.3.0, SSIM 0.9935 / -82.8% and multi-point SSIM 0.99 / -78.4%, Direct Play/Stream/480p/720p live transcode), full dual-OS-process mTLS 1.3 E2E, and 50k-row scale (`load=5.487s`, `reconcile50k=1.48s`, `heapAlloc=24MiB`, `delta=+0` goroutines) |
 | macOS | x64 | 01–10 | Native cross-build (`darwin/amd64`) verified on Apple Silicon macOS. Native Intel x64 execution pending Intel Mac hardware |
 | macOS | ARM64 | 01–10 | Verified on real Apple M1 (`macOS 27.2.1` `arm64`, Metal 4, Retina): full `-race` and `CGO_ENABLED=0` suites (23 packages), live native GUI & AVPlayer playback across all 26 design screens, `Momo MyGo.app` bundle + `codesign --strict`, APFS/NFC-NFD/offline mounts, LaunchAgent `plutil -lint`, real FFmpeg 9.1 (VideoToolbox H.264/HEVC, `libsvtav1`, `libvmaf` 99.09 / -78.5%, 480p/720p live transcode), dual-OS-process mTLS 1.3 E2E, and 50k-row stability (`delta=+0` goroutines) |
-| Linux | x64 | 01–10 | `CGO_ENABLED=0` `linux/amd64` cross-build verified (`MyGo v1.0.0-beta.14`). Native x64 execution pending hardware |
+| Linux | x64 | 01–10 | GitHub Actions `ubuntu-24.04` (`x64`, run `50192729125`): full `default`, `CGO_ENABLED=0`, and `-race` tests with FFmpeg, `mygo vet`, and `cmd/momo` compile passed (`MyGo v1.0.0-beta.14`). Interactive desktop GUI on physical x64 pending |
 | Linux | ARM64 | 01–10 | Debian WSL2 (`go 1.27.5 linux/arm64`, `gcc`): 10/10 core/backend packages verified `-race`-clean (`safefs`, `backup`, `optimizer`, `storage`, `peer`, `server`, `watcher`, `fetch`, `scanner`, `core`) including Linux `RENAME_NOREPLACE`; earlier cross-kernel mTLS 1.3 run paired with Windows 11 ARM64 passed cross-500-hidden-row sync, HTTP 206 Range + RTT (148–175 ms), rename refresh, library backfill, browse-only play block, revoke purge, and 501-op userdata push. Physical LAN pending |
 | Android | ARM64 | 11–16 | Android 16 ARM64 emulator (`Pixel_9a_API_36`, `arm64-v8a`, `1080×2424`) paired with Windows 11 ARM64 over ADB reverse using 16 KB page-aligned `momo-mygo-0.0.14.apk` (`zipalign -c -P 16 -v 4` OK, localhost-only `mygo_network_security.xml`, 553-message ARB, `QrScanActivity` `exported=false`): cold launch 1047–2494 ms, Gboard IME dock hide & restore, live `momo://pair` deep link, pre-grant 0 works, post-grant 3 works + remote covers (`LEAK_IN_LIBRARY=0`), AV1 filter, symmetric P0-1 per-peer `Sync user data` opt-in switch + bidirectional PC↔Android favorite/rating sync (`LEAK_IN_FAVORITES=0`), single-edition source scoping, Media3 1.5.1 Direct Play & live Windows FFmpeg 480p transcode (`CLEARTEXT=0`, `PlaybackException=0`, decoded frames rendered), `.mkv` offline save preserving extension, App Lock PIN setup, `2208×1840` foldable split, `2424×1080` 4-column landscape grid, and `Revoke` purging all cached covers and offline files (`REMAINING_CACHE_FILES=0`); release-signed `0.0.14` APK/AAB verified with `zipalign -c -P 16 4` and `apksigner verify --print-certs`; post-`0.0.15` debug `momo-mygo-0.0.15.apk` (`28.16 MB`, `zipalign -c -P 16 4` OK) and `.aab` (`14.34 MB`) built with MyGo `v1.0.0-beta.14` and 645-message ARB. Physical phone/foldable/tablet, camera QR, and biometric prompt pending |
 
 ## Records
+
+2026-12-17 GitHub Actions CI & `v0.1.0` release (commits `1fd011e`, `71557a6`, and `v0.1.0`; Go
+`1.27.5` and MyGo `v1.0.0-beta.14` checked, unchanged):
+- **Pre-publish audit & signing setup:** Verified all 6 `CGO_ENABLED=0` `cmd/momo` cross-builds,
+  `gitleaks` full-history scan (21 commits, 0 leaks), `govulncheck` across `windows`/`darwin`/
+  `linux` (0 reachable vulnerabilities), and full-history filename/masking audit (0 hits). Added
+  public `github` remote (`git@github.com:YuanZhe-99/Momo-MyGo.git`) and configured all 7 GitHub
+  Actions signing secrets after verifying the Ed25519 updater keypair against `mygo.json` and
+  opening both the Android PKCS12 keystore and macOS Apple Development `.p12` with `keytool`.
+- **CI remediation (`71557a6`) & full pass (run `50192729125`):** Initial CI run `50190760493`
+  passed 6/8 jobs and surfaced three `internal/gui` issues (idle-lock ticker racing headless
+  `-race` tests, long macOS runner hostnames pushing the mobile `AV1` filter chip past 390 dp, and
+  macOS VM stderr polluting `CombinedOutput()` in the CoreImage QR decode test). Fixed all three in
+  `71557a6`, verified `internal/gui` `-race` clean on WSL2 Debian ARM64 (`49.8s`), and confirmed CI
+  run `50192729125` passed **8/8** jobs (`Changes`, `Checks`, `Android (arm64-v8a)` 16 KB
+  page-aligned APK, `Test (ubuntu-24.04)` incl. `-race` + FFmpeg, `Test (ubuntu-24.04-arm)`,
+  `Test (macos-latest)` incl. `-race` + FFmpeg + CoreImage QR decode, `Test (windows-latest)`, and
+  `Test (windows-11-arm)`).
 
 2026-12-17 Final plan audit, autostart/headless/Docker/CI completion & documentation/README polish
 (on top of `8f15b53`, version held at `0.0.15`; Go `1.27.5` and MyGo `v1.0.0-beta.14` checked,

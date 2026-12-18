@@ -1,6 +1,29 @@
 # Version history
 
-## Unreleased (post-0.0.15) · 2026-12-17
+## 0.1.0 · 2026-12-17
+
+2026-12-17 First unified PC (workflows 01–10) and Android (workflows 11–16) release `v0.1.0`
+(publishing `ba1ffd8`, `8f15b53`, `1fd011e`, and `71557a6` on top of `v0.0.15`; per the
+2026-12-16 decision cancelling a separate `v0.2.0`). Configured the public GitHub remote
+(`YuanZhe-99/Momo-MyGo`) and all 7 repository signing secrets (`MYGO_UPDATER_PRIVATE_KEY`, macOS
+Apple Development `.p12`, and Android PKCS12 keystore), passed GitHub Actions CI run `50192729125`
+across all 8/8 jobs (`Checks`, `Android arm64-v8a`, `windows-latest`, `windows-11-arm`,
+`ubuntu-24.04` with `-race` and FFmpeg, `ubuntu-24.04-arm`, and `macos-latest` with `-race` and
+FFmpeg), and fixed three cross-platform GUI issues surfaced on the first CI run (`71557a6`):
+- Started `App.runIdleLockLoop` only when attached to a live UI runtime
+  (`hasDesktopRuntime() || runtime.GOOS == "android"`) and scoped
+  `TestMobileAdaptiveShellPhoneFoldableTabletAndLocales` iterations with `t.Run` so headless test
+  apps never race MyGo's single-UI-thread reactive state under `-race`.
+- Enabled single-line ellipsis in `m3FilterChip` and capped mobile peer filter chips to `148` dp so
+  long hostnames do not push the `AV1` chip off a 390 dp phone viewport (regression-tested in
+  `TestMobileRealInteractivePairSyncFilterPagingAndSettings`).
+- Wrote macOS CoreImage QR decode output to a temporary file in
+  `TestQRCodeEncoderAndMacOSVisionDecode` so paravirtualized macOS VM stderr diagnostics cannot
+  pollute the exact-URI assertion, and added `security find-identity` plus `apksigner verify` to
+  `.github/workflows/release.yml`.
+- Remaining physical hardware, Apple notarization, Windows Authenticode, and live-network Fetch
+  checks stay tracked in `platform-notes.md` and `ROADMAP.md`.
+Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged.
 
 2026-12-17 Final plan audit, autostart/headless/Docker/CI completion & documentation/README rewrite
 (on top of `8f15b53`, version remains `0.0.15` pending user confirmation for release/tag):

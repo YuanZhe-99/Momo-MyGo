@@ -6,18 +6,18 @@
 
 ## 当前状态
 
-`0.0.15`（2026-12-17；含 post-`0.0.15` 剩余能力补齐 `ba1ffd8`、MyGo `v1.0.0-beta.14` 界面细化 `8f15b53` 与最终排查加固，当前版本保持 `0.0.15`）已完成 [实现审查](doc/zh-cn/implementation-review.md)、二次审查三项 P0 缺陷修复及计划内全部代码、持续集成（`.github/workflows/ci.yml`）与无头/容器部署（`Dockerfile`）落地，并分别在真实 Apple M1（`macOS 27.2.1` `arm64`）、Windows 11 ARM64（含临时便携 `jellyfin-ffmpeg 8.1.3-2`、原生实时窗口与 645 条 ARB / `ui.NewTester` 截图复核）、WSL2 Debian ARM64（10 个核心/后端包 `-race`）及 `Pixel_9a_API_36` Android 16 ARM64 模拟器（16 KB 页对齐 APK/AAB；`0.0.14` 正式签名 APK/AAB 已通过 `zipalign` 与 `apksigner` 校验）上完成验证（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）。因下方真机与外部环境项目尚待实测，**v0.1.0 仍未标记为最终通过验收**。
+`0.1.0`（2026-12-17；首个统一交付 PC 工作流 01–10 与 Android 工作流 11–16 的正式里程碑版本，包含 `ba1ffd8`、`8f15b53`、`1fd011e` 与 `71557a6`）已完成 [实现审查](doc/zh-cn/implementation-review.md)、二次审查三项 P0 缺陷修复、计划内全部代码、持续集成（`.github/workflows/ci.yml`）与无头/容器部署（`Dockerfile`）落地；已在公开 GitHub 仓库（`YuanZhe-99/Momo-MyGo`）配置全部 7 项发布签名密钥并首次通过 GitHub Actions CI 全量 8/8 任务（运行 `50192729125`，覆盖 `Checks`、Windows `x64`/`ARM64`、macOS `arm64` 含 `-race` 与 FFmpeg、Ubuntu `x64` 含 `-race` 与 FFmpeg、Ubuntu `ARM64` 及 Android `arm64-v8a` 16 KB 页对齐 APK），并已在真实 Apple M1、Windows 11 ARM64、WSL2 Debian ARM64（`-race`）与 `Pixel_9a_API_36` 模拟器完成本地验证（详见 [platform-notes.md](doc/zh-cn/platform-notes.md)）。因下方实体设备与外部环境项尚待实测，保留 `PLAN.md` 与 `ROADMAP.md` 继续跟踪。
 
 ### v0.1.0 剩余待真机与外部环境验收清单
 
 | 类别 | 待验收事项 | 当前状态与阻塞条件 |
 |---|---|---|
 | 实体多机网络 | 两台以上实体 PC 真实局域网（mDNS/UDP 广播发现）及 EasyTier/Tailscale 跨节点联测 | Windows 11 ARM64 ↔ WSL2 Debian ARM64 及双独立 OS 进程双向 TLS 1.3 已通过；待第二台实体 PC |
-| `x64` 桌面真机 | Windows `x64`、macOS Intel `x64` 与 Linux `x64` 原生运行及 Windows 高 DPI（>100%）/输入法交互 | 6 目标 `CGO_ENABLED=0` 交叉编译均通过，ARM64 三端已实测；待 `x64` 真机 |
+| `x64` 桌面真机 | Windows `x64`、macOS Intel `x64` 与 Linux `x64` 交互式 GUI 运行及 Windows 高 DPI（>100%）/输入法交互 | GitHub Actions 已在原生 `windows-latest`（`x64`）与 `ubuntu-24.04`（`x64`，含 `-race`）通过全量测试与编译；macOS Intel `x64` 仅交叉编译；待对应 `x64` 实体桌面 |
 | Android 实体设备 | 手机、折叠屏与平板真机运行、实体摄像头 ZXing 扫码配对、真机生物识别解锁与长期后台漫游恢复 | `Pixel_9a_API_36` Android 16 模拟器端到端联测与 16 KB 正式签名 APK/AAB 已通过；待 Android 真机 |
 | 独显硬编与 Windows VMAF | NVIDIA `av1_nvenc`、Intel `av1_qsv`、AMD `av1_amf` 独显硬编及含 `libvmaf` 的 Windows FFmpeg 构建 | Apple M1 `libsvtav1` + `libvmaf` 99.09 与 Windows ARM64 `libsvtav1` + SSIM 已通过；待对应独显硬件 |
 | 外部 Fetch 线上源 | 用户授权凭据与真实网络下对各在线元数据来源的端到端请求核验 | 全部适配器及确定性 `httptest` 契约测试已通过，默认关闭并如实标注 `unverified`/`waiting_auth`；待授权实网环境 |
-| 发行渠道与公证 | 配置公开 `github` 远端、GitHub Actions 实跑 `ci.yml`/`release.yml`、macOS Apple 公证与可选 Windows 代码签名 | 工作流文件与离线发布签名体系已就绪；待配置公开 GitHub 仓库与 Apple Developer ID 公证凭据 |
+| 发行渠道与公证 | macOS Apple 公证与可选 Windows 代码签名 | 公开 `github` 远端、7 项签名 Secret 与 GitHub Actions `ci.yml`（8/8 通过）均已就绪；`release.yml` 随 `v0.1.0` 发布；待 Apple Developer ID 公证与 Windows 代码签名凭据 |
 | 上游播放器轨道 API | 桌面内置播放器应用内多音轨/字幕轨切换菜单 | 待上游 `mygo/ui/video` 开放桌面轨道枚举/切换接口（当前桌面通过外部播放器交接，Android Media3 已支持应用内切换） |
 
 ## 开工核验（工作流 01 之前）

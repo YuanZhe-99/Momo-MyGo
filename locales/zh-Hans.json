@@ -1295,5 +1295,13 @@
   "DupMarkedAsParts": "已设为 {count} 个分集。",
   "@DupMarkedAsParts": { "placeholders": { "count": { "type": "String" } } },
   "DupMovePartUp": "上移（靠前）",
-  "DupMovePartDown": "下移（靠后）"
+  "DupMovePartDown": "下移（靠后）",
+  "PairJoinAddrHint": "支持用逗号或换行填写多个地址（如局域网、Tailscale、EasyTier），省略端口默认使用 42891。",
+  "PairAdvertiseAddrsLabel": "二维码附带地址（可选）",
+  "PairAdvertiseAddrsHint": "已自动识别局域网、Tailscale 与 EasyTier。可在此补充自定义地址或域名，逗号分隔。",
+  "PairAdvertiseAddrsPlaceholder": "100.x.x.x:42891, example.ts.net",
+  "NodesAddressesBtn": "地址",
+  "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
+  "NodesAddressesInvalid": "请至少输入一个有效的地址（如 主机:端口）。",
+  "MobPlayerToggleControls": "显示或隐藏播放控制"
 }

@@ -22,7 +22,76 @@ const (
 	mobileAutoSaveInterval = 20 * time.Second
 	// mobilePeerPushInterval throttles background peer userdata pushes while playing.
 	mobilePeerPushInterval = 60 * time.Second
+	// defaultMobileHUDHideDelay is the idle delay before the mobile player HUD
+	// auto-hides during active playback.
+	defaultMobileHUDHideDelay = 3 * time.Second
 )
+
+func (a *App) cancelMobileHUDTimer() {
+	if a.mobile == nil {
+		return
+	}
+	if a.mobile.hudHideTimer != nil {
+		a.mobile.hudHideTimer.Stop()
+		a.mobile.hudHideTimer = nil
+	}
+	a.mobile.hudHideGen++
+}
+
+func (a *App) scheduleMobileHUDHide() {
+	a.cancelMobileHUDTimer()
+	ms := a.mobile
+	if ms == nil || !ms.playing || ms.hudHidden || !ms.playState.Playing ||
+		ms.modeOpen || ms.tracksOpen || ms.playErr != "" || ms.playState.Error != "" {
+		return
+	}
+	delay := ms.hudHideDelay
+	if delay <= 0 {
+		delay = defaultMobileHUDHideDelay
+	}
+	gen := ms.hudHideGen
+	ms.hudHideTimer = time.AfterFunc(delay, func() {
+		a.later(func() {
+			cur := a.mobile
+			if cur == nil || cur.hudHideGen != gen || !cur.playing ||
+				cur.modeOpen || cur.tracksOpen || !cur.playState.Playing ||
+				cur.playErr != "" || cur.playState.Error != "" {
+				return
+			}
+			cur.hudHideTimer = nil
+			cur.hudHidden = true
+		})
+	})
+}
+
+func (a *App) hideMobilePlayerHUD() {
+	a.cancelMobileHUDTimer()
+	if a.mobile == nil {
+		return
+	}
+	a.mobile.hudHidden = true
+	a.mobile.modeOpen = false
+	a.mobile.tracksOpen = false
+}
+
+func (a *App) bumpMobilePlayerHUD() {
+	if a.mobile == nil {
+		return
+	}
+	a.mobile.hudHidden = false
+	a.scheduleMobileHUDHide()
+}
+
+func (a *App) toggleMobilePlayerHUD() {
+	ms := a.ensureMobile()
+	if ms.hudHidden {
+		a.bumpMobilePlayerHUD()
+		return
+	}
+	if ms.playErr == "" && ms.playState.Error == "" {
+		a.hideMobilePlayerHUD()
+	}
+}
 
 // now returns the current instant from ms.nowFn (when injected by tests) or time.Now.
 func (ms *mobileState) now() time.Time {
@@ -61,6 +130,14 @@ func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 	prevPlaying := ms.wasPlaying
 	ms.playState = upd
 	ms.wasPlaying = upd.Playing
+	if upd.Error != "" {
+		a.cancelMobileHUDTimer()
+		ms.hudHidden = false
+	} else if !prevPlaying && upd.Playing && !ms.hudHidden {
+		a.scheduleMobileHUDHide()
+	} else if prevPlaying && !upd.Playing {
+		a.cancelMobileHUDTimer()
+	}
 	if ms.seekSig != nil && upd.DurationMs > 0 {
 		frac := float64(upd.PositionMs) / float64(upd.DurationMs)
 		if frac < 0 {
@@ -171,6 +248,7 @@ func (a *App) closeMobileExo() {
 	if a.mobile == nil {
 		return
 	}
+	a.cancelMobileHUDTimer()
 	a.mobileSaveProgressNow()
 	if a.mobile.exoSub != nil {
 		_ = a.mobile.exoSub.Close()
@@ -206,6 +284,7 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 	ms.playErr = ""
 	ms.hudHidden = false
 	ms.wasPlaying = false
+	a.cancelMobileHUDTimer()
 	ms.hasSavedProg = false
 	ms.pushDirty = false
 	now := ms.now()
@@ -305,13 +384,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 		ui.Box().Key("mob-video-stage").Style(
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 			s.Justify(s.Center), s.Align(s.Center), s.Background(mobilePlayerBg),
-		).OnClick(a.act(func() {
-			ms.hudHidden = !ms.hudHidden
-			if ms.hudHidden {
-				ms.modeOpen = false
-				ms.tracksOpen = false
-			}
-		})).Children(func() {
+		).Children(func() {
 			c := ui.Current()
 			show(a, func() stageKey {
 				if ms.exo != nil {
@@ -376,6 +449,16 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 				})
 			})
 		})
+
+		// Layer 1b: Always-mounted transparent tap catcher sibling painted above
+		// mob-video-stage so MyGo's Android SurfaceWindow includes the full stage
+		// in NativeView `covers` even when the HUD is hidden (otherwise ExoPlayer's
+		// PlayerView swallows taps and the HUD can never be shown again).
+		ui.Box().Key("mob-pl-tap").Label(L.MobPlayerToggleControls()).Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+		).OnClick(a.act(func() {
+			a.toggleMobilePlayerHUD()
+		}))
 
 		// Layer 2: Reactive translucent HUD overlays.
 		type hudKey struct {
@@ -464,7 +547,9 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
 					s.Padding(12, 16), s.Align(s.Center), s.Gap(10),
 					s.Background(scrimTop),
-				).Children(func() {
+				).OnClick(a.act(func() {
+					a.bumpMobilePlayerHUD()
+				})).Children(func() {
 					m3IconBtn("mob-pl-back", icArrowLeft, L.ActionBack(), white, frost).OnClick(a.mobileBack)
 					heading := L.PlayerTitle()
 					sub := ""
@@ -511,6 +596,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						if ms.modeOpen {
 							ms.tracksOpen = false
 						}
+						a.bumpMobilePlayerHUD()
 					}))
 					mobile.Ink(badgeBtn)
 					badgeBtn.Children(func() {
@@ -530,18 +616,13 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 				ui.Row().Key("mob-pl-center").Style(
 					s.Position(s.Absolute), s.Top(68), s.Right(0), s.Bottom(centerBot), s.Left(0),
 					s.Justify(s.Center), s.Align(s.Center), s.Gap(28),
-				).OnClick(a.act(func() {
-					ms.hudHidden = !ms.hudHidden
-					if ms.hudHidden {
-						ms.modeOpen = false
-						ms.tracksOpen = false
-					}
-				})).Children(func() {
+				).Children(func() {
 					rew := ui.ButtonBase().Key("mpl-rew").Label(L.PlayerRewind10()).Tooltip(L.PlayerRewind10()).Style(
 						s.Width(50), s.Height(50), s.Background(s.RGBA(9, 10, 15, 0.56)),
 						s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)),
 						s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), m3Morph(25),
 					).OnClick(func() {
+						a.bumpMobilePlayerHUD()
 						if ms.exo != nil {
 							next := ms.playState.PositionMs - 10_000
 							if next < 0 {
@@ -566,6 +647,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 						s.Shadow(mobileDockShadow), m3Morph(34),
 					).OnClick(func() {
+						a.bumpMobilePlayerHUD()
 						if ms.exo != nil {
 							if ms.playState.Playing {
 								ms.exo.Pause()
@@ -585,6 +667,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)),
 						s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), m3Morph(25),
 					).OnClick(func() {
+						a.bumpMobilePlayerHUD()
 						if ms.exo != nil {
 							ms.exo.SeekTo(ms.playState.PositionMs + 10_000)
 						}
@@ -600,7 +683,9 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 			ui.Column().Key("mob-pl-bot").Style(
 				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
 				s.Padding(12, 16, 14, 16), s.Gap(10), s.Background(scrimBot),
-			).Children(func() {
+			).OnClick(a.act(func() {
+				a.bumpMobilePlayerHUD()
+			})).Children(func() {
 				if errMsg := ms.playErr; errMsg != "" || ms.playState.Error != "" {
 					if errMsg == "" {
 						errMsg = ms.playState.Error
@@ -627,6 +712,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 										ms.exo.SelectTrack("subtitle", -1)
 									}
 									ms.tracksOpen = false
+									a.bumpMobilePlayerHUD()
 									a.changed()
 								})
 								for i, tr := range ms.tracks {
@@ -709,6 +795,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					ui.Slider(ms.seekSig, 0, 1).Key("mpl-seek").Label(L.PlayerTitle()).Style(
 						s.Width(s.Fill),
 					).OnChange(func() {
+						a.bumpMobilePlayerHUD()
 						if ms.exo != nil && ms.playState.DurationMs > 0 {
 							ms.exo.SeekTo(int64(ms.seekSig.Peek() * float64(ms.playState.DurationMs)))
 						}
@@ -731,6 +818,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							rate = a.playerRates[idx]
 						}
 						playerPill("mpl-spd", fmt.Sprintf("%.2g×", rate), false, mc, a.act(func() {
+							a.bumpMobilePlayerHUD()
 							if len(a.playerRates) == 0 {
 								return
 							}
@@ -746,6 +834,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 								if ms.tracksOpen {
 									ms.modeOpen = false
 								}
+								a.bumpMobilePlayerHUD()
 								a.changed()
 								if ms.tracksOpen && exo != nil {
 									a.async(func() {
@@ -760,9 +849,11 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							if ms.modeOpen {
 								ms.tracksOpen = false
 							}
+							a.bumpMobilePlayerHUD()
 						}))
 						if ms.host != nil {
 							playerIconBtn("mpl-rot", icRotateCw, L.MobRotate(), ms.landscape, mc, a.act(func() {
+								a.bumpMobilePlayerHUD()
 								ms.landscape = !ms.landscape
 								ms.host.SetLandscape(ms.landscape)
 							}))
@@ -778,6 +869,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							ms.modeOpen = false
 							ms.tracksOpen = false
 						}
+						a.bumpMobilePlayerHUD()
 					}))
 					ui.Box().Style(s.Grow(1))
 					ui.Text(fmtDurationMs(ms.playState.DurationMs)).Style(

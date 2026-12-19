@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -226,6 +227,97 @@ func TestProtocolV2NegotiationPermissionsAndStreamingClientTimeouts(t *testing.T
 	defer sc.CloseIdleConnections()
 	if sc.HTTPClient().Timeout != 0 {
 		t.Fatalf("expected SyncClient HTTPClient.Timeout=0, got %v", sc.HTTPClient().Timeout)
+	}
+}
+
+func TestMultiAddressPairingURIAndFailover(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+
+	// Address normalization & parsing.
+	parsed := storage.ParsePeerAddresses("https://100.64.1.2, 10.126.0.5:50000； [fd7a::1] \n 100.64.1.2:42891, 0.0.0.0:42891")
+	wantParsed := []string{"100.64.1.2:42891", "10.126.0.5:50000", "[fd7a::1]:42891"}
+	if len(parsed) != len(wantParsed) {
+		t.Fatalf("ParsePeerAddresses = %v, want %v", parsed, wantParsed)
+	}
+	for i := range wantParsed {
+		if parsed[i] != wantParsed[i] {
+			t.Fatalf("ParsePeerAddresses[%d] = %q, want %q", i, parsed[i], wantParsed[i])
+		}
+	}
+
+	// Reserve a closed localhost port as an immediately-unreachable first address.
+	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := deadLn.Addr().String()
+	_ = deadLn.Close()
+
+	idA, _ := LoadOrCreateIdentity(t.TempDir(), identity.NewNodeID())
+	idB, _ := LoadOrCreateIdentity(t.TempDir(), identity.NewNodeID())
+	stA, _ := storage.Open(ctx, t.TempDir(), idA.NodeID, func() time.Time { return now })
+	t.Cleanup(func() { _ = stA.Close() })
+	stB, _ := storage.Open(ctx, t.TempDir(), idB.NodeID, func() time.Time { return now })
+	t.Cleanup(func() { _ = stB.Close() })
+
+	srvA := NewServer(idA, "Host-A", stA, nil)
+	srvA.SetAdvertiseAddrs([]string{deadAddr, "100.64.9.9"})
+	if err := srvA.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srvA.Stop(context.Background()) })
+
+	inv, err := srvA.IssuePairingInvite(5 * time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uAddrs, uFP, uCode, ok := ParsePairingURIAll(inv.URI)
+	if !ok || uFP != idA.CertSHA256 || uCode != inv.Code || len(uAddrs) != 3 {
+		t.Fatalf("ParsePairingURIAll(%q) = addrs=%v fp=%q code=%q ok=%v", inv.URI, uAddrs, uFP, uCode, ok)
+	}
+
+	// Pair using dead first address + live server address -> picks live address and retains all.
+	rec, err := PairWithPeerAddrs(ctx, idB, "Client-B", nil, []string{deadAddr, srvA.Addr()}, inv.Code, idA.CertSHA256)
+	if err != nil {
+		t.Fatalf("PairWithPeerAddrs: %v", err)
+	}
+	if rec.Address != srvA.Addr() {
+		t.Fatalf("winning address = %q, want %q", rec.Address, srvA.Addr())
+	}
+	if err := stB.UpsertPairedPeer(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	// TouchPeerSeen with a new address must merge rather than wipe previously saved addresses.
+	if err := stB.TouchPeerSeen(ctx, idA.NodeID, "10.126.1.7:42891"); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := stB.GetPairedPeer(ctx, idA.NodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.EffectiveAddresses()) < 4 {
+		t.Fatalf("expected merged addresses >= 4, got %v", loaded.EffectiveAddresses())
+	}
+
+	// PingPeerInfo with dead primary address fails over to live fallback and reports MatchedAddr.
+	loaded.Address = deadAddr
+	loaded.Addresses = []string{deadAddr, srvA.Addr()}
+	info, err := PingPeerInfo(ctx, idB, loaded)
+	if err != nil {
+		t.Fatalf("PingPeerInfo failover: %v", err)
+	}
+	if info.MatchedAddr != srvA.Addr() {
+		t.Fatalf("MatchedAddr = %q, want %q", info.MatchedAddr, srvA.Addr())
+	}
+
+	// SetPeerAddresses replaces list while preserving valid active address or promoting first.
+	replaced, err := stB.SetPeerAddresses(ctx, idA.NodeID, []string{"100.64.2.2", "10.126.2.2:51000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replaced.Address != "100.64.2.2:42891" || len(replaced.Addresses) != 2 {
+		t.Fatalf("SetPeerAddresses = %+v", replaced)
 	}
 }
 

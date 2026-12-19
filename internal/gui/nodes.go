@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
@@ -22,6 +24,12 @@ func (a *App) openPairDialog() {
 	a.pairOpen = true
 	a.pairErr = ""
 	a.pairCopied = false
+	sst := a.getSettingsState()
+	sst.pairAdvErr = ""
+	sst.pairExpectedFP = ""
+	if sst.pairAdvAddrsSig != nil {
+		sst.pairAdvAddrsSig.Set(strings.Join(a.peerOverview.PeerAdvertiseAddrs, ", "))
+	}
 	if a.pairInvite != nil {
 		a.ensurePairQR()
 	} else if a.remoteAccessEnabled() {
@@ -281,8 +289,47 @@ func (a *App) nodesPage() {
 
 						meta := mobPlatformLabel(pr.Platform) + " · " + L.ExploreWorksCount(pr.SyncedWorks)
 						ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(p.faint))
+						if effAddrs := pr.EffectiveAddresses(); len(effAddrs) > 0 {
+							addrLine := effAddrs[0]
+							if len(effAddrs) > 1 {
+								addrLine += fmt.Sprintf(" (+%d)", len(effAddrs)-1)
+							}
+							ui.Text(addrLine).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+						}
 
-						ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+						sst := a.getSettingsState()
+						if sst.editPeerAddrID == pr.NodeID && a.node != nil {
+							ui.Column().Key("peer-addr-ed-"+pid).Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+								ui.TextInput(sst.editPeerAddrSig).Placeholder(L.NodesAddressesPlaceholder()).Key("peer-addr-in-" + pid).Style(s.Width(s.Fill))
+								ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11), s.TextColor(p.faint))
+								if sst.editPeerAddrErr != "" {
+									ui.Text(sst.editPeerAddrErr).Style(s.FontSize(11), s.TextColor(p.danger))
+								}
+								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Justify(s.End)).Children(func() {
+									btn(p, btnOpts{
+										key:      "peer-addr-cancel-" + pid,
+										label:    L.ActionCancel(),
+										variant:  btnDefault,
+										small:    true,
+										disabled: sst.editPeerAddrBusy,
+										onClick: a.act(func() {
+											sst.editPeerAddrID = ""
+											sst.editPeerAddrErr = ""
+										}),
+									})
+									btn(p, btnOpts{
+										key:      "peer-addr-save-" + pid,
+										label:    L.ActionSave(),
+										variant:  btnPrimary,
+										small:    true,
+										disabled: sst.editPeerAddrBusy,
+										onClick:  func() { a.savePeerAddresses(pr.NodeID, sst.editPeerAddrSig.Peek()) },
+									})
+								})
+							})
+						}
+
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 							btn(p, btnOpts{
 								key:     "peer-browse-" + pid,
 								label:   L.NodesBrowsePeer(),
@@ -312,6 +359,26 @@ func (a *App) nodesPage() {
 									a.async(func() { _, _ = a.node.ProbePeer(a.ctx, pr.NodeID) })
 								},
 							})
+							if a.node != nil {
+								btn(p, btnOpts{
+									key:     "peer-addrs-" + pid,
+									icon:    icLink,
+									label:   L.NodesAddressesBtn(),
+									variant: btnDefault,
+									small:   true,
+									onClick: a.act(func() {
+										if sst.editPeerAddrID == pr.NodeID {
+											sst.editPeerAddrID = ""
+											sst.editPeerAddrErr = ""
+											return
+										}
+										sst.editPeerAddrID = pr.NodeID
+										sst.editPeerAddrName = pr.DisplayName
+										sst.editPeerAddrErr = ""
+										sst.editPeerAddrSig.Set(strings.Join(pr.EffectiveAddresses(), ", "))
+									}),
+								})
+							}
 							ui.Box().Style(s.Grow(1))
 							btn(p, btnOpts{
 								key:     "peer-revoke-" + pid,
@@ -691,6 +758,17 @@ func (a *App) pairShowQRTab() {
 			ui.Text(L.DevicesScanHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			ui.Text(codeFmt).Style(s.FontSize(28), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.accentText))
 			ui.Text(L.PairExpiresIn(remStr)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+			advList := inv.PeerAddrs
+			if len(advList) == 0 && inv.PeerAddr != "" {
+				advList = []string{inv.PeerAddr}
+			}
+			if len(advList) > 0 {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
+					for _, ep := range advList {
+						specChip(p, ep)
+					}
+				})
+			}
 			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 				copyLbl := L.PairCopyURI()
 				if a.pairCopied {
@@ -718,6 +796,27 @@ func (a *App) pairShowQRTab() {
 					},
 				})
 			})
+			if a.node != nil {
+				sst := a.getSettingsState()
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.PaddingTop(4)).Children(func() {
+					ui.Text(L.PairAdvertiseAddrsLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted))
+					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.TextInput(sst.pairAdvAddrsSig).Placeholder(L.PairAdvertiseAddrsPlaceholder()).Key("pair-adv-addrs").Style(s.Grow(1), s.MinWidth(0))
+						btn(p, btnOpts{
+							key:      "pair-adv-save",
+							label:    L.ActionSave(),
+							variant:  btnDefault,
+							small:    true,
+							disabled: sst.pairAdvBusy,
+							onClick:  func() { a.savePeerAdvertiseAddrs(sst.pairAdvAddrsSig.Peek()) },
+						})
+					})
+					ui.Text(L.PairAdvertiseAddrsHint()).Style(s.FontSize(11), s.TextColor(p.faint))
+					if sst.pairAdvErr != "" {
+						ui.Text(sst.pairAdvErr).Style(s.FontSize(11), s.TextColor(p.danger))
+					}
+				})
+			}
 		})
 	})
 }
@@ -751,6 +850,7 @@ func (a *App) pairJoinLANTab() {
 							small:   true,
 							onClick: a.act(func() {
 								a.pairJoinAddr.Set(addr)
+								a.getSettingsState().pairExpectedFP = ""
 								a.pairTab = 2
 							}),
 						})
@@ -766,6 +866,7 @@ func (a *App) pairManualTab() {
 	p := a.pal()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		ui.TextInput(a.pairJoinAddr).Placeholder(L.PairJoinAddr()).Key("pair-addr").Style(s.Width(s.Fill))
+		ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11.5), s.TextColor(p.faint))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.TextInput(a.pairJoinCode).Placeholder(L.PairJoinCode()).Key("pair-code").Style(s.Grow(1))
 			btn(p, btnOpts{
@@ -778,17 +879,27 @@ func (a *App) pairManualTab() {
 					}
 					addr := a.pairJoinAddr.Peek()
 					code := a.pairJoinCode.Peek()
+					sst := a.getSettingsState()
+					fp := sst.pairExpectedFP
 					a.async(func() {
-						rec, err := a.node.PairWithPeer(a.ctx, addr, code, "")
+						rec, err := a.node.PairWithPeer(a.ctx, addr, code, fp)
 						if err == nil {
 							_, _ = a.node.SyncPeer(a.ctx, rec.NodeID)
 						}
 						a.later(func() {
 							if err != nil {
 								a.pairErr = uiErr(err)
+								if uAddrs, uFP, uCode, ok := peer.ParsePairingURIAll(addr); ok {
+									a.pairJoinAddr.Set(strings.Join(uAddrs, ", "))
+									if uCode != "" {
+										a.pairJoinCode.Set(uCode)
+									}
+									sst.pairExpectedFP = uFP
+								}
 								return
 							}
 							a.pairErr = ""
+							sst.pairExpectedFP = ""
 							a.pairOpen = false
 							a.Refresh()
 						})
@@ -813,6 +924,66 @@ func relativeTimeLabel(t time.Time) string {
 		return L.TimeHoursAgo(strconv.Itoa(int(d.Hours())))
 	}
 	return L.TimeDaysAgo(strconv.Itoa(int(d.Hours() / 24)))
+}
+
+// savePeerAddresses persists a comma/semicolon/newline-separated address list
+// for peerID and triggers a reachability probe (shared by desktop and mobile).
+func (a *App) savePeerAddresses(peerID identity.NodeID, raw string) {
+	if a.node == nil || peerID == "" {
+		return
+	}
+	sst := a.getSettingsState()
+	parsed := storage.ParsePeerAddresses(raw)
+	if len(parsed) == 0 {
+		sst.editPeerAddrErr = L.NodesAddressesInvalid()
+		a.changed()
+		return
+	}
+	sst.editPeerAddrBusy = true
+	sst.editPeerAddrErr = ""
+	a.changed()
+	a.async(func() {
+		_, err := a.node.SetPeerAddresses(a.ctx, peerID, parsed)
+		a.later(func() {
+			sst.editPeerAddrBusy = false
+			if err != nil {
+				sst.editPeerAddrErr = uiErr(err)
+				return
+			}
+			sst.editPeerAddrID = ""
+			sst.editPeerAddrName = ""
+			sst.editPeerAddrErr = ""
+			a.Refresh()
+		})
+	})
+}
+
+// savePeerAdvertiseAddrs saves optional custom advertised addresses (e.g.
+// Tailscale/EasyTier/DDNS) in node.json and refreshes the active pairing QR.
+func (a *App) savePeerAdvertiseAddrs(raw string) {
+	if a.node == nil {
+		return
+	}
+	sst := a.getSettingsState()
+	parsed := storage.ParsePeerAddresses(raw)
+	sst.pairAdvBusy = true
+	sst.pairAdvErr = ""
+	a.changed()
+	a.async(func() {
+		saved, err := a.node.SetPeerAdvertiseAddrs(a.ctx, parsed)
+		a.later(func() {
+			sst.pairAdvBusy = false
+			if err != nil {
+				sst.pairAdvErr = uiErr(err)
+				return
+			}
+			sst.pairAdvErr = ""
+			sst.pairAdvAddrsSig.Set(strings.Join(saved, ", "))
+			a.pairCopied = false
+			a.issuePairingCode()
+			a.Refresh()
+		})
+	})
 }
 
 // issuePairingCode requests a new 6-digit pairing invite and precomputes its

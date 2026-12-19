@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
@@ -48,20 +49,70 @@ func (s *Server) handlePeerInvite(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePeerPair(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Address    string `json:"address"`
-		Code       string `json:"code"`
-		CertSHA256 string `json:"certSha256"`
+		Address    string   `json:"address"`
+		Addresses  []string `json:"addresses"`
+		Code       string   `json:"code"`
+		CertSHA256 string   `json:"certSha256"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid pair payload")
 		return
 	}
-	rec, err := s.node.PairWithPeer(r.Context(), body.Address, body.Code, body.CertSHA256)
+	var (
+		rec storage.PairedPeer
+		err error
+	)
+	if len(body.Addresses) > 0 && body.Address == "" {
+		rec, err = s.node.PairWithPeerAddrs(r.Context(), body.Addresses, body.Code, body.CertSHA256)
+	} else {
+		rawAddr := body.Address
+		if len(body.Addresses) > 0 {
+			rawAddr = rawAddr + "\n" + strings.Join(body.Addresses, "\n")
+		}
+		rec, err = s.node.PairWithPeer(r.Context(), rawAddr, body.Code, body.CertSHA256)
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handlePeerAddresses(w http.ResponseWriter, r *http.Request) {
+	nid := identity.NodeID(r.PathValue("nodeID"))
+	if !identity.ValidID(string(nid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid nodeId")
+		return
+	}
+	var body struct {
+		Addresses []string `json:"addresses"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid addresses payload")
+		return
+	}
+	updated, err := s.node.SetPeerAddresses(r.Context(), nid, body.Addresses)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handlePeerAdvertiseAddrs(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Addresses []string `json:"addresses"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid advertise addresses payload")
+		return
+	}
+	saved, err := s.node.SetPeerAdvertiseAddrs(r.Context(), body.Addresses)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"addresses": saved})
 }
 
 func (s *Server) handlePeerPermissions(w http.ResponseWriter, r *http.Request) {

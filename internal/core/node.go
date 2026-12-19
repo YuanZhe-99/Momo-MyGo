@@ -301,6 +301,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		OnStateChanged:   n.notify,
 	})
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
+	n.peerSrv.SetAdvertiseAddrs(cfg.PeerAdvertiseAddrs)
 	n.peerSrv.SetDeviceKind(peer.DefaultDeviceKind())
 	n.peerSrv.SetPreferredAV1EncoderFunc(n.preferredAV1Encoder)
 	n.peerSrv.SetCanTranscodeFunc(func() bool {

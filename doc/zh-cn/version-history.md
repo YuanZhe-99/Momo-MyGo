@@ -1,5 +1,13 @@
 # 版本历史
 
+## 0.1.8 · 2026-12-18
+
+2026-12-18 发布 `v0.1.8` — 全平台多地址节点配对与故障切换、移动端播放器控制层点击显隐与自动隐藏、移动端设备改名（`internal/version` 与 `mygo.json` 升级至 `0.1.8`；增量零清空 `media.db` **v14**）：
+- **多地址节点配对、编辑与故障切换：** 新增增量 `media.db` **v14** 迁移（`paired_peers.addresses_json`）、`NodeConfig.PeerAdvertiseAddrs` 与地址规范化/解析/合并辅助（`DefaultPeerPort`、`NormalizePeerAddress`、`ParsePeerAddresses`、`MergePeerAddresses`、`PairedPeer.EffectiveAddresses`、`SetPeerAddresses`，并在 `UpsertPairedPeer`/`TouchPeerSeen` 中保留并提升 `addresses_json`）。更新 `peer.Server`（`SetAdvertiseAddrs`、`AdvertisedAddrs` 在监听 `0.0.0.0`/`::` 时按 自定义 → RFC1918 局域网 → CGNAT `100.64.0.0/10` → 公网 排序）、配对 URI（`addrs` 查询参数、`ParsePairingURIAll`）、握手地址交换、并行 TLS 1.3 配对（`PairWithPeerAddrs`）以及并行探测故障切换（`PingPeerInfo` 返回 `MatchedAddr` 并在 `ErrPeerRevoked` 时立即中止）。接入 `Node.SetPeerAdvertiseAddrs`、`Node.PairWithPeerAddrs`、`Node.SetPeerAddresses`，在 `ProbePeer`、`SyncPeer` 与 `ResolvePlaybackSourcesWithCaps` 中自动回退并提升可达地址，并新增本地 API `PUT /api/v1/peers/{nodeID}/addresses` 与 `PUT /api/v1/peers/advertise-addrs`（`POST /api/v1/peers/pair` 同步支持可选 `addresses` 字段）。更新桌面端与移动端**设备** / 配对界面，支持在二维码中配置额外广播地址、输入或展开多个/自定义地址，以及内联编辑已配对节点的地址列表。
+- **移动端播放器控制层点击显隐与自动隐藏：** 将父容器 `mob-video-stage` 上的点击处理改为常驻、位于 `mob-video-stage` 之上且在 `hudHidden` 分支之外的透明兄弟层 `mob-pl-tap`，避免控制层隐藏后 Android `NativeView`（`PlayerView`）吞掉点击事件；同时在活跃播放期间新增 3 秒空闲自动隐藏计时器（点击控件自动重置，暂停或出错时保持可见）。
+- **移动端设备改名与本地化：** 在移动端**设备**与**设置**页顶部新增 `mobileDeviceNameCard`（复用 `Node.SetDisplayName` / `saveDeviceName`），四语言目录各新增 8 条本地化文案（共 1,290 条/语言）。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.7 · 2026-12-18
 
 2026-12-18 发布 `v0.1.7` — 按媒体库自定义缺少年份目录与分集编号样式、整理字幕版本（`-C`）支持、空可选占位符悬空分隔符清理、疑似分集防误删与手动设为分集（`internal/version` 与 `mygo.json` 升级至 `0.1.7`；增量零清空 `media.db` **v13**）：

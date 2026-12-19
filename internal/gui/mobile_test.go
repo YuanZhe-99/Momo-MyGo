@@ -15,6 +15,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peer"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/resolver"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
@@ -532,5 +533,105 @@ func TestMobileSaveProgressSkipsPausedAndThrottlesPush(t *testing.T) {
 	prog, _ = node.Store().GetEditionProgress(ctx, edID)
 	if !prog.Completed || pushes != 5 {
 		t.Fatalf("completion should immediately save and push: completed=%v pushes=%d", prog.Completed, pushes)
+	}
+}
+
+func TestMobilePlayerHUDTapToggleAutoHideDeviceNameAndPeerAddrs(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	a, _ := newTestApp(t, true)
+	en := L.In("en")
+	ms := a.ensureMobile()
+	ms.hudHideDelay = 40 * time.Millisecond
+	ms.playing = true
+	a.changed()
+
+	tt := ui.NewTester(a.MobileView, 390, 844)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	// 1. Tap catcher is present above video stage; tapping toggles HUD hidden -> visible again.
+	if _, ok := tt.Find(en.PlayerPlay()); !ok {
+		t.Fatal("expected center Play button visible initially")
+	}
+	// Tap an empty area of the video stage away from the centered Play button to hide HUD.
+	if _, ok := tt.Find(en.MobPlayerToggleControls()); !ok {
+		t.Fatal("expected tap catcher element present initially")
+	}
+	tt.ClickAt(ui.Point{X: 40, Y: 200})
+	tt.Frame()
+	if !ms.hudHidden {
+		t.Fatal("expected HUD hidden after first tap")
+	}
+	if _, ok := tt.Find(en.PlayerPlay()); ok {
+		t.Fatal("expected center Play button removed when HUD hidden")
+	}
+	// Tap catcher remains clickable (including at exact center) while HUD is hidden so controls can return.
+	mustClick(t, tt, en.MobPlayerToggleControls())
+	tt.Frame()
+	if ms.hudHidden {
+		t.Fatal("expected HUD visible again after second tap")
+	}
+	if _, ok := tt.Find(en.PlayerPlay()); !ok {
+		t.Fatal("expected center Play button restored after second tap")
+	}
+
+	// 2. Starting playback schedules auto-hide; pausing cancels it.
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: true, PositionMs: 1000, DurationMs: 60_000})
+	time.Sleep(120 * time.Millisecond)
+	tt.Frame()
+	if !ms.hudHidden {
+		t.Fatal("expected HUD to auto-hide after idle delay during active playback")
+	}
+	a.toggleMobilePlayerHUD()
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: false, PositionMs: 1200, DurationMs: 60_000})
+	time.Sleep(120 * time.Millisecond)
+	tt.Frame()
+	if ms.hudHidden {
+		t.Fatal("expected HUD to stay visible while paused")
+	}
+	a.cancelMobileHUDTimer()
+	ms.playing = false
+
+	// 3. Mobile Settings & Devices tabs expose editable device name and paired peer address editor.
+	pid := identity.NewNodeID()
+	a.peerOverview.Paired = []storage.PairedPeer{
+		{
+			NodeID:      pid,
+			DisplayName: "Studio-PC",
+			Address:     "192.168.1.20:42891",
+			Addresses:   []string{"192.168.1.20:42891", "100.64.0.5:42891"},
+			Platform:    "darwin/arm64",
+			Online:      true,
+		},
+	}
+	ms.tab = mobTabNodes
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{en.SettingsDeviceName(), "192.168.1.20:42891 (+1)", en.NodesAddressesBtn()} {
+		if !tt.HasText(want) {
+			t.Fatalf("mobile Devices tab missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	mustClick(t, tt, en.NodesAddressesBtn())
+	tt.Frame()
+	if sst := a.getSettingsState(); sst.editPeerAddrID != pid {
+		t.Fatalf("expected editPeerAddrID=%s, got %s", pid, sst.editPeerAddrID)
+	}
+	if !tt.HasText(en.PairJoinAddrHint()) {
+		t.Fatal("expected multi-address hint inside mobile peer address editor")
+	}
+
+	ms.tab = mobTabSettings
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(en.SettingsDeviceName()) {
+		t.Fatal("mobile Settings tab missing device name card")
+	}
+	mustClick(t, tt, en.ActionEdit())
+	tt.Frame()
+	if !a.getSettingsState().editingDeviceName {
+		t.Fatal("expected clicking Edit to enter mobile device name editing mode")
 	}
 }

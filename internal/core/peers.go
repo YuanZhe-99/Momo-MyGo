@@ -22,6 +22,7 @@ import (
 type PeerOverview struct {
 	RemoteAccessEnabled bool                                                `json:"remoteAccessEnabled"`
 	PeerListenAddr      string                                              `json:"peerListenAddr"`
+	PeerAdvertiseAddrs  []string                                            `json:"peerAdvertiseAddrs,omitempty"`
 	CertSHA256          string                                              `json:"certSha256"`
 	Paired              []storage.PairedPeer                                `json:"paired"`
 	Permissions         map[identity.NodeID][]storage.PeerLibraryPermission `json:"permissions"`
@@ -121,19 +122,74 @@ func (n *Node) SetRemoteAccess(ctx context.Context, enabled bool, listenAddr str
 	return nil
 }
 
+// SetPeerAdvertiseAddrs persists explicit advertised peer addresses (such as
+// Tailscale, EasyTier, or DDNS endpoints) in node.json and updates the active
+// peer server immediately for subsequent pairing invites and handshakes.
+func (n *Node) SetPeerAdvertiseAddrs(_ context.Context, addrs []string) ([]string, error) {
+	norm := storage.MergePeerAddresses(addrs)
+	n.mu.Lock()
+	cfg := n.cfg
+	cfg.PeerAdvertiseAddrs = norm
+	if err := config.Save(n.dir, cfg); err != nil {
+		n.mu.Unlock()
+		return nil, err
+	}
+	n.cfg = cfg
+	n.mu.Unlock()
+	if n.peerSrv != nil {
+		n.peerSrv.SetAdvertiseAddrs(norm)
+	}
+	n.notify()
+	return norm, nil
+}
+
 // CreatePairingInvite issues a single-use 6-digit pairing code and QR URI.
 func (n *Node) CreatePairingInvite(_ context.Context) (peer.PairingInvite, error) {
 	return n.peerSrv.IssuePairingInvite(5 * time.Minute)
 }
 
-// PairWithPeer connects to a remote Momo MyGo node over TLS 1.3 using its
-// address, 6-digit single-use code, and optional pinned SHA-256 fingerprint.
+// PairWithPeer connects to a remote Momo MyGo node over TLS 1.3 using a single
+// address, a comma/semicolon/newline-separated list of addresses (e.g. LAN,
+// Tailscale, EasyTier), or a momo://pair?... URI (optionally followed by extra
+// whitespace/newline-separated fallback addresses), plus a 6-digit single-use
+// code and optional pinned SHA-256 fingerprint.
 func (n *Node) PairWithPeer(ctx context.Context, addr, code, expectedCertSHA256 string) (storage.PairedPeer, error) {
-	if uAddr, uFP, uCode, ok := peer.ParsePairingURI(addr); ok {
-		addr, expectedCertSHA256, code = uAddr, uFP, uCode
+	trimmed := strings.TrimSpace(addr)
+	var addrs []string
+	if strings.HasPrefix(strings.ToLower(trimmed), "momo://") {
+		fields := strings.Fields(trimmed)
+		if len(fields) > 0 {
+			if uAddrs, uFP, uCode, ok := peer.ParsePairingURIAll(fields[0]); ok {
+				addrs = append(addrs, uAddrs...)
+				if uFP != "" {
+					expectedCertSHA256 = uFP
+				}
+				if uCode != "" {
+					code = uCode
+				}
+				for _, extra := range fields[1:] {
+					addrs = append(addrs, storage.ParsePeerAddresses(extra)...)
+				}
+			}
+		}
 	}
+	if len(addrs) == 0 {
+		addrs = storage.ParsePeerAddresses(trimmed)
+	}
+	return n.PairWithPeerAddrs(ctx, addrs, code, expectedCertSHA256)
+}
+
+// PairWithPeerAddrs connects to a remote Momo MyGo node across multiple
+// candidate addresses in parallel, completes pairing once against the first
+// reachable address, and stores the winning address alongside all candidates
+// and server-advertised addresses.
+func (n *Node) PairWithPeerAddrs(ctx context.Context, addrs []string, code, expectedCertSHA256 string) (storage.PairedPeer, error) {
 	cfg := n.Config()
-	rec, err := peer.PairWithPeer(ctx, n.peerID, cfg.DisplayName, n.PeerListenAddr(), addr, code, expectedCertSHA256)
+	var localAddrs []string
+	if n.peerSrv != nil {
+		localAddrs = n.peerSrv.AdvertisedAddrs()
+	}
+	rec, err := peer.PairWithPeerAddrs(ctx, n.peerID, cfg.DisplayName, localAddrs, addrs, code, expectedCertSHA256)
 	if err != nil {
 		return storage.PairedPeer{}, err
 	}
@@ -142,6 +198,27 @@ func (n *Node) PairWithPeer(ctx context.Context, addr, code, expectedCertSHA256 
 	}
 	n.notify()
 	return rec, nil
+}
+
+// SetPeerAddresses replaces peerNodeID's stored address list (e.g. LAN,
+// Tailscale, EasyTier), probes for the first reachable endpoint when non-empty,
+// and returns the updated PairedPeer record.
+func (n *Node) SetPeerAddresses(ctx context.Context, peerNodeID identity.NodeID, addrs []string) (storage.PairedPeer, error) {
+	updated, err := n.store.SetPeerAddresses(ctx, peerNodeID, addrs)
+	if err != nil {
+		return storage.PairedPeer{}, err
+	}
+	if len(updated.EffectiveAddresses()) > 0 {
+		pctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		_, _ = n.ProbePeer(pctx, peerNodeID)
+		cancel()
+		if fresh, ferr := n.store.GetPairedPeer(ctx, peerNodeID); ferr == nil {
+			updated = fresh
+		}
+	} else {
+		n.notify()
+	}
+	return updated, nil
 }
 
 // ListPeers returns paired nodes, their per-library permissions, and nearby
@@ -163,6 +240,7 @@ func (n *Node) ListPeers(ctx context.Context) (PeerOverview, error) {
 	return PeerOverview{
 		RemoteAccessEnabled: n.Config().RemoteAccessEnabled,
 		PeerListenAddr:      n.PeerListenAddr(),
+		PeerAdvertiseAddrs:  append([]string(nil), n.Config().PeerAdvertiseAddrs...),
 		CertSHA256:          n.peerID.CertSHA256,
 		Paired:              paired,
 		Permissions:         perms,
@@ -202,7 +280,11 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 		n.notify()
 		return 0, err
 	}
-	_ = n.store.TouchPeerSeen(ctx, peerNodeID, "")
+	promoted := ""
+	if info.MatchedAddr != "" && info.MatchedAddr != rec.Address {
+		promoted = info.MatchedAddr
+	}
+	_ = n.store.TouchPeerSeen(ctx, peerNodeID, promoted)
 	if dn := strings.TrimSpace(info.DisplayName); dn != "" && dn != rec.DisplayName {
 		_ = n.store.UpdatePeerDisplayName(ctx, peerNodeID, dn)
 	}

@@ -42,6 +42,7 @@ type NodeConfig struct {
 	RemoteAccessEnabled    bool            `json:"remoteAccessEnabled"`
 	ListenAddr             string          `json:"listenAddr"`
 	PeerListenAddr         string          `json:"peerListenAddr"`
+	PeerAdvertiseAddrs     []string        `json:"peerAdvertiseAddrs,omitempty"`
 	PrivacyBlur            bool            `json:"privacyBlur"`
 	HideTitles             bool            `json:"hideTitles"`
 	PlayerInWindow         bool            `json:"playerInWindow"`

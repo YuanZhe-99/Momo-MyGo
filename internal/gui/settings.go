@@ -50,6 +50,15 @@ type settingsViewState struct {
 	confirmPruneSnap  bool
 	libNotice         string
 	libErr            string
+	editPeerAddrID    identity.NodeID
+	editPeerAddrName  string
+	editPeerAddrSig   *ui.Signal[string]
+	editPeerAddrBusy  bool
+	editPeerAddrErr   string
+	pairAdvAddrsSig   *ui.Signal[string]
+	pairAdvBusy       bool
+	pairAdvErr        string
+	pairExpectedFP    string
 }
 
 var (
@@ -67,8 +76,10 @@ func (a *App) getSettingsState() *settingsViewState {
 		return st
 	}
 	st := &settingsViewState{
-		editDeviceName: ui.NewSignal(""),
-		editLibName:    ui.NewSignal(""),
+		editDeviceName:  ui.NewSignal(""),
+		editLibName:     ui.NewSignal(""),
+		editPeerAddrSig: ui.NewSignal(""),
+		pairAdvAddrsSig: ui.NewSignal(""),
 	}
 	settingsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {

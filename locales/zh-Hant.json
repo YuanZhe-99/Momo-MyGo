@@ -1295,5 +1295,13 @@
   "DupMarkedAsParts": "已設為 {count} 個分集。",
   "@DupMarkedAsParts": { "placeholders": { "count": { "type": "String" } } },
   "DupMovePartUp": "上移（靠前）",
-  "DupMovePartDown": "下移（靠後）"
+  "DupMovePartDown": "下移（靠後）",
+  "PairJoinAddrHint": "支援以逗號或換行填寫多個位址（如區域網路、Tailscale、EasyTier），省略連接埠預設使用 42891。",
+  "PairAdvertiseAddrsLabel": "QR 碼附帶位址（選填）",
+  "PairAdvertiseAddrsHint": "已自動偵測區域網路、Tailscale 與 EasyTier。可在此補充自訂位址或網域，以逗號分隔。",
+  "PairAdvertiseAddrsPlaceholder": "100.x.x.x:42891, example.ts.net",
+  "NodesAddressesBtn": "位址",
+  "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
+  "NodesAddressesInvalid": "請至少輸入一個有效的位址（如 主機:連接埠）。",
+  "MobPlayerToggleControls": "顯示或隱藏播放控制"
 }

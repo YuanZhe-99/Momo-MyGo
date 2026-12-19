@@ -22,10 +22,20 @@ Android clients while preserving the local-first default.
   `deviceKind` and `preferredAv1Encoder`. `EffectiveSyncModeForProtocol` automatically caps `sync`
   to `stream` when communicating with a v1 peer. `PeerSelfPermissions` returns `protocolVersion` and
   `libraryNames` without exposing any `root_path`.
-- **Single-use pairing:** `CreatePairingInvite` issues a 6-digit single-use code (5-minute TTL)
-  and `momo://pair?addr=...&node=...&fp=...&code=...` URI. Five failed pairing attempts invalidate
-  the active code automatically. `POST /peer/v1/pair` binds the code to both nodes' TLS leaf
-  certificates via HMAC-SHA256 (`clientCertDER || serverCertDER`).
+- **Single-use multi-address pairing & failover:** `CreatePairingInvite` issues a 6-digit single-use
+  code (5-minute TTL) and `momo://pair?addr=...&addrs=...&node=...&fp=...&code=...` URI embedding
+  up to 6 advertised endpoints (`NodeConfig.PeerAdvertiseAddrs` first, editable via
+  `Node.SetPeerAdvertiseAddrs` / `PUT /api/v1/peers/advertise-addrs`, followed by auto-detected
+  up IPv4 interfaces covering RFC 1918 LAN, EasyTier, Tailscale `100.64.0.0/10`, and public IPs
+  when bound to `0.0.0.0`/`::`). Five failed pairing attempts invalidate the active code
+  automatically. `POST /peer/v1/pair` binds the code to both nodes' TLS leaf certificates via
+  HMAC-SHA256 (`clientCertDER || serverCertDER`) and exchanges `peerAddrs`. `PairWithPeer` /
+  `PairWithPeerAddrs` and `PingPeerInfo` probe candidate addresses in parallel (defaulting omitted
+  ports to `42891`), persisting the winning `address` plus all merged addresses in
+  `paired_peers.addresses_json` (`media.db` **v14**; editable on desktop and mobile via
+  `Node.SetPeerAddresses` / `PUT /api/v1/peers/{nodeID}/addresses`). `TouchPeerSeen` merges rather
+  than overwrites saved addresses, and `ProbePeer`, `SyncPeer`, and `ResolvePlaybackSourcesWithCaps`
+  automatically promote a reachable fallback address when the primary endpoint fails.
 - **Streaming HTTP client timeouts:** `NewPinnedStreamingHTTPClient` creates a pinned mTLS client
   with `http.Client.Timeout = 0` (avoiding `NewPinnedHTTPClient`'s 10 s whole-request default that
   would abort long media streams or multi-GB downloads), bounding only `TLSHandshakeTimeout` (10 s)

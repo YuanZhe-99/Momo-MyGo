@@ -1295,5 +1295,13 @@
   "DupMarkedAsParts": "{count} 個のパートとして設定しました。",
   "@DupMarkedAsParts": { "placeholders": { "count": { "type": "String" } } },
   "DupMovePartUp": "前に移動",
-  "DupMovePartDown": "後ろに移動"
+  "DupMovePartDown": "後ろに移動",
+  "PairJoinAddrHint": "複数のアドレスはカンマまたは改行で区切れます（例: LAN、Tailscale、EasyTier）。ポート省略時は 42891 を使います。",
+  "PairAdvertiseAddrsLabel": "QR に含める追加アドレス（任意）",
+  "PairAdvertiseAddrsHint": "LAN・Tailscale・EasyTier は自動検出されます。追加のアドレスやドメインをカンマ区切りで指定できます。",
+  "PairAdvertiseAddrsPlaceholder": "100.x.x.x:42891, example.ts.net",
+  "NodesAddressesBtn": "アドレス",
+  "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
+  "NodesAddressesInvalid": "有効なアドレス（例: ホスト:ポート）を 1 つ以上入力してください。",
+  "MobPlayerToggleControls": "再生コントロールの表示切替"
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
 // PairingInvite is a single-use, time-bounded pairing code + QR URI.
@@ -21,6 +22,7 @@ type PairingInvite struct {
 	Code       string    `json:"code"`
 	URI        string    `json:"uri"`
 	PeerAddr   string    `json:"peerAddr"`
+	PeerAddrs  []string  `json:"peerAddrs,omitempty"`
 	CertSHA256 string    `json:"certSha256"`
 	ExpiresAt  time.Time `json:"expiresAt"`
 }
@@ -33,12 +35,20 @@ type pairingManager struct {
 	used     bool
 }
 
-const maxPairingFailures = 5
+const (
+	maxPairingFailures = 5
+	maxPairingURIAddrs = 6
+)
 
-func (pm *pairingManager) issue(nodeID identity.NodeID, peerAddr, certSHA256 string, ttl time.Duration) (PairingInvite, error) {
+func (pm *pairingManager) issue(nodeID identity.NodeID, peerAddrs []string, certSHA256 string, ttl time.Duration) (PairingInvite, error) {
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
+	normAddrs := storage.MergePeerAddresses(peerAddrs)
+	if len(normAddrs) == 0 {
+		return PairingInvite{}, errors.New("peer: at least one reachable address is required")
+	}
+	primary := normAddrs[0]
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
 		return PairingInvite{}, err
@@ -54,14 +64,22 @@ func (pm *pairingManager) issue(nodeID identity.NodeID, peerAddr, certSHA256 str
 	pm.mu.Unlock()
 
 	q := url.Values{}
-	q.Set("addr", peerAddr)
+	q.Set("addr", primary)
+	if len(normAddrs) > 1 {
+		uriAddrs := normAddrs
+		if len(uriAddrs) > maxPairingURIAddrs {
+			uriAddrs = uriAddrs[:maxPairingURIAddrs]
+		}
+		q.Set("addrs", strings.Join(uriAddrs, ","))
+	}
 	q.Set("node", string(nodeID))
 	q.Set("fp", certSHA256)
 	q.Set("code", code)
 	return PairingInvite{
 		Code:       code,
 		URI:        "momo://pair?" + q.Encode(),
-		PeerAddr:   peerAddr,
+		PeerAddr:   primary,
+		PeerAddrs:  normAddrs,
 		CertSHA256: certSHA256,
 		ExpiresAt:  exp,
 	}, nil
@@ -100,13 +118,33 @@ func computePairingProof(code string, clientDER, serverDER []byte, role string) 
 	return mac.Sum(nil)
 }
 
-// ParsePairingURI extracts addr, cert fingerprint, and 6-digit code from a
-// momo://pair?... QR URI.
+// ParsePairingURI extracts primary addr, cert fingerprint, and 6-digit code
+// from a momo://pair?... QR URI.
 func ParsePairingURI(raw string) (addr, certSHA256, code string, ok bool) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "momo" || u.Host != "pair" {
+	addrs, fp, c, matched := ParsePairingURIAll(raw)
+	if !matched || len(addrs) == 0 {
 		return "", "", "", false
 	}
+	return addrs[0], fp, c, true
+}
+
+// ParsePairingURIAll extracts all advertised addresses (primary addr plus any
+// comma-separated addrs or repeated addr query params), cert fingerprint, and
+// 6-digit code from a momo://pair?... QR URI.
+func ParsePairingURIAll(raw string) (addrs []string, certSHA256, code string, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "momo" || u.Host != "pair" {
+		return nil, "", "", false
+	}
 	q := u.Query()
-	return q.Get("addr"), strings.ToLower(q.Get("fp")), q.Get("code"), q.Get("addr") != "" && q.Get("code") != ""
+	var rawAddrs []string
+	for _, a := range q["addr"] {
+		rawAddrs = append(rawAddrs, storage.ParsePeerAddresses(a)...)
+	}
+	for _, a := range q["addrs"] {
+		rawAddrs = append(rawAddrs, storage.ParsePeerAddresses(a)...)
+	}
+	addrs = storage.MergePeerAddresses(rawAddrs)
+	code = strings.ReplaceAll(strings.TrimSpace(q.Get("code")), " ", "")
+	return addrs, strings.ToLower(strings.TrimSpace(q.Get("fp"))), code, len(addrs) > 0 && code != ""
 }

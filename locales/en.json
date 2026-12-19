@@ -1907,5 +1907,13 @@
   "DupMarkedAsParts": "Saved as {count} separate parts.",
   "@DupMarkedAsParts": { "placeholders": { "count": { "type": "String" } } },
   "DupMovePartUp": "Move earlier",
-  "DupMovePartDown": "Move later"
+  "DupMovePartDown": "Move later",
+  "PairJoinAddrHint": "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier). Default port is 42891.",
+  "PairAdvertiseAddrsLabel": "Extra addresses in QR (optional)",
+  "PairAdvertiseAddrsHint": "Auto-detects LAN, Tailscale, and EasyTier. Add custom addresses or domains separated by commas.",
+  "PairAdvertiseAddrsPlaceholder": "100.x.x.x:42891, example.ts.net",
+  "NodesAddressesBtn": "Addresses",
+  "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
+  "NodesAddressesInvalid": "Enter at least one valid host:port address.",
+  "MobPlayerToggleControls": "Toggle player controls"
 }

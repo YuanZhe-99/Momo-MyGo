@@ -32,6 +32,13 @@ func (n *Node) SyncPeer(ctx context.Context, peerNodeID identity.NodeID) (int, e
 		return 0, err
 	}
 	manifest, err := peer.FetchCatalogManifest(ctx, n.peerID, rec)
+	if err != nil && len(rec.EffectiveAddresses()) > 1 {
+		if info, perr := peer.PingPeerInfo(ctx, n.peerID, rec); perr == nil && info.MatchedAddr != "" && info.MatchedAddr != rec.Address {
+			_ = n.store.TouchPeerSeen(ctx, peerNodeID, info.MatchedAddr)
+			rec.Address = info.MatchedAddr
+			manifest, err = peer.FetchCatalogManifest(ctx, n.peerID, rec)
+		}
+	}
 	if err != nil {
 		_ = n.store.SetPeerOnline(ctx, peerNodeID, false)
 		n.notify()

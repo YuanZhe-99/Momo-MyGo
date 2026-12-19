@@ -51,23 +51,26 @@ type mobileState struct {
 	posture    androidhost.Posture
 	postureSub io.Closer
 
-	tab         int
-	favSubTab   int
-	selectedLst string
-	listMembers map[string][]identity.MediaID
-	nodeFilter  string // "" = all, "av1", or NodeID
-	detailOpen  bool
-	pairOpen    bool
-	pairBusy    bool
-	playing     bool
-	hudHidden   bool
-	landscape   bool
-	streamMode  string // "direct", "720p", "480p"
-	modeOpen    bool
-	lockControl bool
-	tracksOpen  bool
-	tracks      []androidhost.TrackInfo
-	notice      string
+	tab          int
+	favSubTab    int
+	selectedLst  string
+	listMembers  map[string][]identity.MediaID
+	nodeFilter   string // "" = all, "av1", or NodeID
+	detailOpen   bool
+	pairOpen     bool
+	pairBusy     bool
+	playing      bool
+	hudHidden    bool
+	hudHideTimer *time.Timer
+	hudHideGen   uint64
+	hudHideDelay time.Duration
+	landscape    bool
+	streamMode   string // "direct", "720p", "480p"
+	modeOpen     bool
+	lockControl  bool
+	tracksOpen   bool
+	tracks       []androidhost.TrackInfo
+	notice       string
 
 	targetPeer     identity.NodeID
 	peerPerms      map[identity.NodeID]peer.PeerSelfPermissions
@@ -340,6 +343,7 @@ func (a *App) mobileBack() {
 	ms := a.ensureMobile()
 	switch {
 	case ms.playing:
+		a.cancelMobileHUDTimer()
 		a.mobileSaveProgressNow()
 		if ms.exo != nil {
 			ms.exo.Pause()
@@ -1324,6 +1328,9 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
+				// 0. This device name card (editable inline, matching desktop Devices/Settings).
+				a.mobileDeviceNameCard(mc, "mob-nd-dev")
+
 				// 1. Sync pause warning banner + connected devices card.
 				type peerListKey struct {
 					paired    int
@@ -1428,7 +1435,27 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 											ui.Text(peerNode.DisplayName).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
 											ui.Text(meta).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
+											if effAddrs := peerNode.EffectiveAddresses(); len(effAddrs) > 0 {
+												addrLine := effAddrs[0]
+												if len(effAddrs) > 1 {
+													addrLine += fmt.Sprintf(" (+%d)", len(effAddrs)-1)
+												}
+												ui.Text(addrLine).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
+											}
 										})
+										m3OutlinedBtn(mc, "mp-addr-btn-"+string(peerNode.NodeID), icLink, L.NodesAddressesBtn(), mc.Primary).Style(s.Height(32), s.Padding(0, 10)).OnClick(a.act(func() {
+											sst := a.getSettingsState()
+											if sst.editPeerAddrID == peerNode.NodeID {
+												sst.editPeerAddrID = ""
+												sst.editPeerAddrName = ""
+												sst.editPeerAddrErr = ""
+												return
+											}
+											sst.editPeerAddrID = peerNode.NodeID
+											sst.editPeerAddrName = peerNode.DisplayName
+											sst.editPeerAddrErr = ""
+											sst.editPeerAddrSig.Set(strings.Join(peerNode.EffectiveAddresses(), ", "))
+										}))
 										m3OutlinedBtn(mc, "mp-rev-"+string(peerNode.NodeID), nil, L.ActionRemove(), mc.Error).Style(s.Height(32), s.Padding(0, 12)).OnClick(func() {
 											a.async(func() {
 												if a.node != nil {
@@ -1436,6 +1463,11 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 												}
 												a.later(func() {
 													delete(ms.peerPerms, peerNode.NodeID)
+													if sst := a.getSettingsState(); sst.editPeerAddrID == peerNode.NodeID {
+														sst.editPeerAddrID = ""
+														sst.editPeerAddrName = ""
+														sst.editPeerAddrErr = ""
+													}
 													a.coverBitmaps = map[string]*ui.Bitmap{}
 													a.mobileRefreshCacheStats()
 													a.Refresh()
@@ -1515,10 +1547,49 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					})
 				})
 
+				// 1b. Separate reactive peer address editor so typing stays mounted across refreshes.
+				ui.Show(func() bool {
+					a.rev.Get()
+					return a.getSettingsState().editPeerAddrID != ""
+				}, func() {
+					sst := a.getSettingsState()
+					m3Card(mc, "mob-peer-addr-form").Children(func() {
+						title := L.NodesAddressesBtn()
+						if sst.editPeerAddrName != "" {
+							title = sst.editPeerAddrName + " · " + title
+						}
+						ui.Text(title).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
+						m3TextField(mc, "mp-edit-addr", sst.editPeerAddrSig, icLink, L.NodesAddressesPlaceholder(), false, false, func() {
+							if !sst.editPeerAddrBusy && sst.editPeerAddrID != "" {
+								a.savePeerAddresses(sst.editPeerAddrID, sst.editPeerAddrSig.Peek())
+							}
+						})
+						ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
+						a.region(func() any { return [2]any{sst.editPeerAddrBusy, sst.editPeerAddrErr} }, func() {
+							if sst.editPeerAddrErr != "" {
+								ui.Text(sst.editPeerAddrErr).Style(s.FontSize(12), s.TextColor(mc.Error))
+							}
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+								m3OutlinedBtn(mc, "mp-edit-addr-cancel", nil, L.ActionCancel(), mc.OnSurfaceVariant).Style(s.Height(38), s.Padding(0, 14)).OnClick(a.act(func() {
+									sst.editPeerAddrID = ""
+									sst.editPeerAddrName = ""
+									sst.editPeerAddrErr = ""
+								}))
+								m3FilledBtn(mc, "mp-edit-addr-save", icCheck, L.ActionSave(), sst.editPeerAddrBusy).Style(s.Height(38), s.Padding(0, 16)).OnClick(func() {
+									if !sst.editPeerAddrBusy && sst.editPeerAddrID != "" {
+										a.savePeerAddresses(sst.editPeerAddrID, sst.editPeerAddrSig.Peek())
+									}
+								})
+							})
+						})
+					})
+				})
+
 				// 2. Primary Pair toggle + separate reactive form so typing stays mounted.
 				m3FilledBtn(mc, "mob-pair-toggle", icQrCode, L.MobScanQRPair(), false).Style(s.Width(s.Fill), s.Height(52)).OnClick(a.act(func() {
 					ms.pairOpen = !ms.pairOpen
 					a.pairErr = ""
+					a.getSettingsState().pairExpectedFP = ""
 				}))
 
 				ui.Show(func() bool {
@@ -1534,6 +1605,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								a.mobileSubmitPair()
 							}
 						})
+						ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
 						m3TextField(mc, "mp-code", a.pairJoinCode, icKey, L.PairJoinCode(), false, false, func() {
 							if !ms.pairBusy {
 								a.mobileSubmitPair()
@@ -1581,6 +1653,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								})
 								m3TonalBtn(mc, "md-use-"+string(disc.NodeID), nil, L.DevicesConnectBtn(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
 									a.pairJoinAddr.Set(disc.PeerAddr)
+									a.getSettingsState().pairExpectedFP = ""
 									ms.pairOpen = true
 								}))
 							})
@@ -1634,6 +1707,58 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 	})
 }
 
+func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string) {
+	st := a.getSettingsState()
+	a.region(func() any {
+		return [4]any{a.machineName(), st.editingDeviceName, st.deviceNameErr, st.deviceNameNotice}
+	}, func() {
+		m3Card(mc, keyPrefix+"-card").Children(func() {
+			if st.editingDeviceName && a.node != nil {
+				ui.Text(L.SettingsDeviceName()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
+				m3TextField(mc, keyPrefix+"-in", st.editDeviceName, icSmartphone, L.SettingsDeviceNameHint(), false, false, func() {
+					a.saveDeviceName(st.editDeviceName.Peek())
+				})
+				if st.deviceNameErr != "" {
+					ui.Text(st.deviceNameErr).Style(s.FontSize(12), s.TextColor(mc.Error))
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+					m3OutlinedBtn(mc, keyPrefix+"-cancel", nil, L.ActionCancel(), mc.OnSurfaceVariant).Style(s.Height(36), s.Padding(0, 14)).OnClick(a.act(func() {
+						st.editingDeviceName = false
+						st.deviceNameErr = ""
+					}))
+					m3FilledBtn(mc, keyPrefix+"-save", icCheck, L.ActionSave(), false).Style(s.Height(36), s.Padding(0, 16)).OnClick(func() {
+						a.saveDeviceName(st.editDeviceName.Peek())
+					})
+				})
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Box().Style(
+					s.Width(38), s.Height(38), s.Radius(12), s.NoShrink(true),
+					s.Background(mc.SurfaceContainerHigh), s.Align(s.Center), s.Justify(s.Center),
+				).Children(func() {
+					ui.Icon(icSmartphone).Style(s.Width(19), s.Height(19), s.TextColor(mc.Primary))
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(L.SettingsDeviceName()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(mc.OnSurfaceVariant))
+					ui.Text(a.machineName()).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
+					if st.deviceNameNotice != "" {
+						ui.Text(st.deviceNameNotice).Style(s.FontSize(11.5), s.TextColor(mc.Success))
+					}
+				})
+				if a.node != nil {
+					m3TonalBtn(mc, keyPrefix+"-edit", icPencil, L.ActionEdit(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
+						st.editingDeviceName = true
+						st.deviceNameErr = ""
+						st.deviceNameNotice = ""
+						st.editDeviceName.Set(a.machineName())
+					}))
+				}
+			})
+		})
+	})
+}
+
 func (a *App) mobileClearCache() {
 	ms := a.ensureMobile()
 	if a.node == nil || ms.cacheBytes <= 0 {
@@ -1658,8 +1783,9 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
-				// Appearance card (mobile-only: no desktop sidebar/detached-window/autostart).
+				// Appearance & device name cards (mobile-only: no desktop sidebar/detached-window/autostart).
 				m3SectionLabel(mc, L.SettingsGeneral())
+				a.mobileDeviceNameCard(mc, "mob-set-dev")
 				a.region(func() any { return [3]string{a.prefs.Language, a.prefs.Theme, a.prefs.Accent} }, func() {
 					m3Card(mc, "mob-set-appear").Children(func() {
 						ui.Text(L.SettingsLanguage()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
@@ -2515,13 +2641,15 @@ func (a *App) mobileSubmitPair() {
 		return
 	}
 	ms := a.ensureMobile()
+	sst := a.getSettingsState()
 	addr := strings.TrimSpace(a.pairJoinAddr.Peek())
 	code := strings.TrimSpace(a.pairJoinCode.Peek())
+	fp := sst.pairExpectedFP
 	ms.pairBusy = true
 	a.pairErr = ""
 	a.changed()
 	a.async(func() {
-		rec, err := a.node.PairWithPeer(a.ctx, addr, code, "")
+		rec, err := a.node.PairWithPeer(a.ctx, addr, code, fp)
 		if err == nil {
 			_, _ = a.node.SyncPeer(a.ctx, rec.NodeID)
 			_, _ = a.node.SyncUserdataAllPeers(a.ctx)
@@ -2530,9 +2658,17 @@ func (a *App) mobileSubmitPair() {
 			ms.pairBusy = false
 			if err != nil {
 				a.pairErr = uiErr(err)
+				if uAddrs, uFP, uCode, ok := peer.ParsePairingURIAll(addr); ok {
+					a.pairJoinAddr.Set(strings.Join(uAddrs, ", "))
+					if uCode != "" {
+						a.pairJoinCode.Set(uCode)
+					}
+					sst.pairExpectedFP = uFP
+				}
 				return
 			}
 			a.pairErr = ""
+			sst.pairExpectedFP = ""
 			a.pairJoinAddr.Set("")
 			a.pairJoinCode.Set("")
 			ms.pairOpen = false
@@ -2919,6 +3055,10 @@ func (a *App) mobPairedSig() uint64 {
 	for _, p := range a.peerOverview.Paired {
 		mobHashStr(h, string(p.NodeID))
 		mobHashStr(h, p.DisplayName)
+		mobHashStr(h, p.Address)
+		for _, a := range p.Addresses {
+			mobHashStr(h, a)
+		}
 		mobHashStr(h, p.Platform)
 		mobHashBool(h, p.Online)
 		mobHashInt(h, int64(p.SyncedWorks))

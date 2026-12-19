@@ -26,7 +26,9 @@ protocol (v2) as a thin client without a separate server product.
   Codeless cards and detail bars use `displayTitle` and `posterToneKey` instead of `"LOCAL"`.
   Library and Devices surface `#21` `m3SyncWarningBanner` and active `m3ScanBar` progress. Work
   Detail picks the first available local edition, then remote, then `Editions[0]`. Idle lock
-  intervals use localized `1 min / 5 min / 15 min / Never`. Mobile Settings stays mobile-only (no
+  intervals use localized `1 min / 5 min / 15 min / Never`. Mobile Settings and Devices both expose
+  inline local device-name editing (`Node.SetDisplayName`) alongside a paired-device multi-address
+  editor (`Node.SetPeerAddresses`). Mobile Settings stays mobile-only (no
   sidebar layout, detached window, or login autostart).
 
 ## Kotlin native bridge (`internal/androidhost`)
@@ -44,7 +46,11 @@ protocol (v2) as a thin client without a separate server product.
   `ui.NativeView`, streaming over loopback mTLS 1.3 Range/Transcode tickets (`/stream/{ticketID}`)
   or local offline downloads. The mobile player HUD removes internal engine badges (such as
   `"MEDIA3 / EXOPLAYER"` and `"AV1 HW"`), uses `icRewind10`/`icForward10` icons and a compact
-  toggleable stream-mode/source menu, locks the ExoPlayer `stageKey` once attached to avoid native
+  toggleable stream-mode/source menu, keeps an always-mounted transparent tap-catcher sibling
+  (`mob-pl-tap`) painted above `mob-video-stage` so Android `SurfaceWindow` retains the full stage
+  in `NativeView` `covers` even while the HUD is hidden (allowing taps to reliably toggle controls
+  off and back on), auto-hides the HUD after 3 s of idle active playback (cancelled while paused,
+  errored, or while quality/track drawers are open), locks the ExoPlayer `stageKey` once attached to avoid native
   view teardown, fails over via `resolver.ResolveFailoverWithCaps`, auto-saves progress only while
   playing (20 s interval, deduplicated), and throttles peer userdata pushes to 60 s (plus
   pause/close/complete).

@@ -124,6 +124,18 @@ func (n *Node) ResolvePlaybackSourcesWithCaps(ctx context.Context, mediaID ident
 			rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			remote, err := peer.FetchRemoteWorkDetail(rctx, n.peerID, p, mediaID)
 			cancel()
+			if err != nil && len(p.EffectiveAddresses()) > 1 {
+				pctx, pcancel := context.WithTimeout(ctx, 3*time.Second)
+				info, perr := peer.PingPeerInfo(pctx, n.peerID, p)
+				pcancel()
+				if perr == nil && info.MatchedAddr != "" && info.MatchedAddr != p.Address {
+					_ = n.store.TouchPeerSeen(ctx, p.NodeID, info.MatchedAddr)
+					p.Address = info.MatchedAddr
+					rctx2, cancel2 := context.WithTimeout(ctx, 3*time.Second)
+					remote, err = peer.FetchRemoteWorkDetail(rctx2, n.peerID, p, mediaID)
+					cancel2()
+				}
+			}
 			if err != nil {
 				continue
 			}

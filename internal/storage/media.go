@@ -935,6 +935,12 @@ ALTER TABLE libraries ADD COLUMN unknown_year_label TEXT NOT NULL DEFAULT '';
 ALTER TABLE libraries ADD COLUMN part_format TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 14,
+		sql: `
+ALTER TABLE paired_peers ADD COLUMN addresses_json TEXT NOT NULL DEFAULT '[]';
+`,
+	},
 }
 
 const libraryCols = `library_id, name, mode, organize_confirmed, path_template, unknown_year_label, part_format, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`

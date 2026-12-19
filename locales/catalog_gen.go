@@ -15420,3 +15420,99 @@ func DupMovePartDown() string {
 func (msgs Messages) DupMovePartDown() string {
 	return Catalog.Format(msgs.locale, "DupMovePartDown", nil)
 }
+
+// PairJoinAddrHint says "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier). Default port is 42891."
+// in the language the app shows.
+func PairJoinAddrHint() string {
+	return Catalog.Say("PairJoinAddrHint", nil)
+}
+
+// PairJoinAddrHint says "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier). Default port is 42891."
+// in the language of msgs.
+func (msgs Messages) PairJoinAddrHint() string {
+	return Catalog.Format(msgs.locale, "PairJoinAddrHint", nil)
+}
+
+// PairAdvertiseAddrsLabel says "Extra addresses in QR (optional)"
+// in the language the app shows.
+func PairAdvertiseAddrsLabel() string {
+	return Catalog.Say("PairAdvertiseAddrsLabel", nil)
+}
+
+// PairAdvertiseAddrsLabel says "Extra addresses in QR (optional)"
+// in the language of msgs.
+func (msgs Messages) PairAdvertiseAddrsLabel() string {
+	return Catalog.Format(msgs.locale, "PairAdvertiseAddrsLabel", nil)
+}
+
+// PairAdvertiseAddrsHint says "Auto-detects LAN, Tailscale, and EasyTier. Add custom addresses or domains separated by commas."
+// in the language the app shows.
+func PairAdvertiseAddrsHint() string {
+	return Catalog.Say("PairAdvertiseAddrsHint", nil)
+}
+
+// PairAdvertiseAddrsHint says "Auto-detects LAN, Tailscale, and EasyTier. Add custom addresses or domains separated by commas."
+// in the language of msgs.
+func (msgs Messages) PairAdvertiseAddrsHint() string {
+	return Catalog.Format(msgs.locale, "PairAdvertiseAddrsHint", nil)
+}
+
+// PairAdvertiseAddrsPlaceholder says "100.x.x.x:42891, example.ts.net"
+// in the language the app shows.
+func PairAdvertiseAddrsPlaceholder() string {
+	return Catalog.Say("PairAdvertiseAddrsPlaceholder", nil)
+}
+
+// PairAdvertiseAddrsPlaceholder says "100.x.x.x:42891, example.ts.net"
+// in the language of msgs.
+func (msgs Messages) PairAdvertiseAddrsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "PairAdvertiseAddrsPlaceholder", nil)
+}
+
+// NodesAddressesBtn says "Addresses"
+// in the language the app shows.
+func NodesAddressesBtn() string {
+	return Catalog.Say("NodesAddressesBtn", nil)
+}
+
+// NodesAddressesBtn says "Addresses"
+// in the language of msgs.
+func (msgs Messages) NodesAddressesBtn() string {
+	return Catalog.Format(msgs.locale, "NodesAddressesBtn", nil)
+}
+
+// NodesAddressesPlaceholder says "192.168.1.10:42891, 100.x.x.x:42891"
+// in the language the app shows.
+func NodesAddressesPlaceholder() string {
+	return Catalog.Say("NodesAddressesPlaceholder", nil)
+}
+
+// NodesAddressesPlaceholder says "192.168.1.10:42891, 100.x.x.x:42891"
+// in the language of msgs.
+func (msgs Messages) NodesAddressesPlaceholder() string {
+	return Catalog.Format(msgs.locale, "NodesAddressesPlaceholder", nil)
+}
+
+// NodesAddressesInvalid says "Enter at least one valid host:port address."
+// in the language the app shows.
+func NodesAddressesInvalid() string {
+	return Catalog.Say("NodesAddressesInvalid", nil)
+}
+
+// NodesAddressesInvalid says "Enter at least one valid host:port address."
+// in the language of msgs.
+func (msgs Messages) NodesAddressesInvalid() string {
+	return Catalog.Format(msgs.locale, "NodesAddressesInvalid", nil)
+}
+
+// MobPlayerToggleControls says "Toggle player controls"
+// in the language the app shows.
+func MobPlayerToggleControls() string {
+	return Catalog.Say("MobPlayerToggleControls", nil)
+}
+
+// MobPlayerToggleControls says "Toggle player controls"
+// in the language of msgs.
+func (msgs Messages) MobPlayerToggleControls() string {
+	return Catalog.Format(msgs.locale, "MobPlayerToggleControls", nil)
+}

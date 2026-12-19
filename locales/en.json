@@ -1990,5 +1990,71 @@
   "OrganizeMissingCodeFolderDesc": "Optional folder for files without a code (e.g. 0000/Unknown or {Year}/Unknown). Keeps original filenames; leave blank to skip in place.",
   "OrganizeMissingCodePlaceholder": "Leave blank to skip (e.g. 0000/Unknown)",
   "OrganizeConfirmChangesTitle": "Ask before organizing changes",
-  "OrganizeConfirmChangesDesc": "Off: automatically organize new files, metadata updates, and saved rule changes. On: only refresh the preview and wait for you to click Apply."
+  "OrganizeConfirmChangesDesc": "Off: automatically organize new files, metadata updates, and saved rule changes. On: only refresh the preview and wait for you to click Apply.",
+  "LibFilterTagsCount": "Tags ({count})",
+  "@LibFilterTagsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "WorkMoveToLibrary": "Move to library",
+  "WorkMoveScopeWork": "All files ({count})",
+  "@WorkMoveScopeWork": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "WorkMoveScopeEdition": "{edition} ({count})",
+  "@WorkMoveScopeEdition": {
+    "placeholders": {
+      "edition": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "WorkMoveScopeFile": "This file",
+  "WorkMoveTargetLabel": "Destination library",
+  "WorkMoveHint": "Moves video files and companion sidecars safely without overwriting existing files.",
+  "WorkMoveConfirm": "Move",
+  "WorkMoveMoving": "Moving…",
+  "WorkMoveCurrentBadge": "Current",
+  "WorkMoveDone": "{count, plural, one {Moved # file to {library}} other {Moved # files to {library}}}",
+  "@WorkMoveDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "WorkMoveSkippedConflict": "{count} skipped (already exists)",
+  "@WorkMoveSkippedConflict": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "WorkMoveSkippedSame": "{count} already in target",
+  "@WorkMoveSkippedSame": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "WorkMoveNone": "No files were moved",
+  "WorkMoveErrOffline": "The library folder is currently offline or unavailable.",
+  "WorkMoveErrGuarded": "Sync for this library is paused with a safety warning. Resolve it before moving files.",
+  "WorkMoveErrEmpty": "No available local files match this selection.",
+  "WorkMoveErrInvalid": "Please select a different destination library."
 }

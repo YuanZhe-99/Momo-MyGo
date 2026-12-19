@@ -13,11 +13,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
@@ -29,6 +32,48 @@ import (
 // library sync under /peer/v1/sync/*. Peers advertising protocolVersion < 2
 // are capped at "stream" mode.
 const PeerProtocolVersion = 2
+
+// HeaderDisplayName carries the sender's URL-query-escaped UTF-8 device display
+// name on authenticated mTLS /peer/v1 requests and responses so paired devices
+// (including thin mobile clients without a listener) stay renamed in sync.
+const HeaderDisplayName = "X-Momo-Display-Name"
+
+// ValidateDisplayName trims raw and verifies that it is non-empty, contains at
+// most 64 Unicode runes, and contains no control characters.
+// Inputs: raw candidate device display name.
+// Returns: trimmed name and true when valid; empty string and false otherwise.
+func ValidateDisplayName(raw string) (string, bool) {
+	clean := strings.TrimSpace(raw)
+	if clean == "" || utf8.RuneCountInString(clean) > 64 {
+		return "", false
+	}
+	for _, r := range clean {
+		if unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	return clean, true
+}
+
+// DecodeDisplayNameHeader decodes and validates a HeaderDisplayName value,
+// rejecting oversized or malformed inputs.
+func DecodeDisplayNameHeader(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 512 {
+		return "", false
+	}
+	unescaped, err := url.QueryUnescape(raw)
+	if err != nil {
+		return "", false
+	}
+	return ValidateDisplayName(unescaped)
+}
+
+func setDisplayNameHeader(h http.Header, name string) {
+	if clean, ok := ValidateDisplayName(name); ok {
+		h.Set(HeaderDisplayName, url.QueryEscape(clean))
+	}
+}
 
 // DefaultDeviceKind returns the device_kind ("mobile" or "desktop") for the
 // current runtime operating system.
@@ -88,6 +133,7 @@ type Server struct {
 	srv                 *http.Server
 	ln                  net.Listener
 	onPaired            func(storage.PairedPeer)
+	onPeerUpdated       func()
 	canTranscode        func() bool
 	preferredAV1Encoder func() string
 	deviceKind          string
@@ -97,6 +143,18 @@ type Server struct {
 // ErrPeerRevoked is returned when a remote peer rejects this node's pinned
 // certificate with HTTP 403 Forbidden.
 var ErrPeerRevoked = errors.New("peer: access revoked (403)")
+
+// ErrEndpointUnsupported is returned when an older peer responds with HTTP 404
+// to a newer optional /peer/v1 endpoint (such as POST /peer/v1/device/name).
+var ErrEndpointUnsupported = errors.New("peer: endpoint unsupported (404)")
+
+// SetOnPeerUpdated registers a callback invoked when an authenticated peer
+// updates persisted peer metadata such as its display name.
+func (s *Server) SetOnPeerUpdated(fn func()) {
+	s.mu.Lock()
+	s.onPeerUpdated = fn
+	s.mu.Unlock()
+}
 
 // SetDisplayName updates the human-readable node name advertised during pairing
 // and authenticated /peer/v1/ping responses.
@@ -125,6 +183,7 @@ func NewServer(id Identity, displayName string, store *storage.Store, onPaired f
 	}
 	s.mux.HandleFunc("POST /peer/v1/pair", s.handlePair)
 	s.mux.HandleFunc("GET /peer/v1/ping", s.requirePeer(s.handlePing))
+	s.mux.HandleFunc("POST /peer/v1/device/name", s.requirePeer(s.handleSetDisplayName))
 	return s
 }
 
@@ -379,8 +438,30 @@ func (s *Server) requirePeer(next http.HandlerFunc) http.HandlerFunc {
 		}
 		_ = s.store.TouchPeerSeen(r.Context(), peerRec.NodeID, "")
 		_ = s.store.SetPeerOnline(r.Context(), peerRec.NodeID, true)
+		if hdr := r.Header.Get(HeaderDisplayName); hdr != "" {
+			if clean, ok := DecodeDisplayNameHeader(hdr); ok {
+				s.applyCallerDisplayName(r.Context(), &peerRec, clean)
+			}
+		}
+		setDisplayNameHeader(w.Header(), s.DisplayName())
 		ctx := context.WithValue(r.Context(), peerCtxKey{}, peerRec)
 		next(w, r.WithContext(ctx))
+	}
+}
+
+func (s *Server) applyCallerDisplayName(ctx context.Context, peerRec *storage.PairedPeer, clean string) {
+	if peerRec == nil || clean == "" || clean == peerRec.DisplayName {
+		return
+	}
+	if err := s.store.UpdatePeerDisplayName(ctx, peerRec.NodeID, clean); err != nil {
+		return
+	}
+	peerRec.DisplayName = clean
+	s.mu.Lock()
+	cb := s.onPeerUpdated
+	s.mu.Unlock()
+	if cb != nil {
+		cb()
 	}
 }
 
@@ -482,6 +563,33 @@ type PingInfo struct {
 	ServerAddr          string          `json:"serverAddr,omitempty"`
 	MatchedAddr         string          `json:"-"`
 	RTTMs               int             `json:"-"`
+	NameHeaderSeen      bool            `json:"-"`
+}
+
+func (s *Server) handleSetDisplayName(w http.ResponseWriter, r *http.Request) {
+	caller, ok := CallerFromContext(r.Context())
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		DisplayName string `json:"displayName"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		http.Error(w, "invalid display name payload", http.StatusBadRequest)
+		return
+	}
+	clean, ok := ValidateDisplayName(body.DisplayName)
+	if !ok {
+		http.Error(w, "invalid display name", http.StatusBadRequest)
+		return
+	}
+	s.applyCallerDisplayName(r.Context(), &caller, clean)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":          true,
+		"displayName": s.DisplayName(),
+	})
 }
 
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
@@ -705,12 +813,19 @@ func PingPeer(ctx context.Context, localID Identity, peerRec storage.PairedPeer)
 // the peer's protocol version, device kind, optional preferred AV1 encoder,
 // winning MatchedAddr, and RTT.
 func PingPeerInfo(ctx context.Context, localID Identity, peerRec storage.PairedPeer) (PingInfo, error) {
+	return PingPeerInfoWithName(ctx, localID, "", peerRec)
+}
+
+// PingPeerInfoWithName behaves like PingPeerInfo and includes localName via
+// HeaderDisplayName so the remote peer updates its cached display name on the
+// same round-trip (including for thin mobile clients without a listener).
+func PingPeerInfoWithName(ctx context.Context, localID Identity, localName string, peerRec storage.PairedPeer) (PingInfo, error) {
 	cands := peerRec.EffectiveAddresses()
 	if len(cands) == 0 {
 		return PingInfo{}, errors.New("peer: empty address")
 	}
 	if len(cands) == 1 {
-		return pingPeerInfoAt(ctx, localID, cands[0], peerRec.CertSHA256)
+		return pingPeerInfoAt(ctx, localID, localName, cands[0], peerRec.CertSHA256)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -722,7 +837,7 @@ func PingPeerInfo(ctx context.Context, localID Identity, peerRec storage.PairedP
 	for _, addr := range cands {
 		a := addr
 		go func() {
-			info, err := pingPeerInfoAt(probeCtx, localID, a, peerRec.CertSHA256)
+			info, err := pingPeerInfoAt(probeCtx, localID, localName, a, peerRec.CertSHA256)
 			ch <- result{info: info, err: err}
 		}()
 	}
@@ -742,7 +857,7 @@ func PingPeerInfo(ctx context.Context, localID Identity, peerRec storage.PairedP
 	return PingInfo{}, lastErr
 }
 
-func pingPeerInfoAt(ctx context.Context, localID Identity, addr, certSHA256 string) (PingInfo, error) {
+func pingPeerInfoAt(ctx context.Context, localID Identity, localName, addr, certSHA256 string) (PingInfo, error) {
 	if strings.TrimSpace(addr) == "" {
 		return PingInfo{}, errors.New("peer: empty address")
 	}
@@ -752,6 +867,7 @@ func pingPeerInfoAt(ctx context.Context, localID Identity, addr, certSHA256 stri
 	if err != nil {
 		return PingInfo{}, err
 	}
+	setDisplayNameHeader(req.Header, localName)
 	start := time.Now()
 	resp, err := cli.Do(req)
 	if err != nil {
@@ -774,5 +890,98 @@ func pingPeerInfoAt(ctx context.Context, localID Identity, addr, certSHA256 stri
 	info.DeviceKind = NormalizeDeviceKind(info.DeviceKind, info.Platform)
 	info.MatchedAddr = addr
 	info.RTTMs = int(time.Since(start).Milliseconds())
+	if rawHdr := resp.Header.Get(HeaderDisplayName); rawHdr != "" {
+		info.NameHeaderSeen = true
+		if info.DisplayName == "" {
+			if dn, ok := DecodeDisplayNameHeader(rawHdr); ok {
+				info.DisplayName = dn
+			}
+		}
+	}
 	return info, nil
+}
+
+// AnnounceDisplayName pushes localName to peerRec over pinned mTLS 1.3 via
+// POST /peer/v1/device/name (racing peerRec.EffectiveAddresses() in parallel)
+// and returns the peer's current display name and winning address.
+// Inputs: ctx, localID, peerRec, and validated localName.
+// Returns: remoteName, matchedAddr, and nil, ErrEndpointUnsupported (HTTP 404
+// on older peers), ErrPeerRevoked (HTTP 403), or a transport error.
+func AnnounceDisplayName(ctx context.Context, localID Identity, peerRec storage.PairedPeer, localName string) (string, string, error) {
+	clean, ok := ValidateDisplayName(localName)
+	if !ok {
+		return "", "", errors.New("peer: invalid display name")
+	}
+	cands := peerRec.EffectiveAddresses()
+	if len(cands) == 0 {
+		return "", "", errors.New("peer: empty address")
+	}
+	if len(cands) == 1 {
+		rn, err := announceDisplayNameAt(ctx, localID, clean, cands[0], peerRec.CertSHA256)
+		return rn, cands[0], err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	type result struct {
+		name string
+		addr string
+		err  error
+	}
+	ch := make(chan result, len(cands))
+	for _, addr := range cands {
+		a := addr
+		go func() {
+			rn, err := announceDisplayNameAt(probeCtx, localID, clean, a, peerRec.CertSHA256)
+			ch <- result{name: rn, addr: a, err: err}
+		}()
+	}
+	var lastErr error
+	for range cands {
+		res := <-ch
+		if res.err == nil || errors.Is(res.err, ErrEndpointUnsupported) || errors.Is(res.err, ErrPeerRevoked) {
+			cancel()
+			return res.name, res.addr, res.err
+		}
+		lastErr = res.err
+	}
+	return "", "", lastErr
+}
+
+func announceDisplayNameAt(ctx context.Context, localID Identity, cleanName, addr, certSHA256 string) (string, error) {
+	payload, err := json.Marshal(map[string]string{"displayName": cleanName})
+	if err != nil {
+		return "", err
+	}
+	cli := NewPinnedHTTPClient(localID, certSHA256, 5*time.Second)
+	defer cli.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr+"/peer/v1/device/name", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	setDisplayNameHeader(req.Header, cleanName)
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	hdrName, _ := DecodeDisplayNameHeader(resp.Header.Get(HeaderDisplayName))
+	if resp.StatusCode == http.StatusForbidden {
+		return "", ErrPeerRevoked
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return hdrName, ErrEndpointUnsupported
+	}
+	if resp.StatusCode != http.StatusOK {
+		return hdrName, fmt.Errorf("peer: announce display name HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		DisplayName string `json:"displayName"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err == nil {
+		if dn, ok := ValidateDisplayName(out.DisplayName); ok {
+			return dn, nil
+		}
+	}
+	return hdrName, nil
 }

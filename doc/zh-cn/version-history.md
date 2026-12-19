@@ -1,5 +1,15 @@
 # 版本历史
 
+## 0.1.12 · 2026-12-18
+
+2026-12-18 发布 `v0.1.12` — 新增媒体库与多维度筛选栏、跨媒体库移动影片/版本/文件、海报网格流式左右对齐，以及多设备间双向设备名称即时同步（`internal/version` 与 `mygo.json` 升级至 `0.1.12`；零数据库架构迁移）：
+- **媒体库与多维度筛选：** 在桌面端**媒体库**页新增第二行本地筛选栏（`lib-filters`），提供可搜索的 `ui.PopoverBase` 下拉选择器，支持按**媒体库**（全部或单个本地媒体库）、**厂商**、**人物**、**系列**及多选**标签**组合过滤，并附带**清除筛选**按钮（查看`远端`或指定远端设备时自动隐藏）。为 `WorkFilter` 新增多标签 `TagIDs`（AND 语义），并在 `Store.QueryWorksFiltered` 中将 `LibraryIDs`、`VideoCodec`（同时匹配 `av1` 与 `av01`）、`AvailableOnly` 与 `HasFilesOnly` 合并至同一条 `media_files` `EXISTS` 子查询。更新 `SearchGlobalWorks` 使 `LibraryIDs`/`TagIDs` 查询严格留在本地，新增 `Node.ListMissingWorksPageForLibrary`，在 `GET /api/v1/catalog` 中支持重复或逗号分隔的 `tagId`，并修复纯本地 `SearchWorks` 分页总数被截断的问题，同时保持 `scope == "all"` + `AV1` 继续包含远端独占作品（含移动端）。新增 `TestMultiTagAndMissingLibraryFilter`。
+- **跨媒体库移动作品、版本与文件：** 新增 `Store.MoveMediaFileToLibrary`（复用提取的 `upsertSyncFileTombstoneTx`）、`Node.MoveWorkFilesToLibrary` 与 `POST /api/v1/works/{mediaID}/move`（`{targetLibraryId, editionId?, fileIds?}`），并在存在两个及以上媒体库时于桌面端**作品详情**页新增内联**移动到媒体库**面板（支持全部文件/当前版本/仅此文件切换）及本地文件行快捷移动按钮。同卷移动使用原子无覆盖 `safefs.LinkOrMoveNoOverwrite`；跨卷移动先经 `safefs.StageCopyNoOverwrite` 复制并校验 SHA-256，单事务原子提交 `media.db`（分配新 `FileID` 与 `sync_file_id`、保留 AV1 `derived_from_sha256` 并为迁出源库写入 `sync_file_tombstone`），同步更新 `catalog.db`，最后才删除源文件。绝不覆盖目标同名文件（`skippedConflictCount`），拒绝离线根目录与处于 `sync_library_guards` 暂停保护的库（`HTTP 409`），从已确认整理库迁往仅索引库前自动回填封面至 `<dataDir>/assets/`，经导出的 `organize.FindCompanionMoves` 迁移伴随文件（源目录仍有其他视频时复制目录级 `poster.*`），经 `organize.PruneEmptyParentDirs` 清理空目录，向已确认整理目标库写入伴随文件，唤醒对端并触发目标库 `triggerAutoOrganize`。新增 `TestMoveWorkFilesToLibraryAndEditionScope`。
+- **海报网格流式左右对齐：** 将桌面端**媒体库**海报网格以及**首页**的「继续观看」「最近添加」网格从固定宽度换行行改为 MyGo 原生 CSS Grid（`s.Columns(s.RepeatAutoFill(s.Fr(1).Min(...)))`）配合流式 `s.AspectRatio` 海报，使卡片行与上方工具栏及区块标题在各窗口宽度下严格左右对齐，同时不拉伸末尾未满行。新增 `TestLibraryGridFlushAlignmentAndFilters`。
+- **双向设备名称同步：** 新增共享校验 `peer.ValidateDisplayName`（1–64 个字符且不含控制字符）、`requirePeer` 中经 URL 查询转义的 UTF-8 双向请求/响应头 `X-Momo-Display-Name`（配合 `Server.SetOnPeerUpdated(n.notify)`），以及 `POST /peer/v1/device/name`（`peer.AnnounceDisplayName`，旧版对端返回 `404` 时映射为 `ErrEndpointUnsupported`），使任意设备（包括无监听端口的移动端瘦客户端）改名后立即推送至所有可达对端并在同一响应中获知对端最新名称。在 `Node.SetDisplayName` 与 `Node.Open` 接入受跟踪后台通告；通过 `CatalogManifestResponse`（`FetchCatalogManifestWithName`）与 `PingPeerInfoWithName`（`ProbePeer`、`SyncPeer`、播放故障切换）双向交换名称以覆盖离线改名收敛；在 `RefreshPeerAddresses` 中检测到匹配证书指纹的 LAN 广播名称变化时调度经双向 TLS 认证的 `ProbePeer`。新增 `TestPeerDisplayNamePropagation`。
+- **本地化与图标：** 新增 `icUser` 与 `icFolderInput`，四语言目录（`en`、`zh-Hans`、`zh-Hant`、`ja`）各新增 18 个键（共 1,334 条/语言），并重新生成 `locales/catalog_gen.go`。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.11 · 2026-12-18
 
 2026-12-18 发布 `v0.1.11` — 修复并发对等同步 `sync_file_id` 分裂竞态、补齐全场景自动整理与按库询问开关及「应用变更」按钮修复，并新增手机端按视频比例自动横竖屏与播放界面侵占挖孔区（`internal/version` 与 `mygo.json` 保持 `0.1.11`；增量零清空 `media.db` **v16**；因首次 Android 打包遭遇 Maven Central 临时 `HTTP 429` 未发布 Release，故在发布前刷新标签）：

@@ -180,6 +180,7 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("POST /api/v1/backup/copies/{copyID}/restore", s.handleRestoreBackupCopy)
 	mux.HandleFunc("POST /api/v1/userdata/sync", s.handleUserdataSync)
 	mux.HandleFunc("PATCH /api/v1/works/{mediaID}", s.handleEditWork)
+	mux.HandleFunc("POST /api/v1/works/{mediaID}/move", s.handleMoveWork)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/nfo", s.handleExportNFO)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/locks", s.handleFieldLock)
 	mux.HandleFunc("POST /api/v1/works/{mediaID}/favorite", s.handleFavorite)
@@ -357,7 +358,15 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	availParam := strings.TrimSpace(q.Get("availableOnly"))
 	availableOnly := availParam == "1" || strings.EqualFold(availParam, "true")
 	localNode := s.node.Config().NodeID
-	hasFacets := q.Get("studioId") != "" || q.Get("performerId") != "" || q.Get("seriesId") != "" || q.Get("tagId") != ""
+	var tagIDs []string
+	for _, raw := range q["tagId"] {
+		for _, part := range strings.Split(raw, ",") {
+			if t := strings.TrimSpace(part); t != "" {
+				tagIDs = append(tagIDs, t)
+			}
+		}
+	}
+	hasFacets := q.Get("studioId") != "" || q.Get("performerId") != "" || q.Get("seriesId") != "" || len(tagIDs) > 0
 	if (hasFacets || videoCodec != "") && (nodeID == "" || nodeID == localNode) {
 		var libIDs []identity.LibraryID
 		if libID != "" {
@@ -369,7 +378,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 			StudioID:      q.Get("studioId"),
 			PerformerID:   q.Get("performerId"),
 			SeriesID:      q.Get("seriesId"),
-			TagID:         q.Get("tagId"),
+			TagIDs:        tagIDs,
 			VideoCodec:    videoCodec,
 			AvailableOnly: availableOnly,
 			Page:          page,
@@ -539,6 +548,41 @@ func (s *Server) handleEditWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleMoveWork(w http.ResponseWriter, r *http.Request) {
+	mid := identity.MediaID(r.PathValue("mediaID"))
+	if !identity.ValidID(string(mid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid mediaId")
+		return
+	}
+	var body struct {
+		TargetLibraryID identity.LibraryID `json:"targetLibraryId"`
+		EditionID       identity.EditionID `json:"editionId,omitempty"`
+		FileIDs         []identity.FileID  `json:"fileIds,omitempty"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid move payload")
+		return
+	}
+	res, err := s.node.MoveWorkFilesToLibrary(r.Context(), core.MoveWorkFilesInput{
+		MediaID:         mid,
+		TargetLibraryID: body.TargetLibraryID,
+		EditionID:       body.EditionID,
+		FileIDs:         body.FileIDs,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, core.ErrInvalidMoveTarget), errors.Is(err, core.ErrMoveNothingToMove):
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, core.ErrMoveLibraryOffline), errors.Is(err, core.ErrMoveLibraryGuarded):
+			writeJSONError(w, http.StatusConflict, err.Error())
+		default:
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleExportNFO(w http.ResponseWriter, r *http.Request) {

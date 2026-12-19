@@ -132,6 +132,22 @@ and then updates availability in `catalog.db`:
   KPI strip, library/category filters, and preset controls with a master-detail per-code comparison
   panel (inline preview, keep/remove toggles, two-click confirmation) and a filtered **Recovery**
   tab for one-click restoration plus two-step permanent **Delete** and scoped **Delete all**.
+- **Cross-library file moves (`internal/core/move.go`, `Store.MoveMediaFileToLibrary`):**
+  `Node.MoveWorkFilesToLibrary` (exposed via `POST /api/v1/works/{mediaID}/move` with
+  `{targetLibraryId, editionId?, fileIds?}`) moves an entire work, a single edition, or explicit
+  local files into another healthy online user library without overwriting existing files
+  (`skippedConflictCount`). Same-volume moves use atomic no-overwrite `safefs.LinkOrMoveNoOverwrite`;
+  cross-volume moves stage a SHA-256-verified copy via `safefs.StageCopyNoOverwrite`, commit
+  `media.db` atomically under `orgOpMu` plus sorted per-library `libraryScanLock`s (assigning a
+  fresh `FileID` and `sync_file_id`, preserving AV1 `derived_from_sha256`, and recording a
+  `sync_file_tombstone` for the vacated source library), reconcile `catalog.db`, and only then
+  remove the source file. It refuses offline roots (`ErrMoveLibraryOffline` / `409`) and libraries
+  holding an active `sync_library_guards` pause (`ErrMoveLibraryGuarded` / `409`), caches the work's
+  cover back into `<dataDir>/assets/` before leaving a confirmed organized library for an index-only
+  library, relocates companion `.nfo`/subtitles/posters via `organize.FindCompanionMoves` (copying
+  shared folder-level `poster.*` when another video remains in the source directory), prunes empty
+  source directories, writes sidecars into confirmed organized target libraries, notifies peers, and
+  triggers `triggerAutoOrganize` on the target library.
 - **`internal/watcher`:** Releases `w.mu` before filesystem walks and `onReady` callbacks (using
   generation counters to stay race-free), aborts promptly on `ctx.Err()`, exposes `RecordKnown` and
   `Forget` to suppress sync/organize feedback loops, skips `.`/`@`/`$RECYCLE.BIN`/
@@ -143,7 +159,11 @@ and then updates availability in `catalog.db`:
 
 - `media.db` indexes works, studios, series, performers, and tags in `works_fts` and tracks
   `entity_aliases`. Duplicate entities merge safely in **Explore**, retaining merged names as
-  aliases.
+  aliases. `Store.QueryWorksFiltered` combines `LibraryIDs`, `VideoCodec` (matching both `av1` and
+  `av01`), `AvailableOnly`, and `HasFilesOnly` within a single `media_files` `EXISTS` subquery and
+  supports combinable `StudioID`, `PerformerID`, `SeriesID`, and multi-tag `TagIDs` (AND semantics;
+  `GET /api/v1/catalog` accepts repeated or comma-separated `tagId`). `Node.ListMissingWorksPageForLibrary`
+  scopes the missing-files view to an optional library.
 - The built-in player uses MyGo's native `ui/video` backend (Media Foundation on Windows,
   AVFoundation on macOS, GStreamer on Linux) in either the main pane or a popped-out window, with a
   compact icon-only HUD, true edge-to-edge video fullscreen (hiding navigation chrome, pane header,

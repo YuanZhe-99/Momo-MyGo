@@ -78,6 +78,8 @@ type Node struct {
 	syncWakeClosed     bool
 	syncWakePending    map[identity.LibraryID]bool
 	syncWakeWg         sync.WaitGroup
+	nameSyncMu         sync.Mutex
+	nameAnnounced      map[identity.NodeID]string
 	syncOpMu           sync.Mutex
 	scanMu             sync.Mutex
 	scanLocks          map[identity.LibraryID]*sync.Mutex
@@ -267,6 +269,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		bgCtx:              bgCtx,
 		bgCancel:           bgCancel,
 		syncWakePending:    map[identity.LibraryID]bool{},
+		nameAnnounced:      map[identity.NodeID]string{},
 		scanLocks:          map[identity.LibraryID]*sync.Mutex{},
 		peerRTTAt:          map[identity.NodeID]time.Time{},
 		optAutoRunning:     map[identity.LibraryID]bool{},
@@ -313,6 +316,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 		OnStateChanged:   n.notify,
 	})
 	n.peerSrv = peer.NewServer(pid, cfg.DisplayName, st, func(storage.PairedPeer) { n.notify() })
+	n.peerSrv.SetOnPeerUpdated(n.notify)
 	n.peerSrv.SetAdvertiseAddrs(cfg.PeerAdvertiseAddrs)
 	n.peerSrv.SetDeviceKind(peer.DefaultDeviceKind())
 	n.peerSrv.SetPreferredAV1EncoderFunc(n.preferredAV1Encoder)
@@ -359,6 +363,7 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	go n.watcher.Run(bgCtx)
 	go n.runBackgroundSyncLoop(bgCtx)
 	go n.runBackgroundFetchLoop(bgCtx)
+	n.announceDisplayNameAsync()
 	return n, nil
 }
 

@@ -6,9 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/backup"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
@@ -43,18 +42,14 @@ func (n *Node) PeerListenAddr() string {
 var ErrInvalidDisplayName = errors.New("core: invalid device display name")
 
 // SetDisplayName updates and persists this device's display name in node.json,
-// immediately propagating it to the active peer server and LAN discovery.
+// immediately propagating it to the active peer server, LAN discovery, and all
+// reachable paired peers over pinned mTLS 1.3.
 // Inputs: ctx (unused, reserved for parity) and name.
 // Returns: ErrInvalidDisplayName on invalid input, or any config persistence error.
 func (n *Node) SetDisplayName(_ context.Context, name string) error {
-	clean := strings.TrimSpace(name)
-	if clean == "" || utf8.RuneCountInString(clean) > 64 {
+	clean, ok := peer.ValidateDisplayName(name)
+	if !ok {
 		return ErrInvalidDisplayName
-	}
-	for _, r := range clean {
-		if unicode.IsControl(r) {
-			return ErrInvalidDisplayName
-		}
 	}
 	n.mu.Lock()
 	cfg := n.cfg
@@ -69,6 +64,9 @@ func (n *Node) SetDisplayName(_ context.Context, name string) error {
 	}
 	n.cfg = cfg
 	n.mu.Unlock()
+	n.nameSyncMu.Lock()
+	n.nameAnnounced = map[identity.NodeID]string{}
+	n.nameSyncMu.Unlock()
 	if n.peerSrv != nil {
 		n.peerSrv.SetDisplayName(clean)
 	}
@@ -76,7 +74,111 @@ func (n *Node) SetDisplayName(_ context.Context, name string) error {
 		n.discovery.SetDisplayName(clean)
 	}
 	n.notify()
+	n.announceDisplayNameAsync()
 	return nil
+}
+
+func (n *Node) markDisplayNameAnnounced(peerID identity.NodeID, name string) {
+	if peerID == "" || name == "" {
+		return
+	}
+	n.nameSyncMu.Lock()
+	if n.nameAnnounced == nil {
+		n.nameAnnounced = map[identity.NodeID]string{}
+	}
+	n.nameAnnounced[peerID] = name
+	n.nameSyncMu.Unlock()
+}
+
+func (n *Node) displayNameAnnounced(peerID identity.NodeID) string {
+	n.nameSyncMu.Lock()
+	defer n.nameSyncMu.Unlock()
+	return n.nameAnnounced[peerID]
+}
+
+func (n *Node) applyPeerDisplayName(ctx context.Context, peerID identity.NodeID, prevName, rawName string) bool {
+	clean, ok := peer.ValidateDisplayName(rawName)
+	if !ok || clean == prevName {
+		return false
+	}
+	if err := n.store.UpdatePeerDisplayName(ctx, peerID, clean); err != nil {
+		return false
+	}
+	return true
+}
+
+func (n *Node) syncPeerDisplayName(ctx context.Context, rec storage.PairedPeer) bool {
+	curName := strings.TrimSpace(n.Config().DisplayName)
+	if curName == "" || len(rec.EffectiveAddresses()) == 0 {
+		return false
+	}
+	if n.displayNameAnnounced(rec.NodeID) == curName {
+		return false
+	}
+	remoteName, matchedAddr, err := peer.AnnounceDisplayName(ctx, n.peerID, rec, curName)
+	if err == nil || errors.Is(err, peer.ErrEndpointUnsupported) {
+		n.markDisplayNameAnnounced(rec.NodeID, curName)
+		if matchedAddr != "" && matchedAddr != rec.Address {
+			_ = n.store.TouchPeerSeen(ctx, rec.NodeID, matchedAddr)
+		}
+		return n.applyPeerDisplayName(ctx, rec.NodeID, rec.DisplayName, remoteName)
+	}
+	return false
+}
+
+func (n *Node) runTrackedBg(fn func(context.Context)) {
+	if n.bgCtx == nil || n.bgCtx.Err() != nil {
+		return
+	}
+	n.syncWakeMu.Lock()
+	if n.syncWakeClosed {
+		n.syncWakeMu.Unlock()
+		return
+	}
+	n.syncWakeWg.Add(1)
+	n.syncWakeMu.Unlock()
+	go func() {
+		defer n.syncWakeWg.Done()
+		fn(n.bgCtx)
+	}()
+}
+
+func (n *Node) announceDisplayNameAsync() {
+	if strings.TrimSpace(n.Config().DisplayName) == "" {
+		return
+	}
+	n.runTrackedBg(func(bg context.Context) {
+		peers, err := n.store.ListPairedPeers(bg)
+		if err != nil || len(peers) == 0 {
+			return
+		}
+		var (
+			wg      sync.WaitGroup
+			mu      sync.Mutex
+			changed bool
+		)
+		for _, pr := range peers {
+			if len(pr.EffectiveAddresses()) == 0 {
+				continue
+			}
+			rec := pr
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				pctx, cancel := context.WithTimeout(bg, 4*time.Second)
+				defer cancel()
+				if n.syncPeerDisplayName(pctx, rec) {
+					mu.Lock()
+					changed = true
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		if changed {
+			n.notify()
+		}
+	})
 }
 
 // PeerIdentity returns this node's Ed25519 TLS identity.
@@ -274,7 +376,8 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 	if err != nil {
 		return 0, err
 	}
-	info, err := peer.PingPeerInfo(ctx, n.peerID, rec)
+	localName := strings.TrimSpace(n.Config().DisplayName)
+	info, err := peer.PingPeerInfoWithName(ctx, n.peerID, localName, rec)
 	if err != nil {
 		_ = n.store.SetPeerOnline(ctx, peerNodeID, false)
 		n.notify()
@@ -285,8 +388,9 @@ func (n *Node) ProbePeer(ctx context.Context, peerNodeID identity.NodeID) (int, 
 		promoted = info.MatchedAddr
 	}
 	_ = n.store.TouchPeerSeen(ctx, peerNodeID, promoted)
-	if dn := strings.TrimSpace(info.DisplayName); dn != "" && dn != rec.DisplayName {
-		_ = n.store.UpdatePeerDisplayName(ctx, peerNodeID, dn)
+	n.applyPeerDisplayName(ctx, peerNodeID, rec.DisplayName, info.DisplayName)
+	if localName != "" && info.NameHeaderSeen {
+		n.markDisplayNameAnnounced(peerNodeID, localName)
 	}
 	_ = n.store.SetPeerRTT(ctx, peerNodeID, info.RTTMs)
 	n.setPeerRTTTime(peerNodeID, n.clock().UTC())
@@ -314,6 +418,9 @@ func (n *Node) RevokePeer(ctx context.Context, peerNodeID identity.NodeID) error
 	if err := n.store.RemovePairedPeer(ctx, peerNodeID); err != nil {
 		return err
 	}
+	n.nameSyncMu.Lock()
+	delete(n.nameAnnounced, peerNodeID)
+	n.nameSyncMu.Unlock()
 	if n.streams != nil {
 		n.streams.RevokePeer(peerNodeID)
 	}
@@ -344,14 +451,24 @@ func (n *Node) RefreshPeerAddresses(ctx context.Context) int {
 	updated := 0
 	for _, d := range disc {
 		p, ok := byID[d.NodeID]
-		if !ok || d.PeerAddr == "" || p.Address == d.PeerAddr {
+		if !ok || d.PeerAddr == "" {
 			continue
 		}
 		if !strings.EqualFold(strings.TrimSpace(d.CertSHA256), strings.TrimSpace(p.CertSHA256)) {
 			continue
 		}
-		if err := n.store.TouchPeerSeen(ctx, d.NodeID, d.PeerAddr); err == nil {
-			updated++
+		if p.Address != d.PeerAddr {
+			if err := n.store.TouchPeerSeen(ctx, d.NodeID, d.PeerAddr); err == nil {
+				updated++
+			}
+		}
+		if dn, valid := peer.ValidateDisplayName(d.DisplayName); valid && dn != p.DisplayName {
+			pid := d.NodeID
+			n.runTrackedBg(func(bg context.Context) {
+				pctx, cancel := context.WithTimeout(bg, 4*time.Second)
+				defer cancel()
+				_, _ = n.ProbePeer(pctx, pid)
+			})
 		}
 	}
 	return updated

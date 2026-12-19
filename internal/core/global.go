@@ -31,18 +31,39 @@ func (n *Node) SyncPeer(ctx context.Context, peerNodeID identity.NodeID) (int, e
 	if err != nil {
 		return 0, err
 	}
-	manifest, err := peer.FetchCatalogManifest(ctx, n.peerID, rec)
+	localName := strings.TrimSpace(n.Config().DisplayName)
+	manifest, err := peer.FetchCatalogManifestWithName(ctx, n.peerID, localName, rec)
 	if err != nil && len(rec.EffectiveAddresses()) > 1 {
-		if info, perr := peer.PingPeerInfo(ctx, n.peerID, rec); perr == nil && info.MatchedAddr != "" && info.MatchedAddr != rec.Address {
-			_ = n.store.TouchPeerSeen(ctx, peerNodeID, info.MatchedAddr)
-			rec.Address = info.MatchedAddr
-			manifest, err = peer.FetchCatalogManifest(ctx, n.peerID, rec)
+		if info, perr := peer.PingPeerInfoWithName(ctx, n.peerID, localName, rec); perr == nil {
+			if n.applyPeerDisplayName(ctx, peerNodeID, rec.DisplayName, info.DisplayName) {
+				rec.DisplayName = strings.TrimSpace(info.DisplayName)
+			}
+			if localName != "" && info.NameHeaderSeen {
+				n.markDisplayNameAnnounced(peerNodeID, localName)
+			}
+			if info.MatchedAddr != "" && info.MatchedAddr != rec.Address {
+				_ = n.store.TouchPeerSeen(ctx, peerNodeID, info.MatchedAddr)
+				rec.Address = info.MatchedAddr
+				manifest, err = peer.FetchCatalogManifestWithName(ctx, n.peerID, localName, rec)
+			}
 		}
 	}
 	if err != nil {
 		_ = n.store.SetPeerOnline(ctx, peerNodeID, false)
 		n.notify()
 		return 0, err
+	}
+	if n.applyPeerDisplayName(ctx, peerNodeID, rec.DisplayName, manifest.DisplayName) {
+		rec.DisplayName = strings.TrimSpace(manifest.DisplayName)
+	}
+	if localName != "" {
+		if manifest.NameHeaderSeen {
+			n.markDisplayNameAnnounced(peerNodeID, localName)
+		} else if n.displayNameAnnounced(peerNodeID) != localName {
+			pctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			_ = n.syncPeerDisplayName(pctx, rec)
+			cancel()
+		}
 	}
 	saved, err := n.store.GetPeerSyncCursor(ctx, peerNodeID)
 	if err != nil {
@@ -398,7 +419,7 @@ func (n *Node) SearchGlobalWorks(ctx context.Context, f storage.WorkFilter) (Cat
 	f.PageSize = pageSize
 
 	q := strings.TrimSpace(f.Query)
-	if q == "" || f.StudioID != "" || f.PerformerID != "" || f.SeriesID != "" || f.TagID != "" {
+	if q == "" || len(f.LibraryIDs) > 0 || f.StudioID != "" || f.PerformerID != "" || f.SeriesID != "" || f.TagID != "" || len(f.TagIDs) > 0 {
 		return n.SearchWorks(ctx, f)
 	}
 	peers, err := n.store.ListPairedPeers(ctx)

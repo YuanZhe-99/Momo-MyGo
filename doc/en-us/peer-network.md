@@ -41,6 +41,18 @@ Android clients while preserving the local-first default.
   would abort long media streams or multi-GB downloads), bounding only `TLSHandshakeTimeout` (10 s)
   and `ResponseHeaderTimeout` (default 30 s). `SyncClient.DownloadSyncFileRange` layers a 60 s
   per-chunk `context.WithTimeout` with cancellation on body close.
+- **Bidirectional device display name sync:** Authenticated `/peer/v1` middleware (`requirePeer`)
+  reads and writes the URL-query-escaped UTF-8 `X-Momo-Display-Name` header (validated via
+  `peer.ValidateDisplayName`: 1–64 runes, no control characters), and `POST /peer/v1/device/name`
+  (`peer.AnnounceDisplayName`, returning `ErrEndpointUnsupported` on HTTP 404 from older peers)
+  lets a node push a rename immediately to every reachable paired peer — including thin mobile
+  clients that do not run a peer listener — while receiving the peer's current name in the same
+  response. `Node.SetDisplayName` and `Node.Open` trigger tracked background announcements;
+  `CatalogManifestResponse` (`FetchCatalogManifestWithName`) and `PingPeerInfoWithName`
+  (`ProbePeer`, `SyncPeer`, playback failover) exchange names in both directions so renames made
+  while a peer is offline converge on the next connection; and `RefreshPeerAddresses` schedules an
+  authenticated mTLS `ProbePeer` whenever a matching pinned LAN beacon advertises a changed name
+  (never trusting raw unauthenticated UDP payloads).
 - **Revocation:** `RevokePeer` deletes `paired_peers` and `peer_library_permissions`, cancels active
   streams/transfers, purges `catalog_entries`, `peer_cursors`, `peer_metadata_cache`, sync cursors,
   and cached `peer-<nodeID>-*` covers, and rejects subsequent handshakes with `HTTP 403`.

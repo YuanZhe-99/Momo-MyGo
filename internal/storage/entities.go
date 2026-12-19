@@ -55,6 +55,7 @@ type WorkFilter struct {
 	PerformerID   string
 	SeriesID      string
 	TagID         string
+	TagIDs        []string
 	VideoCodec    string
 	AvailableOnly bool
 	HasFilesOnly  bool
@@ -434,24 +435,34 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 
 	where := []string{"1=1"}
 	var args []any
+	var mfConds []string
+	var mfArgs []any
 	if len(f.LibraryIDs) > 0 {
 		placeholders := make([]string, len(f.LibraryIDs))
 		for i, lid := range f.LibraryIDs {
 			placeholders[i] = "?"
-			args = append(args, string(lid))
+			mfArgs = append(mfArgs, string(lid))
 		}
-		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.library_id IN (`+strings.Join(placeholders, ",")+`))`)
+		mfConds = append(mfConds, `mf.library_id IN (`+strings.Join(placeholders, ",")+`)`)
 	}
 	if vc := strings.ToLower(strings.TrimSpace(f.VideoCodec)); vc != "" {
-		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND LOWER(mf.video_codec) = ?)`)
-		args = append(args, vc)
+		if vc == "av1" || vc == "av01" {
+			mfConds = append(mfConds, `LOWER(mf.video_codec) IN ('av1', 'av01')`)
+		} else {
+			mfConds = append(mfConds, `LOWER(mf.video_codec) = ?`)
+			mfArgs = append(mfArgs, vc)
+		}
 	}
 	if f.AvailableOnly {
-		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.available = 1)`)
+		mfConds = append(mfConds, `mf.available = 1`)
 	}
 	if f.HasFilesOnly {
-		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.file_role != ?)`)
-		args = append(args, identity.FileRoleOfflineCache)
+		mfConds = append(mfConds, `mf.file_role != ?`)
+		mfArgs = append(mfArgs, identity.FileRoleOfflineCache)
+	}
+	if len(mfConds) > 0 {
+		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND `+strings.Join(mfConds, " AND ")+`)`)
+		args = append(args, mfArgs...)
 	}
 	if f.StudioID != "" {
 		where = append(where, `w.studio_id = ?`)
@@ -465,9 +476,19 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 		where = append(where, `EXISTS (SELECT 1 FROM work_performers wp WHERE wp.media_id = w.media_id AND wp.performer_id = ?)`)
 		args = append(args, f.PerformerID)
 	}
-	if f.TagID != "" {
+	tagSeen := map[string]bool{}
+	addTag := func(tid string) {
+		tid = strings.TrimSpace(tid)
+		if tid == "" || tagSeen[tid] {
+			return
+		}
+		tagSeen[tid] = true
 		where = append(where, `EXISTS (SELECT 1 FROM work_tags wt WHERE wt.media_id = w.media_id AND wt.tag_id = ?)`)
-		args = append(args, f.TagID)
+		args = append(args, tid)
+	}
+	addTag(f.TagID)
+	for _, tid := range f.TagIDs {
+		addTag(tid)
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + strings.ToLower(q) + "%"

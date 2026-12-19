@@ -159,6 +159,7 @@ type App struct {
 	page                page
 	libraryScope        string // "all", "local", "remote"
 	libraryNodeID       identity.NodeID
+	libraryFilterID     identity.LibraryID
 	libraryAV1Only      bool
 	libraryPlayableOnly bool
 	libraryMissingOnly  bool
@@ -487,6 +488,18 @@ func uiErr(err error) string {
 	}
 	if errors.Is(err, privacy.ErrLockCooldown) {
 		return L.LockCooldown()
+	}
+	if errors.Is(err, core.ErrMoveLibraryOffline) {
+		return L.WorkMoveErrOffline()
+	}
+	if errors.Is(err, core.ErrMoveLibraryGuarded) {
+		return L.WorkMoveErrGuarded()
+	}
+	if errors.Is(err, core.ErrMoveNothingToMove) {
+		return L.WorkMoveErrEmpty()
+	}
+	if errors.Is(err, core.ErrInvalidMoveTarget) {
+		return L.WorkMoveErrInvalid()
 	}
 	return storage.RedactLog(err.Error())
 }
@@ -943,6 +956,7 @@ func (a *App) Refresh() {
 	reqSeq := a.refreshSeq
 	scope := a.libraryScope
 	nodeFilterID := a.libraryNodeID
+	libFilterID := a.libraryFilterID
 	av1Only := a.libraryAV1Only
 	playableOnly := a.libraryPlayableOnly
 	missingOnly := a.libraryMissingOnly
@@ -969,36 +983,42 @@ func (a *App) Refresh() {
 		libs, _ := a.node.ListLibraries(ctx)
 		offSum, _ := a.node.OfflineFilesSummary(ctx)
 		var cat core.CatalogSummaryPage
-		hasFacet := filter.StudioID != "" || filter.PerformerID != "" || filter.SeriesID != "" || filter.TagID != ""
+		hasFacet := filter.StudioID != "" || filter.PerformerID != "" || filter.SeriesID != "" || filter.TagID != "" || len(filter.TagIDs) > 0
+		usedLocalSearch := false
 		if missingOnly && !hasFacet && query == "" {
-			cat, _ = a.node.ListMissingWorksPage(ctx, pageNum, 24)
-		} else if hasFacet || (query != "" && scope != "remote" && nodeFilterID == "") {
+			cat, _ = a.node.ListMissingWorksPageForLibrary(ctx, libFilterID, pageNum, 24)
+		} else if hasFacet || (query != "" && scope != "remote" && nodeFilterID == "") || (av1Only && (scope == "local" || libFilterID != "") && nodeFilterID == "") {
 			f := filter
 			f.Query = query
 			f.HasFilesOnly = true
 			f.Page = pageNum
 			f.PageSize = 24
+			if libFilterID != "" {
+				f.LibraryIDs = []identity.LibraryID{libFilterID}
+			}
 			if av1Only {
 				f.VideoCodec = "av1"
 			}
 			if playableOnly {
 				f.AvailableOnly = true
 			}
-			if hasFacet || scope == "local" {
+			if hasFacet || scope == "local" || libFilterID != "" {
 				cat, _ = a.node.SearchWorks(ctx, f)
+				usedLocalSearch = true
 			} else {
 				cat, _ = a.node.SearchGlobalWorks(ctx, f)
 			}
 		} else {
 			cat, _ = a.node.ListCatalogPage(ctx, storage.CatalogQuery{
-				Scope:    scope,
-				NodeID:   nodeFilterID,
-				Query:    query,
-				Page:     pageNum,
-				PageSize: 24,
+				Scope:     scope,
+				NodeID:    nodeFilterID,
+				LibraryID: libFilterID,
+				Query:     query,
+				Page:      pageNum,
+				PageSize:  24,
 			})
 		}
-		if (av1Only || playableOnly) && len(cat.Items) > 0 {
+		if !usedLocalSearch && (av1Only || playableOnly) && len(cat.Items) > 0 {
 			filtered := make([]core.CatalogSummary, 0, len(cat.Items))
 			for _, it := range cat.Items {
 				if av1Only && !it.HasAV1 {
@@ -1148,6 +1168,9 @@ func (a *App) Refresh() {
 			}
 			if a.selectedLibraryID != "" && !libSet[a.selectedLibraryID] {
 				a.selectedLibraryID = ""
+			}
+			if a.libraryFilterID != "" && !libSet[a.libraryFilterID] {
+				a.libraryFilterID = ""
 			}
 			if a.importTargetLibID != "" && !libSet[identity.LibraryID(a.importTargetLibID)] {
 				a.importTargetLibID = ""
@@ -1390,15 +1413,24 @@ func (a *App) clearMissingCovers() {
 
 func (a *App) filterLibraryByEntity(kind, id, label string) {
 	a.activeFilter = storage.WorkFilter{}
+	a.libraryFilterID = ""
+	a.libraryScope = "all"
+	a.libraryNodeID = ""
+	st := a.getPagesState()
+	st.clearFilterLabels()
 	switch kind {
 	case storage.EntityStudio:
 		a.activeFilter.StudioID = id
+		st.studioLabel = label
 	case storage.EntityPerformer:
 		a.activeFilter.PerformerID = id
+		st.perfLabel = label
 	case storage.EntitySeries:
 		a.activeFilter.SeriesID = id
+		st.seriesLabel = label
 	case storage.EntityTag:
-		a.activeFilter.TagID = id
+		a.activeFilter.TagIDs = []string{id}
+		st.tagLabels[id] = label
 	}
 	a.activeFilterLabel = label
 	a.libraryPageNum = 1
@@ -1409,6 +1441,10 @@ func (a *App) filterLibraryByEntity(kind, id, label string) {
 func (a *App) clearLibraryFilter() {
 	a.activeFilter = storage.WorkFilter{}
 	a.activeFilterLabel = ""
+	a.libraryFilterID = ""
+	st := a.getPagesState()
+	st.clearFilterLabels()
+	st.closeFilterPopovers(nil)
 	a.libraryPageNum = 1
 	a.changed()
 	a.Refresh()
@@ -1559,6 +1595,9 @@ func (a *App) navigateTo(target page) {
 		a.savePlayerProgress()
 		a.closeVideoPlayer()
 	}
+	if a.page == pageLibrary && target != pageLibrary {
+		a.getPagesState().closeFilterPopovers(nil)
+	}
 	a.page = target
 	a.changed()
 	if target == pageOrganize {
@@ -1582,6 +1621,7 @@ func (a *App) openWork(mid identity.MediaID) {
 	a.editingWork = false
 	a.workDetailListPicker = false
 	a.workDetailFetchOpen = false
+	a.getPagesState().resetMoveDrawer()
 	a.workDetailNotice = ""
 	a.nfoNotice = ""
 	a.nfoConflict = false
@@ -1595,6 +1635,7 @@ func (a *App) openWorkEdition(mid identity.MediaID, edID identity.EditionID) {
 	a.editingWork = false
 	a.workDetailListPicker = false
 	a.workDetailFetchOpen = false
+	a.getPagesState().resetMoveDrawer()
 	a.workDetailNotice = ""
 	a.nfoNotice = ""
 	a.nfoConflict = false

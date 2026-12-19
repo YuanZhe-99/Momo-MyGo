@@ -855,7 +855,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 		}
 
 		if lib.MoveSidecars {
-			item.Companions = findCompanionMoves(c.srcRoot, c.srcRel, c.dstRel, claimedCompSrc, dirCache)
+			item.Companions = FindCompanionMoves(c.srcRoot, c.srcRel, c.dstRel, false, claimedCompSrc, dirCache)
 		}
 		item.Status = "ready"
 		claimedDst[c.dstKey] = true
@@ -1461,7 +1461,7 @@ func ApplyPlanWithProgress(ctx context.Context, store *storage.Store, plan Plan,
 						for _, sc := range stagedComps {
 							_ = os.Remove(sc.dstAbs)
 						}
-						pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+						PruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
 						rolledBack = true
 					}
 				} else {
@@ -1469,7 +1469,7 @@ func ApplyPlanWithProgress(ctx context.Context, store *storage.Store, plan Plan,
 						for i := len(stagedComps) - 1; i >= 0; i-- {
 							_ = safefs.LinkOrMoveNoOverwrite(stagedComps[i].dstAbs, stagedComps[i].srcAbs)
 						}
-						pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+						PruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
 						rolledBack = true
 					}
 				}
@@ -1497,7 +1497,7 @@ func ApplyPlanWithProgress(ctx context.Context, store *storage.Store, plan Plan,
 				}
 			}
 			_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "done", "done", "", movedComps)
-			pruneEmptyParentDirs(filepath.Dir(srcAbs), op.SrcRoot)
+			PruneEmptyParentDirs(filepath.Dir(srcAbs), op.SrcRoot)
 			moved++
 		}()
 	}
@@ -1563,7 +1563,7 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 					_ = os.Remove(filepath.Join(op.DstRoot, filepath.FromSlash(comp.DstRel)))
 				}
 				_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "undone", "undone", "", nil)
-				pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+				PruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
 				restored++
 				continue
 			}
@@ -1590,7 +1590,7 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 					}
 					_ = os.Remove(dstAbs)
 					_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "undone", "undone", "", nil)
-					pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+					PruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
 					restored++
 					continue
 				}
@@ -1660,7 +1660,7 @@ func UndoBatch(ctx context.Context, store *storage.Store, batchID string) error 
 			}
 		}
 		_ = store.UpdateOrganizeOpProgress(ctx, op.OpID, "undone", "undone", "", nil)
-		pruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
+		PruneEmptyParentDirs(filepath.Dir(dstAbs), op.DstRoot)
 		restored++
 	}
 	batchStatus := "undone"
@@ -1718,7 +1718,13 @@ func RecoverInterrupted(ctx context.Context, store *storage.Store) int {
 	return recovered
 }
 
-func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool, dirCache map[string][]os.DirEntry) []storage.CompanionMove {
+// FindCompanionMoves lists sidecar NFO, subtitle, and poster files paired with
+// srcRel inside root, mapping each to its corresponding relative path for dstRel.
+// Inputs: root folder, srcRel, dstRel, allowSameRel (true for cross-library moves
+// that keep the same relative path), optional claimedSrc deduplication map, and
+// optional dirCache.
+// Returns: matching companion moves without stealing sidecars belonging to sibling videos.
+func FindCompanionMoves(root, srcRel, dstRel string, allowSameRel bool, claimedSrc map[string]bool, dirCache map[string][]os.DirEntry) []storage.CompanionMove {
 	srcDir := filepath.Dir(filepath.FromSlash(srcRel))
 	dstDir := filepath.Dir(filepath.FromSlash(dstRel))
 	srcStem := strings.TrimSuffix(filepath.Base(srcRel), filepath.Ext(srcRel))
@@ -1737,7 +1743,7 @@ func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool,
 		if e.IsDir() {
 			continue
 		}
-		if isVideoExt(filepath.Ext(e.Name())) {
+		if IsVideoExt(filepath.Ext(e.Name())) {
 			st := strings.ToLower(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
 			if st != lowSrcStem {
 				otherVideoStems[st] = true
@@ -1749,7 +1755,7 @@ func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool,
 	addIfExists := func(srcName, dstName, kind string) {
 		relSrc := filepath.ToSlash(filepath.Join(srcDir, srcName))
 		relDst := filepath.ToSlash(filepath.Join(dstDir, dstName))
-		if relSrc == relDst {
+		if !allowSameRel && relSrc == relDst {
 			return
 		}
 		claimKey := strings.ToLower(filepath.Clean(filepath.Join(root, filepath.FromSlash(relSrc))))
@@ -1804,7 +1810,8 @@ func isSubtitleExt(ext string) bool {
 	}
 }
 
-func isVideoExt(ext string) bool {
+// IsVideoExt reports whether ext (with leading dot) is a recognized video extension.
+func IsVideoExt(ext string) bool {
 	switch strings.ToLower(ext) {
 	case ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".ts", ".m2ts",
 		".flv", ".rmvb", ".vob", ".mpg", ".mpeg", ".3gp", ".iso":
@@ -1814,7 +1821,9 @@ func isVideoExt(ext string) bool {
 	}
 }
 
-func pruneEmptyParentDirs(dir, stopRoot string) {
+// PruneEmptyParentDirs removes empty directories walking upward from dir until
+// stopRoot (never removing stopRoot itself or any non-empty directory).
+func PruneEmptyParentDirs(dir, stopRoot string) {
 	stop := filepath.Clean(stopRoot)
 	cur := filepath.Clean(dir)
 	for cur != stop && strings.HasPrefix(strings.ToLower(cur), strings.ToLower(stop)+string(filepath.Separator)) {

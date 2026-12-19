@@ -25,14 +25,71 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
-// pagesViewState stores lightweight per-App desktop view disclosure and
-// explicit edition-selection markers without modifying App's struct layout.
+// pagesViewState stores lightweight per-App desktop view disclosure, Library
+// filter popovers, Work Detail move drawer state, and explicit edition-selection
+// markers without modifying App's struct layout.
 type pagesViewState struct {
 	mu              sync.Mutex
 	lastDetailWork  identity.MediaID
 	userPickedWork  identity.MediaID
 	fileDetailsWork identity.MediaID
 	fileDetailsOpen bool
+
+	libPopOpen    *ui.Signal[bool]
+	studioPopOpen *ui.Signal[bool]
+	perfPopOpen   *ui.Signal[bool]
+	seriesPopOpen *ui.Signal[bool]
+	tagPopOpen    *ui.Signal[bool]
+
+	studioSearch *ui.Signal[string]
+	perfSearch   *ui.Signal[string]
+	seriesSearch *ui.Signal[string]
+	tagSearch    *ui.Signal[string]
+
+	facetItems  map[string][]storage.EntityItem
+	facetLoaded map[string]bool
+	facetSeq    map[string]uint64
+	studioLabel string
+	perfLabel   string
+	seriesLabel string
+	tagLabels   map[string]string
+
+	moveOpen      bool
+	moveWork      identity.MediaID
+	moveScope     string // "work", "edition", "file"
+	moveEdition   identity.EditionID
+	moveFileID    identity.FileID
+	moveFileLabel string
+	moveTargetLib identity.LibraryID
+	moveBusy      bool
+	moveErr       string
+}
+
+func (st *pagesViewState) closeFilterPopovers(except *ui.Signal[bool]) {
+	for _, sig := range []*ui.Signal[bool]{st.libPopOpen, st.studioPopOpen, st.perfPopOpen, st.seriesPopOpen, st.tagPopOpen} {
+		if sig != nil && sig != except && sig.Peek() {
+			sig.Set(false)
+		}
+	}
+}
+
+func (st *pagesViewState) clearFilterLabels() {
+	st.studioLabel = ""
+	st.perfLabel = ""
+	st.seriesLabel = ""
+	st.tagLabels = map[string]string{}
+}
+
+func (st *pagesViewState) resetMoveDrawer() {
+	st.moveOpen = false
+	st.moveWork = ""
+	st.moveScope = "work"
+	st.moveEdition = ""
+	st.moveFileID = ""
+	st.moveFileLabel = ""
+	st.moveTargetLib = ""
+	st.moveBusy = false
+	st.moveErr = ""
 }
 
 var (
@@ -49,7 +106,22 @@ func (a *App) getPagesState() *pagesViewState {
 	if st, ok := pagesStates[wp]; ok {
 		return st
 	}
-	st := &pagesViewState{}
+	st := &pagesViewState{
+		libPopOpen:    ui.NewSignal(false),
+		studioPopOpen: ui.NewSignal(false),
+		perfPopOpen:   ui.NewSignal(false),
+		seriesPopOpen: ui.NewSignal(false),
+		tagPopOpen:    ui.NewSignal(false),
+		studioSearch:  ui.NewSignal(""),
+		perfSearch:    ui.NewSignal(""),
+		seriesSearch:  ui.NewSignal(""),
+		tagSearch:     ui.NewSignal(""),
+		facetItems:    map[string][]storage.EntityItem{},
+		facetLoaded:   map[string]bool{},
+		facetSeq:      map[string]uint64{},
+		tagLabels:     map[string]string{},
+		moveScope:     "work",
+	}
 	pagesStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
 		pagesStatesMu.Lock()
@@ -284,7 +356,11 @@ func (a *App) homePage() {
 								onClick: func() { a.navigateTo(pageHistory) },
 							})
 						})
-						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+						ui.Box().Key("home-cw-grid").Style(
+							s.Width(s.Fill),
+							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(220))),
+							s.Gap(14), s.Align(s.Start),
+						).Children(func() {
 							for i, cw := range a.continueW {
 								if i >= 4 {
 									break
@@ -307,7 +383,11 @@ func (a *App) homePage() {
 							onClick: func() { a.navigateTo(pageLibrary) },
 						})
 					})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+					ui.Box().Key("home-recent-grid").Style(
+						s.Width(s.Fill),
+						s.Columns(s.RepeatAutoFill(s.Fr(1).Min(154))),
+						s.Gap(14), s.Align(s.Start),
+					).Children(func() {
 						for i, item := range a.catalogPage.Items {
 							if i >= 6 {
 								break
@@ -392,11 +472,11 @@ func (a *App) renderContinueCard(p *palette, cw storage.EditionProgress) {
 	}
 
 	ui.ButtonBase().Key("home-cw-"+string(edID)).Label(primary).Style(
-		s.Width(240), s.Radius(radiusCard), s.Padding(0),
+		s.Width(s.Fill), s.MinWidth(0), s.Radius(radiusCard), s.Padding(0),
 		s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
 	).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-			a.renderPosterBox(p, bmp, tone, code, 240, 148, 8, false, false, false, progFrac)
+			a.renderPosterBox(p, bmp, tone, code, 0, 240.0/148.0, 8, false, false, false, progFrac)
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2), s.Gap(2)).Children(func() {
 				ui.Text(primary).Style(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
 				if secondary != "" {
@@ -577,8 +657,8 @@ func (a *App) libraryPage() {
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MaxWidth(1080), s.MinHeight(0), s.Padding(8, 24, 16, 24), s.Gap(12)).Children(func() {
-			// Toolbar: search, scope segmented control, paired peers, facets.
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			// Toolbar: search, scope segmented control, paired peers, quick facets.
+			ui.Row().Key("lib-toolbar").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				a.deskSearchBar("lib-search", a.searchInput, L.LibSearchPlaceholder(), func() {
 					a.libraryPageNum = 1
 					a.Refresh()
@@ -587,6 +667,14 @@ func (a *App) libraryPage() {
 					return func() {
 						a.libraryScope = scope
 						a.libraryNodeID = ""
+						if scope == "remote" {
+							a.libraryFilterID = ""
+							a.activeFilter = storage.WorkFilter{}
+							a.activeFilterLabel = ""
+							pst := a.getPagesState()
+							pst.clearFilterLabels()
+							pst.closeFilterPopovers(nil)
+						}
 						a.libraryPageNum = 1
 						a.changed()
 						a.Refresh()
@@ -649,17 +737,12 @@ func (a *App) libraryPage() {
 						}),
 					})
 				}
-				if a.activeFilterLabel != "" {
-					statusPill(p, "accent", a.activeFilterLabel)
-					btn(p, btnOpts{
-						key:     "lib-clear-filter",
-						label:   L.ActionClearFilter(),
-						variant: btnGhost,
-						small:   true,
-						onClick: func() { a.clearLibraryFilter() },
-					})
-				}
 			})
+
+			// Secondary filter row: local library and metadata facet pickers.
+			if a.libraryNodeID == "" && a.libraryScope != "remote" && (len(a.libraries) > 0 || a.hasActiveLibraryFacets()) {
+				a.renderLibraryFilterRow(p)
+			}
 
 			// Live scan progress bar at top when scanning.
 			if sp.Active {
@@ -740,14 +823,14 @@ func (a *App) libraryPage() {
 				ui.Text(a.libraryBulkNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
 
-			a.scrollViewScoped("lib-scroll", strconv.Itoa(a.libraryPageNum)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			a.scrollViewScoped("lib-scroll", a.libraryScrollScope()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				if len(a.catalogPage.Items) == 0 {
 					if sp.Active {
 						a.renderFirstScanEmpty(p, "lib-first-scan", sp)
 						return
 					}
 					emptyBox(p, icFilm, L.LibraryEmpty(), "", func() {
-						if a.activeFilterLabel != "" || a.libraryAV1Only || a.libraryPlayableOnly || a.libraryMissingOnly || a.libraryScope != "all" || a.libraryNodeID != "" || strings.TrimSpace(a.searchInput.Peek()) != "" {
+						if a.hasActiveLibraryFacets() || a.libraryAV1Only || a.libraryPlayableOnly || a.libraryMissingOnly || a.libraryScope != "all" || a.libraryNodeID != "" || strings.TrimSpace(a.searchInput.Peek()) != "" {
 							btn(p, btnOpts{
 								key:     "lib-empty-reset",
 								label:   L.ActionClearFilter(),
@@ -779,7 +862,11 @@ func (a *App) libraryPage() {
 
 				if a.libraryGrid {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+						ui.Box().Key("lib-grid").Style(
+							s.Width(s.Fill),
+							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(154))),
+							s.Gap(14), s.Align(s.Start),
+						).Children(func() {
 							for i, it := range a.catalogPage.Items {
 								a.workCard("lib-card-"+string(it.MediaID), it, i)
 							}
@@ -1119,10 +1206,381 @@ func (a *App) scopePill(key, scope string, nodeID identity.NodeID, label string)
 	}).OnClick(func() {
 		a.libraryScope = scope
 		a.libraryNodeID = nodeID
+		if nodeID != "" {
+			a.libraryFilterID = ""
+			a.activeFilter = storage.WorkFilter{}
+			a.activeFilterLabel = ""
+			pst := a.getPagesState()
+			pst.clearFilterLabels()
+			pst.closeFilterPopovers(nil)
+		}
 		a.libraryPageNum = 1
 		a.changed()
 		a.Refresh()
 	})
+}
+
+func (a *App) hasActiveLibraryFacets() bool {
+	f := a.activeFilter
+	return a.libraryFilterID != "" || a.activeFilterLabel != "" ||
+		f.StudioID != "" || f.PerformerID != "" || f.SeriesID != "" || f.TagID != "" || len(f.TagIDs) > 0
+}
+
+func (a *App) libraryScrollScope() string {
+	f := a.activeFilter
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%s|%s|%s|%s",
+		a.libraryPageNum, a.libraryScope, a.libraryNodeID, a.libraryFilterID,
+		f.StudioID, f.PerformerID, f.SeriesID, f.TagID, strings.Join(f.TagIDs, ","))
+}
+
+func (a *App) activeTagIDSet() map[string]bool {
+	out := map[string]bool{}
+	if strings.TrimSpace(a.activeFilter.TagID) != "" {
+		out[a.activeFilter.TagID] = true
+	}
+	for _, id := range a.activeFilter.TagIDs {
+		if strings.TrimSpace(id) != "" {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+func (a *App) loadFacetEntities(kind, query string) {
+	if a.node == nil {
+		return
+	}
+	st := a.getPagesState()
+	st.facetSeq[kind]++
+	seq := st.facetSeq[kind]
+	q := strings.TrimSpace(query)
+	a.async(func() {
+		items, _, err := a.node.ListEntities(a.ctx, kind, q, 48, 0)
+		if err != nil {
+			return
+		}
+		a.laterQuiet(func() {
+			if st.facetSeq[kind] != seq {
+				return
+			}
+			st.facetItems[kind] = items
+			st.facetLoaded[kind] = true
+			a.changed()
+		})
+	})
+}
+
+func (a *App) filterDropdownPill(p *palette, key string, ic *ui.SVG, label string, active bool, onClick func()) ui.Element {
+	bg, fg, border := p.surface, p.text, p.border
+	if active {
+		bg, fg, border = p.tint, p.accentText, p.tintBorder
+	}
+	return ui.ButtonBase().Key(key).Label(label).Style(
+		s.Height(28), s.Padding(0, 10), s.Radius(999), s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.NoShrink(true),
+		s.MaxWidth(210), s.Hover(s.BorderColor(p.borderStrong)),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(5), s.MinWidth(0)).Children(func() {
+			if ic != nil {
+				ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(fg), s.NoShrink(true))
+			}
+			ui.Text(label).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(fg), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Icon(icChevronDown).Style(s.Width(12), s.Height(12), s.TextColor(p.muted), s.NoShrink(true))
+		})
+	}).OnClick(onClick)
+}
+
+func (a *App) renderLibraryFilterRow(p *palette) {
+	st := a.getPagesState()
+	ui.Row().Key("lib-filters").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		if len(a.libraries) > 0 {
+			a.renderLibraryPickerPopover(p, st)
+		}
+		if a.node != nil || a.hasActiveLibraryFacets() {
+			a.renderEntityFilterPopover(p, st, storage.EntityStudio, icBuilding, L.WorkStudio(), st.studioPopOpen, st.studioSearch, false)
+			a.renderEntityFilterPopover(p, st, storage.EntityPerformer, icUser, L.WorkPerformers(), st.perfPopOpen, st.perfSearch, false)
+			a.renderEntityFilterPopover(p, st, storage.EntitySeries, icLayers, L.WorkSeries(), st.seriesPopOpen, st.seriesSearch, false)
+			a.renderEntityFilterPopover(p, st, storage.EntityTag, icTag, L.WorkTags(), st.tagPopOpen, st.tagSearch, true)
+		}
+		if a.hasActiveLibraryFacets() {
+			btn(p, btnOpts{
+				key:     "lib-clear-filter",
+				icon:    icClose,
+				label:   L.ActionClearFilter(),
+				variant: btnGhost,
+				small:   true,
+				onClick: func() { a.clearLibraryFilter() },
+			})
+		}
+	})
+}
+
+func (a *App) renderLibraryPickerPopover(p *palette, st *pagesViewState) {
+	label := L.ScopeAllLibraries()
+	active := a.libraryFilterID != ""
+	if active {
+		if nm := a.libraryNameByID(a.libraryFilterID); nm != "" {
+			label = nm
+		}
+	}
+	anchor := a.filterDropdownPill(p, "lib-flt-lib", icFolder, label, active, func() {
+		next := !st.libPopOpen.Peek()
+		st.closeFilterPopovers(st.libPopOpen)
+		st.libPopOpen.Set(next)
+	})
+	ui.PopoverBase(anchor, st.libPopOpen, func(panel ui.Element) {
+		panel.Style(
+			s.Width(248), s.Padding(6), s.Radius(radiusCard),
+			s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.borderStrong),
+			s.Shadow(sheetShadow),
+		)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			makeRow := func(key, text string, selected bool, onPick func()) {
+				bg := s.Transparent
+				if selected {
+					bg = p.tint
+				}
+				ui.ButtonBase().Key(key).Label(text).Style(
+					s.Width(s.Fill), s.Padding(7, 10), s.Radius(radiusCtl),
+					s.Background(bg), s.Hover(s.Background(p.hover)),
+				).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Text(text).Style(s.FontSize(12.5), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+						if selected {
+							ui.Icon(icCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.accentText), s.NoShrink(true))
+						}
+					})
+				}).OnClick(onPick)
+			}
+			makeRow("lib-flt-lib-all", L.ScopeAllLibraries(), a.libraryFilterID == "", func() {
+				st.libPopOpen.Set(false)
+				a.libraryFilterID = ""
+				a.libraryPageNum = 1
+				a.changed()
+				a.Refresh()
+			})
+			a.scrollView("lib-flt-lib-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					for _, lib := range a.libraries {
+						lid := lib.LibraryID
+						makeRow("lib-flt-lib-"+string(lid), lib.Name, a.libraryFilterID == lid, func() {
+							st.libPopOpen.Set(false)
+							a.libraryFilterID = lid
+							a.libraryScope = "all"
+							a.libraryNodeID = ""
+							a.libraryPageNum = 1
+							a.changed()
+							a.Refresh()
+						})
+					}
+				})
+			})
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
+}
+
+func (a *App) renderEntityFilterPopover(p *palette, st *pagesViewState, kind string, ic *ui.SVG, baseLabel string, openSig *ui.Signal[bool], searchSig *ui.Signal[string], multi bool) {
+	label := baseLabel
+	active := false
+	tagSet := map[string]bool{}
+	switch kind {
+	case storage.EntityStudio:
+		if a.activeFilter.StudioID != "" {
+			active = true
+			if st.studioLabel != "" {
+				label = st.studioLabel
+			}
+		}
+	case storage.EntityPerformer:
+		if a.activeFilter.PerformerID != "" {
+			active = true
+			if st.perfLabel != "" {
+				label = st.perfLabel
+			}
+		}
+	case storage.EntitySeries:
+		if a.activeFilter.SeriesID != "" {
+			active = true
+			if st.seriesLabel != "" {
+				label = st.seriesLabel
+			}
+		}
+	case storage.EntityTag:
+		tagSet = a.activeTagIDSet()
+		if len(tagSet) == 1 {
+			active = true
+			for tid := range tagSet {
+				if nm := st.tagLabels[tid]; nm != "" {
+					label = nm
+				}
+			}
+		} else if len(tagSet) > 1 {
+			active = true
+			label = L.LibFilterTagsCount(len(tagSet))
+		}
+	}
+	anchorKey := "lib-flt-" + kind
+	anchor := a.filterDropdownPill(p, anchorKey, ic, label, active, func() {
+		next := !openSig.Peek()
+		st.closeFilterPopovers(openSig)
+		openSig.Set(next)
+		if next {
+			a.loadFacetEntities(kind, searchSig.Peek())
+		}
+	})
+	ui.PopoverBase(anchor, openSig, func(panel ui.Element) {
+		panel.Style(
+			s.Width(268), s.Padding(8), s.Radius(radiusCard),
+			s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.borderStrong),
+			s.Shadow(sheetShadow),
+		)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+			ui.TextInput(searchSig).Placeholder(L.ExploreSearchPlaceholder()).Search().Key(anchorKey+"-search").Style(
+				s.Width(s.Fill), s.Height(30), s.FontSize(12.5),
+			).OnChange(func() {
+				a.loadFacetEntities(kind, searchSig.Peek())
+			})
+			allSelected := !active
+			allBg := s.Transparent
+			if allSelected {
+				allBg = p.tint
+			}
+			ui.ButtonBase().Key(anchorKey+"-all").Label(L.ScopeAll()).Style(
+				s.Width(s.Fill), s.Padding(6, 8), s.Radius(radiusCtl),
+				s.Background(allBg), s.Hover(s.Background(p.hover)),
+			).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(L.ScopeAll()).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+					if allSelected {
+						ui.Icon(icCheck).Style(s.Width(13), s.Height(13), s.TextColor(p.accentText), s.NoShrink(true))
+					}
+				})
+			}).OnClick(func() {
+				switch kind {
+				case storage.EntityStudio:
+					a.activeFilter.StudioID = ""
+					st.studioLabel = ""
+				case storage.EntityPerformer:
+					a.activeFilter.PerformerID = ""
+					st.perfLabel = ""
+				case storage.EntitySeries:
+					a.activeFilter.SeriesID = ""
+					st.seriesLabel = ""
+				case storage.EntityTag:
+					a.activeFilter.TagID = ""
+					a.activeFilter.TagIDs = nil
+					st.tagLabels = map[string]string{}
+				}
+				a.activeFilterLabel = ""
+				a.libraryPageNum = 1
+				if !multi {
+					openSig.Set(false)
+				}
+				a.changed()
+				a.Refresh()
+			})
+			items := st.facetItems[kind]
+			a.scrollView(anchorKey+"-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					if !st.facetLoaded[kind] && len(items) == 0 {
+						ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Justify(s.Center)).Children(func() {
+							ui.Spinner().Style(s.Width(16), s.Height(16), s.TextColor(p.accent))
+						})
+						return
+					}
+					if len(items) == 0 {
+						ui.Text(L.ExploreEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Padding(10, 8))
+						return
+					}
+					for _, ent := range items {
+						it := ent
+						selected := false
+						switch kind {
+						case storage.EntityStudio:
+							selected = a.activeFilter.StudioID == it.ID
+						case storage.EntityPerformer:
+							selected = a.activeFilter.PerformerID == it.ID
+						case storage.EntitySeries:
+							selected = a.activeFilter.SeriesID == it.ID
+						case storage.EntityTag:
+							selected = tagSet[it.ID]
+						}
+						bg := s.Transparent
+						if selected {
+							bg = p.tint
+						}
+						ui.ButtonBase().Key(anchorKey+"-"+it.ID).Label(it.Name).Style(
+							s.Width(s.Fill), s.Padding(6, 8), s.Radius(radiusCtl),
+							s.Background(bg), s.Hover(s.Background(p.hover)),
+						).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+								if kind == storage.EntityPerformer {
+									a.deskAvatarCircle(it.Name, it.AvatarAsset, 20)
+								}
+								ui.Text(it.Name).Style(s.FontSize(12.5), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+								ui.Text(strconv.Itoa(it.WorkCount)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.faint), s.NoShrink(true))
+								if selected {
+									ui.Icon(icCheck).Style(s.Width(13), s.Height(13), s.TextColor(p.accentText), s.NoShrink(true))
+								}
+							})
+						}).OnClick(func() {
+							switch kind {
+							case storage.EntityStudio:
+								if a.activeFilter.StudioID == it.ID {
+									a.activeFilter.StudioID = ""
+									st.studioLabel = ""
+								} else {
+									a.activeFilter.StudioID = it.ID
+									st.studioLabel = it.Name
+								}
+							case storage.EntityPerformer:
+								if a.activeFilter.PerformerID == it.ID {
+									a.activeFilter.PerformerID = ""
+									st.perfLabel = ""
+								} else {
+									a.activeFilter.PerformerID = it.ID
+									st.perfLabel = it.Name
+								}
+							case storage.EntitySeries:
+								if a.activeFilter.SeriesID == it.ID {
+									a.activeFilter.SeriesID = ""
+									st.seriesLabel = ""
+								} else {
+									a.activeFilter.SeriesID = it.ID
+									st.seriesLabel = it.Name
+								}
+							case storage.EntityTag:
+								curSet := a.activeTagIDSet()
+								if curSet[it.ID] {
+									delete(curSet, it.ID)
+									delete(st.tagLabels, it.ID)
+								} else {
+									curSet[it.ID] = true
+									st.tagLabels[it.ID] = it.Name
+								}
+								nextIDs := make([]string, 0, len(curSet))
+								for tid := range curSet {
+									nextIDs = append(nextIDs, tid)
+								}
+								sort.Strings(nextIDs)
+								a.activeFilter.TagID = ""
+								a.activeFilter.TagIDs = nextIDs
+							}
+							a.activeFilterLabel = ""
+							a.libraryScope = "all"
+							a.libraryNodeID = ""
+							a.libraryPageNum = 1
+							if !multi {
+								openSig.Set(false)
+							}
+							a.changed()
+							a.Refresh()
+						})
+					}
+				})
+			})
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
 }
 
 func (a *App) facetChip(key, label string, active bool, onClick func()) {
@@ -1313,11 +1771,24 @@ func (a *App) renderPosterBox(p *palette, bmp *ui.Bitmap, tone s.Color, code str
 }
 
 func (a *App) renderPosterBoxLabeled(p *palette, bmp *ui.Bitmap, tone s.Color, code string, w, h, radius float32, hasAV1, favored bool, offlineLabel string, offlineDanger bool, progFrac float32) {
-	box := ui.Box().Style(
-		s.Width(w), s.Height(h), s.NoShrink(true), s.Radius(radius), s.Overflow(s.Clip),
+	effW := w
+	var boxStyle []s.Attr
+	if w <= 0 {
+		effW = 158
+		ratio := h
+		if ratio <= 0 {
+			ratio = 2.0 / 3.0
+		}
+		boxStyle = append(boxStyle, s.Width(s.Fill), s.AspectRatio(ratio))
+	} else {
+		boxStyle = append(boxStyle, s.Width(w), s.Height(h), s.NoShrink(true))
+	}
+	boxStyle = append(boxStyle,
+		s.Radius(radius), s.Overflow(s.Clip),
 		s.Background(tone.Alpha(0.24)), s.Justify(s.Center), s.Align(s.Center),
 		s.BorderWidth(1), s.BorderColor(p.border),
 	)
+	box := ui.Box().Style(boxStyle...)
 	if bmp == nil && !a.prefs.PrivacyBlur {
 		topCol := tone.Alpha(0.46)
 		botCol := tone.Alpha(0.18)
@@ -1334,15 +1805,15 @@ func (a *App) renderPosterBoxLabeled(p *palette, bmp *ui.Bitmap, tone s.Color, c
 			ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 		} else if a.prefs.PrivacyBlur {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.surface2), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Icon(icEyeOff).Style(s.Width(min(w*0.36, 22)), s.Height(min(w*0.36, 22)), s.TextColor(p.muted))
+				ui.Icon(icEyeOff).Style(s.Width(min(effW*0.36, 22)), s.Height(min(effW*0.36, 22)), s.TextColor(p.muted))
 			})
 		} else {
-			if w >= 90 {
+			if effW >= 90 {
 				ui.Box().Style(s.Position(s.Absolute), s.Top(-20), s.Right(-18), s.Width(72), s.Height(72), s.Radius(36), s.Background(s.RGBA(255, 255, 255, 0.14)))
 				ui.Box().Style(s.Position(s.Absolute), s.Bottom(-22), s.Left(-16), s.Width(64), s.Height(64), s.Radius(32), s.Background(s.RGBA(255, 255, 255, 0.10)))
 			}
-			ui.Icon(icFilm).Style(s.Width(min(w*0.24, 22)), s.Height(min(w*0.24, 22)), s.TextColor(tone))
-			if code != "" && w >= 100 && !a.prefs.PrivacyBlur {
+			ui.Icon(icFilm).Style(s.Width(min(effW*0.24, 22)), s.Height(min(effW*0.24, 22)), s.TextColor(tone))
+			if code != "" && effW >= 100 && !a.prefs.PrivacyBlur {
 				ui.Text(code).Style(
 					s.Position(s.Absolute), s.Left(9), s.Right(9), s.Bottom(8),
 					s.FontSize(11.5), s.FontWeight(700), s.FontFeatures("tnum"),
@@ -1351,7 +1822,7 @@ func (a *App) renderPosterBoxLabeled(p *palette, bmp *ui.Bitmap, tone s.Color, c
 			}
 		}
 
-		if (hasAV1 || offlineLabel != "") && w >= 90 {
+		if (hasAV1 || offlineLabel != "") && effW >= 90 {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Gap(4)).Children(func() {
 				if hasAV1 {
 					ui.Text("AV1").Style(
@@ -1372,7 +1843,7 @@ func (a *App) renderPosterBoxLabeled(p *palette, bmp *ui.Bitmap, tone s.Color, c
 			})
 		}
 
-		if favored && w >= 90 {
+		if favored && effW >= 90 {
 			ui.Box().Style(
 				s.Position(s.Absolute), s.Bottom(6), s.Right(6),
 				s.Width(20), s.Height(20), s.Radius(10),
@@ -1387,7 +1858,11 @@ func (a *App) renderPosterBoxLabeled(p *palette, bmp *ui.Bitmap, tone s.Color, c
 				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
 				s.Height(3.5), s.Background(s.RGBA(0, 0, 0, 0.38)),
 			).Children(func() {
-				ui.Box().Style(s.Width(w*progFrac), s.Height(3.5), s.Background(p.accent))
+				if w <= 0 {
+					ui.Box().Style(s.Width(s.Percent(progFrac*100)), s.Height(3.5), s.Background(p.accent))
+				} else {
+					ui.Box().Style(s.Width(w*progFrac), s.Height(3.5), s.Background(p.accent))
+				}
 			})
 		}
 	})
@@ -1410,7 +1885,7 @@ func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
 	mid := it.MediaID
 	fetching := a.isWorkFetching(mid)
 
-	ui.Column().Style(s.Width(158), s.Gap(4)).Children(func() {
+	ui.Column().Key(key+"-wrap").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
 		ui.ButtonBase().Key(key).Label(primary).Style(
 			s.Width(s.Fill), s.Padding(0), s.Radius(10),
 			s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
@@ -1423,7 +1898,7 @@ func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
 					offLabel, offTone = catalogOfflineBadge(it.OfflineReason)
 					offDanger = offTone == "danger"
 				}
-				a.renderPosterBoxLabeled(p, bmp, tone, code, 158, 232, 10, it.HasAV1, it.Favored, offLabel, offDanger, 0)
+				a.renderPosterBoxLabeled(p, bmp, tone, code, 0, 158.0/232.0, 10, it.HasAV1, it.Favored, offLabel, offDanger, 0)
 				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 0, 2), s.Gap(2)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 						ui.Text(primary).Style(
@@ -2002,6 +2477,29 @@ func (a *App) workDetailPage() {
 									variant: btnDefault,
 									onClick: a.act(func() { a.workDetailListPicker = !a.workDetailListPicker }),
 								})
+								if a.node != nil && len(a.libraries) >= 2 && workHasMovableLocalFiles(d.Files) {
+									btn(p, btnOpts{
+										key:     "wd-move-lib",
+										icon:    icFolderInput,
+										label:   L.WorkMoveToLibrary(),
+										variant: btnDefault,
+										onClick: a.act(func() {
+											pst := a.getPagesState()
+											if pst.moveOpen && pst.moveWork == d.Work.MediaID {
+												pst.moveOpen = false
+												return
+											}
+											pst.moveOpen = true
+											pst.moveWork = d.Work.MediaID
+											pst.moveScope = "work"
+											pst.moveEdition = selectedEd
+											pst.moveFileID = ""
+											pst.moveFileLabel = ""
+											pst.moveTargetLib = ""
+											pst.moveErr = ""
+										}),
+									})
+								}
 								keepLbl, keepIc := L.WorkKeepOriginal(), icShield
 								if keepOriginalLocked {
 									keepLbl, keepIc = L.WorkKeepOriginalLocked(), icShieldCheck
@@ -2094,6 +2592,11 @@ func (a *App) workDetailPage() {
 				// Custom list assignment drawer.
 				if a.workDetailListPicker {
 					a.renderWorkListPicker(p, d)
+				}
+
+				// Move work / edition / file to another library drawer.
+				if pst := a.getPagesState(); pst.moveOpen && pst.moveWork == d.Work.MediaID && a.node != nil && len(a.libraries) >= 2 {
+					a.renderWorkMoveDrawer(p, pst, d, selectedEd, selectedEdDetail, edFiles)
 				}
 
 				// NFO export notice / overwrite confirmation.
@@ -2292,6 +2795,268 @@ func (a *App) renderWorkListPicker(p *palette, d *core.WorkDetail) {
 			createBtn.Disabled(func() bool {
 				return strings.TrimSpace(a.newListName.Get()) == "" || a.node == nil
 			})
+		})
+	})
+}
+
+func workHasMovableLocalFiles(files []identity.MediaFile) bool {
+	for _, f := range files {
+		if f.Available && f.FileRole != identity.FileRoleOfflineCache {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) renderWorkMoveDrawer(p *palette, st *pagesViewState, d *core.WorkDetail, selectedEd identity.EditionID, selectedEdDetail *core.EditionDetail, edFiles []identity.MediaFile) {
+	var allMovable, edMovable []identity.MediaFile
+	for _, f := range d.Files {
+		if f.Available && f.FileRole != identity.FileRoleOfflineCache {
+			allMovable = append(allMovable, f)
+		}
+	}
+	for _, f := range edFiles {
+		if f.Available && f.FileRole != identity.FileRoleOfflineCache {
+			edMovable = append(edMovable, f)
+		}
+	}
+	var fileMovable *identity.MediaFile
+	if st.moveFileID != "" {
+		for i := range allMovable {
+			if allMovable[i].FileID == st.moveFileID {
+				fileMovable = &allMovable[i]
+				break
+			}
+		}
+	}
+	if st.moveScope == "file" && fileMovable == nil {
+		st.moveScope = "work"
+	}
+	if st.moveScope == "edition" && len(edMovable) == 0 {
+		st.moveScope = "work"
+	}
+
+	var scopeFiles []identity.MediaFile
+	switch st.moveScope {
+	case "file":
+		if fileMovable != nil {
+			scopeFiles = []identity.MediaFile{*fileMovable}
+		}
+	case "edition":
+		scopeFiles = edMovable
+	default:
+		st.moveScope = "work"
+		scopeFiles = allMovable
+	}
+
+	singleSrcLib := identity.LibraryID("")
+	if len(scopeFiles) > 0 {
+		same := true
+		first := scopeFiles[0].LibraryID
+		for _, f := range scopeFiles[1:] {
+			if f.LibraryID != first {
+				same = false
+				break
+			}
+		}
+		if same {
+			singleSrcLib = first
+		}
+	}
+
+	targetValid := false
+	for _, lib := range a.libraries {
+		if lib.LibraryID == st.moveTargetLib && lib.LibraryID != singleSrcLib {
+			targetValid = true
+			break
+		}
+	}
+	if !targetValid {
+		st.moveTargetLib = ""
+		for _, lib := range a.libraries {
+			if lib.LibraryID != singleSrcLib {
+				st.moveTargetLib = lib.LibraryID
+				break
+			}
+		}
+	}
+
+	ui.Column().Key("wd-move-drawer").Style(
+		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.tintBorder), s.Gap(10),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(icFolderInput).Style(s.Width(15), s.Height(15), s.TextColor(p.accentText), s.NoShrink(true))
+			ui.Text(L.WorkMoveToLibrary()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+			a.iconBtn("wd-move-close", icClose, L.ActionCancel(), false, a.act(func() { st.moveOpen = false }))
+		})
+
+		scopeOpts := []segOpt{
+			{
+				key:    "wd-ms-work",
+				label:  L.WorkMoveScopeWork(len(allMovable)),
+				active: st.moveScope == "work",
+				onClick: a.act(func() {
+					st.moveScope = "work"
+					st.moveErr = ""
+				}),
+			},
+		}
+		if len(d.Editions) > 1 && len(edMovable) > 0 && selectedEdDetail != nil {
+			edLbl := localizedEditionLabel(selectedEdDetail.Edition.Label)
+			scopeOpts = append(scopeOpts, segOpt{
+				key:    "wd-ms-ed",
+				label:  L.WorkMoveScopeEdition(edLbl, len(edMovable)),
+				active: st.moveScope == "edition",
+				onClick: a.act(func() {
+					st.moveScope = "edition"
+					st.moveEdition = selectedEd
+					st.moveErr = ""
+				}),
+			})
+		}
+		if fileMovable != nil {
+			scopeOpts = append(scopeOpts, segOpt{
+				key:    "wd-ms-file",
+				label:  L.WorkMoveScopeFile(),
+				active: st.moveScope == "file",
+				onClick: a.act(func() {
+					st.moveScope = "file"
+					st.moveErr = ""
+				}),
+			})
+		}
+		if len(scopeOpts) > 1 {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true)).Children(func() {
+				segControl(p, "wd-move-scope", scopeOpts)
+			})
+		}
+		if st.moveScope == "file" && strings.TrimSpace(st.moveFileLabel) != "" {
+			ui.Text(st.moveFileLabel).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+		}
+
+		ui.Text(L.WorkMoveTargetLabel()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+			for _, lib := range a.libraries {
+				lid := lib.LibraryID
+				isCurrent := lid == singleSrcLib
+				selected := st.moveTargetLib == lid && !isCurrent
+				bg, fg, brd := p.pane, p.text, p.border
+				if selected {
+					bg, fg, brd = p.tint, p.accentText, p.tintBorder
+				} else if isCurrent {
+					bg, fg = p.surface2, p.faint
+				}
+				lbl := lib.Name
+				if isCurrent {
+					lbl += " · " + L.WorkMoveCurrentBadge()
+				}
+				ui.ButtonBase().Key("wd-mt-"+string(lid)).Label(lbl).Disabled(isCurrent || st.moveBusy).Style(
+					s.Height(28), s.Padding(0, 10), s.Radius(999), s.Background(bg),
+					s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.NoShrink(true),
+				).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+						ui.Icon(icFolder).Style(s.Width(13), s.Height(13), s.TextColor(fg), s.NoShrink(true))
+						ui.Text(lbl).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(fg), s.NoWrap(true))
+					})
+				}).OnClick(a.act(func() {
+					st.moveTargetLib = lid
+					st.moveErr = ""
+				}))
+			}
+		})
+
+		ui.Text(L.WorkMoveHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		if st.moveErr != "" {
+			ui.Text(st.moveErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+		}
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			confirmLbl := L.WorkMoveConfirm()
+			if st.moveBusy {
+				confirmLbl = L.WorkMoveMoving()
+			}
+			mid := d.Work.MediaID
+			targetID := st.moveTargetLib
+			targetName := a.libraryNameByID(targetID)
+			scope := st.moveScope
+			edID := selectedEd
+			fid := st.moveFileID
+			btn(p, btnOpts{
+				key:      "wd-move-confirm",
+				icon:     icFolderInput,
+				label:    confirmLbl,
+				variant:  btnPrimary,
+				small:    true,
+				disabled: st.moveBusy || targetID == "" || len(scopeFiles) == 0 || a.node == nil,
+				onClick: func() {
+					var in core.MoveWorkFilesInput
+					in.MediaID = mid
+					in.TargetLibraryID = targetID
+					switch scope {
+					case "file":
+						in.FileIDs = []identity.FileID{fid}
+					case "edition":
+						in.EditionID = edID
+					}
+					a.runMoveWorkFiles(in, targetName)
+				},
+			})
+			btn(p, btnOpts{
+				key:      "wd-move-cancel",
+				label:    L.ActionCancel(),
+				variant:  btnDefault,
+				small:    true,
+				disabled: st.moveBusy,
+				onClick:  a.act(func() { st.moveOpen = false }),
+			})
+		})
+	})
+}
+
+func formatMoveWorkNotice(res core.MoveWorkFilesResult, targetName string) string {
+	var parts []string
+	if res.MovedCount > 0 {
+		parts = append(parts, L.WorkMoveDone(res.MovedCount, targetName))
+	}
+	if res.SkippedConflictCount > 0 {
+		parts = append(parts, L.WorkMoveSkippedConflict(res.SkippedConflictCount))
+	}
+	if res.SkippedSameLibraryCount > 0 && res.MovedCount == 0 {
+		parts = append(parts, L.WorkMoveSkippedSame(res.SkippedSameLibraryCount))
+	}
+	if len(parts) == 0 {
+		return L.WorkMoveNone()
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a *App) runMoveWorkFiles(in core.MoveWorkFilesInput, targetName string) {
+	if a.node == nil {
+		return
+	}
+	st := a.getPagesState()
+	if st.moveBusy {
+		return
+	}
+	st.moveBusy = true
+	st.moveErr = ""
+	a.changed()
+	a.async(func() {
+		res, err := a.node.MoveWorkFilesToLibrary(a.ctx, in)
+		a.laterQuiet(func() {
+			st.moveBusy = false
+			if err != nil {
+				st.moveErr = uiErr(err)
+			} else {
+				st.moveOpen = false
+				st.moveErr = ""
+				if res.MovedCount > 0 {
+					a.organizePlan = nil
+				}
+				a.workDetailNotice = formatMoveWorkNotice(res, targetName)
+			}
+			a.changed()
+			a.Refresh()
 		})
 	})
 }
@@ -2578,6 +3343,28 @@ func (a *App) renderWorkEditionsAndSources(
 							onClick:  func() { swapParts(lpIdx + 1) },
 						}).Label(L.DupMovePartDown()).Tooltip(L.DupMovePartDown())
 					}
+					if hasLocalFile && mf.Available && mf.FileRole != identity.FileRoleOfflineCache && a.node != nil && len(a.libraries) >= 2 {
+						rowFileID := mf.FileID
+						rowEdID := mf.EditionID
+						rowLabel := name
+						btn(p, btnOpts{
+							key:     "wd-file-move-" + string(rowFileID),
+							icon:    icFolderInput,
+							variant: btnGhost,
+							small:   true,
+							onClick: a.act(func() {
+								pst := a.getPagesState()
+								pst.moveOpen = true
+								pst.moveWork = d.Work.MediaID
+								pst.moveScope = "file"
+								pst.moveEdition = rowEdID
+								pst.moveFileID = rowFileID
+								pst.moveFileLabel = rowLabel
+								pst.moveTargetLib = ""
+								pst.moveErr = ""
+							}),
+						}).Label(L.WorkMoveToLibrary()).Tooltip(L.WorkMoveToLibrary())
+					}
 					btn(p, btnOpts{
 						key:     playKey,
 						icon:    icPlay,
@@ -2656,6 +3443,28 @@ func (a *App) renderWorkEditionsAndSources(
 					})
 					if f.Available {
 						full := filepath.Join(f.RootPath, f.RelPath)
+						if f.FileRole != identity.FileRoleOfflineCache && a.node != nil && len(a.libraries) >= 2 {
+							rowFileID := f.FileID
+							rowEdID := f.EditionID
+							rowLabel := title
+							btn(p, btnOpts{
+								key:     "wd-file-move-" + string(rowFileID),
+								icon:    icFolderInput,
+								variant: btnGhost,
+								small:   true,
+								onClick: a.act(func() {
+									pst := a.getPagesState()
+									pst.moveOpen = true
+									pst.moveWork = d.Work.MediaID
+									pst.moveScope = "file"
+									pst.moveEdition = rowEdID
+									pst.moveFileID = rowFileID
+									pst.moveFileLabel = rowLabel
+									pst.moveTargetLib = ""
+									pst.moveErr = ""
+								}),
+							}).Label(L.WorkMoveToLibrary()).Tooltip(L.WorkMoveToLibrary())
+						}
 						btn(p, btnOpts{
 							key:     "wd-file-play-" + string(f.FileID),
 							icon:    icPlay,

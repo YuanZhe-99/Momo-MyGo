@@ -15828,3 +15828,219 @@ func OrganizeConfirmChangesDesc() string {
 func (msgs Messages) OrganizeConfirmChangesDesc() string {
 	return Catalog.Format(msgs.locale, "OrganizeConfirmChangesDesc", nil)
 }
+
+// LibFilterTagsCount says "Tags ({count})"
+// in the language the app shows.
+func LibFilterTagsCount(count int) string {
+	return Catalog.Say("LibFilterTagsCount", map[string]any{"count": count})
+}
+
+// LibFilterTagsCount says "Tags ({count})"
+// in the language of msgs.
+func (msgs Messages) LibFilterTagsCount(count int) string {
+	return Catalog.Format(msgs.locale, "LibFilterTagsCount", map[string]any{"count": count})
+}
+
+// WorkMoveToLibrary says "Move to library"
+// in the language the app shows.
+func WorkMoveToLibrary() string {
+	return Catalog.Say("WorkMoveToLibrary", nil)
+}
+
+// WorkMoveToLibrary says "Move to library"
+// in the language of msgs.
+func (msgs Messages) WorkMoveToLibrary() string {
+	return Catalog.Format(msgs.locale, "WorkMoveToLibrary", nil)
+}
+
+// WorkMoveScopeWork says "All files ({count})"
+// in the language the app shows.
+func WorkMoveScopeWork(count int) string {
+	return Catalog.Say("WorkMoveScopeWork", map[string]any{"count": count})
+}
+
+// WorkMoveScopeWork says "All files ({count})"
+// in the language of msgs.
+func (msgs Messages) WorkMoveScopeWork(count int) string {
+	return Catalog.Format(msgs.locale, "WorkMoveScopeWork", map[string]any{"count": count})
+}
+
+// WorkMoveScopeEdition says "{edition} ({count})"
+// in the language the app shows.
+func WorkMoveScopeEdition(edition string, count int) string {
+	return Catalog.Say("WorkMoveScopeEdition", map[string]any{"edition": edition, "count": count})
+}
+
+// WorkMoveScopeEdition says "{edition} ({count})"
+// in the language of msgs.
+func (msgs Messages) WorkMoveScopeEdition(edition string, count int) string {
+	return Catalog.Format(msgs.locale, "WorkMoveScopeEdition", map[string]any{"edition": edition, "count": count})
+}
+
+// WorkMoveScopeFile says "This file"
+// in the language the app shows.
+func WorkMoveScopeFile() string {
+	return Catalog.Say("WorkMoveScopeFile", nil)
+}
+
+// WorkMoveScopeFile says "This file"
+// in the language of msgs.
+func (msgs Messages) WorkMoveScopeFile() string {
+	return Catalog.Format(msgs.locale, "WorkMoveScopeFile", nil)
+}
+
+// WorkMoveTargetLabel says "Destination library"
+// in the language the app shows.
+func WorkMoveTargetLabel() string {
+	return Catalog.Say("WorkMoveTargetLabel", nil)
+}
+
+// WorkMoveTargetLabel says "Destination library"
+// in the language of msgs.
+func (msgs Messages) WorkMoveTargetLabel() string {
+	return Catalog.Format(msgs.locale, "WorkMoveTargetLabel", nil)
+}
+
+// WorkMoveHint says "Moves video files and companion sidecars safely without overwriting existing files."
+// in the language the app shows.
+func WorkMoveHint() string {
+	return Catalog.Say("WorkMoveHint", nil)
+}
+
+// WorkMoveHint says "Moves video files and companion sidecars safely without overwriting existing files."
+// in the language of msgs.
+func (msgs Messages) WorkMoveHint() string {
+	return Catalog.Format(msgs.locale, "WorkMoveHint", nil)
+}
+
+// WorkMoveConfirm says "Move"
+// in the language the app shows.
+func WorkMoveConfirm() string {
+	return Catalog.Say("WorkMoveConfirm", nil)
+}
+
+// WorkMoveConfirm says "Move"
+// in the language of msgs.
+func (msgs Messages) WorkMoveConfirm() string {
+	return Catalog.Format(msgs.locale, "WorkMoveConfirm", nil)
+}
+
+// WorkMoveMoving says "Moving…"
+// in the language the app shows.
+func WorkMoveMoving() string {
+	return Catalog.Say("WorkMoveMoving", nil)
+}
+
+// WorkMoveMoving says "Moving…"
+// in the language of msgs.
+func (msgs Messages) WorkMoveMoving() string {
+	return Catalog.Format(msgs.locale, "WorkMoveMoving", nil)
+}
+
+// WorkMoveCurrentBadge says "Current"
+// in the language the app shows.
+func WorkMoveCurrentBadge() string {
+	return Catalog.Say("WorkMoveCurrentBadge", nil)
+}
+
+// WorkMoveCurrentBadge says "Current"
+// in the language of msgs.
+func (msgs Messages) WorkMoveCurrentBadge() string {
+	return Catalog.Format(msgs.locale, "WorkMoveCurrentBadge", nil)
+}
+
+// WorkMoveDone says "{count, plural, one {Moved # file to {library}} other {Moved # files to {library}}}"
+// in the language the app shows.
+func WorkMoveDone(count int, library string) string {
+	return Catalog.Say("WorkMoveDone", map[string]any{"count": count, "library": library})
+}
+
+// WorkMoveDone says "{count, plural, one {Moved # file to {library}} other {Moved # files to {library}}}"
+// in the language of msgs.
+func (msgs Messages) WorkMoveDone(count int, library string) string {
+	return Catalog.Format(msgs.locale, "WorkMoveDone", map[string]any{"count": count, "library": library})
+}
+
+// WorkMoveSkippedConflict says "{count} skipped (already exists)"
+// in the language the app shows.
+func WorkMoveSkippedConflict(count int) string {
+	return Catalog.Say("WorkMoveSkippedConflict", map[string]any{"count": count})
+}
+
+// WorkMoveSkippedConflict says "{count} skipped (already exists)"
+// in the language of msgs.
+func (msgs Messages) WorkMoveSkippedConflict(count int) string {
+	return Catalog.Format(msgs.locale, "WorkMoveSkippedConflict", map[string]any{"count": count})
+}
+
+// WorkMoveSkippedSame says "{count} already in target"
+// in the language the app shows.
+func WorkMoveSkippedSame(count int) string {
+	return Catalog.Say("WorkMoveSkippedSame", map[string]any{"count": count})
+}
+
+// WorkMoveSkippedSame says "{count} already in target"
+// in the language of msgs.
+func (msgs Messages) WorkMoveSkippedSame(count int) string {
+	return Catalog.Format(msgs.locale, "WorkMoveSkippedSame", map[string]any{"count": count})
+}
+
+// WorkMoveNone says "No files were moved"
+// in the language the app shows.
+func WorkMoveNone() string {
+	return Catalog.Say("WorkMoveNone", nil)
+}
+
+// WorkMoveNone says "No files were moved"
+// in the language of msgs.
+func (msgs Messages) WorkMoveNone() string {
+	return Catalog.Format(msgs.locale, "WorkMoveNone", nil)
+}
+
+// WorkMoveErrOffline says "The library folder is currently offline or unavailable."
+// in the language the app shows.
+func WorkMoveErrOffline() string {
+	return Catalog.Say("WorkMoveErrOffline", nil)
+}
+
+// WorkMoveErrOffline says "The library folder is currently offline or unavailable."
+// in the language of msgs.
+func (msgs Messages) WorkMoveErrOffline() string {
+	return Catalog.Format(msgs.locale, "WorkMoveErrOffline", nil)
+}
+
+// WorkMoveErrGuarded says "Sync for this library is paused with a safety warning. Resolve it before moving files."
+// in the language the app shows.
+func WorkMoveErrGuarded() string {
+	return Catalog.Say("WorkMoveErrGuarded", nil)
+}
+
+// WorkMoveErrGuarded says "Sync for this library is paused with a safety warning. Resolve it before moving files."
+// in the language of msgs.
+func (msgs Messages) WorkMoveErrGuarded() string {
+	return Catalog.Format(msgs.locale, "WorkMoveErrGuarded", nil)
+}
+
+// WorkMoveErrEmpty says "No available local files match this selection."
+// in the language the app shows.
+func WorkMoveErrEmpty() string {
+	return Catalog.Say("WorkMoveErrEmpty", nil)
+}
+
+// WorkMoveErrEmpty says "No available local files match this selection."
+// in the language of msgs.
+func (msgs Messages) WorkMoveErrEmpty() string {
+	return Catalog.Format(msgs.locale, "WorkMoveErrEmpty", nil)
+}
+
+// WorkMoveErrInvalid says "Please select a different destination library."
+// in the language the app shows.
+func WorkMoveErrInvalid() string {
+	return Catalog.Say("WorkMoveErrInvalid", nil)
+}
+
+// WorkMoveErrInvalid says "Please select a different destination library."
+// in the language of msgs.
+func (msgs Messages) WorkMoveErrInvalid() string {
+	return Catalog.Format(msgs.locale, "WorkMoveErrInvalid", nil)
+}

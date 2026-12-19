@@ -48,17 +48,26 @@ shared by Kyokai and Nextcloud MyGo.
 - **No `"LOCAL"` fallback (`#14`):** Codeless works never render `"LOCAL"`. Cards, thumbnails,
   list rows, and Command Palette display `displayTitle` (title or filename) and deterministic
   `posterToneKey(mediaID, title, code)` colors.
-- **Scan progress, `#21` warnings & Work Detail:** Home and Library display live `scanBar` progress
-  with view-in-Tasks and cancel controls, plus a calm first-scan empty state (never `LibraryEmpty`
-  while scanning) and `#21` paused-sync warning banners. Work Detail prefers the first available
-  local edition over remote or stale empty `Editions[0]`, lists `#23` alternate encodes and `#24`
-  multi-part files cleanly, keeps paths/hashes/`FileID`s inside a collapsed details disclosure, and
-  includes the collapsible **Targeted fetch** drawer plus a direct **Fetch info** button in the hero
-  action bar (with busy state and verification jump), localized edition/namespace labels
-  (`localizedEditionLabel` / `localizedNamespaceLabel`), and edition-type / Chinese-subtitle chips.
-  Library grid cards and list rows also provide a compact per-item **Fetch info** icon button for
-  single-work refreshes. History groups single-session coalesced rows
-  under Today / Yesterday / Earlier this week / Earlier.
+- **Scan progress, filters, fluid grids, `#21` warnings & Work Detail:** Home and Library display
+  live `scanBar` progress with view-in-Tasks and cancel controls, plus a calm first-scan empty state
+  (never `LibraryEmpty` while scanning) and `#21` paused-sync warning banners. Library adds a
+  secondary local filter row (`lib-filters`) with searchable `ui.PopoverBase` pickers for
+  **Library** (`All libraries` or a single local library), **Studio**, **Performers**, **Series**,
+  and multi-select **Tags** alongside a **Clear filter** action (combinable with search, `Playable`,
+  and `AV1`; hidden while browsing `Remote` or a specific remote device). Library's poster grid and
+  Home's Continue Watching / Recently Added grids use MyGo CSS grid
+  (`s.Columns(s.RepeatAutoFill(s.Fr(1).Min(...)))`) with fluid aspect-ratio posters so rows align
+  flush with the toolbar and section headers across window widths without stretching partial last
+  rows. Work Detail prefers the first available local edition over remote or stale empty
+  `Editions[0]`, lists `#23` alternate encodes and `#24` multi-part files cleanly, adds an inline
+  **Move to library** drawer (plus per-local-file move buttons) to relocate an entire work, the
+  selected edition, or a single file to another library when two or more libraries exist, keeps
+  paths/hashes/`FileID`s inside a collapsed details disclosure, and includes the collapsible
+  **Targeted fetch** drawer plus a direct **Fetch info** button in the hero action bar (with busy
+  state and verification jump), localized edition/namespace labels (`localizedEditionLabel` /
+  `localizedNamespaceLabel`), and edition-type / Chinese-subtitle chips. Library grid cards and list
+  rows also provide a compact per-item **Fetch info** icon button for single-work refreshes. History
+  groups single-session coalesced rows under Today / Yesterday / Earlier this week / Earlier.
 - **Universal icon-only player HUD (`#8`, `#9`, `#10`):** Opens in-pane by default with pop-out
   anytime (reactive `detachedPlayerView`). Uses compact outlined vector icons (`↺10`, play/pause,
   `↻10`, volume/mute, subtitles hint, PiP, fullscreen, pop-out, external player) with localized
@@ -103,6 +112,6 @@ shared by Kyokai and Nextcloud MyGo.
 ## Localization
 
 All user-facing copy lives in ARB-formatted catalogs under `locales/` (`en`, `zh-Hans`, `zh-Hant`,
-`ja`; currently **1,198** messages per locale).
+`ja`; currently **1,334** messages per locale).
 `go tool mygo generate` writes `locales/catalog_gen.go` and `go tool mygo i18n check -generated`
 enforces complete parity across all four languages.

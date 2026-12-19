@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -1009,22 +1010,30 @@ func (s *Store) UpsertSyncFileTombstone(ctx context.Context, t SyncFileTombstone
 	}
 	defer tx.Rollback()
 
+	out, _, err := s.upsertSyncFileTombstoneTx(ctx, tx, t, bumpSeq)
+	if err != nil {
+		return SyncFileTombstone{}, err
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) upsertSyncFileTombstoneTx(ctx context.Context, tx *sql.Tx, t SyncFileTombstone, bumpSeq bool) (SyncFileTombstone, bool, error) {
 	var curRev, curSeq int64
 	var curNode string
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT deleted_rev, deleted_node, sync_seq FROM sync_file_tombstones
 		WHERE library_id = ? AND sync_file_id = ?`, string(t.LibraryID), t.SyncFileID).Scan(&curRev, &curNode, &curSeq)
 	if err == nil && !lwwWins(t.DeletedRev, string(t.DeletedNode), curRev, curNode) {
-		return t, nil
+		return t, false, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return SyncFileTombstone{}, err
+		return SyncFileTombstone{}, false, err
 	}
 	seq := t.SyncSeq
 	if bumpSeq {
 		seq, err = nextSyncSeqTx(ctx, tx, SyncFileScope(t.LibraryID))
 		if err != nil {
-			return SyncFileTombstone{}, err
+			return SyncFileTombstone{}, false, err
 		}
 	}
 	delAt := s.nowUnix()
@@ -1045,11 +1054,146 @@ func (s *Store) UpsertSyncFileTombstone(ctx context.Context, t SyncFileTombstone
 			sync_seq          = excluded.sync_seq`,
 		string(t.LibraryID), t.SyncFileID, string(t.MediaID), string(t.EditionID),
 		t.LastRelPath, t.LastContentHash, t.DeletedRev, string(t.DeletedNode), delAt, seq); err != nil {
-		return SyncFileTombstone{}, err
+		return SyncFileTombstone{}, false, err
 	}
 	t.DeletedAt = time.Unix(delAt, 0).UTC()
 	t.SyncSeq = seq
-	return t, tx.Commit()
+	return t, true, nil
+}
+
+// MoveMediaFileToLibrary atomically transfers one media_files row in media.db
+// from its current library to dstLibID under a fresh FileID and sync_file_id,
+// emitting a sync_file_tombstone for the old library when the file carried a
+// sync_file_id, then reconciles catalog.db for both libraries.
+// Inputs: ctx, source fileID, destination library/root/relPath, newSyncFileID,
+// optional refreshed fastHash and contentHash, contentRev, deletedRev, and now.
+// Returns: the newly inserted MediaFile, true if a source tombstone was recorded,
+// or an error (including os.ErrExist when dstLibID already indexes that path).
+func (s *Store) MoveMediaFileToLibrary(
+	ctx context.Context,
+	fileID identity.FileID,
+	dstLibID identity.LibraryID,
+	dstRoot, dstRel, newSyncFileID, fastHash, contentHash string,
+	contentRev, deletedRev int64,
+	now time.Time,
+) (identity.MediaFile, bool, error) {
+	if !identity.ValidID(string(fileID)) || !identity.ValidID(string(dstLibID)) {
+		return identity.MediaFile{}, false, errors.New("storage: invalid fileID or dstLibID")
+	}
+	cleanRoot := filepath.Clean(dstRoot)
+	cleanRel := filepath.ToSlash(filepath.Clean(dstRel))
+	if cleanRoot == "" || cleanRoot == "." || cleanRel == "" || cleanRel == "." || strings.HasPrefix(cleanRel, "/") || strings.HasPrefix(cleanRel, "..") {
+		return identity.MediaFile{}, false, errors.New("storage: invalid destination path")
+	}
+	if strings.TrimSpace(newSyncFileID) == "" {
+		newSyncFileID = string(identity.NewFileID())
+	}
+	if contentRev <= 0 {
+		contentRev = 1
+	}
+
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return identity.MediaFile{}, false, err
+	}
+	defer tx.Rollback()
+
+	old, err := s.scanSyncMediaFile(tx.QueryRowContext(ctx, `SELECT `+syncMediaFileCols+` FROM media_files WHERE file_id = ?`, string(fileID)).Scan)
+	if err != nil {
+		return identity.MediaFile{}, false, err
+	}
+	if old.LibraryID == dstLibID {
+		return identity.MediaFile{}, false, errors.New("storage: source and destination libraries are identical")
+	}
+	var existingID string
+	if err := tx.QueryRowContext(ctx, `SELECT file_id FROM media_files WHERE library_id = ? AND root_path = ? AND rel_path = ?`,
+		string(dstLibID), cleanRoot, cleanRel).Scan(&existingID); err == nil {
+		return identity.MediaFile{}, false, os.ErrExist
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return identity.MediaFile{}, false, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM media_files WHERE file_id = ?`, string(fileID)); err != nil {
+		return identity.MediaFile{}, false, err
+	}
+
+	tombstoned := false
+	if old.SyncFileID != "" && old.FileRole != identity.FileRoleOfflineCache {
+		dRev := deletedRev
+		if dRev <= old.ContentRev {
+			dRev = old.ContentRev + 1
+		}
+		if dRev <= old.PathRev {
+			dRev = old.PathRev + 1
+		}
+		_, wrote, terr := s.upsertSyncFileTombstoneTx(ctx, tx, SyncFileTombstone{
+			LibraryID:       old.LibraryID,
+			SyncFileID:      old.SyncFileID,
+			MediaID:         old.MediaID,
+			EditionID:       old.EditionID,
+			LastRelPath:     filepath.ToSlash(filepath.Clean(old.RelPath)),
+			LastContentHash: old.ContentHash,
+			DeletedRev:      dRev,
+			DeletedNode:     s.localNode,
+			DeletedAt:       now,
+		}, true)
+		if terr != nil {
+			return identity.MediaFile{}, false, terr
+		}
+		tombstoned = wrote
+	}
+
+	newFile := old.MediaFile
+	newFile.FileID = identity.NewFileID()
+	newFile.LibraryID = dstLibID
+	newFile.RootPath = cleanRoot
+	newFile.RelPath = cleanRel
+	newFile.Available = true
+	if strings.TrimSpace(contentHash) != "" {
+		newFile.ContentHash = strings.ToLower(strings.TrimSpace(contentHash))
+	}
+	fh := strings.TrimSpace(fastHash)
+	if fh == "" {
+		fh = old.FastHash
+	}
+	insertedID, err := s.upsertMediaFileTx(ctx, tx, newFile, newSyncFileID)
+	if err != nil {
+		return identity.MediaFile{}, false, err
+	}
+	if _, err := s.updateMediaFileSyncMetaTx(ctx, tx, insertedID, newSyncFileID, fh, 0, s.localNode, contentRev, s.localNode, true); err != nil {
+		return identity.MediaFile{}, false, err
+	}
+	if old.DerivedFromSHA256 != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE media_files SET derived_from_sha256 = ?, derived_from_sync_file_id = '' WHERE file_id = ?`,
+			old.DerivedFromSHA256, string(insertedID)); err != nil {
+			return identity.MediaFile{}, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return identity.MediaFile{}, false, err
+	}
+
+	var remainSrc int
+	if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE media_id = ? AND library_id = ?`,
+		string(old.MediaID), string(old.LibraryID)).Scan(&remainSrc); err == nil {
+		if remainSrc == 0 {
+			_, _ = s.MarkLocalCatalogDeleted(ctx, old.MediaID, old.LibraryID)
+		} else {
+			_ = s.SyncLocalCatalogAvailability(ctx, old.MediaID, old.LibraryID)
+		}
+	}
+	if w, werr := s.GetWork(ctx, old.MediaID); werr == nil {
+		groupID := ""
+		if dstLib, lerr := s.GetLibrary(ctx, dstLibID); lerr == nil {
+			groupID = dstLib.SyncGroupID
+		}
+		_, _ = s.UpsertLocalCatalogEntryWithGroup(ctx, old.MediaID, dstLibID, groupID, w.Namespace, w.Code, AvailabilityAvailable, w.MetadataRevision)
+	}
+	saved, err := s.GetMediaFile(ctx, insertedID)
+	if err != nil {
+		return identity.MediaFile{}, tombstoned, err
+	}
+	return saved, tombstoned, nil
 }
 
 // GetSyncFileTombstone returns the tombstone for (libraryID, syncFileID), if any.

@@ -79,6 +79,7 @@ type CatalogChangesResponse struct {
 // or after incremental sync without transferring titles or paths.
 type CatalogManifestResponse struct {
 	NodeID           identity.NodeID      `json:"nodeId"`
+	DisplayName      string               `json:"displayName,omitempty"`
 	ProtocolVersion  int                  `json:"protocolVersion"`
 	PermVersion      int64                `json:"permVersion"`
 	AllowedLibraries []identity.LibraryID `json:"allowedLibraries"`
@@ -87,6 +88,7 @@ type CatalogManifestResponse struct {
 	SnapshotHash     string               `json:"snapshotHash"`
 	CanTranscode     bool                 `json:"canTranscode"`
 	ServerAddr       string               `json:"serverAddr,omitempty"`
+	NameHeaderSeen   bool                 `json:"-"`
 }
 
 // CatalogSnapshotResponse returns one deterministic page of all active
@@ -143,6 +145,7 @@ func (s *Server) handleCatalogManifest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(CatalogManifestResponse{
 		NodeID:           s.id.NodeID,
+		DisplayName:      s.DisplayName(),
 		ProtocolVersion:  PeerProtocolVersion,
 		PermVersion:      caller.GrantedPermVersion,
 		AllowedLibraries: allowedSlice,
@@ -518,12 +521,20 @@ func summarizeAllowedCodecs(files []identity.MediaFile, allowed map[identity.Lib
 // FetchCatalogManifest fetches the caller's authorized catalog manifest from
 // peerRec over pinned mTLS 1.3.
 func FetchCatalogManifest(ctx context.Context, localID Identity, peerRec storage.PairedPeer) (CatalogManifestResponse, error) {
+	return FetchCatalogManifestWithName(ctx, localID, "", peerRec)
+}
+
+// FetchCatalogManifestWithName behaves like FetchCatalogManifest and attaches
+// localName via HeaderDisplayName so both peers exchange display name updates
+// during routine catalog sync without an extra round-trip.
+func FetchCatalogManifestWithName(ctx context.Context, localID Identity, localName string, peerRec storage.PairedPeer) (CatalogManifestResponse, error) {
 	cli := NewPinnedHTTPClient(localID, peerRec.CertSHA256, 10*time.Second)
 	defer cli.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+peerRec.Address+"/peer/v1/catalog/manifest", nil)
 	if err != nil {
 		return CatalogManifestResponse{}, err
 	}
+	setDisplayNameHeader(req.Header, localName)
 	resp, err := cli.Do(req)
 	if err != nil {
 		return CatalogManifestResponse{}, err
@@ -538,6 +549,14 @@ func FetchCatalogManifest(ctx context.Context, localID Identity, peerRec storage
 	var out CatalogManifestResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out); err != nil {
 		return CatalogManifestResponse{}, err
+	}
+	if rawHdr := resp.Header.Get(HeaderDisplayName); rawHdr != "" {
+		out.NameHeaderSeen = true
+		if out.DisplayName == "" {
+			if dn, ok := DecodeDisplayNameHeader(rawHdr); ok {
+				out.DisplayName = dn
+			}
+		}
 	}
 	return out, nil
 }

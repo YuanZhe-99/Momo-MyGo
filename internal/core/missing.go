@@ -164,17 +164,45 @@ func (n *Node) OfflineFilesSummary(ctx context.Context) (OfflineFilesSummary, er
 // ListMissingWorksPage returns a paginated slice of works that have at least
 // one missing local file inside an online library folder.
 func (n *Node) ListMissingWorksPage(ctx context.Context, page, pageSize int) (CatalogSummaryPage, error) {
+	return n.ListMissingWorksPageForLibrary(ctx, "", page, pageSize)
+}
+
+// ListMissingWorksPageForLibrary returns a paginated slice of works that have
+// at least one missing local file inside an online folder of libraryID (or any
+// user library when libraryID is empty).
+func (n *Node) ListMissingWorksPageForLibrary(ctx context.Context, libraryID identity.LibraryID, page, pageSize int) (CatalogSummaryPage, error) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 24
 	}
-	sum, err := n.OfflineFilesSummary(ctx)
-	if err != nil {
-		return CatalogSummaryPage{}, err
+	roots, userLibs := n.loadLibraryRootMap(ctx)
+	var ids []identity.MediaID
+	if libraryID == "" {
+		sum, err := n.OfflineFilesSummary(ctx)
+		if err != nil {
+			return CatalogSummaryPage{}, err
+		}
+		ids = sum.MissingMediaIDs
+	} else {
+		files, err := n.store.ListUnavailableMediaFiles(ctx, libraryID)
+		if err != nil {
+			return CatalogSummaryPage{}, err
+		}
+		seen := map[identity.MediaID]bool{}
+		for _, mf := range files {
+			if !userLibs[mf.LibraryID] || seen[mf.MediaID] {
+				continue
+			}
+			if classifyLocalFileUnavailable(mf.Available, mf.FileRole, mf.LibraryID, mf.RootPath, roots) == UnavailableReasonMissing {
+				seen[mf.MediaID] = true
+				ids = append(ids, mf.MediaID)
+			}
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	}
-	total := len(sum.MissingMediaIDs)
+	total := len(ids)
 	start := (page - 1) * pageSize
 	if start >= total {
 		return CatalogSummaryPage{Items: []CatalogSummary{}, Total: total, Page: page, Size: pageSize}, nil
@@ -183,8 +211,7 @@ func (n *Node) ListMissingWorksPage(ctx context.Context, page, pageSize int) (Ca
 	if end > total {
 		end = total
 	}
-	roots, _ := n.loadLibraryRootMap(ctx)
-	items, err := n.hydrateLocalWorkSummaries(ctx, sum.MissingMediaIDs[start:end], roots)
+	items, err := n.hydrateLocalWorkSummaries(ctx, ids[start:end], roots)
 	if err != nil {
 		return CatalogSummaryPage{}, err
 	}

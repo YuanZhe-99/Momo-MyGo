@@ -63,22 +63,6 @@ func topBarHeight() float32 {
 	return topBarH
 }
 
-func paneTop(tb ui.TitleBar) float32 {
-	if tb.Bottom <= 0 {
-		return paneMargin
-	}
-	return min(max(tb.Bottom-trafficLightDia/2-paneHeaderH/2, 0), paneMargin)
-}
-
-// paneHeadMetrics sizes the pane's header when it shares the macOS traffic
-// lights' row, subtracting paneTop and the floating pane's 1 pt top border.
-func paneHeadMetrics(tb ui.TitleBar) (height, topPad, bottomPad float32) {
-	if tb.Bottom > 0 {
-		tb.Bottom -= paneTop(tb) + 1
-	}
-	return titleBarMetrics(tb, paneHeaderH, paneButton)
-}
-
 // windowButtons draws Windows/Linux caption controls on the pane header or
 // light-on-scrim above Settings.
 func (a *App) windowButtons(key string, onScrim bool) {

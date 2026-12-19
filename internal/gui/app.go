@@ -974,6 +974,11 @@ func (a *App) Refresh() {
 	exploreQuery := strings.TrimSpace(a.exploreSearch.Peek())
 	selWork := a.selectedWork
 	optLib := a.selectedOptLib
+	pst := a.getPagesState()
+	favTabSnap := a.favTab
+	favQ := a.buildFavoritesQuery(pst)
+	histStatusSnap := a.histFilter
+	histQ := a.buildHistoryQuery(pst)
 	a.async(func() {
 		ctx := a.ctx
 		st, err := a.node.Status(ctx)
@@ -1036,6 +1041,8 @@ func (a *App) Refresh() {
 		cw, _ := a.node.Store().ListContinueWatching(ctx, 8)
 		favs, _, _ := a.node.Store().ListFavorites(ctx, 48, 0)
 		hist, _ := a.node.Store().ListWatchHistory(ctx, 50, 0)
+		favPage, _ := a.node.QueryFavoritesPage(ctx, favQ)
+		histPage, _ := a.node.QueryHistoryPage(ctx, histQ)
 		cLists, _ := a.node.Store().ListCustomLists(ctx)
 		listMembers := make(map[string][]identity.MediaID, len(cLists))
 		for _, cl := range cLists {
@@ -1172,6 +1179,12 @@ func (a *App) Refresh() {
 			if a.libraryFilterID != "" && !libSet[a.libraryFilterID] {
 				a.libraryFilterID = ""
 			}
+			if pst.favFilter.libraryID != "" && !libSet[pst.favFilter.libraryID] {
+				pst.favFilter.libraryID = ""
+			}
+			if pst.histFilterState.libraryID != "" && !libSet[pst.histFilterState.libraryID] {
+				pst.histFilterState.libraryID = ""
+			}
 			if a.importTargetLibID != "" && !libSet[identity.LibraryID(a.importTargetLibID)] {
 				a.importTargetLibID = ""
 			}
@@ -1190,6 +1203,26 @@ func (a *App) Refresh() {
 			a.history = hist
 			a.customLists = cLists
 			a.favListMembers = listMembers
+			pst.favPage = favPage
+			pst.favPageLoaded = true
+			pst.favPageTab = favTabSnap
+			pst.favRefreshedBase = favs
+			pst.histPage = histPage
+			pst.histPageLoaded = true
+			pst.histPageStatus = histStatusSnap
+			pst.histRefreshedBase = hist
+			if pst.favListFilterID != "" {
+				foundList := false
+				for _, cl := range cLists {
+					if cl.ListID == pst.favListFilterID {
+						foundList = true
+						break
+					}
+				}
+				if !foundList {
+					pst.favListFilterID = ""
+				}
+			}
 			if len(labels) > 0 {
 				if a.workLabels == nil {
 					a.workLabels = map[identity.MediaID]core.WorkLabel{}
@@ -1242,6 +1275,12 @@ func (a *App) Refresh() {
 			}
 			if a.libraryNodeID != "" && !pairedSet[a.libraryNodeID] {
 				a.libraryNodeID = ""
+			}
+			if pst.favFilter.nodeID != "" && !pairedSet[pst.favFilter.nodeID] {
+				pst.favFilter.nodeID = ""
+			}
+			if pst.histFilterState.nodeID != "" && !pairedSet[pst.histFilterState.nodeID] {
+				pst.histFilterState.nodeID = ""
 			}
 			a.peerOverview = peerOv
 			a.applySyncSnapshot(syncGuards, syncStates, syncRecs, syncReadable)
@@ -1595,7 +1634,7 @@ func (a *App) navigateTo(target page) {
 		a.savePlayerProgress()
 		a.closeVideoPlayer()
 	}
-	if a.page == pageLibrary && target != pageLibrary {
+	if (a.page == pageLibrary || a.page == pageFavorites || a.page == pageHistory) && target != a.page {
 		a.getPagesState().closeFilterPopovers(nil)
 	}
 	a.page = target

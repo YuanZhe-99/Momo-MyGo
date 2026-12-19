@@ -211,7 +211,7 @@ func (a *App) view() {
 					scanning:     a.scanning,
 					globalWorks:  a.status.GlobalWorks,
 					localWorks:   a.status.LocalWorks,
-					favCount:     len(a.favorites),
+					favCount:     a.favoriteCount(),
 					blur:         a.prefs.PrivacyBlur,
 					settingsOpen: a.settingsOpen,
 					overlayOpen:  a.hasOverlayOpen(),
@@ -244,7 +244,6 @@ func (a *App) view() {
 					ui.Column().Key("main").Style(
 						s.Grow(1), s.MinWidth(0), s.MinHeight(0),
 						s.Padding(paneMargin, paneMargin, paneMargin, 0),
-						s.PaddingTop(func() float32 { return paneTop(titleRoom()) }),
 					).Children(a.pane)
 				})
 			})
@@ -334,21 +333,9 @@ func (a *App) paneHeader(h paneHead) {
 	isTB := a.paneIsTitleBar()
 	ui.Row().Key("pane-head").Style(
 		s.Width(s.Fill),
-		s.Height(func() float32 {
-			if !isTB {
-				return paneHeaderH
-			}
-			hh, _, _ := paneHeadMetrics(titleRoom())
-			return hh
-		}),
+		s.Height(paneHeaderH),
 		s.NoShrink(true),
-		s.Padding(func() s.Edges {
-			if !isTB {
-				return s.Edges{Right: 12, Left: 14}
-			}
-			_, top, bottom := paneHeadMetrics(titleRoom())
-			return s.Edges{Top: top, Right: 12, Bottom: bottom, Left: 14}
-		}),
+		s.Padding(0, 12, 0, 14),
 		s.Gap(8), s.Align(s.Center),
 	).DragWindow().Children(func() {
 		if h.lead != nil {
@@ -433,7 +420,7 @@ func (a *App) sidebar() {
 				a.sbItem("nav-home", pageHome, nil, true, L.NavHome(), "")
 				a.sbItem("nav-lib", pageLibrary, icFilm, false, L.NavLibrary(), countBadge(a.status.GlobalWorks))
 				a.sbItem("nav-explore", pageExplore, icCompass, false, L.NavExplore(), "")
-				a.sbItem("nav-fav", pageFavorites, icHeart, false, L.NavFavorites(), countBadge(len(a.favorites)))
+				a.sbItem("nav-fav", pageFavorites, icHeart, false, L.NavFavorites(), countBadge(a.favoriteCount()))
 				a.sbItem("nav-hist", pageHistory, icHistory, false, L.NavHistory(), "")
 
 				a.sbSection(L.NavSectionManage(), "")

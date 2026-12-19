@@ -13,10 +13,12 @@ shared by Kyokai and Nextcloud MyGo.
   `#93C5FD` system / `#FBCFE0` peach, translucent `border`/`borderStrong`/`hairline`, separate
   `*Dot` vs text tones, macOS `base` `#ECECEF`/`#1B1B1F`, 10 `posterPalettes`, `sidebarW = 244`,
   `railWMac = 82`, `sbTopH = 50`, `paneHeaderH = 48`, `topBarH = 44`/`48`). On macOS, `sidebar`,
-  `sb-top`, `pane-head`, and `topbar` drop redundant top container padding and apply the vertical
-  offsets returned by `titleBarMetrics` / `paneHeadMetrics` (accounting for the pane's 1 pt top
-  border) so navigation buttons share the traffic lights' centerline. Follows the desktop accent by
-  default, with **Momo Peach** selectable in Settings.
+  `sb-top`, and `topbar` drop redundant top container padding and apply the vertical offsets
+  returned by `titleBarMetrics` so sidebar and top-bar controls share the traffic lights'
+  centerline, while the floating pane keeps symmetric `paneMargin` (`8 pt`) top, right, and bottom
+  gaps and vertically centers `pane-head` inside `paneHeaderH` (`48 pt`) matching
+  `design/momo.css`. Follows the desktop accent by default, with **Momo Peach** selectable in
+  Settings.
 - **Persistent scroll positions:** Every desktop and mobile `ui.ScrollView` binds a persistent
   `*ui.ScrollState` via `TrackScroll` (`App.scrollView` / `App.scrollViewScoped`) so `DynamicOn`
   rebuilds (expanding/collapsing cards, toggles, or background refreshes) preserve the current
@@ -66,8 +68,14 @@ shared by Kyokai and Nextcloud MyGo.
   **Targeted fetch** drawer plus a direct **Fetch info** button in the hero action bar (with busy
   state and verification jump), localized edition/namespace labels (`localizedEditionLabel` /
   `localizedNamespaceLabel`), and edition-type / Chinese-subtitle chips. Library grid cards and list
-  rows also provide a compact per-item **Fetch info** icon button for single-work refreshes. History
-  groups single-session coalesced rows under Today / Yesterday / Earlier this week / Earlier.
+  rows also provide a compact per-item **Fetch info** icon button for single-work refreshes.
+  **Favorites** and **History** share the same pinned Library-style search/scope/quick-filter
+  toolbar (`All`/`Local`/`Remote`, paired peer pills, `Playable`, `AV1`), searchable facet filter
+  row (**Library**, **Studio**, **Performers**, **Series**, multi-select **Tags**, and **Clear
+  filter**), **Grid / List** header view toggle, flush responsive CSS poster grid, and pagination
+  (backed by `Node.QueryFavoritesPage` and `Node.QueryHistoryPage`); Favorites keeps custom list
+  quick-filter chips and star ratings, and History groups single-session coalesced entries under
+  Today / Yesterday / Earlier this week / Earlier in both Grid and List views.
 - **Universal icon-only player HUD (`#8`, `#9`, `#10`):** Opens in-pane by default with pop-out
   anytime (reactive `detachedPlayerView`). Uses compact outlined vector icons (`↺10`, play/pause,
   `↻10`, volume/mute, subtitles hint, PiP, fullscreen, pop-out, external player) with localized

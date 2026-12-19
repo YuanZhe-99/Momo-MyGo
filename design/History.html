@@ -12,11 +12,15 @@
       <i data-icon="history" class="ph-icon"></i>
       <span class="ph-title">History</span>
       <span class="grow"></span>
+      <span class="seg">
+        <span title="Grid view"><i data-icon="grid" data-size="14"></i></span>
+        <span class="on" title="List view"><i data-icon="list" data-size="14"></i></span>
+      </span>
       <a class="btn sm" href="SettingsPrivacy.html"><i data-icon="eye-off"></i>Privacy</a>
       <button class="btn sm danger"><i data-icon="trash"></i>Clear</button>
     </header>
     <div class="pane-body">
-      <div class="inner narrow">
+      <div class="inner">
 
         <div class="toolbar">
           <span class="seg" data-interactive="hist-filter">
@@ -24,9 +28,24 @@
             <span>In progress <span class="n">4</span></span>
             <span>Watched</span>
           </span>
-          <span class="grow"></span>
-          <span class="facet">All libraries <i data-icon="chevron-down"></i></span>
-          <span class="facet">All devices <i data-icon="chevron-down"></i></span>
+        </div>
+
+        <div class="toolbar">
+          <a class="search-big" href="Search.html">
+            <i data-icon="search" data-size="15"></i>
+            <span class="ellipsis">Search titles, codes, cast, studios…</span>
+          </a>
+          <span class="seg"><span class="on">All</span><span>Local</span><span>Remote</span></span>
+          <span class="facet">Playable</span>
+          <span class="facet">AV1</span>
+        </div>
+
+        <div class="toolbar">
+          <span class="facet"><i data-icon="folder"></i>All libraries <i data-icon="chevron-down"></i></span>
+          <span class="facet">Studio <i data-icon="chevron-down"></i></span>
+          <span class="facet">Performers <i data-icon="chevron-down"></i></span>
+          <span class="facet">Series <i data-icon="chevron-down"></i></span>
+          <span class="facet">Tags <i data-icon="chevron-down"></i></span>
         </div>
 
         <!-- One clean entry per viewing session (never duplicated on seeks/pauses) -->

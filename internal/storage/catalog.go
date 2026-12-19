@@ -899,6 +899,83 @@ func (s *Store) QueryGlobalCatalog(ctx context.Context, q CatalogQuery) (Catalog
 	return CatalogPage{Items: items, Total: total, Page: page, Size: size}, nil
 }
 
+// QueryGlobalCatalogByIDs returns deduplicated availability summaries from
+// catalog.db for the requested MediaIDs, optionally restricted to entries on
+// nodeID.
+// Inputs: ctx, candidate ids, and optional nodeID filter (empty for all nodes).
+// Returns: map keyed by MediaID and any database error.
+func (s *Store) QueryGlobalCatalogByIDs(ctx context.Context, ids []identity.MediaID, nodeID identity.NodeID) (map[identity.MediaID]GlobalCatalogItem, error) {
+	out := map[identity.MediaID]GlobalCatalogItem{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	seen := make(map[identity.MediaID]bool, len(ids))
+	uniq := make([]identity.MediaID, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+
+	const chunkSize = 400
+	for start := 0; start < len(uniq); start += chunkSize {
+		end := min(start+chunkSize, len(uniq))
+		chunk := uniq[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, 3+len(chunk)+1)
+		args = append(args, string(s.localNode), string(s.localNode), string(s.localNode))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args = append(args, string(id))
+		}
+		nodeCond := ""
+		if nodeID != "" {
+			nodeCond = " AND ce.node_id = ?"
+			args = append(args, string(nodeID))
+		}
+		rows, err := s.catalogDB.QueryContext(ctx, `
+			SELECT
+				ce.media_id,
+				MAX(ce.namespace) AS namespace,
+				MAX(ce.code) AS code,
+				MAX(CASE WHEN ce.node_id = ? AND ce.availability = 1 THEN 1 ELSE 0 END) AS local_avail,
+				COUNT(DISTINCT CASE WHEN ce.node_id != ? AND ce.availability = 1 AND COALESCE(pc.online, 0) = 1 THEN ce.node_id END) AS online_peers,
+				COUNT(DISTINCT CASE WHEN ce.node_id != ? AND COALESCE(pc.online, 0) = 0 THEN ce.node_id END) AS offline_peers,
+				MAX(ce.metadata_revision) AS metadata_revision,
+				MAX(ce.updated_at) AS updated_at
+			FROM catalog_entries ce
+			LEFT JOIN peer_cursors pc ON pc.node_id = ce.node_id
+			WHERE ce.deleted = 0 AND ce.media_id IN (`+strings.Join(placeholders, ",")+`)`+nodeCond+`
+			GROUP BY ce.media_id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var it GlobalCatalogItem
+			var localAvail int
+			var upd int64
+			if err := rows.Scan(&it.MediaID, &it.Namespace, &it.Code, &localAvail, &it.OnlinePeerCount, &it.OfflinePeerCount, &it.MetadataRevision, &upd); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			it.LocalAvailable = localAvail != 0
+			it.UpdatedAt = time.Unix(upd, 0).UTC()
+			out[it.MediaID] = it
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
 // PeerStats returns total and online remote peer counts from catalog.db.
 func (s *Store) PeerStats(ctx context.Context) (PeerStats, error) {
 	var st PeerStats

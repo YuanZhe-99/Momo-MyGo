@@ -417,24 +417,10 @@ func (s *Store) MergeEntities(ctx context.Context, kind, targetID, sourceID stri
 	return tx.Commit()
 }
 
-// QueryWorksFiltered runs full-text and entity facet filtering against media.db
-// and returns matching MediaIDs for the requested page plus total count.
-func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identity.MediaID, int, error) {
-	page := f.Page
-	if page < 1 {
-		page = 1
-	}
-	size := f.PageSize
-	if size <= 0 {
-		size = 48
-	}
-	if size > 100 {
-		size = 100
-	}
-	offset := (page - 1) * size
-
-	where := []string{"1=1"}
-	var args []any
+// buildWorkFilterWhere constructs SQL WHERE clauses and bind arguments against
+// `works w` in media.db for f, shared by QueryWorksFiltered and FilterMediaIDs.
+func buildWorkFilterWhere(f WorkFilter) (where []string, args []any) {
+	where = []string{"1=1"}
 	var mfConds []string
 	var mfArgs []any
 	if len(f.LibraryIDs) > 0 {
@@ -495,7 +481,26 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 		where = append(where, `(LOWER(w.code) LIKE ? OR LOWER(w.title) LIKE ? OR LOWER(w.translated_title) LIKE ? OR w.media_id IN (SELECT media_id FROM works_fts WHERE works_fts MATCH ?))`)
 		args = append(args, like, like, like, ftsQuote(q))
 	}
+	return where, args
+}
 
+// QueryWorksFiltered runs full-text and entity facet filtering against media.db
+// and returns matching MediaIDs for the requested page plus total count.
+func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identity.MediaID, int, error) {
+	page := f.Page
+	if page < 1 {
+		page = 1
+	}
+	size := f.PageSize
+	if size <= 0 {
+		size = 48
+	}
+	if size > 100 {
+		size = 100
+	}
+	offset := (page - 1) * size
+
+	where, args := buildWorkFilterWhere(f)
 	whereClause := strings.Join(where, " AND ")
 	var total int
 	if err := s.mediaDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM works w WHERE `+whereClause, args...).Scan(&total); err != nil {
@@ -521,6 +526,65 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 		ids = append(ids, identity.MediaID(id))
 	}
 	return ids, total, rows.Err()
+}
+
+// FilterMediaIDs restricts ids to those existing in media.db and matching f's
+// full-text, library, codec, availability, and entity facet filters.
+// Inputs: ctx, candidate ids, and f (Page/PageSize are ignored).
+// Returns: set of matching MediaIDs and any database error.
+func (s *Store) FilterMediaIDs(ctx context.Context, ids []identity.MediaID, f WorkFilter) (map[identity.MediaID]bool, error) {
+	out := map[identity.MediaID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	seen := make(map[identity.MediaID]bool, len(ids))
+	uniq := make([]identity.MediaID, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+
+	baseWhere, baseArgs := buildWorkFilterWhere(f)
+	baseClause := strings.Join(baseWhere, " AND ")
+	const chunkSize = 400
+	for start := 0; start < len(uniq); start += chunkSize {
+		end := min(start+chunkSize, len(uniq))
+		chunk := uniq[start:end]
+		placeholders := make([]string, len(chunk))
+		qArgs := make([]any, 0, len(chunk)+len(baseArgs))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			qArgs = append(qArgs, string(id))
+		}
+		qArgs = append(qArgs, baseArgs...)
+		rows, err := s.mediaDB.QueryContext(ctx,
+			`SELECT w.media_id FROM works w WHERE w.media_id IN (`+strings.Join(placeholders, ",")+`) AND `+baseClause,
+			qArgs...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[identity.MediaID(id)] = true
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
 }
 
 // FindFileByPath looks up an existing local MediaFile by its library, root, and

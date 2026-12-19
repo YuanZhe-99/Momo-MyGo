@@ -25,9 +25,114 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
-// pagesViewState stores lightweight per-App desktop view disclosure, Library
-// filter popovers, Work Detail move drawer state, and explicit edition-selection
-// markers without modifying App's struct layout.
+// pageFilterState stores independent search, scope, quick-filter, facet
+// popover, and pagination state for Favorites and History so each page filters
+// without clobbering Library's active selection.
+type pageFilterState struct {
+	search       *ui.Signal[string]
+	scope        string // "all", "local", "remote"
+	nodeID       identity.NodeID
+	libraryID    identity.LibraryID
+	playableOnly bool
+	av1Only      bool
+	filter       storage.WorkFilter
+	studioLabel  string
+	perfLabel    string
+	seriesLabel  string
+	tagLabels    map[string]string
+	pageNum      int
+
+	libPopOpen    *ui.Signal[bool]
+	studioPopOpen *ui.Signal[bool]
+	perfPopOpen   *ui.Signal[bool]
+	seriesPopOpen *ui.Signal[bool]
+	tagPopOpen    *ui.Signal[bool]
+
+	studioSearch *ui.Signal[string]
+	perfSearch   *ui.Signal[string]
+	seriesSearch *ui.Signal[string]
+	tagSearch    *ui.Signal[string]
+}
+
+func newPageFilterState() *pageFilterState {
+	return &pageFilterState{
+		search:        ui.NewSignal(""),
+		scope:         "all",
+		tagLabels:     map[string]string{},
+		pageNum:       1,
+		libPopOpen:    ui.NewSignal(false),
+		studioPopOpen: ui.NewSignal(false),
+		perfPopOpen:   ui.NewSignal(false),
+		seriesPopOpen: ui.NewSignal(false),
+		tagPopOpen:    ui.NewSignal(false),
+		studioSearch:  ui.NewSignal(""),
+		perfSearch:    ui.NewSignal(""),
+		seriesSearch:  ui.NewSignal(""),
+		tagSearch:     ui.NewSignal(""),
+	}
+}
+
+func (fs *pageFilterState) popovers() []*ui.Signal[bool] {
+	if fs == nil {
+		return nil
+	}
+	return []*ui.Signal[bool]{fs.libPopOpen, fs.studioPopOpen, fs.perfPopOpen, fs.seriesPopOpen, fs.tagPopOpen}
+}
+
+func (fs *pageFilterState) clearFacets() {
+	if fs == nil {
+		return
+	}
+	fs.libraryID = ""
+	fs.filter = storage.WorkFilter{}
+	fs.studioLabel = ""
+	fs.perfLabel = ""
+	fs.seriesLabel = ""
+	fs.tagLabels = map[string]string{}
+}
+
+func (fs *pageFilterState) clearAll() {
+	if fs == nil {
+		return
+	}
+	fs.search.Set("")
+	fs.scope = "all"
+	fs.nodeID = ""
+	fs.playableOnly = false
+	fs.av1Only = false
+	fs.clearFacets()
+	fs.pageNum = 1
+}
+
+func (fs *pageFilterState) hasFacets() bool {
+	if fs == nil {
+		return false
+	}
+	f := fs.filter
+	return fs.libraryID != "" || f.StudioID != "" || f.PerformerID != "" || f.SeriesID != "" || f.TagID != "" || len(f.TagIDs) > 0
+}
+
+func (fs *pageFilterState) hasAnyFilter() bool {
+	if fs == nil {
+		return false
+	}
+	return fs.hasFacets() || fs.av1Only || fs.playableOnly || fs.scope != "all" || fs.nodeID != "" || strings.TrimSpace(fs.search.Peek()) != ""
+}
+
+func (fs *pageFilterState) scrollScope() string {
+	if fs == nil {
+		return ""
+	}
+	f := fs.filter
+	return fmt.Sprintf("%d|%s|%s|%s|%v|%v|%s|%s|%s|%s|%s|%s",
+		fs.pageNum, fs.scope, fs.nodeID, fs.libraryID, fs.playableOnly, fs.av1Only,
+		strings.TrimSpace(fs.search.Peek()), f.StudioID, f.PerformerID, f.SeriesID, f.TagID, strings.Join(f.TagIDs, ","))
+}
+
+// pagesViewState stores lightweight per-App desktop view disclosure, Library /
+// Favorites / History filter popovers and view modes, Work Detail move drawer
+// state, and explicit edition-selection markers without modifying App's struct
+// layout.
 type pagesViewState struct {
 	mu              sync.Mutex
 	lastDetailWork  identity.MediaID
@@ -54,6 +159,21 @@ type pagesViewState struct {
 	seriesLabel string
 	tagLabels   map[string]string
 
+	favGrid          bool
+	favListFilterID  string
+	favFilter        *pageFilterState
+	favPage          core.FavoritesPage
+	favPageLoaded    bool
+	favPageTab       int
+	favRefreshedBase []storage.FavoriteRecord
+
+	histGrid          bool
+	histFilterState   *pageFilterState
+	histPage          core.HistoryPage
+	histPageLoaded    bool
+	histPageStatus    string
+	histRefreshedBase []storage.WatchHistoryEntry
+
 	moveOpen      bool
 	moveWork      identity.MediaID
 	moveScope     string // "work", "edition", "file"
@@ -66,7 +186,10 @@ type pagesViewState struct {
 }
 
 func (st *pagesViewState) closeFilterPopovers(except *ui.Signal[bool]) {
-	for _, sig := range []*ui.Signal[bool]{st.libPopOpen, st.studioPopOpen, st.perfPopOpen, st.seriesPopOpen, st.tagPopOpen} {
+	all := []*ui.Signal[bool]{st.libPopOpen, st.studioPopOpen, st.perfPopOpen, st.seriesPopOpen, st.tagPopOpen}
+	all = append(all, st.favFilter.popovers()...)
+	all = append(all, st.histFilterState.popovers()...)
+	for _, sig := range all {
 		if sig != nil && sig != except && sig.Peek() {
 			sig.Set(false)
 		}
@@ -107,20 +230,24 @@ func (a *App) getPagesState() *pagesViewState {
 		return st
 	}
 	st := &pagesViewState{
-		libPopOpen:    ui.NewSignal(false),
-		studioPopOpen: ui.NewSignal(false),
-		perfPopOpen:   ui.NewSignal(false),
-		seriesPopOpen: ui.NewSignal(false),
-		tagPopOpen:    ui.NewSignal(false),
-		studioSearch:  ui.NewSignal(""),
-		perfSearch:    ui.NewSignal(""),
-		seriesSearch:  ui.NewSignal(""),
-		tagSearch:     ui.NewSignal(""),
-		facetItems:    map[string][]storage.EntityItem{},
-		facetLoaded:   map[string]bool{},
-		facetSeq:      map[string]uint64{},
-		tagLabels:     map[string]string{},
-		moveScope:     "work",
+		libPopOpen:      ui.NewSignal(false),
+		studioPopOpen:   ui.NewSignal(false),
+		perfPopOpen:     ui.NewSignal(false),
+		seriesPopOpen:   ui.NewSignal(false),
+		tagPopOpen:      ui.NewSignal(false),
+		studioSearch:    ui.NewSignal(""),
+		perfSearch:      ui.NewSignal(""),
+		seriesSearch:    ui.NewSignal(""),
+		tagSearch:       ui.NewSignal(""),
+		facetItems:      map[string][]storage.EntityItem{},
+		facetLoaded:     map[string]bool{},
+		facetSeq:        map[string]uint64{},
+		tagLabels:       map[string]string{},
+		favGrid:         true,
+		favFilter:       newPageFilterState(),
+		histGrid:        false,
+		histFilterState: newPageFilterState(),
+		moveScope:       "work",
 	}
 	pagesStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -129,6 +256,87 @@ func (a *App) getPagesState() *pagesViewState {
 		pagesStatesMu.Unlock()
 	}, wp)
 	return st
+}
+
+func sameFavoritesSlice(a, b []storage.FavoriteRecord) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return &a[0] == &b[0]
+}
+
+func sameHistorySlice(a, b []storage.WatchHistoryEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return &a[0] == &b[0]
+}
+
+// favoriteCount returns the full active favorite count for sidebar badges,
+// falling back to len(a.favorites) when tests inject a.favorites directly.
+func (a *App) favoriteCount() int {
+	st := a.getPagesState()
+	if st.favPageLoaded && sameFavoritesSlice(a.favorites, st.favRefreshedBase) {
+		return st.favPage.TotalFavored
+	}
+	return len(a.favorites)
+}
+
+func (a *App) buildFavoritesQuery(st *pagesViewState) core.FavoritesQuery {
+	fs := st.favFilter
+	pageNum := fs.pageNum
+	if pageNum < 1 {
+		pageNum = 1
+	}
+	minRating := 0
+	if a.favTab == 1 {
+		minRating = 5
+	}
+	return core.FavoritesQuery{
+		Query:        strings.TrimSpace(fs.search.Peek()),
+		MinRating:    minRating,
+		ListID:       st.favListFilterID,
+		Scope:        fs.scope,
+		NodeID:       fs.nodeID,
+		LibraryID:    fs.libraryID,
+		StudioID:     fs.filter.StudioID,
+		PerformerID:  fs.filter.PerformerID,
+		SeriesID:     fs.filter.SeriesID,
+		TagIDs:       append([]string(nil), fs.filter.TagIDs...),
+		PlayableOnly: fs.playableOnly,
+		AV1Only:      fs.av1Only,
+		Page:         pageNum,
+		PageSize:     24,
+	}
+}
+
+func (a *App) buildHistoryQuery(st *pagesViewState) core.HistoryQuery {
+	fs := st.histFilterState
+	pageNum := fs.pageNum
+	if pageNum < 1 {
+		pageNum = 1
+	}
+	return core.HistoryQuery{
+		Query:        strings.TrimSpace(fs.search.Peek()),
+		Status:       a.histFilter,
+		Scope:        fs.scope,
+		NodeID:       fs.nodeID,
+		LibraryID:    fs.libraryID,
+		StudioID:     fs.filter.StudioID,
+		PerformerID:  fs.filter.PerformerID,
+		SeriesID:     fs.filter.SeriesID,
+		TagIDs:       append([]string(nil), fs.filter.TagIDs...),
+		PlayableOnly: fs.playableOnly,
+		AV1Only:      fs.av1Only,
+		Page:         pageNum,
+		PageSize:     24,
+	}
 }
 
 // homePage renders the v0.2 desktop Home overview matching design/Home.html:
@@ -1006,7 +1214,16 @@ func (a *App) libraryPage() {
 }
 
 func (a *App) renderViewModeSeg(p *palette) {
-	ui.Row().Key("lib-view-seg").Style(
+	a.renderViewModeSegFor(p, "lib", a.libraryGrid, func(grid bool) {
+		a.libraryGrid = grid
+		a.changed()
+	})
+}
+
+// renderViewModeSegFor renders the Grid / List icon segmented control shared by
+// Library, Favorites, and History pane headers.
+func (a *App) renderViewModeSegFor(p *palette, prefix string, isGrid bool, onToggle func(bool)) {
+	ui.Row().Key(prefix+"-view-seg").Style(
 		s.Padding(2), s.Gap(1), s.Radius(radiusCtl),
 		s.Background(p.surface2), s.BorderWidth(1), s.BorderColor(p.border),
 		s.Align(s.Center), s.NoShrink(true),
@@ -1027,10 +1244,44 @@ func (a *App) renderViewModeSeg(p *palette) {
 			}
 			el.Children(func() {
 				ui.Icon(ic).Style(s.Width(14), s.Height(14), s.TextColor(fg))
-			}).OnClick(a.act(func() { a.libraryGrid = grid }))
+			}).OnClick(func() {
+				a.touchActivity()
+				onToggle(grid)
+			})
 		}
-		makeItem("lib-view-grid", icGrid, L.ViewGrid(), a.libraryGrid, true)
-		makeItem("lib-view-list", icList, L.ViewList(), !a.libraryGrid, false)
+		makeItem(prefix+"-view-grid", icGrid, L.ViewGrid(), isGrid, true)
+		makeItem(prefix+"-view-list", icList, L.ViewList(), !isGrid, false)
+	})
+}
+
+// renderPagePager renders centered Previous / Page X of Y / Next controls when
+// total exceeds size.
+func (a *App) renderPagePager(p *palette, prefix string, curPage, total, size int, onPage func(int)) {
+	if size <= 0 || total <= size {
+		return
+	}
+	totalPages := (total + size - 1) / size
+	cur := max(curPage, 1)
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+		btn(p, btnOpts{
+			key:      prefix + "-prev",
+			icon:     icArrowLeft,
+			label:    L.ActionPrevPage(),
+			variant:  btnDefault,
+			small:    true,
+			disabled: cur <= 1,
+			onClick:  func() { onPage(cur - 1) },
+		})
+		ui.Text(L.PageIndicator(cur, totalPages)).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Padding(0, 6))
+		btn(p, btnOpts{
+			key:       prefix + "-next",
+			trailIcon: icArrowRight,
+			label:     L.ActionNextPage(),
+			variant:   btnDefault,
+			small:     true,
+			disabled:  cur >= totalPages,
+			onClick:   func() { onPage(cur + 1) },
+		})
 	})
 }
 
@@ -1290,45 +1541,257 @@ func (a *App) filterDropdownPill(p *palette, key string, ic *ui.SVG, label strin
 	}).OnClick(onClick)
 }
 
+// facetFilterTarget binds the shared toolbar and secondary facet filter row to
+// one page's independent filter state (Library, Favorites, or History).
+type facetFilterTarget struct {
+	prefix        string
+	scopeKeyPref  string
+	search        *ui.Signal[string]
+	scope         *string
+	nodeID        *identity.NodeID
+	libraryID     *identity.LibraryID
+	playable      *bool
+	av1           *bool
+	filter        *storage.WorkFilter
+	studioLabel   *string
+	perfLabel     *string
+	seriesLabel   *string
+	tagLabels     *map[string]string
+	pageNum       *int
+	libPopOpen    *ui.Signal[bool]
+	studioPopOpen *ui.Signal[bool]
+	perfPopOpen   *ui.Signal[bool]
+	seriesPopOpen *ui.Signal[bool]
+	tagPopOpen    *ui.Signal[bool]
+	studioSearch  *ui.Signal[string]
+	perfSearch    *ui.Signal[string]
+	seriesSearch  *ui.Signal[string]
+	tagSearch     *ui.Signal[string]
+	hasFacets     func() bool
+	clearFacets   func()
+	onFacetEdit   func()
+}
+
+func (t *facetFilterTarget) activeTagIDSet() map[string]bool {
+	out := map[string]bool{}
+	if strings.TrimSpace(t.filter.TagID) != "" {
+		out[t.filter.TagID] = true
+	}
+	for _, id := range t.filter.TagIDs {
+		if strings.TrimSpace(id) != "" {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+func (a *App) libraryFilterTarget(st *pagesViewState) *facetFilterTarget {
+	return &facetFilterTarget{
+		prefix:        "lib",
+		scopeKeyPref:  "sc",
+		search:        a.searchInput,
+		scope:         &a.libraryScope,
+		nodeID:        &a.libraryNodeID,
+		libraryID:     &a.libraryFilterID,
+		playable:      &a.libraryPlayableOnly,
+		av1:           &a.libraryAV1Only,
+		filter:        &a.activeFilter,
+		studioLabel:   &st.studioLabel,
+		perfLabel:     &st.perfLabel,
+		seriesLabel:   &st.seriesLabel,
+		tagLabels:     &st.tagLabels,
+		pageNum:       &a.libraryPageNum,
+		libPopOpen:    st.libPopOpen,
+		studioPopOpen: st.studioPopOpen,
+		perfPopOpen:   st.perfPopOpen,
+		seriesPopOpen: st.seriesPopOpen,
+		tagPopOpen:    st.tagPopOpen,
+		studioSearch:  st.studioSearch,
+		perfSearch:    st.perfSearch,
+		seriesSearch:  st.seriesSearch,
+		tagSearch:     st.tagSearch,
+		hasFacets:     a.hasActiveLibraryFacets,
+		clearFacets:   a.clearLibraryFilter,
+		onFacetEdit:   func() { a.activeFilterLabel = "" },
+	}
+}
+
+func (a *App) pageFilterTarget(st *pagesViewState, prefix string, fs *pageFilterState, clearExtra func(), hasExtra func() bool) *facetFilterTarget {
+	return &facetFilterTarget{
+		prefix:        prefix,
+		scopeKeyPref:  prefix + "-sc",
+		search:        fs.search,
+		scope:         &fs.scope,
+		nodeID:        &fs.nodeID,
+		libraryID:     &fs.libraryID,
+		playable:      &fs.playableOnly,
+		av1:           &fs.av1Only,
+		filter:        &fs.filter,
+		studioLabel:   &fs.studioLabel,
+		perfLabel:     &fs.perfLabel,
+		seriesLabel:   &fs.seriesLabel,
+		tagLabels:     &fs.tagLabels,
+		pageNum:       &fs.pageNum,
+		libPopOpen:    fs.libPopOpen,
+		studioPopOpen: fs.studioPopOpen,
+		perfPopOpen:   fs.perfPopOpen,
+		seriesPopOpen: fs.seriesPopOpen,
+		tagPopOpen:    fs.tagPopOpen,
+		studioSearch:  fs.studioSearch,
+		perfSearch:    fs.perfSearch,
+		seriesSearch:  fs.seriesSearch,
+		tagSearch:     fs.tagSearch,
+		hasFacets: func() bool {
+			return fs.hasFacets() || (hasExtra != nil && hasExtra())
+		},
+		clearFacets: func() {
+			fs.clearFacets()
+			if clearExtra != nil {
+				clearExtra()
+			}
+			st.closeFilterPopovers(nil)
+			fs.pageNum = 1
+			a.changed()
+			a.Refresh()
+		},
+	}
+}
+
+// renderWorkScopeToolbar renders the Library-style primary filter toolbar
+// (search, All/Local/Remote scope, paired peer pills, Playable, and AV1).
+func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFilterTarget, extraTrail func()) {
+	hasPeers := len(a.peerOverview.Paired) > 0
+	ui.Row().Key(t.prefix+"-toolbar").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		a.deskSearchBar(t.prefix+"-search", t.search, L.LibSearchPlaceholder(), func() {
+			*t.pageNum = 1
+			a.changed()
+			a.Refresh()
+		})
+		setScope := func(scope string) func() {
+			return func() {
+				*t.scope = scope
+				*t.nodeID = ""
+				if scope == "remote" {
+					*t.libraryID = ""
+					*t.filter = storage.WorkFilter{}
+					*t.studioLabel = ""
+					*t.perfLabel = ""
+					*t.seriesLabel = ""
+					*t.tagLabels = map[string]string{}
+					if t.onFacetEdit != nil {
+						t.onFacetEdit()
+					}
+					st.closeFilterPopovers(nil)
+				}
+				*t.pageNum = 1
+				a.changed()
+				a.Refresh()
+			}
+		}
+		segControl(p, t.prefix+"-scope-seg", []segOpt{
+			{key: t.scopeKeyPref + "-all", label: L.ScopeAll(), active: *t.scope == "all" && *t.nodeID == "", onClick: setScope("all")},
+			{key: t.scopeKeyPref + "-loc", label: L.ScopeLocal(), active: *t.scope == "local" && *t.nodeID == "", onClick: setScope("local")},
+			{key: t.scopeKeyPref + "-rem", label: L.ScopeRemote(), active: *t.scope == "remote" && *t.nodeID == "", disabled: !hasPeers, onClick: setScope("remote")},
+		})
+		for _, pr := range a.peerOverview.Paired {
+			peerID := pr.NodeID
+			lbl := pr.DisplayName
+			if pr.SyncedWorks > 0 {
+				lbl = fmt.Sprintf("%s (%d)", pr.DisplayName, pr.SyncedWorks)
+			}
+			active := *t.scope == "all" && *t.nodeID == peerID
+			bg, fg, brd := p.surface, p.text, p.border
+			if active {
+				bg, fg, brd = p.tint, p.accentText, p.tintBorder
+			}
+			ui.ButtonBase().Key(t.scopeKeyPref+"-peer-"+string(peerID)).Label(lbl).Style(
+				s.Height(28), s.Padding(0, 10), s.Radius(999), s.Background(bg),
+				s.BorderWidth(1), s.BorderColor(brd), s.Align(s.Center), s.NoShrink(true),
+			).Children(func() {
+				ui.Text(lbl).Style(s.FontSize(fontSmall), s.FontWeight(500), s.TextColor(fg), s.NoWrap(true))
+			}).OnClick(func() {
+				*t.scope = "all"
+				*t.nodeID = peerID
+				*t.libraryID = ""
+				*t.filter = storage.WorkFilter{}
+				*t.studioLabel = ""
+				*t.perfLabel = ""
+				*t.seriesLabel = ""
+				*t.tagLabels = map[string]string{}
+				if t.onFacetEdit != nil {
+					t.onFacetEdit()
+				}
+				st.closeFilterPopovers(nil)
+				*t.pageNum = 1
+				a.changed()
+				a.Refresh()
+			})
+		}
+		a.facetChip(t.prefix+"-flt-play", L.LibFilterPlayable(), *t.playable, func() {
+			*t.playable = !*t.playable
+			if t.prefix == "lib" && *t.playable {
+				a.libraryMissingOnly = false
+			}
+			*t.pageNum = 1
+			a.changed()
+			a.Refresh()
+		})
+		a.facetChip(t.prefix+"-flt-av1", L.LibFilterAV1(), *t.av1, func() {
+			*t.av1 = !*t.av1
+			*t.pageNum = 1
+			a.changed()
+			a.Refresh()
+		})
+		if extraTrail != nil {
+			extraTrail()
+		}
+	})
+}
+
 func (a *App) renderLibraryFilterRow(p *palette) {
 	st := a.getPagesState()
-	ui.Row().Key("lib-filters").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+	a.renderFacetFilterRow(p, st, a.libraryFilterTarget(st))
+}
+
+func (a *App) renderFacetFilterRow(p *palette, st *pagesViewState, t *facetFilterTarget) {
+	ui.Row().Key(t.prefix+"-filters").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		if len(a.libraries) > 0 {
-			a.renderLibraryPickerPopover(p, st)
+			a.renderLibraryPickerPopoverFor(p, st, t)
 		}
-		if a.node != nil || a.hasActiveLibraryFacets() {
-			a.renderEntityFilterPopover(p, st, storage.EntityStudio, icBuilding, L.WorkStudio(), st.studioPopOpen, st.studioSearch, false)
-			a.renderEntityFilterPopover(p, st, storage.EntityPerformer, icUser, L.WorkPerformers(), st.perfPopOpen, st.perfSearch, false)
-			a.renderEntityFilterPopover(p, st, storage.EntitySeries, icLayers, L.WorkSeries(), st.seriesPopOpen, st.seriesSearch, false)
-			a.renderEntityFilterPopover(p, st, storage.EntityTag, icTag, L.WorkTags(), st.tagPopOpen, st.tagSearch, true)
+		if a.node != nil || t.hasFacets() {
+			a.renderEntityFilterPopoverFor(p, st, t, storage.EntityStudio, icBuilding, L.WorkStudio(), t.studioPopOpen, t.studioSearch, false)
+			a.renderEntityFilterPopoverFor(p, st, t, storage.EntityPerformer, icUser, L.WorkPerformers(), t.perfPopOpen, t.perfSearch, false)
+			a.renderEntityFilterPopoverFor(p, st, t, storage.EntitySeries, icLayers, L.WorkSeries(), t.seriesPopOpen, t.seriesSearch, false)
+			a.renderEntityFilterPopoverFor(p, st, t, storage.EntityTag, icTag, L.WorkTags(), t.tagPopOpen, t.tagSearch, true)
 		}
-		if a.hasActiveLibraryFacets() {
+		if t.hasFacets() {
 			btn(p, btnOpts{
-				key:     "lib-clear-filter",
+				key:     t.prefix + "-clear-filter",
 				icon:    icClose,
 				label:   L.ActionClearFilter(),
 				variant: btnGhost,
 				small:   true,
-				onClick: func() { a.clearLibraryFilter() },
+				onClick: func() { t.clearFacets() },
 			})
 		}
 	})
 }
 
-func (a *App) renderLibraryPickerPopover(p *palette, st *pagesViewState) {
+func (a *App) renderLibraryPickerPopoverFor(p *palette, st *pagesViewState, t *facetFilterTarget) {
 	label := L.ScopeAllLibraries()
-	active := a.libraryFilterID != ""
+	active := *t.libraryID != ""
 	if active {
-		if nm := a.libraryNameByID(a.libraryFilterID); nm != "" {
+		if nm := a.libraryNameByID(*t.libraryID); nm != "" {
 			label = nm
 		}
 	}
-	anchor := a.filterDropdownPill(p, "lib-flt-lib", icFolder, label, active, func() {
-		next := !st.libPopOpen.Peek()
-		st.closeFilterPopovers(st.libPopOpen)
-		st.libPopOpen.Set(next)
+	anchorKey := t.prefix + "-flt-lib"
+	anchor := a.filterDropdownPill(p, anchorKey, icFolder, label, active, func() {
+		next := !t.libPopOpen.Peek()
+		st.closeFilterPopovers(t.libPopOpen)
+		t.libPopOpen.Set(next)
 	})
-	ui.PopoverBase(anchor, st.libPopOpen, func(panel ui.Element) {
+	ui.PopoverBase(anchor, t.libPopOpen, func(panel ui.Element) {
 		panel.Style(
 			s.Width(248), s.Padding(6), s.Radius(radiusCard),
 			s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.borderStrong),
@@ -1352,23 +1815,23 @@ func (a *App) renderLibraryPickerPopover(p *palette, st *pagesViewState) {
 					})
 				}).OnClick(onPick)
 			}
-			makeRow("lib-flt-lib-all", L.ScopeAllLibraries(), a.libraryFilterID == "", func() {
-				st.libPopOpen.Set(false)
-				a.libraryFilterID = ""
-				a.libraryPageNum = 1
+			makeRow(anchorKey+"-all", L.ScopeAllLibraries(), *t.libraryID == "", func() {
+				t.libPopOpen.Set(false)
+				*t.libraryID = ""
+				*t.pageNum = 1
 				a.changed()
 				a.Refresh()
 			})
-			a.scrollView("lib-flt-lib-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
+			a.scrollView(anchorKey+"-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					for _, lib := range a.libraries {
 						lid := lib.LibraryID
-						makeRow("lib-flt-lib-"+string(lid), lib.Name, a.libraryFilterID == lid, func() {
-							st.libPopOpen.Set(false)
-							a.libraryFilterID = lid
-							a.libraryScope = "all"
-							a.libraryNodeID = ""
-							a.libraryPageNum = 1
+						makeRow(anchorKey+"-"+string(lid), lib.Name, *t.libraryID == lid, func() {
+							t.libPopOpen.Set(false)
+							*t.libraryID = lid
+							*t.scope = "all"
+							*t.nodeID = ""
+							*t.pageNum = 1
 							a.changed()
 							a.Refresh()
 						})
@@ -1379,38 +1842,38 @@ func (a *App) renderLibraryPickerPopover(p *palette, st *pagesViewState) {
 	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
 }
 
-func (a *App) renderEntityFilterPopover(p *palette, st *pagesViewState, kind string, ic *ui.SVG, baseLabel string, openSig *ui.Signal[bool], searchSig *ui.Signal[string], multi bool) {
+func (a *App) renderEntityFilterPopoverFor(p *palette, st *pagesViewState, t *facetFilterTarget, kind string, ic *ui.SVG, baseLabel string, openSig *ui.Signal[bool], searchSig *ui.Signal[string], multi bool) {
 	label := baseLabel
 	active := false
 	tagSet := map[string]bool{}
 	switch kind {
 	case storage.EntityStudio:
-		if a.activeFilter.StudioID != "" {
+		if t.filter.StudioID != "" {
 			active = true
-			if st.studioLabel != "" {
-				label = st.studioLabel
+			if *t.studioLabel != "" {
+				label = *t.studioLabel
 			}
 		}
 	case storage.EntityPerformer:
-		if a.activeFilter.PerformerID != "" {
+		if t.filter.PerformerID != "" {
 			active = true
-			if st.perfLabel != "" {
-				label = st.perfLabel
+			if *t.perfLabel != "" {
+				label = *t.perfLabel
 			}
 		}
 	case storage.EntitySeries:
-		if a.activeFilter.SeriesID != "" {
+		if t.filter.SeriesID != "" {
 			active = true
-			if st.seriesLabel != "" {
-				label = st.seriesLabel
+			if *t.seriesLabel != "" {
+				label = *t.seriesLabel
 			}
 		}
 	case storage.EntityTag:
-		tagSet = a.activeTagIDSet()
+		tagSet = t.activeTagIDSet()
 		if len(tagSet) == 1 {
 			active = true
 			for tid := range tagSet {
-				if nm := st.tagLabels[tid]; nm != "" {
+				if nm := (*t.tagLabels)[tid]; nm != "" {
 					label = nm
 				}
 			}
@@ -1419,7 +1882,7 @@ func (a *App) renderEntityFilterPopover(p *palette, st *pagesViewState, kind str
 			label = L.LibFilterTagsCount(len(tagSet))
 		}
 	}
-	anchorKey := "lib-flt-" + kind
+	anchorKey := t.prefix + "-flt-" + kind
 	anchor := a.filterDropdownPill(p, anchorKey, ic, label, active, func() {
 		next := !openSig.Peek()
 		st.closeFilterPopovers(openSig)
@@ -1458,21 +1921,23 @@ func (a *App) renderEntityFilterPopover(p *palette, st *pagesViewState, kind str
 			}).OnClick(func() {
 				switch kind {
 				case storage.EntityStudio:
-					a.activeFilter.StudioID = ""
-					st.studioLabel = ""
+					t.filter.StudioID = ""
+					*t.studioLabel = ""
 				case storage.EntityPerformer:
-					a.activeFilter.PerformerID = ""
-					st.perfLabel = ""
+					t.filter.PerformerID = ""
+					*t.perfLabel = ""
 				case storage.EntitySeries:
-					a.activeFilter.SeriesID = ""
-					st.seriesLabel = ""
+					t.filter.SeriesID = ""
+					*t.seriesLabel = ""
 				case storage.EntityTag:
-					a.activeFilter.TagID = ""
-					a.activeFilter.TagIDs = nil
-					st.tagLabels = map[string]string{}
+					t.filter.TagID = ""
+					t.filter.TagIDs = nil
+					*t.tagLabels = map[string]string{}
 				}
-				a.activeFilterLabel = ""
-				a.libraryPageNum = 1
+				if t.onFacetEdit != nil {
+					t.onFacetEdit()
+				}
+				*t.pageNum = 1
 				if !multi {
 					openSig.Set(false)
 				}
@@ -1497,11 +1962,11 @@ func (a *App) renderEntityFilterPopover(p *palette, st *pagesViewState, kind str
 						selected := false
 						switch kind {
 						case storage.EntityStudio:
-							selected = a.activeFilter.StudioID == it.ID
+							selected = t.filter.StudioID == it.ID
 						case storage.EntityPerformer:
-							selected = a.activeFilter.PerformerID == it.ID
+							selected = t.filter.PerformerID == it.ID
 						case storage.EntitySeries:
-							selected = a.activeFilter.SeriesID == it.ID
+							selected = t.filter.SeriesID == it.ID
 						case storage.EntityTag:
 							selected = tagSet[it.ID]
 						}
@@ -1526,50 +1991,55 @@ func (a *App) renderEntityFilterPopover(p *palette, st *pagesViewState, kind str
 						}).OnClick(func() {
 							switch kind {
 							case storage.EntityStudio:
-								if a.activeFilter.StudioID == it.ID {
-									a.activeFilter.StudioID = ""
-									st.studioLabel = ""
+								if t.filter.StudioID == it.ID {
+									t.filter.StudioID = ""
+									*t.studioLabel = ""
 								} else {
-									a.activeFilter.StudioID = it.ID
-									st.studioLabel = it.Name
+									t.filter.StudioID = it.ID
+									*t.studioLabel = it.Name
 								}
 							case storage.EntityPerformer:
-								if a.activeFilter.PerformerID == it.ID {
-									a.activeFilter.PerformerID = ""
-									st.perfLabel = ""
+								if t.filter.PerformerID == it.ID {
+									t.filter.PerformerID = ""
+									*t.perfLabel = ""
 								} else {
-									a.activeFilter.PerformerID = it.ID
-									st.perfLabel = it.Name
+									t.filter.PerformerID = it.ID
+									*t.perfLabel = it.Name
 								}
 							case storage.EntitySeries:
-								if a.activeFilter.SeriesID == it.ID {
-									a.activeFilter.SeriesID = ""
-									st.seriesLabel = ""
+								if t.filter.SeriesID == it.ID {
+									t.filter.SeriesID = ""
+									*t.seriesLabel = ""
 								} else {
-									a.activeFilter.SeriesID = it.ID
-									st.seriesLabel = it.Name
+									t.filter.SeriesID = it.ID
+									*t.seriesLabel = it.Name
 								}
 							case storage.EntityTag:
-								curSet := a.activeTagIDSet()
+								curSet := t.activeTagIDSet()
+								if *t.tagLabels == nil {
+									*t.tagLabels = map[string]string{}
+								}
 								if curSet[it.ID] {
 									delete(curSet, it.ID)
-									delete(st.tagLabels, it.ID)
+									delete(*t.tagLabels, it.ID)
 								} else {
 									curSet[it.ID] = true
-									st.tagLabels[it.ID] = it.Name
+									(*t.tagLabels)[it.ID] = it.Name
 								}
 								nextIDs := make([]string, 0, len(curSet))
 								for tid := range curSet {
 									nextIDs = append(nextIDs, tid)
 								}
 								sort.Strings(nextIDs)
-								a.activeFilter.TagID = ""
-								a.activeFilter.TagIDs = nextIDs
+								t.filter.TagID = ""
+								t.filter.TagIDs = nextIDs
 							}
-							a.activeFilterLabel = ""
-							a.libraryScope = "all"
-							a.libraryNodeID = ""
-							a.libraryPageNum = 1
+							if t.onFacetEdit != nil {
+								t.onFacetEdit()
+							}
+							*t.scope = "all"
+							*t.nodeID = ""
+							*t.pageNum = 1
 							if !multi {
 								openSig.Set(false)
 							}
@@ -4282,8 +4752,140 @@ func splitCSV(raw string) []string {
 
 // favoritesPage renders the v0.2 Favorites, 5-star ratings, and Custom Lists
 // view matching design/Favorites.html.
+// resolveFavoritesView returns the active page of hydrated favorites plus tab
+// badge totals, falling back to in-memory a.favorites when unit tests inject
+// fixtures directly without calling Refresh.
+func (a *App) resolveFavoritesView(st *pagesViewState) (items []core.FavoriteWorkItem, total, totalFavored, fiveStarCount, pageNum, pageSize int) {
+	if st.favPageLoaded && sameFavoritesSlice(a.favorites, st.favRefreshedBase) {
+		fp := st.favPage
+		items = fp.Items
+		total = fp.Total
+		if a.favTab == 1 && st.favPageTab != 1 {
+			filtered := make([]core.FavoriteWorkItem, 0, len(items))
+			for _, it := range items {
+				if it.Favorite.Rating >= 5 {
+					filtered = append(filtered, it)
+				}
+			}
+			items = filtered
+			total = len(filtered)
+		}
+		return items, total, fp.TotalFavored, fp.FiveStarCount, max(fp.Page, 1), max(fp.Size, 24)
+	}
+	totalFavored = len(a.favorites)
+	var listSet map[identity.MediaID]bool
+	if st.favListFilterID != "" {
+		listSet = map[identity.MediaID]bool{}
+		for _, mid := range a.favListMembers[st.favListFilterID] {
+			listSet[mid] = true
+		}
+	}
+	q := strings.ToLower(strings.TrimSpace(st.favFilter.search.Peek()))
+	for _, f := range a.favorites {
+		if f.Rating >= 5 {
+			fiveStarCount++
+		}
+		if a.favTab == 1 && f.Rating < 5 {
+			continue
+		}
+		if listSet != nil && !listSet[f.MediaID] {
+			continue
+		}
+		lbl := a.workLabels[f.MediaID]
+		if q != "" {
+			if !strings.Contains(strings.ToLower(lbl.Code), q) &&
+				!strings.Contains(strings.ToLower(lbl.Title), q) &&
+				!strings.Contains(strings.ToLower(f.Note), q) {
+				continue
+			}
+		}
+		items = append(items, core.FavoriteWorkItem{
+			Favorite: f,
+			Summary: core.CatalogSummary{
+				MediaID:        f.MediaID,
+				Code:           lbl.Code,
+				Title:          lbl.Title,
+				CoverAsset:     lbl.CoverAsset,
+				LocalAvailable: true,
+				EditionCount:   1,
+				Favored:        f.Favored,
+				Rating:         f.Rating,
+			},
+		})
+	}
+	return items, len(items), totalFavored, fiveStarCount, 1, 24
+}
+
+// resolveHistoryView returns the active page of hydrated watch history sessions
+// plus status badge totals, falling back to in-memory a.history/a.continueW
+// when unit tests inject fixtures directly without calling Refresh.
+func (a *App) resolveHistoryView(st *pagesViewState) (items []core.HistoryWorkItem, total, totalSessions, inProgressCount, pageNum, pageSize int) {
+	if st.histPageLoaded && sameHistorySlice(a.history, st.histRefreshedBase) {
+		hp := st.histPage
+		items = hp.Items
+		total = hp.Total
+		if a.histFilter != st.histPageStatus {
+			filtered := make([]core.HistoryWorkItem, 0, len(items))
+			for _, it := range items {
+				isCompleted := it.HasProgress && it.Progress.Completed
+				if a.histFilter == "in_progress" && isCompleted {
+					continue
+				}
+				if a.histFilter == "completed" && !isCompleted {
+					continue
+				}
+				filtered = append(filtered, it)
+			}
+			items = filtered
+			total = len(filtered)
+		}
+		return items, total, hp.TotalSessions, hp.InProgressCount, max(hp.Page, 1), max(hp.Size, 24)
+	}
+	cwByEd := map[identity.EditionID]storage.EditionProgress{}
+	for _, c := range a.continueW {
+		cwByEd[c.EditionID] = c
+	}
+	totalSessions = len(a.history)
+	q := strings.ToLower(strings.TrimSpace(st.histFilterState.search.Peek()))
+	for _, h := range a.history {
+		prog, hasProg := cwByEd[h.EditionID]
+		isCompleted := hasProg && prog.Completed
+		if !isCompleted {
+			inProgressCount++
+		}
+		if a.histFilter == "in_progress" && isCompleted {
+			continue
+		}
+		if a.histFilter == "completed" && !isCompleted {
+			continue
+		}
+		lbl := a.workLabels[h.MediaID]
+		if q != "" {
+			if !strings.Contains(strings.ToLower(lbl.Code), q) &&
+				!strings.Contains(strings.ToLower(lbl.Title), q) {
+				continue
+			}
+		}
+		items = append(items, core.HistoryWorkItem{
+			Entry:       h,
+			Progress:    prog,
+			HasProgress: hasProg,
+			Summary: core.CatalogSummary{
+				MediaID:        h.MediaID,
+				Code:           lbl.Code,
+				Title:          lbl.Title,
+				CoverAsset:     lbl.CoverAsset,
+				LocalAvailable: true,
+				EditionCount:   1,
+			},
+		})
+	}
+	return items, len(items), totalSessions, inProgressCount, 1, 24
+}
+
 func (a *App) favoritesPage() {
 	p := a.pal()
+	st := a.getPagesState()
 	hasPeers := len(a.peerOverview.Paired) > 0
 	hasFavSync := false
 	for _, r := range a.backupRules {
@@ -4292,13 +4894,19 @@ func (a *App) favoritesPage() {
 			break
 		}
 	}
-	fiveStarCount := 0
-	for _, f := range a.favorites {
-		if f.Rating >= 5 {
-			fiveStarCount++
-		}
+
+	items, total, totalFavored, fiveStarCount, curPage, pageSize := a.resolveFavoritesView(st)
+	favTarget := a.pageFilterTarget(st, "fav", st.favFilter, func() {
+		st.favListFilterID = ""
+	}, func() bool {
+		return st.favListFilterID != ""
+	})
+	hasAnyFilter := st.favFilter.hasAnyFilter() || st.favListFilterID != ""
+
+	headSub := strconv.Itoa(totalFavored)
+	if a.favTab != 2 && (hasAnyFilter || a.favTab == 1) && total != totalFavored {
+		headSub = fmt.Sprintf("%d / %d", total, totalFavored)
 	}
-	headSub := strconv.Itoa(len(a.favorites))
 	if hasPeers {
 		headSub += " · " + L.StatusSynced()
 	}
@@ -4308,6 +4916,12 @@ func (a *App) favoritesPage() {
 		title: L.NavFavorites(),
 		sub:   headSub,
 		actions: func() {
+			if a.favTab != 2 {
+				a.renderViewModeSegFor(p, "fav", st.favGrid, func(grid bool) {
+					st.favGrid = grid
+					a.changed()
+				})
+			}
 			btn(p, btnOpts{
 				key:     "fav-header-new-list",
 				icon:    icPlus,
@@ -4319,177 +4933,458 @@ func (a *App) favoritesPage() {
 		},
 	})
 
-	a.scrollViewScoped("fav-scroll", strconv.Itoa(a.favTab)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1080), s.Padding(8, 24, 28, 24), s.Gap(14)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-					segControl(p, "fav-tabs", []segOpt{
-						{key: "fav-tab-all", label: L.FavTabAll(), count: strconv.Itoa(len(a.favorites)), active: a.favTab == 0, onClick: a.act(func() { a.favTab = 0 })},
-						{key: "fav-tab-5", label: L.FavTabFiveStar(), count: strconv.Itoa(fiveStarCount), active: a.favTab == 1, onClick: a.act(func() { a.favTab = 1 })},
-						{key: "fav-tab-lists", label: L.FavTabLists(), count: strconv.Itoa(len(a.customLists)), active: a.favTab == 2, onClick: a.act(func() { a.favTab = 2 })},
-					})
+	setFavTab := func(tab int) func() {
+		return func() {
+			if a.favTab == tab {
+				return
+			}
+			a.favTab = tab
+			st.favFilter.pageNum = 1
+			st.closeFilterPopovers(nil)
+			a.changed()
+			a.Refresh()
+		}
+	}
+
+	scrollScope := fmt.Sprintf("%d|%v|%s|%s", a.favTab, st.favGrid, st.favListFilterID, st.favFilter.scrollScope())
+
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MaxWidth(1080), s.MinHeight(0), s.Padding(8, 24, 16, 24), s.Gap(12)).Children(func() {
+			ui.Row().Key("fav-tabs-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				segControl(p, "fav-tabs", []segOpt{
+					{key: "fav-tab-all", label: L.FavTabAll(), count: strconv.Itoa(totalFavored), active: a.favTab == 0, onClick: setFavTab(0)},
+					{key: "fav-tab-5", label: L.FavTabFiveStar(), count: strconv.Itoa(fiveStarCount), active: a.favTab == 1, onClick: setFavTab(1)},
+					{key: "fav-tab-lists", label: L.FavTabLists(), count: strconv.Itoa(len(a.customLists)), active: a.favTab == 2, onClick: setFavTab(2)},
 				})
-
-				if hasFavSync {
-					ui.Row().Key("fav-sync-banner").Style(
-						s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
-						s.Background(p.successBg), s.BorderWidth(1), s.BorderColor(p.border),
-						s.Align(s.Center), s.Gap(10),
-					).Children(func() {
-						ui.Icon(icSync).Style(s.Width(15), s.Height(15), s.TextColor(p.success), s.NoShrink(true))
-						ui.Text(L.FavBackupBanner()).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
-						btn(p, btnOpts{
-							key:      "fav-go-sync",
-							label:    L.NavSync(),
-							variant:  btnDefault,
-							small:    true,
-							disabled: !hasPeers,
-							onClick:  func() { a.navigateTo(pageBackup) },
-						})
+				if a.favTab != 2 && len(a.customLists) > 0 {
+					ui.Box().Style(s.Grow(1))
+					a.facetChip("fav-list-all", L.ScopeAll(), st.favListFilterID == "", func() {
+						st.favListFilterID = ""
+						st.favFilter.pageNum = 1
+						a.changed()
+						a.Refresh()
 					})
-				}
-
-				if a.favTab == 2 {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.TextInput(a.newListName).Placeholder(L.FavListPlaceholder()).Key("fav-new-list-in").Style(s.Grow(1))
-						createBtn := btn(p, btnOpts{
-							key:     "fav-new-list-btn",
-							label:   L.FavNewList(),
-							variant: btnPrimary,
-							small:   true,
-							onClick: func() {
-								nm := strings.TrimSpace(a.newListName.Peek())
-								if nm == "" || a.node == nil {
-									return
-								}
-								a.newListName.Set("")
-								a.changed()
-								a.async(func() {
-									_, _ = a.node.Store().CreateCustomList(a.ctx, nm)
-									a.later(func() { a.Refresh() })
-								})
-							},
-						})
-						createBtn.Disabled(func() bool {
-							return strings.TrimSpace(a.newListName.Get()) == "" || a.node == nil
-						})
-					})
-					if len(a.customLists) == 0 {
-						emptyBox(p, icBookmark, L.FavoritesEmpty(), "", nil)
-						return
-					}
 					for _, cl := range a.customLists {
 						lid := cl.ListID
-						name := cl.Name
-						mids := a.favListMembers[lid]
-						ui.Column().Key("fav-cl-"+lid).Style(
-							s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
-						).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-								iconTile(p, icBookmark, 32, "accent")
-								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-									ui.Text(name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
-									ui.Text(L.ExploreWorksCount(len(mids))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-								})
-							})
-							if len(mids) > 0 {
-								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-									for _, mid := range mids {
-										m := mid
-										btn(p, btnOpts{
-											key:     "fav-cl-" + lid + "-" + string(m),
-											label:   a.lookupTitle(m),
-											variant: btnDefault,
-											small:   true,
-											onClick: func() { a.openWork(m) },
-										})
-									}
-								})
+						lbl := cl.Name
+						if n := len(a.favListMembers[lid]); n > 0 {
+							lbl = fmt.Sprintf("%s (%d)", cl.Name, n)
+						}
+						a.facetChip("fav-list-"+lid, lbl, st.favListFilterID == lid, func() {
+							if st.favListFilterID == lid {
+								st.favListFilterID = ""
+							} else {
+								st.favListFilterID = lid
 							}
+							st.favFilter.pageNum = 1
+							a.changed()
+							a.Refresh()
 						})
 					}
-					return
 				}
+			})
 
-				var items []storage.FavoriteRecord
-				for _, f := range a.favorites {
-					if a.favTab == 1 && f.Rating < 5 {
-						continue
-					}
-					items = append(items, f)
+			if a.favTab != 2 {
+				a.renderWorkScopeToolbar(p, st, favTarget, nil)
+				if st.favFilter.nodeID == "" && st.favFilter.scope != "remote" && (len(a.libraries) > 0 || favTarget.hasFacets()) {
+					a.renderFacetFilterRow(p, st, favTarget)
 				}
-				if len(items) == 0 {
-					emptyBox(p, icHeart, L.FavoritesEmpty(), "", nil)
-					return
-				}
-				rows := make([]func(), 0, len(items))
-				for _, fav := range items {
-					mid := fav.MediaID
-					rating := fav.Rating
-					note := fav.Note
-					lbl := a.workLabels[mid]
-					code := strings.TrimSpace(lbl.Code)
-					title := a.lookupTitle(mid)
-					var subParts []string
-					if code != "" && title != code {
-						subParts = append(subParts, code)
-					}
-					if note != "" && !a.prefs.PrivacyBlur {
-						subParts = append(subParts, note)
-					}
-					sub := strings.Join(subParts, " · ")
-					rows = append(rows, func() {
-						insetRowBtn(
-							p,
-							"fav-"+string(mid),
-							func() { a.deskMiniThumbWithTitle(mid, code, lbl.Title, lbl.CoverAsset, 36, 52) },
-							title,
-							sub,
-							func() {
-								if rating > 0 {
-									ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-										for st := 1; st <= 5; st++ {
-											ic, fg := icStar, p.borderStrong
-											if st <= rating {
-												ic, fg = icStarFilled, mobileStarGold
-											}
-											ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(fg))
+			}
+
+			if hasFavSync {
+				ui.Row().Key("fav-sync-banner").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+					s.Background(p.successBg), s.BorderWidth(1), s.BorderColor(p.border),
+					s.Align(s.Center), s.Gap(10),
+				).Children(func() {
+					ui.Icon(icSync).Style(s.Width(15), s.Height(15), s.TextColor(p.success), s.NoShrink(true))
+					ui.Text(L.FavBackupBanner()).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+					btn(p, btnOpts{
+						key:      "fav-go-sync",
+						label:    L.NavSync(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: !hasPeers,
+						onClick:  func() { a.navigateTo(pageBackup) },
+					})
+				})
+			}
+
+			a.scrollViewScoped("fav-scroll", scrollScope).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+				if a.favTab == 2 {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.PaddingBottom(12)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.TextInput(a.newListName).Placeholder(L.FavListPlaceholder()).Key("fav-new-list-in").Style(s.Grow(1))
+							createBtn := btn(p, btnOpts{
+								key:     "fav-new-list-btn",
+								label:   L.FavNewList(),
+								variant: btnPrimary,
+								small:   true,
+								onClick: func() {
+									nm := strings.TrimSpace(a.newListName.Peek())
+									if nm == "" || a.node == nil {
+										return
+									}
+									a.newListName.Set("")
+									a.changed()
+									a.async(func() {
+										_, _ = a.node.Store().CreateCustomList(a.ctx, nm)
+										a.later(func() { a.Refresh() })
+									})
+								},
+							})
+							createBtn.Disabled(func() bool {
+								return strings.TrimSpace(a.newListName.Get()) == "" || a.node == nil
+							})
+						})
+						if len(a.customLists) == 0 {
+							emptyBox(p, icBookmark, L.FavoritesEmpty(), "", nil)
+							return
+						}
+						for _, cl := range a.customLists {
+							lid := cl.ListID
+							name := cl.Name
+							mids := a.favListMembers[lid]
+							ui.Column().Key("fav-cl-"+lid).Style(
+								s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+								s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(10),
+							).Children(func() {
+								ui.ButtonBase().Key("fav-cl-open-"+lid).Label(name).Style(
+									s.Width(s.Fill), s.Radius(radiusCtl), s.Hover(s.Background(p.hover)),
+								).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+										iconTile(p, icBookmark, 32, "accent")
+										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+											ui.Text(name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+											ui.Text(L.ExploreWorksCount(len(mids))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+										})
+										ui.Icon(icChevronR).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
+									})
+								}).OnClick(func() {
+									a.favTab = 0
+									st.favListFilterID = lid
+									st.favFilter.pageNum = 1
+									a.changed()
+									a.Refresh()
+								})
+								if len(mids) > 0 {
+									ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+										for _, mid := range mids {
+											m := mid
+											btn(p, btnOpts{
+												key:     "fav-cl-" + lid + "-" + string(m),
+												label:   a.lookupTitle(m),
+												variant: btnDefault,
+												small:   true,
+												onClick: func() { a.openWork(m) },
+											})
 										}
 									})
 								}
-							},
-							func() { a.openWork(mid) },
-						)
+							})
+						}
 					})
+					return
 				}
-				insetList(p, false, rows...)
+
+				if len(items) == 0 {
+					if hasAnyFilter {
+						emptyBox(p, icHeart, L.LibraryEmpty(), "", func() {
+							btn(p, btnOpts{
+								key:     "fav-empty-reset",
+								label:   L.ActionClearFilter(),
+								variant: btnDefault,
+								small:   true,
+								onClick: func() {
+									st.favFilter.clearAll()
+									st.favListFilterID = ""
+									st.closeFilterPopovers(nil)
+									a.changed()
+									a.Refresh()
+								},
+							})
+						})
+					} else {
+						emptyBox(p, icHeart, L.FavoritesEmpty(), "", nil)
+					}
+					return
+				}
+
+				if st.favGrid {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.PaddingBottom(12)).Children(func() {
+						ui.Box().Key("fav-grid").Style(
+							s.Width(s.Fill),
+							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(154))),
+							s.Gap(14), s.Align(s.Start),
+						).Children(func() {
+							for _, it := range items {
+								a.favWorkCard("fav-card-"+string(it.Favorite.MediaID), it)
+							}
+						})
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(16)).Children(func() {
+							renderLegendDot(p.successDot, s.Transparent, L.ScopeOnThisDevice(), p.muted)
+							renderLegendDot(p.accent, s.Transparent, L.ScopeAnotherDevice(), p.muted)
+							renderLegendDot(s.Transparent, p.faint, L.BadgeOffline(), p.muted)
+						})
+					})
+					return
+				}
+
+				// List table matching LibraryList.html with star ratings and notes.
+				ui.Column().Style(
+					s.Width(s.Fill), s.Radius(radiusCard), s.Overflow(s.Clip),
+					s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+				).Children(func() {
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(9, 14), s.Gap(12), s.Align(s.Center),
+						s.Background(p.surface2),
+					).Children(func() {
+						ui.Box().Style(s.Width(32), s.NoShrink(true))
+						ui.Text(L.LibColTitle()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0))
+						ui.Text(L.WorkStudio()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(140), s.NoShrink(true))
+						ui.Text(L.LibColFormat()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(180), s.NoShrink(true))
+						ui.Text(L.WorkRating()).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Width(90), s.NoShrink(true))
+						ui.Box().Style(s.Width(28), s.NoShrink(true))
+					})
+					for _, it := range items {
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
+						a.favWorkListRow("fav-"+string(it.Favorite.MediaID), it)
+					}
+				})
 			})
+
+			if a.favTab != 2 {
+				a.renderPagePager(p, "fav", curPage, total, pageSize, func(next int) {
+					st.favFilter.pageNum = next
+					a.changed()
+					a.Refresh()
+				})
+			}
 		})
 	})
 }
 
-// historyPage renders the v0.2 compact single-session watch history view
-// matching design/History.html with date group headers, watched badge,
+// favWorkCard renders one fluid poster card in the Favorites Grid view,
+// matching Library's workCard geometry while surfacing star ratings.
+func (a *App) favWorkCard(key string, item core.FavoriteWorkItem) {
+	p := a.pal()
+	it := item.Summary
+	mid := item.Favorite.MediaID
+	rating := item.Favorite.Rating
+	code := strings.TrimSpace(it.Code)
+	tone := m3PosterTone(posterToneKey(string(mid), it.Title, code))
+	rawCaption := displayTitle(it.Title, code, L.WorkTitle())
+	primary := code
+	secondary := ""
+	if primary == "" {
+		primary = a.displayTitle(rawCaption)
+	} else {
+		secondary = a.displayTitle(it.Title)
+	}
+	offline := !it.LocalAvailable && it.OnlinePeerCount == 0
+	bmp := a.coverBitmapForWork(mid, it.CoverAsset)
+	fetching := a.isWorkFetching(mid)
+
+	ui.Column().Key(key+"-wrap").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
+		ui.ButtonBase().Key(key).Label(primary).Style(
+			s.Width(s.Fill), s.Padding(0), s.Radius(10),
+			s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
+		).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				offLabel := ""
+				offDanger := false
+				if offline {
+					var offTone string
+					offLabel, offTone = catalogOfflineBadge(it.OfflineReason)
+					offDanger = offTone == "danger"
+				}
+				a.renderPosterBoxLabeled(p, bmp, tone, code, 0, 158.0/232.0, 10, it.HasAV1, true, offLabel, offDanger, 0)
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 0, 2), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(primary).Style(
+							s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"),
+							s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+						)
+						ui.Row().Style(s.Align(s.Center), s.Gap(3), s.NoShrink(true)).Children(func() {
+							if it.LocalAvailable {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
+							}
+							if it.OnlinePeerCount > 0 {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
+							}
+							if offline {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(p.faint))
+							}
+						})
+					})
+					if secondary != "" {
+						ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+					}
+				})
+			})
+		}).OnClick(func() { a.openWork(mid) })
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 2, 2, 2), s.Align(s.Center), s.Gap(4)).Children(func() {
+			if rating > 0 {
+				ui.Row().Style(s.Align(s.Center), s.Gap(1.5), s.Grow(1), s.MinWidth(0)).Children(func() {
+					for st := 1; st <= 5; st++ {
+						ic, fg := icStar, p.borderStrong
+						if st <= rating {
+							ic, fg = icStarFilled, mobileStarGold
+						}
+						ui.Icon(ic).Style(s.Width(11), s.Height(11), s.TextColor(fg))
+					}
+				})
+			} else {
+				sub := L.EditionsCount(max(it.EditionCount, 1))
+				if it.PartCount > 1 {
+					if it.EditionCount <= 1 {
+						sub = L.PartsCount(it.PartCount)
+					} else {
+						sub = sub + " · " + L.PartsCount(it.PartCount)
+					}
+				}
+				if it.StudioName != "" && !a.prefs.PrivacyBlur {
+					sub = it.StudioName + " · " + sub
+				}
+				ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			}
+			if it.LocalAvailable && a.node != nil && len(a.libraries) > 0 {
+				tip := L.WorkFetchSingle()
+				if fetching {
+					tip = L.WorkFetching()
+				}
+				fb := ui.ButtonBase().Key(key+"-fetch").Label(tip).Tooltip(tip).Disabled(fetching).Style(
+					s.Width(20), s.Height(20), s.Radius(5), s.NoShrink(true),
+					s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.hover)),
+				).Children(func() {
+					if fetching {
+						ui.Spinner().Style(s.Width(11), s.Height(11), s.TextColor(p.accent))
+					} else {
+						ui.Icon(icGlobe).Style(s.Width(12), s.Height(12), s.TextColor(p.faint))
+					}
+				})
+				fb.OnClick(func() { a.runQuickWorkFetch(it) })
+			}
+		})
+	})
+}
+
+// favWorkListRow renders one table row in the Favorites List view, matching
+// Library's workListRow columns while preserving favorite notes and ratings.
+func (a *App) favWorkListRow(key string, item core.FavoriteWorkItem) {
+	p := a.pal()
+	it := item.Summary
+	mid := item.Favorite.MediaID
+	rating := item.Favorite.Rating
+	note := strings.TrimSpace(item.Favorite.Note)
+	code := strings.TrimSpace(it.Code)
+	rawCaption := displayTitle(it.Title, code, L.WorkTitle())
+	primary := code
+	var subParts []string
+	if primary == "" {
+		primary = a.displayTitle(rawCaption)
+	} else if t := a.displayTitle(it.Title); t != "" {
+		subParts = append(subParts, t)
+	}
+	if note != "" && !a.prefs.PrivacyBlur {
+		subParts = append(subParts, note)
+	}
+	secondary := strings.Join(subParts, " · ")
+	offline := !it.LocalAvailable && it.OnlinePeerCount == 0
+
+	ui.Row().Style(
+		s.Width(s.Fill), s.Padding(9, 14), s.Gap(12), s.Align(s.Center),
+	).Children(func() {
+		ui.ButtonBase().Key(key).Label(primary).Style(
+			s.Grow(1), s.MinWidth(0), s.Radius(6), s.Hover(s.Background(p.hover)),
+		).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+				a.deskMiniThumbWithTitle(mid, code, it.Title, it.CoverAsset, 32, 46)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(primary).Style(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+					if secondary != "" {
+						ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+					}
+				})
+				studio := ""
+				if !a.prefs.PrivacyBlur {
+					studio = it.StudioName
+				}
+				ui.Text(studio).Style(s.FontSize(12.5), s.TextColor(p.muted), s.Width(140), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Row().Style(s.Width(180), s.NoShrink(true), s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
+					if offline {
+						offLbl, offTone := catalogOfflineBadge(it.OfflineReason)
+						statusPill(p, offTone, offLbl)
+					} else {
+						if vc := m3CodecLabel(it.VideoCodec); vc != "" {
+							specChip(p, vc)
+						}
+						if it.EditionCount > 1 {
+							specChip(p, L.EditionsCount(it.EditionCount))
+						}
+						if it.PartCount > 1 {
+							specChip(p, L.PartsCount(it.PartCount))
+						}
+						if it.LocalAvailable {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
+						}
+						if it.OnlinePeerCount > 0 {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
+						}
+					}
+				})
+				ui.Row().Style(s.Width(90), s.NoShrink(true), s.Align(s.Center), s.Gap(2)).Children(func() {
+					if rating > 0 {
+						for st := 1; st <= 5; st++ {
+							ic, fg := icStar, p.borderStrong
+							if st <= rating {
+								ic, fg = icStarFilled, mobileStarGold
+							}
+							ui.Icon(ic).Style(s.Width(12), s.Height(12), s.TextColor(fg))
+						}
+					} else {
+						ui.Text(L.LibNotRated()).Style(s.FontSize(fontSmall), s.TextColor(p.faint), s.SingleLine(true))
+					}
+				})
+			})
+		}).OnClick(func() { a.openWork(mid) })
+		if it.LocalAvailable && a.node != nil && len(a.libraries) > 0 {
+			fetching := a.isWorkFetching(mid)
+			tip := L.WorkFetchSingle()
+			if fetching {
+				tip = L.WorkFetching()
+			}
+			a.iconBtn(key+"-fetch", icGlobe, tip, fetching, func() { a.runQuickWorkFetch(it) })
+		} else {
+			ui.Box().Style(s.Width(28), s.NoShrink(true))
+		}
+	})
+}
+
+// historyPage renders the v0.2 watch history view with Grid and List layouts,
+// Library-style search/scope/facet filters, day group headers, watched badges,
 // progress meters, resume/watch-again actions, and delete controls.
 func (a *App) historyPage() {
 	p := a.pal()
-	cwByEd := map[identity.EditionID]storage.EditionProgress{}
-	for _, c := range a.continueW {
-		cwByEd[c.EditionID] = c
-	}
-	inProgCount := 0
-	for _, h := range a.history {
-		if prog, ok := cwByEd[h.EditionID]; !ok || !prog.Completed {
-			inProgCount++
-		}
+	st := a.getPagesState()
+	items, total, totalSessions, inProgressCount, curPage, pageSize := a.resolveHistoryView(st)
+	histTarget := a.pageFilterTarget(st, "hist", st.histFilterState, nil, nil)
+	hasAnyFilter := st.histFilterState.hasAnyFilter()
+
+	headSub := L.HistorySessionCount(totalSessions)
+	if (hasAnyFilter || a.histFilter != "") && total != totalSessions {
+		headSub = fmt.Sprintf("%d / %s", total, headSub)
 	}
 
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icHistory).Style(s.Width(18), s.Height(18), s.TextColor(p.muted)) },
 		title: L.NavHistory(),
-		sub:   L.HistorySessionCount(len(a.history)),
+		sub:   headSub,
 		actions: func() {
+			a.renderViewModeSegFor(p, "hist", st.histGrid, func(grid bool) {
+				st.histGrid = grid
+				a.changed()
+			})
 			btn(p, btnOpts{
 				key:     "hist-priv",
 				icon:    icEyeOff,
@@ -4504,7 +5399,7 @@ func (a *App) historyPage() {
 				label:    L.HistClearAll(),
 				variant:  btnDanger,
 				small:    true,
-				disabled: len(a.history) == 0 || a.node == nil,
+				disabled: totalSessions == 0 || a.node == nil,
 				onClick: func() {
 					a.async(func() {
 						_ = a.node.Store().ClearWatchHistory(a.ctx)
@@ -4515,149 +5410,338 @@ func (a *App) historyPage() {
 		},
 	})
 
-	a.scrollViewScoped("hist-scroll", a.histFilter).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(820), s.Padding(8, 24, 28, 24), s.Gap(14)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					segControl(p, "hist-filter-seg", []segOpt{
-						{key: "hist-f-all", label: L.HistFilterAll(), active: a.histFilter == "", onClick: a.act(func() { a.histFilter = "" })},
-						{key: "hist-f-prog", label: L.HistFilterInProgress(), count: strconv.Itoa(inProgCount), active: a.histFilter == "in_progress", onClick: a.act(func() { a.histFilter = "in_progress" })},
-						{key: "hist-f-done", label: L.HistFilterCompleted(), active: a.histFilter == "completed", onClick: a.act(func() { a.histFilter = "completed" })},
-					})
-				})
+	setHistStatus := func(status string) func() {
+		return func() {
+			if a.histFilter == status {
+				return
+			}
+			a.histFilter = status
+			st.histFilterState.pageNum = 1
+			a.changed()
+			a.Refresh()
+		}
+	}
 
+	scrollScope := fmt.Sprintf("%s|%v|%s", a.histFilter, st.histGrid, st.histFilterState.scrollScope())
+
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MaxWidth(1080), s.MinHeight(0), s.Padding(8, 24, 16, 24), s.Gap(12)).Children(func() {
+			ui.Row().Key("hist-tabs-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				segControl(p, "hist-filter-seg", []segOpt{
+					{key: "hist-f-all", label: L.HistFilterAll(), active: a.histFilter == "", onClick: setHistStatus("")},
+					{key: "hist-f-prog", label: L.HistFilterInProgress(), count: strconv.Itoa(inProgressCount), active: a.histFilter == "in_progress", onClick: setHistStatus("in_progress")},
+					{key: "hist-f-done", label: L.HistFilterCompleted(), active: a.histFilter == "completed", onClick: setHistStatus("completed")},
+				})
+			})
+
+			a.renderWorkScopeToolbar(p, st, histTarget, nil)
+			if st.histFilterState.nodeID == "" && st.histFilterState.scope != "remote" && (len(a.libraries) > 0 || histTarget.hasFacets()) {
+				a.renderFacetFilterRow(p, st, histTarget)
+			}
+
+			a.scrollViewScoped("hist-scroll", scrollScope).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				type histGroup struct {
 					label string
-					items []storage.WatchHistoryEntry
+					items []core.HistoryWorkItem
 				}
 				now := time.Now().Local()
 				var groups []histGroup
 				groupIdx := map[string]int{}
-				for _, h := range a.history {
-					prog, hasProg := cwByEd[h.EditionID]
-					isCompleted := hasProg && prog.Completed
-					if a.histFilter == "in_progress" && isCompleted {
-						continue
-					}
-					if a.histFilter == "completed" && !isCompleted {
-						continue
-					}
-					bucket := historyDayBucket(h.PlayedAt.Local(), now)
+				for _, item := range items {
+					bucket := historyDayBucket(item.Entry.PlayedAt.Local(), now)
 					idx, ok := groupIdx[bucket]
 					if !ok {
 						idx = len(groups)
 						groupIdx[bucket] = idx
 						groups = append(groups, histGroup{label: bucket})
 					}
-					groups[idx].items = append(groups[idx].items, h)
+					groups[idx].items = append(groups[idx].items, item)
 				}
 
 				if len(groups) == 0 {
-					emptyBox(p, icHistory, L.HistoryEmpty(), "", nil)
+					if hasAnyFilter {
+						emptyBox(p, icHistory, L.LibraryEmpty(), "", func() {
+							btn(p, btnOpts{
+								key:     "hist-empty-reset",
+								label:   L.ActionClearFilter(),
+								variant: btnDefault,
+								small:   true,
+								onClick: func() {
+									st.histFilterState.clearAll()
+									st.closeFilterPopovers(nil)
+									a.changed()
+									a.Refresh()
+								},
+							})
+						})
+					} else {
+						emptyBox(p, icHistory, L.HistoryEmpty(), "", nil)
+					}
 					return
 				}
 
 				firstResume := true
-				for _, g := range groups {
-					ui.Text(g.label).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Padding(2, 4, 0, 4))
-					rows := make([]func(), 0, len(g.items))
-					for _, entry := range g.items {
-						h := entry
-						prog, hasProg := cwByEd[h.EditionID]
-						isCompleted := hasProg && prog.Completed
-						evID, mid, edID, posMs := h.EventID, h.MediaID, h.EditionID, h.PositionMs
-						lbl := a.workLabels[mid]
-						code := strings.TrimSpace(lbl.Code)
-						title := a.lookupTitle(mid)
-						primary := code
-						secondary := ""
-						if primary == "" {
-							primary = title
-						} else if strings.TrimSpace(lbl.Title) != "" {
-							secondary = a.displayTitle(lbl.Title)
-						}
-						isPrimaryBtn := !isCompleted && firstResume
-						if isPrimaryBtn {
-							firstResume = false
-						}
-						var frac float32
-						if hasProg && prog.DurationMs > 0 {
-							frac = min(max(float32(posMs)/float32(prog.DurationMs), 0), 1)
-						}
-						tone := m3PosterTone(posterToneKey(string(mid), lbl.Title, code))
-						bmp := a.coverBitmapForWork(mid, lbl.CoverAsset)
-						metaLine := formatHistoryTimestamp(h.PlayedAt.Local(), now)
-						if srcCap := a.historySourceCaption(h); srcCap != "" {
-							metaLine += " · " + srcCap
-						}
-						rowKey := evID
-						if rowKey == "" {
-							rowKey = string(edID) + "-" + strconv.FormatInt(h.PlayedAt.UnixNano(), 10)
-						}
-						rows = append(rows, func() {
-							ui.Row().Style(s.Width(s.Fill), s.Padding(11, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-								ui.ButtonBase().Key("hist-"+rowKey).Label(primary).Style(
-									s.Grow(1), s.MinWidth(0), s.Radius(8), s.Hover(s.Background(p.hover)),
-								).Children(func() {
-									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-										a.renderPosterBox(p, bmp, tone, "", 92, 56, 7, false, false, false, frac)
-										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-											ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-												ui.Text(primary).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true))
-												if secondary != "" {
-													ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-												} else {
-													ui.Box().Style(s.Grow(1))
-												}
-												if isCompleted {
-													statusPill(p, "ok", L.HistoryWatchedBadge())
-												}
-											})
-											if !isCompleted && hasProg && prog.DurationMs > 0 {
-												ui.Row().Style(s.Width(s.Fill), s.MaxWidth(320), s.Align(s.Center), s.Gap(10)).Children(func() {
-													ui.Meter(float64(frac*100), 0, 100, &ui.MeterLevels{NormalColor: p.accent}).Label(primary).Style(
-														s.Grow(1), s.Height(4), s.Radius(2), s.Background(p.tileBg),
-													)
-													ui.Text(fmtDurationMs(posMs)+" / "+fmtDurationMs(prog.DurationMs)).Style(
-														s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoWrap(true), s.NoShrink(true),
-													)
-												})
-											} else if !isCompleted && posMs > 0 {
-												ui.Text(fmtDurationMs(posMs)).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
-											}
-											ui.Text(metaLine).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
-										})
-									})
-								}).OnClick(func() { a.openWorkEdition(mid, edID) })
-
-								actIc, actLbl, actVar := icPlay, L.HistResume(), btnDefault
-								if isCompleted {
-									actIc, actLbl = icRotateCw, L.HistWatchAgain()
-								} else if isPrimaryBtn {
-									actVar = btnPrimary
-								}
-								btn(p, btnOpts{
-									key:     "hist-play-" + rowKey,
-									icon:    actIc,
-									label:   actLbl,
-									variant: actVar,
-									small:   true,
-									onClick: func() { a.openPlayer(mid, edID) },
-								})
-								if a.node != nil && evID != "" {
-									a.iconBtn("hist-rm-"+rowKey, icClose, L.ActionRemove(), false, func() {
-										a.async(func() {
-											_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
-											a.later(func() { a.Refresh() })
-										})
-									})
+				ui.Column().Style(s.Width(s.Fill), s.Gap(14), s.PaddingBottom(12)).Children(func() {
+					for gi, g := range groups {
+						ui.Text(g.label).Style(s.FontSize(fontSmall), s.FontWeight(600), s.TextColor(p.muted), s.Padding(2, 4, 0, 4))
+						if st.histGrid {
+							ui.Box().Key("hist-grid-"+strconv.Itoa(gi)).Style(
+								s.Width(s.Fill),
+								s.Columns(s.RepeatAutoFill(s.Fr(1).Min(154))),
+								s.Gap(14), s.Align(s.Start),
+							).Children(func() {
+								for _, entry := range g.items {
+									it := entry
+									isCompleted := it.HasProgress && it.Progress.Completed
+									isPrimaryBtn := !isCompleted && firstResume
+									if isPrimaryBtn {
+										firstResume = false
+									}
+									rowKey := it.Entry.EventID
+									if rowKey == "" {
+										rowKey = string(it.Entry.EditionID) + "-" + strconv.FormatInt(it.Entry.PlayedAt.UnixNano(), 10)
+									}
+									a.histWorkCard("hist-card-"+rowKey, it, rowKey, now, isPrimaryBtn)
 								}
 							})
+							continue
+						}
+
+						rows := make([]func(), 0, len(g.items))
+						for _, entry := range g.items {
+							it := entry
+							h := it.Entry
+							sum := it.Summary
+							prog, hasProg := it.Progress, it.HasProgress
+							isCompleted := hasProg && prog.Completed
+							evID, mid, edID, posMs := h.EventID, h.MediaID, h.EditionID, h.PositionMs
+							code := strings.TrimSpace(sum.Code)
+							rawCaption := displayTitle(sum.Title, code, a.lookupTitle(mid))
+							primary := code
+							secondary := ""
+							if primary == "" {
+								primary = a.displayTitle(rawCaption)
+							} else if strings.TrimSpace(sum.Title) != "" && sum.Title != code {
+								secondary = a.displayTitle(sum.Title)
+							}
+							isPrimaryBtn := !isCompleted && firstResume
+							if isPrimaryBtn {
+								firstResume = false
+							}
+							var frac float32
+							if hasProg && prog.DurationMs > 0 {
+								frac = min(max(float32(posMs)/float32(prog.DurationMs), 0), 1)
+							}
+							tone := m3PosterTone(posterToneKey(string(mid), sum.Title, code))
+							bmp := a.coverBitmapForWork(mid, sum.CoverAsset)
+							metaLine := formatHistoryTimestamp(h.PlayedAt.Local(), now)
+							if srcCap := a.historySourceCaption(h); srcCap != "" {
+								metaLine += " · " + srcCap
+							}
+							if sum.StudioName != "" && !a.prefs.PrivacyBlur {
+								metaLine += " · " + sum.StudioName
+							}
+							offline := !sum.LocalAvailable && sum.OnlinePeerCount == 0
+							rowKey := evID
+							if rowKey == "" {
+								rowKey = string(edID) + "-" + strconv.FormatInt(h.PlayedAt.UnixNano(), 10)
+							}
+							rows = append(rows, func() {
+								ui.Row().Style(s.Width(s.Fill), s.Padding(11, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+									ui.ButtonBase().Key("hist-"+rowKey).Label(primary).Style(
+										s.Grow(1), s.MinWidth(0), s.Radius(8), s.Hover(s.Background(p.hover)),
+									).Children(func() {
+										ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+											offLabel := ""
+											offDanger := false
+											if offline {
+												var offTone string
+												offLabel, offTone = catalogOfflineBadge(sum.OfflineReason)
+												offDanger = offTone == "danger"
+											}
+											a.renderPosterBoxLabeled(p, bmp, tone, "", 92, 56, 7, sum.HasAV1, false, offLabel, offDanger, frac)
+											ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+												ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+													ui.Text(primary).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true))
+													if secondary != "" {
+														ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+													} else {
+														ui.Box().Style(s.Grow(1))
+													}
+													if isCompleted {
+														statusPill(p, "ok", L.HistoryWatchedBadge())
+													}
+												})
+												if !isCompleted && hasProg && prog.DurationMs > 0 {
+													ui.Row().Style(s.Width(s.Fill), s.MaxWidth(320), s.Align(s.Center), s.Gap(10)).Children(func() {
+														ui.Meter(float64(frac*100), 0, 100, &ui.MeterLevels{NormalColor: p.accent}).Label(primary).Style(
+															s.Grow(1), s.Height(4), s.Radius(2), s.Background(p.tileBg),
+														)
+														ui.Text(fmtDurationMs(posMs)+" / "+fmtDurationMs(prog.DurationMs)).Style(
+															s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoWrap(true), s.NoShrink(true),
+														)
+													})
+												} else if !isCompleted && posMs > 0 {
+													ui.Text(fmtDurationMs(posMs)).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+												}
+												ui.Text(metaLine).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"))
+											})
+										})
+									}).OnClick(func() { a.openWorkEdition(mid, edID) })
+
+									actIc, actLbl, actVar := icPlay, L.HistResume(), btnDefault
+									if isCompleted {
+										actIc, actLbl = icRotateCw, L.HistWatchAgain()
+									} else if isPrimaryBtn {
+										actVar = btnPrimary
+									}
+									btn(p, btnOpts{
+										key:     "hist-play-" + rowKey,
+										icon:    actIc,
+										label:   actLbl,
+										variant: actVar,
+										small:   true,
+										onClick: func() { a.openPlayer(mid, edID) },
+									})
+									if a.node != nil && evID != "" {
+										a.iconBtn("hist-rm-"+rowKey, icClose, L.ActionRemove(), false, func() {
+											a.async(func() {
+												_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
+												a.later(func() { a.Refresh() })
+											})
+										})
+									}
+								})
+							})
+						}
+						insetList(p, false, rows...)
+					}
+					if st.histGrid {
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(16)).Children(func() {
+							renderLegendDot(p.successDot, s.Transparent, L.ScopeOnThisDevice(), p.muted)
+							renderLegendDot(p.accent, s.Transparent, L.ScopeAnotherDevice(), p.muted)
+							renderLegendDot(s.Transparent, p.faint, L.BadgeOffline(), p.muted)
 						})
 					}
-					insetList(p, false, rows...)
-				}
+				})
 			})
+
+			a.renderPagePager(p, "hist", curPage, total, pageSize, func(next int) {
+				st.histFilterState.pageNum = next
+				a.changed()
+				a.Refresh()
+			})
+		})
+	})
+}
+
+// histWorkCard renders one fluid poster card in the History Grid view with
+// embedded progress bar, watched badge, timestamp metadata, Resume/Watch again,
+// and single-entry delete action.
+func (a *App) histWorkCard(key string, item core.HistoryWorkItem, rowKey string, now time.Time, isPrimaryBtn bool) {
+	p := a.pal()
+	h := item.Entry
+	sum := item.Summary
+	prog, hasProg := item.Progress, item.HasProgress
+	isCompleted := hasProg && prog.Completed
+	evID, mid, edID, posMs := h.EventID, h.MediaID, h.EditionID, h.PositionMs
+
+	code := strings.TrimSpace(sum.Code)
+	rawCaption := displayTitle(sum.Title, code, a.lookupTitle(mid))
+	primary := code
+	secondary := ""
+	if primary == "" {
+		primary = a.displayTitle(rawCaption)
+	} else if strings.TrimSpace(sum.Title) != "" && sum.Title != code {
+		secondary = a.displayTitle(sum.Title)
+	}
+	var frac float32
+	if isCompleted {
+		frac = 1
+	} else if hasProg && prog.DurationMs > 0 {
+		frac = min(max(float32(posMs)/float32(prog.DurationMs), 0), 1)
+	}
+	offline := !sum.LocalAvailable && sum.OnlinePeerCount == 0
+	tone := m3PosterTone(posterToneKey(string(mid), sum.Title, code))
+	bmp := a.coverBitmapForWork(mid, sum.CoverAsset)
+
+	metaLine := formatHistoryTimestamp(h.PlayedAt.Local(), now)
+	if !isCompleted && hasProg && prog.DurationMs > 0 {
+		metaLine = fmtDurationMs(posMs) + " / " + fmtDurationMs(prog.DurationMs)
+	} else if srcCap := a.historySourceCaption(h); srcCap != "" {
+		metaLine += " · " + srcCap
+	}
+
+	ui.Column().Key(key+"-wrap").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
+		ui.ButtonBase().Key(key).Label(primary).Style(
+			s.Width(s.Fill), s.Padding(0), s.Radius(10),
+			s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
+		).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				offLabel := ""
+				offDanger := false
+				if offline {
+					var offTone string
+					offLabel, offTone = catalogOfflineBadge(sum.OfflineReason)
+					offDanger = offTone == "danger"
+				}
+				a.renderPosterBoxLabeled(p, bmp, tone, code, 0, 158.0/232.0, 10, sum.HasAV1, sum.Favored, offLabel, offDanger, frac)
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 0, 2), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(primary).Style(
+							s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"),
+							s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+						)
+						ui.Row().Style(s.Align(s.Center), s.Gap(3), s.NoShrink(true)).Children(func() {
+							if sum.LocalAvailable {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.successDot))
+							}
+							if sum.OnlinePeerCount > 0 {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(p.accent))
+							}
+							if offline {
+								ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(p.faint))
+							}
+						})
+					})
+					if secondary != "" {
+						ui.Text(secondary).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Align(s.Center), s.Gap(6)).Children(func() {
+						if isCompleted {
+							statusPill(p, "ok", L.HistoryWatchedBadge())
+						}
+						ui.Text(metaLine).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+					})
+				})
+			})
+		}).OnClick(func() { a.openWorkEdition(mid, edID) })
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 2, 2, 2), s.Align(s.Center), s.Gap(4)).Children(func() {
+			actIc, actLbl, actVar := icPlay, L.HistResume(), btnDefault
+			if isCompleted {
+				actIc, actLbl = icRotateCw, L.HistWatchAgain()
+			} else if isPrimaryBtn {
+				actVar = btnPrimary
+			}
+			ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				btn(p, btnOpts{
+					key:     "hist-play-" + rowKey,
+					icon:    actIc,
+					label:   actLbl,
+					variant: actVar,
+					small:   true,
+					wide:    true,
+					onClick: func() { a.openPlayer(mid, edID) },
+				})
+			})
+			if a.node != nil && evID != "" {
+				a.iconBtn("hist-rm-"+rowKey, icClose, L.ActionRemove(), false, func() {
+					a.async(func() {
+						_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
+						a.later(func() { a.Refresh() })
+					})
+				})
+			}
 		})
 	})
 }

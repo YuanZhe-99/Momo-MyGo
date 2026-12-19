@@ -45,7 +45,6 @@ func (a *App) setupView() {
 		// Right floating setup pane.
 		ui.Column().Style(
 			s.Grow(1), s.MinWidth(0), s.Padding(paneMargin, paneMargin, paneMargin, 0),
-			s.PaddingTop(func() float32 { return paneTop(titleRoom()) }),
 		).Children(func() {
 			ui.Column().Key("setup-pane").Style(
 				s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Radius(paneRadius), s.Overflow(s.Clip),

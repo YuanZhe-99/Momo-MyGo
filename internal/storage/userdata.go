@@ -322,6 +322,32 @@ func (s *Store) ListFavorites(ctx context.Context, limit, offset int) ([]Favorit
 	return out, total, rows.Err()
 }
 
+// ListAllFavorites returns all active favored records ordered newest-first for
+// cross-DB filtering and pagination in core.
+func (s *Store) ListAllFavorites(ctx context.Context) ([]FavoriteRecord, error) {
+	rows, err := s.userdataDB.QueryContext(ctx, `
+		SELECT media_id, favored, rating, note, logical_rev, device_id, updated_at
+		FROM favorites WHERE favored = 1
+		ORDER BY updated_at DESC, media_id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FavoriteRecord
+	for rows.Next() {
+		var r FavoriteRecord
+		var fav int
+		var upd int64
+		if err := rows.Scan(&r.MediaID, &fav, &r.Rating, &r.Note, &r.LogicalRev, &r.DeviceID, &upd); err != nil {
+			return nil, err
+		}
+		r.Favored = fav != 0
+		r.UpdatedAt = time.Unix(upd, 0).UTC()
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 const (
 	watchHistoryCoalesceWindowSec = 1800   // 30 minutes
 	progressOplogMinDeltaMs       = 15_000 // 15 seconds
@@ -595,6 +621,64 @@ func (s *Store) ListContinueWatching(ctx context.Context, limit int) ([]EditionP
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// ListEditionProgressByIDs returns playback progress records for editionIDs
+// keyed by EditionID, chunked to respect SQLite bind parameter limits.
+func (s *Store) ListEditionProgressByIDs(ctx context.Context, editionIDs []identity.EditionID) (map[identity.EditionID]EditionProgress, error) {
+	out := map[identity.EditionID]EditionProgress{}
+	if len(editionIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[identity.EditionID]bool, len(editionIDs))
+	uniq := make([]identity.EditionID, 0, len(editionIDs))
+	for _, id := range editionIDs {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+
+	const chunkSize = 400
+	for start := 0; start < len(uniq); start += chunkSize {
+		end := min(start+chunkSize, len(uniq))
+		chunk := uniq[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args[i] = string(id)
+		}
+		rows, err := s.userdataDB.QueryContext(ctx, `
+			SELECT edition_id, media_id, position_ms, duration_ms, completed, play_count, rewatch_epoch, logical_rev, device_id, last_played_at
+			FROM edition_progress
+			WHERE edition_id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var p EditionProgress
+			var comp int
+			var last int64
+			if err := rows.Scan(&p.EditionID, &p.MediaID, &p.PositionMs, &p.DurationMs, &comp, &p.PlayCount, &p.RewatchEpoch, &p.LogicalRev, &p.DeviceID, &last); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			p.Completed = comp != 0
+			p.LastPlayedAt = time.Unix(last, 0).UTC()
+			out[p.EditionID] = p
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
 }
 
 // ImportEditionProgress imports playback progress from an external system
@@ -1005,6 +1089,38 @@ func (s *Store) ListWatchHistory(ctx context.Context, limit, offset int) ([]Watc
 		WHERE deleted = 0
 		ORDER BY played_at DESC, event_id ASC
 		LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WatchHistoryEntry
+	for rows.Next() {
+		var e WatchHistoryEntry
+		var ts, upd int64
+		if err := rows.Scan(&e.EventID, &e.MediaID, &e.EditionID, &e.PositionMs, &ts, &e.DeviceID, &e.LogicalRev, &upd); err != nil {
+			return nil, err
+		}
+		e.PlayedAt = time.Unix(ts, 0).UTC()
+		if upd > 0 {
+			e.UpdatedAt = time.Unix(upd, 0).UTC()
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ListAllWatchHistory returns up to maxRows active (non-deleted) watch history
+// events ordered newest-first for cross-DB filtering and pagination in core.
+func (s *Store) ListAllWatchHistory(ctx context.Context, maxRows int) ([]WatchHistoryEntry, error) {
+	if maxRows <= 0 {
+		maxRows = 2000
+	}
+	rows, err := s.userdataDB.QueryContext(ctx, `
+		SELECT event_id, media_id, edition_id, position_ms, played_at, device_id, logical_rev, updated_at
+		FROM watch_history
+		WHERE deleted = 0
+		ORDER BY played_at DESC, event_id ASC
+		LIMIT ?`, maxRows)
 	if err != nil {
 		return nil, err
 	}

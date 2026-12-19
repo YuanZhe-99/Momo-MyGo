@@ -1,5 +1,12 @@
 # 版本历史
 
+## 0.1.13 · 2026-12-19
+
+2026-12-19 发布 `v0.1.13` — 修复 macOS 浮动主窗格上下缝隙不对称问题，并为桌面端「收藏」与「观看历史」补齐媒体库同款网格、列表与多维度过滤器（`internal/version` 与 `mygo.json` 升级至 `0.1.13`；零数据库架构迁移）：
+- **浮动窗格上下右对称外边距与页眉居中：** 移除 `internal/gui/{titlebar,shell,setup}.go` 中在 macOS 下将浮动窗格顶部外边距压缩至 `0–2 pt`（导致与右/底 `8 pt` 不对称）的 `paneTop` 及页眉纵向偏移 `paneHeadMetrics`。主浮动窗格与首次引导窗格现均保持上、右、下对称的 `paneMargin`（`8 pt`）外边距，并在 `paneHeaderH`（`48 pt`）内垂直居中 `pane-head`，与 `design/momo.css` 对齐；`sb-top` 与 `topbar` 保持与 macOS 交通灯中心线对齐。更新 `TestMacOSTitleBarButtonAlignment` 在 `macOS-26-27` 与 `macOS-15` 上逐像素断言上/右/下外边距对称，并在实体机 macOS 27.2.1（`darwin/arm64`）窗口中验证通过。
+- **收藏与观看历史网格、列表与媒体库同款过滤器：** 新增 `Store.FilterMediaIDs`、`Store.QueryGlobalCatalogByIDs`、`Store.ListAllFavorites`、`Store.ListAllWatchHistory`、`Store.ListEditionProgressByIDs` 以及 `Node.HydrateCatalogSummaries`、`Node.QueryFavoritesPage`、`Node.QueryHistoryPage`（同时消除原有收藏 48 条截断和观看历史仅关联前 8 条进度的问题）。为桌面端**收藏**（默认网格，可切换媒体库同款列表表格）和**观看历史**（默认列表，可切换按日期分组的海报网格）统一加入页眉**网格 / 列表**切换、顶部固定搜索 + `全部 / 本地 / 远端` + 已配对设备 + `可播放` + `AV1` 工具栏、独立可搜索维度筛选栏（**媒体库**、**厂商**、**人物**、**系列**、多选**标签**与**清除筛选**）、齐平响应式 CSS 海报网格与分页，同时保留自定义清单快捷芯片、星级评分、日期分组、已观看徽章及继续播放/重新观看/移除操作。同步更新 `design/{Favorites,History}.html` 与镜像文档 `doc/{en-us,zh-cn}/{interface,functions/INDEX,version-history}.md`，并新增 `TestQueryFavoritesAndHistoryFilteringAndPagination` 与 `TestFavoritesAndHistoryGridListFiltersAndPaneSymmetry`。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-19 检查，版本不变。
+
 ## 0.1.12 · 2026-12-18
 
 2026-12-18 发布 `v0.1.12` — 新增媒体库与多维度筛选栏、跨媒体库移动影片/版本/文件、海报网格流式左右对齐，以及多设备间双向设备名称即时同步（`internal/version` 与 `mygo.json` 升级至 `0.1.12`；零数据库架构迁移）：

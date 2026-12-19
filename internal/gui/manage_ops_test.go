@@ -774,12 +774,52 @@ func TestMacOSTitleBarButtonAlignment(t *testing.T) {
 			}{
 				{"sb-collapse", collapseR},
 				{"sb-add", addR},
-				{"pane-head-preview", previewR},
 			} {
 				cy := item.r.Y + item.r.H/2
 				if math.Abs(float64(cy-wantCenter)) > 1.0 {
 					t.Fatalf("%s centerY=%.1f, want %.1f (rect=%+v)", item.name, cy, wantCenter, item.r)
 				}
+			}
+
+			// Floating pane must keep symmetric top, right, and bottom gaps (paneMargin)
+			// and center pane-head controls inside paneHeaderH (design/momo.css).
+			// Sample each edge's interior fill (6 pt inside the pane border) so inner
+			// cards or tinted footers never obscure the measurement, skipping BoxShadow.
+			img := tt.Image()
+			sampleX := int(sidebarW) + 32 // strictly clear of 14 pt corner radius
+			sampleY := img.Bounds().Dy() / 2
+			topEdgeFill := img.RGBAAt(sampleX, int(paneMargin)+6)
+			botEdgeFill := img.RGBAAt(sampleX, img.Bounds().Dy()-1-int(paneMargin)-6)
+			rightEdgeFill := img.RGBAAt(img.Bounds().Dx()-1-int(paneMargin)-6, sampleY)
+			topFill := 0
+			for y := 0; y < 40; y++ {
+				if img.RGBAAt(sampleX, y) == topEdgeFill {
+					topFill = y
+					break
+				}
+			}
+			bottomFill := 0
+			for y := 0; y < 40; y++ {
+				if img.RGBAAt(sampleX, img.Bounds().Dy()-1-y) == botEdgeFill {
+					bottomFill = y
+					break
+				}
+			}
+			rightFill := 0
+			for x := 0; x < 40; x++ {
+				if img.RGBAAt(img.Bounds().Dx()-1-x, sampleY) == rightEdgeFill {
+					rightFill = x
+					break
+				}
+			}
+			wantInset := int(paneMargin) + 1 // paneMargin outer gap + 1 pt pane border
+			if topFill != wantInset || bottomFill != wantInset || rightFill != wantInset {
+				t.Fatalf("floating pane inset asymmetric: top=%d bottom=%d right=%d, want %d on all three edges",
+					topFill, bottomFill, rightFill, wantInset)
+			}
+			wantPaneHeadCenter := paneMargin + 1 + paneHeaderH/2
+			if cy := previewR.Y + previewR.H/2; math.Abs(float64(cy-wantPaneHeadCenter)) > 1.0 {
+				t.Fatalf("pane-head-preview centerY=%.1f, want %.1f (rect=%+v)", cy, wantPaneHeadCenter, previewR)
 			}
 			if tc.name == "macOS-26-27" {
 				shoot(t, tt, "macos-titlebar-align")

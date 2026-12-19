@@ -575,3 +575,596 @@ func (n *Node) SearchGlobalWorks(ctx context.Context, f storage.WorkFilter) (Cat
 		Size:  pageSize,
 	}, nil
 }
+
+// FavoritesQuery filters and paginates active favorites across userdata.db,
+// media.db, and catalog.db using the same facet vocabulary as the Library view.
+type FavoritesQuery struct {
+	Query        string
+	MinRating    int
+	ListID       string
+	Scope        string // "all", "local", "remote"
+	NodeID       identity.NodeID
+	LibraryID    identity.LibraryID
+	StudioID     string
+	PerformerID  string
+	SeriesID     string
+	TagIDs       []string
+	PlayableOnly bool
+	AV1Only      bool
+	Page         int
+	PageSize     int
+}
+
+// FavoriteWorkItem pairs one active favorite record with its hydrated
+// CatalogSummary for desktop Grid and List views.
+type FavoriteWorkItem struct {
+	Favorite storage.FavoriteRecord
+	Summary  CatalogSummary
+}
+
+// FavoritesPage holds one paginated slice of filtered favorites plus unfiltered
+// tab badge totals.
+type FavoritesPage struct {
+	Items         []FavoriteWorkItem
+	Total         int
+	TotalFavored  int
+	FiveStarCount int
+	Page          int
+	Size          int
+}
+
+// HistoryQuery filters and paginates watch history sessions across userdata.db,
+// media.db, and catalog.db using the same facet vocabulary as the Library view.
+type HistoryQuery struct {
+	Query        string
+	Status       string // "", "in_progress", "completed"
+	Scope        string // "all", "local", "remote"
+	NodeID       identity.NodeID
+	LibraryID    identity.LibraryID
+	StudioID     string
+	PerformerID  string
+	SeriesID     string
+	TagIDs       []string
+	PlayableOnly bool
+	AV1Only      bool
+	Page         int
+	PageSize     int
+}
+
+// HistoryWorkItem pairs one watch history session with its edition playback
+// progress and hydrated CatalogSummary for desktop Grid and List views.
+type HistoryWorkItem struct {
+	Entry       storage.WatchHistoryEntry
+	Progress    storage.EditionProgress
+	HasProgress bool
+	Summary     CatalogSummary
+}
+
+// HistoryPage holds one paginated slice of filtered watch history sessions plus
+// unfiltered session badge totals.
+type HistoryPage struct {
+	Items           []HistoryWorkItem
+	Total           int
+	TotalSessions   int
+	InProgressCount int
+	Page            int
+	Size            int
+}
+
+// HydrateCatalogSummaries builds full CatalogSummary records for ids by merging
+// catalog.db availability, local media.db metadata/files, userdata favorites,
+// and cached or online remote peer summaries.
+// Inputs: ctx and candidate MediaIDs (duplicates and empty IDs are ignored).
+// Returns: map keyed by MediaID and any storage error.
+func (n *Node) HydrateCatalogSummaries(ctx context.Context, ids []identity.MediaID) (map[identity.MediaID]CatalogSummary, error) {
+	out := map[identity.MediaID]CatalogSummary{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	seen := make(map[identity.MediaID]bool, len(ids))
+	uniq := make([]identity.MediaID, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	catMap, err := n.store.QueryGlobalCatalogByIDs(ctx, uniq, "")
+	if err != nil {
+		return nil, err
+	}
+	works, err := n.store.ListWorksByIDs(ctx, uniq)
+	if err != nil {
+		return nil, err
+	}
+	roots, _ := n.loadLibraryRootMap(ctx)
+
+	slice := make([]CatalogSummary, 0, len(uniq))
+	var remoteNeedsHydrate []identity.MediaID
+	for _, mid := range uniq {
+		cat := catMap[mid]
+		w, hasLocal := works[mid]
+		eds, _ := n.store.ListEditions(ctx, mid)
+		fav, _ := n.store.GetFavorite(ctx, mid)
+		rel, _ := n.store.GetWorkRelations(ctx, mid)
+		localFiles, _ := n.store.ListMediaFiles(ctx, mid)
+
+		title := w.Title
+		studio := rel.StudioName
+		edCount := len(eds)
+		partCount := maxPartCount(eds, localFiles)
+		localAvail := cat.LocalAvailable
+		var codec string
+		var hasAV1 bool
+		for _, lf := range localFiles {
+			if !lf.Available {
+				continue
+			}
+			localAvail = true
+			c := strings.ToLower(strings.TrimSpace(lf.VideoCodec))
+			if codec == "" && c != "" {
+				codec = c
+			}
+			if c == "av1" || c == "av01" {
+				hasAV1 = true
+				codec = "av1"
+			}
+		}
+		if !hasLocal || title == "" || !hasAV1 {
+			if cached, ok := n.lookupCachedRemoteSummary(ctx, mid, cat.MetadataRevision); ok {
+				if title == "" {
+					title = cached.Title
+				}
+				if studio == "" {
+					studio = cached.StudioName
+				}
+				if edCount == 0 {
+					edCount = cached.EditionCount
+				}
+				if cached.HasAV1 {
+					hasAV1 = true
+				}
+				if codec == "" {
+					codec = cached.VideoCodec
+				}
+			} else if (!hasLocal || title == "") && cat.OnlinePeerCount > 0 {
+				remoteNeedsHydrate = append(remoteNeedsHydrate, mid)
+			}
+		}
+		code := cat.Code
+		if code == "" && hasLocal {
+			code = w.Code
+		}
+		if title == "" {
+			title = code
+		}
+		ns := cat.Namespace
+		if ns == "" {
+			ns = w.Namespace
+		}
+		rev := cat.MetadataRevision
+		if rev == 0 {
+			rev = w.MetadataRevision
+		}
+		upd := cat.UpdatedAt
+		if upd.IsZero() {
+			upd = w.UpdatedAt
+		}
+		slice = append(slice, CatalogSummary{
+			MediaID:          mid,
+			Namespace:        ns,
+			Code:             code,
+			Title:            title,
+			StudioName:       studio,
+			CoverAsset:       w.CoverAsset,
+			LocalAvailable:   localAvail,
+			OfflineReason:    classifyCatalogOfflineReason(localAvail, cat.OnlinePeerCount, cat.OfflinePeerCount, localFiles, roots),
+			OnlinePeerCount:  cat.OnlinePeerCount,
+			OfflinePeerCount: cat.OfflinePeerCount,
+			EditionCount:     edCount,
+			PartCount:        partCount,
+			Favored:          fav.Favored,
+			Rating:           fav.Rating,
+			MetadataRevision: rev,
+			VideoCodec:       codec,
+			HasAV1:           hasAV1,
+			UpdatedAt:        upd,
+		})
+	}
+	if len(remoteNeedsHydrate) > 0 {
+		n.hydrateRemoteSummaries(ctx, remoteNeedsHydrate, slice)
+	}
+	for _, s := range slice {
+		out[s.MediaID] = s
+	}
+	return out, nil
+}
+
+type workCandidateFilter struct {
+	Query        string
+	Scope        string
+	NodeID       identity.NodeID
+	LibraryID    identity.LibraryID
+	StudioID     string
+	PerformerID  string
+	SeriesID     string
+	TagIDs       []string
+	PlayableOnly bool
+	AV1Only      bool
+}
+
+// filterWorkCandidates narrows mediaIDs across media.db and catalog.db using
+// Library-equivalent text, scope, availability, AV1, library, and entity facet
+// filters.
+func (n *Node) filterWorkCandidates(ctx context.Context, mediaIDs []identity.MediaID, notes map[identity.MediaID]string, f workCandidateFilter) (map[identity.MediaID]bool, error) {
+	seen := make(map[identity.MediaID]bool, len(mediaIDs))
+	ids := make([]identity.MediaID, 0, len(mediaIDs))
+	for _, id := range mediaIDs {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return map[identity.MediaID]bool{}, nil
+	}
+
+	scope := strings.TrimSpace(f.Scope)
+	textQ := strings.TrimSpace(f.Query)
+	hasLocalFacet := f.LibraryID != "" || f.StudioID != "" || f.PerformerID != "" || f.SeriesID != "" || len(f.TagIDs) > 0
+
+	if hasLocalFacet {
+		wf := storage.WorkFilter{
+			StudioID:    f.StudioID,
+			PerformerID: f.PerformerID,
+			SeriesID:    f.SeriesID,
+			TagIDs:      f.TagIDs,
+		}
+		if f.LibraryID != "" {
+			wf.LibraryIDs = []identity.LibraryID{f.LibraryID}
+			wf.HasFilesOnly = true
+		}
+		matched, err := n.store.FilterMediaIDs(ctx, ids, wf)
+		if err != nil {
+			return nil, err
+		}
+		next := make([]identity.MediaID, 0, len(matched))
+		for _, id := range ids {
+			if matched[id] {
+				next = append(next, id)
+			}
+		}
+		ids = next
+		if len(ids) == 0 {
+			return map[identity.MediaID]bool{}, nil
+		}
+	}
+
+	needCatalog := scope == "local" || scope == "remote" || f.NodeID != "" || f.PlayableOnly || f.AV1Only || textQ != ""
+	var catMap map[identity.MediaID]storage.GlobalCatalogItem
+	var localAvailFiles map[identity.MediaID]bool
+	if needCatalog {
+		var err error
+		catMap, err = n.store.QueryGlobalCatalogByIDs(ctx, ids, f.NodeID)
+		if err != nil {
+			return nil, err
+		}
+		if scope == "local" || scope == "remote" || f.PlayableOnly {
+			localAvailFiles, err = n.store.FilterMediaIDs(ctx, ids, storage.WorkFilter{
+				AvailableOnly: true,
+				HasFilesOnly:  true,
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	var av1Local map[identity.MediaID]bool
+	if f.AV1Only {
+		var err error
+		av1Local, err = n.store.FilterMediaIDs(ctx, ids, storage.WorkFilter{
+			VideoCodec:    "av1",
+			AvailableOnly: f.PlayableOnly,
+			HasFilesOnly:  true,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var textLocal map[identity.MediaID]bool
+	lowerQ := strings.ToLower(textQ)
+	if textQ != "" {
+		var err error
+		textLocal, err = n.store.FilterMediaIDs(ctx, ids, storage.WorkFilter{Query: textQ})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	out := make(map[identity.MediaID]bool, len(ids))
+	for _, id := range ids {
+		cat, inCat := catMap[id]
+		if f.NodeID != "" && !inCat {
+			continue
+		}
+		localAvail := cat.LocalAvailable || localAvailFiles[id]
+		switch scope {
+		case "local":
+			if !localAvail {
+				continue
+			}
+		case "remote":
+			if localAvail || (cat.OnlinePeerCount == 0 && cat.OfflinePeerCount == 0) {
+				continue
+			}
+		}
+		if f.PlayableOnly && !localAvail && cat.OnlinePeerCount == 0 {
+			continue
+		}
+		if f.AV1Only && !av1Local[id] {
+			cached, ok := n.lookupCachedRemoteSummary(ctx, id, cat.MetadataRevision)
+			if !ok || !cached.HasAV1 {
+				continue
+			}
+		}
+		if textQ != "" && !textLocal[id] {
+			matched := strings.Contains(strings.ToLower(cat.Code), lowerQ)
+			if !matched && notes != nil && strings.Contains(strings.ToLower(notes[id]), lowerQ) {
+				matched = true
+			}
+			if !matched {
+				if cached, ok := n.lookupCachedRemoteSummary(ctx, id, cat.MetadataRevision); ok {
+					if strings.Contains(strings.ToLower(cached.Code), lowerQ) ||
+						strings.Contains(strings.ToLower(cached.Title), lowerQ) ||
+						strings.Contains(strings.ToLower(cached.StudioName), lowerQ) {
+						matched = true
+					}
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		out[id] = true
+	}
+	return out, nil
+}
+
+// QueryFavoritesPage filters active favorites using Library-equivalent facets
+// and hydrates only the requested page slice.
+func (n *Node) QueryFavoritesPage(ctx context.Context, q FavoritesQuery) (FavoritesPage, error) {
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	size := q.PageSize
+	if size <= 0 || size > 100 {
+		size = 24
+	}
+	allFavs, err := n.store.ListAllFavorites(ctx)
+	if err != nil {
+		return FavoritesPage{}, err
+	}
+	totalFavored := len(allFavs)
+	fiveStarCount := 0
+	for _, f := range allFavs {
+		if f.Rating >= 5 {
+			fiveStarCount++
+		}
+	}
+
+	var listMemberSet map[identity.MediaID]bool
+	if strings.TrimSpace(q.ListID) != "" {
+		mids, err := n.store.ListCustomListMediaIDs(ctx, q.ListID)
+		if err != nil {
+			return FavoritesPage{}, err
+		}
+		listMemberSet = make(map[identity.MediaID]bool, len(mids))
+		for _, mid := range mids {
+			listMemberSet[mid] = true
+		}
+	}
+
+	candidates := make([]storage.FavoriteRecord, 0, len(allFavs))
+	candidateIDs := make([]identity.MediaID, 0, len(allFavs))
+	notes := make(map[identity.MediaID]string, len(allFavs))
+	for _, f := range allFavs {
+		if q.MinRating > 0 && f.Rating < q.MinRating {
+			continue
+		}
+		if listMemberSet != nil && !listMemberSet[f.MediaID] {
+			continue
+		}
+		candidates = append(candidates, f)
+		candidateIDs = append(candidateIDs, f.MediaID)
+		if f.Note != "" {
+			notes[f.MediaID] = f.Note
+		}
+	}
+
+	hasWorkFilter := strings.TrimSpace(q.Query) != "" ||
+		q.Scope == "local" || q.Scope == "remote" || q.NodeID != "" ||
+		q.LibraryID != "" || q.StudioID != "" || q.PerformerID != "" || q.SeriesID != "" || len(q.TagIDs) > 0 ||
+		q.PlayableOnly || q.AV1Only
+	if hasWorkFilter && len(candidates) > 0 {
+		keep, err := n.filterWorkCandidates(ctx, candidateIDs, notes, workCandidateFilter{
+			Query:        q.Query,
+			Scope:        q.Scope,
+			NodeID:       q.NodeID,
+			LibraryID:    q.LibraryID,
+			StudioID:     q.StudioID,
+			PerformerID:  q.PerformerID,
+			SeriesID:     q.SeriesID,
+			TagIDs:       q.TagIDs,
+			PlayableOnly: q.PlayableOnly,
+			AV1Only:      q.AV1Only,
+		})
+		if err != nil {
+			return FavoritesPage{}, err
+		}
+		filtered := make([]storage.FavoriteRecord, 0, len(keep))
+		for _, f := range candidates {
+			if keep[f.MediaID] {
+				filtered = append(filtered, f)
+			}
+		}
+		candidates = filtered
+	}
+
+	total := len(candidates)
+	start := (page - 1) * size
+	var pageRecs []storage.FavoriteRecord
+	if start < total {
+		end := min(start+size, total)
+		pageRecs = candidates[start:end]
+	}
+
+	pageIDs := make([]identity.MediaID, len(pageRecs))
+	for i, f := range pageRecs {
+		pageIDs[i] = f.MediaID
+	}
+	summaries, err := n.HydrateCatalogSummaries(ctx, pageIDs)
+	if err != nil {
+		return FavoritesPage{}, err
+	}
+	items := make([]FavoriteWorkItem, len(pageRecs))
+	for i, f := range pageRecs {
+		sum, ok := summaries[f.MediaID]
+		if !ok {
+			sum = CatalogSummary{MediaID: f.MediaID, Favored: f.Favored, Rating: f.Rating}
+		}
+		sum.Favored = f.Favored
+		sum.Rating = f.Rating
+		items[i] = FavoriteWorkItem{Favorite: f, Summary: sum}
+	}
+	return FavoritesPage{
+		Items:         items,
+		Total:         total,
+		TotalFavored:  totalFavored,
+		FiveStarCount: fiveStarCount,
+		Page:          page,
+		Size:          size,
+	}, nil
+}
+
+// QueryHistoryPage filters active watch history sessions using
+// Library-equivalent facets and hydrates only the requested page slice.
+func (n *Node) QueryHistoryPage(ctx context.Context, q HistoryQuery) (HistoryPage, error) {
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	size := q.PageSize
+	if size <= 0 || size > 100 {
+		size = 24
+	}
+	allHist, err := n.store.ListAllWatchHistory(ctx, 2000)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	edIDs := make([]identity.EditionID, 0, len(allHist))
+	for _, h := range allHist {
+		if h.EditionID != "" {
+			edIDs = append(edIDs, h.EditionID)
+		}
+	}
+	progMap, err := n.store.ListEditionProgressByIDs(ctx, edIDs)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+
+	totalSessions := len(allHist)
+	inProgressCount := 0
+	candidates := make([]storage.WatchHistoryEntry, 0, len(allHist))
+	candidateIDs := make([]identity.MediaID, 0, len(allHist))
+	for _, h := range allHist {
+		prog, hasProg := progMap[h.EditionID]
+		isCompleted := hasProg && prog.Completed
+		if !isCompleted {
+			inProgressCount++
+		}
+		if q.Status == "in_progress" && isCompleted {
+			continue
+		}
+		if q.Status == "completed" && !isCompleted {
+			continue
+		}
+		candidates = append(candidates, h)
+		candidateIDs = append(candidateIDs, h.MediaID)
+	}
+
+	hasWorkFilter := strings.TrimSpace(q.Query) != "" ||
+		q.Scope == "local" || q.Scope == "remote" || q.NodeID != "" ||
+		q.LibraryID != "" || q.StudioID != "" || q.PerformerID != "" || q.SeriesID != "" || len(q.TagIDs) > 0 ||
+		q.PlayableOnly || q.AV1Only
+	if hasWorkFilter && len(candidates) > 0 {
+		keep, err := n.filterWorkCandidates(ctx, candidateIDs, nil, workCandidateFilter{
+			Query:        q.Query,
+			Scope:        q.Scope,
+			NodeID:       q.NodeID,
+			LibraryID:    q.LibraryID,
+			StudioID:     q.StudioID,
+			PerformerID:  q.PerformerID,
+			SeriesID:     q.SeriesID,
+			TagIDs:       q.TagIDs,
+			PlayableOnly: q.PlayableOnly,
+			AV1Only:      q.AV1Only,
+		})
+		if err != nil {
+			return HistoryPage{}, err
+		}
+		filtered := make([]storage.WatchHistoryEntry, 0, len(candidates))
+		for _, h := range candidates {
+			if keep[h.MediaID] {
+				filtered = append(filtered, h)
+			}
+		}
+		candidates = filtered
+	}
+
+	total := len(candidates)
+	start := (page - 1) * size
+	var pageEntries []storage.WatchHistoryEntry
+	if start < total {
+		end := min(start+size, total)
+		pageEntries = candidates[start:end]
+	}
+
+	pageIDs := make([]identity.MediaID, len(pageEntries))
+	for i, h := range pageEntries {
+		pageIDs[i] = h.MediaID
+	}
+	summaries, err := n.HydrateCatalogSummaries(ctx, pageIDs)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	items := make([]HistoryWorkItem, len(pageEntries))
+	for i, h := range pageEntries {
+		prog, hasProg := progMap[h.EditionID]
+		sum, ok := summaries[h.MediaID]
+		if !ok {
+			sum = CatalogSummary{MediaID: h.MediaID}
+		}
+		items[i] = HistoryWorkItem{
+			Entry:       h,
+			Progress:    prog,
+			HasProgress: hasProg,
+			Summary:     sum,
+		}
+	}
+	return HistoryPage{
+		Items:           items,
+		Total:           total,
+		TotalSessions:   totalSessions,
+		InProgressCount: inProgressCount,
+		Page:            page,
+		Size:            size,
+	}, nil
+}

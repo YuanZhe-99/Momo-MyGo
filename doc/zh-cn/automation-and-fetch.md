@@ -33,7 +33,7 @@ Momo MyGo 提供兼容 Peach 的元数据 Fetch、冲突待审核队列、Dry Ru
 
 `internal/organize` 渲染跨平台路径模板（`{Year}`、`{Studio}`、`{Series}`、`{Performer}`、`{Namespace}`、`{Code}`、`{Title}`、`{Edition}`、`{Resolution}`、`{Subtitle}`、`{Part}`、`{Ext}`），自动省略空的可选占位符（`{Edition}` 在 `Original`/`Standard`/`Default` 等普通版本时、`{Resolution}`、`{Subtitle}`、`{Part}`）连同包裹它的空括号与相邻悬空分隔符（`-`、`_`、`.`、空格），并支持按媒体库配置 `UnknownYearLabel`（默认 `"Unknown Year"`）与 `PartFormat`（`cd`、`num`、`num2`、`part`）：
 
-- **先 Dry Run、移动前写日志：** `PlanLibrary` 在不触碰磁盘的前提下预览所有移动、逐段伴随文件与同名冲突。`ApplyPlan` 先写入 `organize_batches` 与 `organize_ops`。同卷移动使用原子防覆盖重命名（`internal/safefs`）；跨卷移动先复制到 `.momo-part`、校验 SHA-256、原子重命名、提交 `media.db`，最后再删除源文件。
+- **先 Dry Run、排除恢复区、写日志与实时进度：** `PlanLibrary` 在不触碰磁盘的前提下预览所有移动、逐段伴随文件与同名冲突，并排除位于内部受管目录（`.momo-recovery`、`.momo-trash`、`.momo-archive`、`.momo-staging`）中的文件以及指向已被移入活跃 `sync_recovery` / `optimizer_recovery` 且磁盘缺失文件的陈旧记录。`ApplyPlan`（委托给 `ApplyPlanWithProgress`）先写入 `organize_batches` 与 `organize_ops`，并在执行前复核内部/恢复区路径，安全跳过预览后已被移入恢复区、删除或标为不可用的文件（`skipped_recovery` / `skipped_removed`）而不计为失败。同卷移动使用原子防覆盖重命名（`internal/safefs`）；跨卷移动先复制到 `.momo-part`、校验 SHA-256、原子重命名、提交 `media.db`，最后再删除源文件。`ApplyLibraryOrganizePlan` 在创建任务时立即通知订阅者，按节流周期上报 `ApplyProgress`（移动与伴随文件同步阶段 `0–99%`，完成后 `100%`），支持暂停/取消（`context.Canceled` 记为 `cancelled`），桌面端**整理**页展示实时 `scanBar` 进度条，并在重复清理、分集重排、恢复区还原或缺失记录清理后自动清空陈旧预览计划。
 - **多段、纯大小写重命名与同步传播：** 确定性多段（`#24`）消歧、逐段伴随文件与两步纯大小写重命名详见 [library-and-playback.md](library-and-playback.md)。每次应用或撤销移动都会递增 `path_rev` 与 `sync_seq`（`SaveTemplate` 递增 `organize_template_rev`），使已配对 PC 仅执行 0 字节本地移动（`#19`）。`UndoBatch` 按逆序还原视频、伴随文件与路径，不覆盖新建文件。
 
 ## 稳定监听器与任务中心

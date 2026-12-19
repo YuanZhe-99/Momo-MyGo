@@ -444,12 +444,12 @@ func (s *Store) UpdateLibrarySettings(ctx context.Context, lib Library) (Library
 		UPDATE libraries
 		SET name = ?, mode = ?,
 		    organize_confirmed = CASE WHEN ? = 'organize' THEN organize_confirmed ELSE 0 END,
-		    path_template = ?, unknown_year_label = ?, part_format = ?, auto_fetch = ?, backup_mode = ?, av1_enabled = ?,
+		    path_template = ?, unknown_year_label = ?, missing_code_folder = ?, part_format = ?, auto_fetch = ?, backup_mode = ?, av1_enabled = ?,
 		    sync_group_id = ?, organize_template_rev = ?, organize_template_node = ?,
 		    move_sidecars = ?, sanitize_filenames = ?, fetch_source_scope = ?, fetch_mode = ?,
 		    policy_rev = ?, policy_node = ?, updated_at = ?
 		WHERE library_id = ?`,
-		lib.Name, lib.Mode, lib.Mode, lib.PathTemplate, strings.TrimSpace(lib.UnknownYearLabel), strings.TrimSpace(lib.PartFormat), boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
+		lib.Name, lib.Mode, lib.Mode, lib.PathTemplate, strings.TrimSpace(lib.UnknownYearLabel), strings.TrimSpace(lib.MissingCodeFolder), strings.TrimSpace(lib.PartFormat), boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
 		lib.SyncGroupID, lib.OrganizeTemplateRev, string(lib.OrganizeTemplateNode),
 		boolInt(lib.MoveSidecars), boolInt(lib.SanitizeFilenames), lib.FetchSourceScope, lib.FetchMode,
 		lib.PolicyRev, string(lib.PolicyNode), s.nowUnix(), string(lib.LibraryID))
@@ -1876,7 +1876,8 @@ func (s *Store) GetSyncRecovery(ctx context.Context, recoveryID string) (SyncRec
 }
 
 // ListSyncRecoveries returns sync_recovery records filtered by optional
-// libraryID and state, ordered newest first.
+// libraryID and state, ordered newest first. Passing state == "active" matches
+// both "committed" and "needs_attention" rows.
 func (s *Store) ListSyncRecoveries(ctx context.Context, libraryID identity.LibraryID, state string, limit int) ([]SyncRecoveryRecord, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -1887,7 +1888,9 @@ func (s *Store) ListSyncRecoveries(ctx context.Context, libraryID identity.Libra
 		where = append(where, `library_id = ?`)
 		args = append(args, string(libraryID))
 	}
-	if state != "" {
+	if state == "active" {
+		where = append(where, `state IN ('committed', 'needs_attention')`)
+	} else if state != "" {
 		where = append(where, `state = ?`)
 		args = append(args, state)
 	}

@@ -1194,6 +1194,9 @@ func (a *App) runPruneMissingFiles(libID identity.LibraryID, fileIDs []identity.
 					a.libraryBulkNotice = msg
 				}
 			} else {
+				if res.RemovedCount > 0 || res.RestoredCount > 0 {
+					a.organizePlan = nil
+				}
 				msg := formatPruneMissingNotice(res)
 				if fromSettings {
 					st.libErr = ""

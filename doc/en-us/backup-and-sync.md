@@ -108,11 +108,17 @@ Per the confirmed 2026-12-17 decision (`#12`), sharing is configured per `(libra
      - `keep_both`: transfers both under the same `Edition` (same-path collisions still route to
        `sync_path_conflict`).
   4. **Tier 4 — Unique unmatched files:** handled per the chosen initial-sync mode.
-- **Recovery area retention:** Remote deletes and pruned copies move into
+- **Recovery area retention & manual deletion:** Remote deletes and pruned copies move into
   `<libraryRoot>/.momo-recovery/sync/` tracked in `sync_recovery` (`Off / 7 / 14 / 30d`).
   `RestoreSyncRecovery` resurrects with `content_rev = deleted_rev + 1`. `PurgeExpiredRecoveries`
-  skips unmounted roots; retention `0` deletes only when `(size, fast_hash)` is still unchanged.
-  Deletes are tracked in `sync_file_tombstones` (separate from `media_files` so paths can be reused).
+  skips unmounted roots; `DeleteSyncRecovery` (`DELETE /api/v1/sync/recoveries/{recoveryID}`) and
+  `DeleteAllSyncRecoveries` (`POST /api/v1/sync/recoveries/delete-all`, optionally scoped by
+  `libraryId` and `reason`) let users permanently delete active (`state = "active"` in
+  `ListSyncRecoveries`) entries strictly inside `.momo-recovery/` before expiry after two-step
+  UI confirmation, skipping offline roots (`ErrRootOffline` / `409`), marking rows `deleted`, and
+  keeping `sync_file_tombstones` intact so peers never re-download removed files. Retention `0`
+  deletes only when `(size, fast_hash)` is still unchanged. Deletes are tracked in
+  `sync_file_tombstones` (separate from `media_files` so paths can be reused).
 
 ## Local snapshot export/import and legacy selective backup
 

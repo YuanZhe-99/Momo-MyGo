@@ -170,3 +170,96 @@ func TestPurgeExpiredRecoveriesAndRemoteArchiveHook(t *testing.T) {
 		t.Fatalf("expected temporary local archive cleaned after remote archive commit, got %d files", len(entries))
 	}
 }
+
+func TestDeleteRecoveryGuardsAndDeletes(t *testing.T) {
+	ctx := context.Background()
+	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	root := t.TempDir()
+	recDir := filepath.Join(root, ".momo-recovery")
+	_ = os.MkdirAll(recDir, 0o755)
+	origBytes := []byte("original-video-payload")
+	origPath := filepath.Join(recDir, "orig.mp4")
+	_ = os.WriteFile(origPath, origBytes, 0o600)
+	origSHA, err := probe.HashFile(ctx, origPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repRel := "movie.mkv"
+	repPath := filepath.Join(root, repRel)
+	_ = os.WriteFile(repPath, []byte("av1-replacement"), 0o600)
+
+	// Committed recovery with missing replacement must be refused.
+	recNoRep, _ := st.RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
+		JobID: "j1", LibraryID: "l1", MediaID: "m1", OrigFileID: "f1",
+		OrigRootPath: root, OrigRelPath: "movie.mp4", ReplacedRelPath: "absent.mkv",
+		RecoveryPath: origPath, OrigSHA256: origSHA, OrigBytes: int64(len(origBytes)),
+		State: "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	if _, err := DeleteRecovery(ctx, st, recNoRep.RecoveryID); err == nil {
+		t.Fatal("expected error when AV1 replacement is missing")
+	}
+
+	// Staging (in-flight) recovery must be refused.
+	recStage, _ := st.RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
+		JobID: "j2", LibraryID: "l1", MediaID: "m1", OrigFileID: "f1",
+		OrigRootPath: root, OrigRelPath: "movie.mp4", ReplacedRelPath: repRel,
+		RecoveryPath: origPath, OrigSHA256: origSHA, OrigBytes: int64(len(origBytes)),
+		State: "staging", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	if _, err := DeleteRecovery(ctx, st, recStage.RecoveryID); err == nil {
+		t.Fatal("expected error for staging recovery")
+	}
+
+	// Path escaping .momo-recovery/ must be refused.
+	outside := filepath.Join(root, "outside.mp4")
+	_ = os.WriteFile(outside, origBytes, 0o600)
+	recEsc, _ := st.RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
+		JobID: "j3", LibraryID: "l1", MediaID: "m1", OrigFileID: "f1",
+		OrigRootPath: root, OrigRelPath: "movie.mp4", ReplacedRelPath: repRel,
+		RecoveryPath: outside, OrigSHA256: origSHA, OrigBytes: int64(len(origBytes)),
+		State: "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	if _, err := DeleteRecovery(ctx, st, recEsc.RecoveryID); err == nil {
+		t.Fatal("expected error for path outside .momo-recovery")
+	}
+
+	// Offline root must be refused.
+	offRoot := filepath.Join(t.TempDir(), "offline")
+	recOff, _ := st.RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
+		JobID: "j4", LibraryID: "l1", MediaID: "m1", OrigFileID: "f1",
+		OrigRootPath: offRoot, OrigRelPath: "movie.mp4", ReplacedRelPath: repRel,
+		RecoveryPath: filepath.Join(offRoot, ".momo-recovery", "orig.mp4"),
+		OrigSHA256:   origSHA, OrigBytes: int64(len(origBytes)),
+		State: "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	if _, err := DeleteRecovery(ctx, st, recOff.RecoveryID); err == nil {
+		t.Fatal("expected error for offline root")
+	}
+
+	// Valid committed recovery is permanently deleted and marked "deleted".
+	recOK, _ := st.RecordOptimizerRecovery(ctx, storage.OptimizerRecovery{
+		JobID: "j5", LibraryID: "l1", MediaID: "m1", OrigFileID: "f1",
+		OrigRootPath: root, OrigRelPath: "movie.mp4", ReplacedRelPath: repRel,
+		RecoveryPath: origPath, OrigSHA256: origSHA, OrigBytes: int64(len(origBytes)),
+		State: "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	freed, err := DeleteRecovery(ctx, st, recOK.RecoveryID)
+	if err != nil || freed != int64(len(origBytes)) {
+		t.Fatalf("DeleteRecovery = (%d, %v), want (%d, nil)", freed, err, len(origBytes))
+	}
+	if _, err := os.Stat(origPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected recovery file deleted, err=%v", err)
+	}
+	got, _ := st.GetOptimizerRecovery(ctx, recOK.RecoveryID)
+	if got.State != "deleted" {
+		t.Fatalf("state = %q, want deleted", got.State)
+	}
+	if _, err := os.Stat(repPath); err != nil {
+		t.Fatalf("replacement file must remain untouched: %v", err)
+	}
+}

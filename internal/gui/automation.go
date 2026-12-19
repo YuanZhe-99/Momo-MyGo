@@ -50,6 +50,7 @@ type manageOpsState struct {
 	orgSyncedPeers  []string
 	orgPeerSeq      uint64
 	orgBusy         bool
+	orgAction       string // "", "preview", "apply", "undo"
 	orgShowBatches  bool
 	orgTplLoadedLib identity.LibraryID
 
@@ -118,9 +119,11 @@ type manageOpsState struct {
 	importDoneNotice      string
 
 	// Optimizer transient load/busy flags.
-	optPolicySeq uint64
-	optProbing   bool
-	optScanning  bool
+	optPolicySeq       uint64
+	optProbing         bool
+	optScanning        bool
+	optConfirmDelRecID string
+	optRecBusy         bool
 
 	// Duplicate video cleanup scan & selection state.
 	dupLibID         identity.LibraryID
@@ -1484,6 +1487,24 @@ func (a *App) loadReviewWorkDetail(mediaID identity.MediaID) {
 	})
 }
 
+// activeOrganizeTask returns the first currently running organize TaskRecord,
+// preferring libID when non-empty and falling back to any running organize task.
+func (a *App) activeOrganizeTask(libID identity.LibraryID) *storage.TaskRecord {
+	var fallback *storage.TaskRecord
+	for i := range a.tasks {
+		if !strings.EqualFold(a.tasks[i].Kind, "organize") || !strings.EqualFold(a.tasks[i].Status, "running") {
+			continue
+		}
+		if libID != "" && a.tasks[i].LibraryID == string(libID) {
+			return &a.tasks[i]
+		}
+		if fallback == nil {
+			fallback = &a.tasks[i]
+		}
+	}
+	return fallback
+}
+
 // organizePage renders the v0.2 File Organizer matching design/Organize.html:
 // explicit library scopeBar, Index-only vs Organize mode cards, calm index-only
 // placeholder, live synthetic multi-part-aware template preview, switches for
@@ -1492,7 +1513,17 @@ func (a *App) organizePage() {
 	p := a.pal()
 	st := a.getManageState()
 	curOrgLib := a.resolveManagedLibrary(a.selectedOrgLib)
+	var curLibID identity.LibraryID
+	if curOrgLib != nil {
+		curLibID = curOrgLib.LibraryID
+	}
 	isOrganize := curOrgLib != nil && curOrgLib.Mode == storage.ModeOrganize
+	activeOrg := a.activeOrganizeTask(curLibID)
+	orgRunning := st.orgBusy || activeOrg != nil
+	activePlan := a.organizePlan
+	if activePlan != nil && activePlan.LibraryID != "" && curLibID != "" && activePlan.LibraryID != curLibID {
+		activePlan = nil
+	}
 
 	// Fetch active synced peer badges once per library selection (template input
 	// updates happen strictly inside the picker OnChange handler, never in build).
@@ -1512,8 +1543,8 @@ func (a *App) organizePage() {
 	}
 
 	readyCount := 0
-	if a.organizePlan != nil {
-		readyCount = a.organizePlan.ReadyCount
+	if activePlan != nil {
+		readyCount = activePlan.ReadyCount
 	}
 	applyLbl := L.OrganizeApplyBtn()
 	if readyCount > 0 {
@@ -1531,7 +1562,7 @@ func (a *App) organizePage() {
 				label:    L.OrganizeUndoBtn(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: latestUndoBatchID == "" || st.orgBusy,
+				disabled: latestUndoBatchID == "" || orgRunning,
 				onClick: func() {
 					if a.node == nil || latestUndoBatchID == "" {
 						return
@@ -1545,7 +1576,7 @@ func (a *App) organizePage() {
 				label:    L.OrgExportNFOAll(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: curOrgLib == nil || st.orgBusy,
+				disabled: curOrgLib == nil || orgRunning,
 				onClick:  func() { a.exportAllLibraryNFOs() },
 			})
 			btn(p, btnOpts{
@@ -1553,7 +1584,7 @@ func (a *App) organizePage() {
 				label:    L.OrganizePreviewBtn(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: curOrgLib == nil || !isOrganize || st.orgBusy,
+				disabled: curOrgLib == nil || !isOrganize || orgRunning,
 				onClick:  func() { a.runOrganizeDryRun() },
 			})
 			btn(p, btnOpts{
@@ -1562,7 +1593,7 @@ func (a *App) organizePage() {
 				label:    applyLbl,
 				variant:  btnPrimary,
 				small:    true,
-				disabled: curOrgLib == nil || !isOrganize || readyCount == 0 || st.orgBusy,
+				disabled: curOrgLib == nil || !isOrganize || readyCount == 0 || orgRunning,
 				onClick:  func() { a.applyOrganizePlan() },
 			})
 		},
@@ -1602,6 +1633,46 @@ func (a *App) organizePage() {
 				}
 			})
 
+			// Live progress bar while applying, previewing, or undoing an organize batch.
+			if orgRunning {
+				title := L.OrganizeApplyingTitle()
+				detail := L.OrganizeApplyingHint()
+				pct := float64(-1)
+				countText := ""
+				var viewFn func()
+				var cancelFn func()
+				switch st.orgAction {
+				case "preview":
+					title = L.OrganizePreviewBtn()
+					detail = L.OrganizeSubtitle()
+				case "undo":
+					title = L.OrganizeUndoBtn()
+					detail = L.OrganizeSubtitle()
+				default:
+					viewFn = func() { a.navigateTo(pageTasks) }
+				}
+				if activeOrg != nil {
+					if activeOrg.Title != "" {
+						title = activeOrg.Title
+					}
+					if activeOrg.Detail != "" {
+						detail = storage.RedactLog(activeOrg.Detail)
+					}
+					if activeOrg.ProgressPct >= 0 {
+						pct = float64(activeOrg.ProgressPct)
+						countText = fmt.Sprintf("%d%%", activeOrg.ProgressPct)
+					}
+					viewFn = func() { a.navigateTo(pageTasks) }
+					tid := activeOrg.TaskID
+					if a.node != nil && tid != "" {
+						cancelFn = func() {
+							a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
+						}
+					}
+				}
+				scanBar(p, "org-scan-bar", title, detail, countText, pct, viewFn, cancelFn)
+			}
+
 			if a.organizeNotice != "" {
 				ui.Row().Style(
 					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
@@ -1622,7 +1693,7 @@ func (a *App) organizePage() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				sectionGroupHeader(p, L.OrganizeModeHeading(lib.Name), "", "", nil)
 				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
-					modeOptionCard(p, "org-mode-idx", !isOrganize, st.orgBusy,
+					modeOptionCard(p, "org-mode-idx", !isOrganize, orgRunning,
 						L.OrganizeModeIndexTitle(), L.OrganizeModeIndexDesc(),
 						func() {
 							if !isOrganize {
@@ -1633,7 +1704,7 @@ func (a *App) organizePage() {
 							a.saveLibrarySettings(next, func() { a.organizePlan = nil })
 						},
 					)
-					modeOptionCard(p, "org-mode-org", isOrganize, st.orgBusy,
+					modeOptionCard(p, "org-mode-org", isOrganize, orgRunning,
 						L.OrganizeModeOrganizeTitle(), L.OrganizeModeOrganizeDesc(),
 						func() {
 							if isOrganize {
@@ -1664,7 +1735,7 @@ func (a *App) organizePage() {
 								key:      "org-save-pol",
 								label:    L.ActionSave(),
 								variant:  btnDefault,
-								disabled: st.orgBusy,
+								disabled: orgRunning,
 								onClick:  func() { a.saveOrganizeTemplate(lib.LibraryID) },
 							})
 						})
@@ -1772,10 +1843,10 @@ func (a *App) organizePage() {
 						func() {
 							insetRow(p, nil, L.OrganizePartFormat(), L.OrganizePartFormatDesc(), func() {
 								segControl(p, "org-part-fmt", []segOpt{
-									{key: "org-pf-num", label: "1, 2", active: curPartFmt == organize.PartFormatNum, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatNum) }},
-									{key: "org-pf-num2", label: "01, 02", active: curPartFmt == organize.PartFormatNum2, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatNum2) }},
-									{key: "org-pf-cd", label: "cd1, cd2", active: curPartFmt == organize.PartFormatCD, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatCD) }},
-									{key: "org-pf-part", label: "part1, part2", active: curPartFmt == organize.PartFormatPart, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatPart) }},
+									{key: "org-pf-num", label: "1, 2", active: curPartFmt == organize.PartFormatNum, disabled: orgRunning, onClick: func() { setPartFmt(organize.PartFormatNum) }},
+									{key: "org-pf-num2", label: "01, 02", active: curPartFmt == organize.PartFormatNum2, disabled: orgRunning, onClick: func() { setPartFmt(organize.PartFormatNum2) }},
+									{key: "org-pf-cd", label: "cd1, cd2", active: curPartFmt == organize.PartFormatCD, disabled: orgRunning, onClick: func() { setPartFmt(organize.PartFormatCD) }},
+									{key: "org-pf-part", label: "part1, part2", active: curPartFmt == organize.PartFormatPart, disabled: orgRunning, onClick: func() { setPartFmt(organize.PartFormatPart) }},
 								})
 							})
 						},
@@ -1791,7 +1862,7 @@ func (a *App) organizePage() {
 										label:    L.ActionSave(),
 										variant:  btnDefault,
 										small:    true,
-										disabled: st.orgBusy,
+										disabled: orgRunning,
 										onClick: func() {
 											a.saveOrganizeUnknownYear(lib)
 										},
@@ -1800,8 +1871,28 @@ func (a *App) organizePage() {
 							})
 						},
 						func() {
+							insetRow(p, nil, L.OrganizeMissingCodeFolder(), L.OrganizeMissingCodeFolderDesc("{Year}"), func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+									ui.TextInput(a.organizeMissingCode).
+										Placeholder("0000/Unknown").
+										Key("org-missing-code").
+										Style(s.Width(180))
+									btn(p, btnOpts{
+										key:      "org-missing-code-save",
+										label:    L.ActionSave(),
+										variant:  btnDefault,
+										small:    true,
+										disabled: orgRunning,
+										onClick: func() {
+											a.saveOrganizeMissingCodeFolder(lib)
+										},
+									})
+								})
+							})
+						},
+						func() {
 							insetRow(p, nil, L.OrganizeMoveSidecars(), L.OrganizeMoveSidecarsDesc(), func() {
-								toggleSwitch("org-sw-sidecars", lib.MoveSidecars, st.orgBusy, func(nextVal bool) {
+								toggleSwitch("org-sw-sidecars", lib.MoveSidecars, orgRunning, func(nextVal bool) {
 									next := lib
 									next.MoveSidecars = nextVal
 									a.saveLibrarySettings(next, nil)
@@ -1810,7 +1901,7 @@ func (a *App) organizePage() {
 						},
 						func() {
 							insetRow(p, nil, L.OrganizeSanitizeNames(), L.OrganizeSanitizeNamesDesc(), func() {
-								toggleSwitch("org-sw-sanitize", lib.SanitizeFilenames, st.orgBusy, func(nextVal bool) {
+								toggleSwitch("org-sw-sanitize", lib.SanitizeFilenames, orgRunning, func(nextVal bool) {
 									next := lib
 									next.SanitizeFilenames = nextVal
 									a.saveLibrarySettings(next, nil)
@@ -1823,7 +1914,7 @@ func (a *App) organizePage() {
 			}
 
 			// Preview summary & file move list (never shows raw "SHA-256").
-			if pl := a.organizePlan; pl != nil {
+			if pl := activePlan; pl != nil {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 						ui.Text(L.OrganizePreviewTitle()).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
@@ -1921,7 +2012,7 @@ func (a *App) organizePage() {
 									label:    L.OrganizeUndoBtn(),
 									variant:  btnDefault,
 									small:    true,
-									disabled: st.orgBusy,
+									disabled: orgRunning,
 									onClick:  func() { a.undoOrganizeBatch(batch.BatchID) },
 								})
 							})
@@ -2014,6 +2105,32 @@ func (a *App) syncOrganizeInputs(lib *storage.Library) {
 			a.organizeUnknownYear.Set("")
 		}
 	}
+	if a.organizeMissingCode != nil {
+		if lib != nil {
+			a.organizeMissingCode.Set(lib.MissingCodeFolder)
+		} else {
+			a.organizeMissingCode.Set("")
+		}
+	}
+}
+
+// saveOrganizeMissingCodeFolder sanitizes and saves lib's optional
+// MissingCodeFolder (clearing stale Dry Run preview and bumping
+// organize_template_rev for peers).
+func (a *App) saveOrganizeMissingCodeFolder(lib storage.Library) {
+	raw := ""
+	if a.organizeMissingCode != nil {
+		raw = a.organizeMissingCode.Peek()
+	}
+	next := lib
+	next.MissingCodeFolder = organize.NormalizeMissingCodeFolder(raw)
+	a.saveLibrarySettings(next, func() {
+		a.organizePlan = nil
+		a.organizeNotice = L.OrganizeSavedNotice()
+		if a.organizeMissingCode != nil {
+			a.organizeMissingCode.Set(next.MissingCodeFolder)
+		}
+	})
 }
 
 // saveOrganizeUnknownYear sanitizes and saves lib's custom UnknownYearLabel
@@ -2046,10 +2163,20 @@ func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 	if hasUnk {
 		rawUnk = organize.NormalizeStoredUnknownYearLabel(a.organizeUnknownYear.Peek())
 	}
+	hasMiss := a.organizeMissingCode != nil
+	rawMiss := ""
+	if hasMiss {
+		rawMiss = organize.NormalizeMissingCodeFolder(a.organizeMissingCode.Peek())
+	}
 	a.async(func() {
 		out, err := a.node.SaveLibraryTemplate(a.ctx, libID, tpl)
-		if err == nil && hasUnk && out.UnknownYearLabel != rawUnk {
-			out.UnknownYearLabel = rawUnk
+		if err == nil && ((hasUnk && out.UnknownYearLabel != rawUnk) || (hasMiss && out.MissingCodeFolder != rawMiss)) {
+			if hasUnk {
+				out.UnknownYearLabel = rawUnk
+			}
+			if hasMiss {
+				out.MissingCodeFolder = rawMiss
+			}
 			out, err = a.node.UpdateLibrarySettings(a.ctx, out)
 		}
 		a.later(func() {
@@ -2062,6 +2189,9 @@ func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 			if a.organizeUnknownYear != nil {
 				a.organizeUnknownYear.Set(out.UnknownYearLabel)
 			}
+			if a.organizeMissingCode != nil {
+				a.organizeMissingCode.Set(out.MissingCodeFolder)
+			}
 			a.organizePlan = nil
 		})
 	})
@@ -2073,12 +2203,17 @@ func (a *App) undoOrganizeBatch(batchID string) {
 		return
 	}
 	st := a.getManageState()
+	if st.orgBusy {
+		return
+	}
 	st.orgBusy = true
+	st.orgAction = "undo"
 	a.changed()
 	a.async(func() {
 		err := a.node.UndoOrganizeBatch(a.ctx, batchID)
 		a.later(func() {
 			st.orgBusy = false
+			st.orgAction = ""
 			if err != nil {
 				a.organizeNotice = uiErr(err)
 			}
@@ -2100,12 +2235,17 @@ func (a *App) runOrganizeDryRun() {
 	lid := lib.LibraryID
 	tpl := a.organizeTpl.Peek()
 	st := a.getManageState()
+	if st.orgBusy {
+		return
+	}
 	st.orgBusy = true
+	st.orgAction = "preview"
 	a.changed()
 	a.async(func() {
 		pl, err := a.node.PlanLibraryOrganize(a.ctx, lid, tpl)
 		a.later(func() {
 			st.orgBusy = false
+			st.orgAction = ""
 			if err != nil {
 				a.organizeNotice = uiErr(err)
 				return
@@ -2125,17 +2265,24 @@ func (a *App) applyOrganizePlan() {
 	}
 	plan := *a.organizePlan
 	st := a.getManageState()
+	if st.orgBusy {
+		return
+	}
 	st.orgBusy = true
+	st.orgAction = "apply"
+	a.organizeNotice = ""
 	a.changed()
 	a.async(func() {
-		_, err := a.node.ApplyLibraryOrganizePlan(a.ctx, plan)
+		batch, err := a.node.ApplyLibraryOrganizePlan(a.ctx, plan)
 		a.later(func() {
 			st.orgBusy = false
+			st.orgAction = ""
 			if err != nil {
 				a.organizeNotice = uiErr(err)
+				a.Refresh()
 				return
 			}
-			a.organizeNotice = ""
+			a.organizeNotice = L.OrganizeDoneNotice(strconv.Itoa(batch.MovedCount), strconv.Itoa(batch.ConflictCount))
 			a.organizePlan = nil
 			a.Refresh()
 		})

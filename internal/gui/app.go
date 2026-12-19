@@ -224,6 +224,7 @@ type App struct {
 	selectedReview      string
 	organizeTpl         *ui.Signal[string]
 	organizeUnknownYear *ui.Signal[string]
+	organizeMissingCode *ui.Signal[string]
 	organizePlan        *organize.Plan
 	organizeBatches     []storage.OrganizeBatch
 	organizeNotice      string
@@ -431,6 +432,7 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		reviewPicks:           map[string]string{},
 		organizeTpl:           ui.NewSignal(organize.DefaultTemplate),
 		organizeUnknownYear:   ui.NewSignal(""),
+		organizeMissingCode:   ui.NewSignal(""),
 		importPeachPath:       ui.NewSignal(""),
 		importJFURL:           ui.NewSignal(""),
 		importJFUser:          ui.NewSignal(""),
@@ -1055,7 +1057,7 @@ func (a *App) Refresh() {
 		peerOv, _ := a.node.ListPeers(ctx)
 		syncGuards, _ := a.node.ListSyncLibraryGuards(ctx, true)
 		syncStates, _ := a.node.ListSyncPeerLibraryStates(ctx, "")
-		syncRecs, _ := a.node.ListSyncRecoveries(ctx, "", "", 100)
+		syncRecs, _ := a.node.ListSyncRecoveries(ctx, "", "active", 500)
 		syncReadable := computeSyncGuardReadability(libs, syncGuards)
 		bRules, _ := a.node.ListBackupRules(ctx)
 		bCopies, _ := a.node.ListVerifiedBackupCopies(ctx, "")

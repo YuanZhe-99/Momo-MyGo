@@ -1315,5 +1315,16 @@
   "LibPruneMissingConfirmBtn": "移除 {count} 条记录",
   "LibPruneMissingDone": "已移除 {count} 条缺失记录",
   "LibPruneMissingRestored": "已重新找回并恢复 {count} 个文件",
-  "LibPruneMissingNone": "没有可移除的缺失记录。"
+  "LibPruneMissingNone": "没有可移除的缺失记录。",
+  "OrganizeApplyingTitle": "正在整理文件",
+  "OrganizeApplyingHint": "正在安全移动文件…",
+  "OrganizeDoneNotice": "整理完成：已移动 {moved} 个，跳过 {conflicts} 个",
+  "RecoveryDeleteAll": "全部删除",
+  "RecoveryConfirmDelete": "确认永久删除",
+  "RecoveryConfirmDeleteAll": "确认删除全部（{count}）？",
+  "RecoveryDeletedNotice": "已从恢复区永久删除 1 个文件（{size}）",
+  "RecoveryDeletedAllNotice": "已从恢复区永久删除 {count} 个文件（{size}）",
+  "RecoveryDeletedSkippedSuffix": "{count} 个已跳过（文件夹离线）",
+  "OrganizeMissingCodeFolder": "无番号文件夹",
+  "OrganizeMissingCodeFolderDesc": "可选。为没有番号的文件指定归类目录（如 0000/Unknown 或 {Year}/Unknown），保留原文件名；留空则原地跳过。"
 }

@@ -240,6 +240,19 @@ func (n *Node) PurgeExpiredOptimizerRecoveries(ctx context.Context) (int, int64,
 	return cnt, freed, err
 }
 
+// DeleteOptimizerRecovery permanently removes one active optimizer recovery
+// original inside .momo-recovery/ while preserving offline roots, in-flight
+// journals, and committed entries missing their AV1 replacement.
+// Inputs: ctx and recoveryID.
+// Returns: freed bytes and any error.
+func (n *Node) DeleteOptimizerRecovery(ctx context.Context, recoveryID string) (int64, error) {
+	freed, err := optimizer.DeleteRecovery(ctx, n.store, recoveryID)
+	if err == nil {
+		n.notify()
+	}
+	return freed, err
+}
+
 func (n *Node) triggerAutoOptimize(libID identity.LibraryID) {
 	n.optAutoMu.Lock()
 	if n.optAutoRunning == nil {

@@ -114,7 +114,7 @@ func (a *App) duplicateRecoveryItems(libID identity.LibraryID) ([]storage.SyncRe
 		if r.Reason != peersync.RecoveryReasonDuplicateCleanup {
 			continue
 		}
-		if r.State != "committed" && r.State != "needs_attention" && r.State != "expired" {
+		if r.State != "committed" && r.State != "needs_attention" {
 			continue
 		}
 		if libID != "" && r.LibraryID != libID {
@@ -162,6 +162,7 @@ func (a *App) runDuplicateCleanup(fileIDs []identity.FileID, nextGroupID string)
 				return
 			}
 			if res.RemovedCount > 0 {
+				a.organizePlan = nil
 				if cur.dupReport.RecoveryDays > 0 {
 					cur.dupNotice = L.DupCleanedMoved(strconv.Itoa(res.RemovedCount), fmtBytes(res.FreedBytes))
 				} else {
@@ -221,6 +222,7 @@ func (a *App) runSetDuplicateParts(mediaID identity.MediaID, order []identity.Fi
 			}
 			cur.dupPartEditGroup = ""
 			cur.dupPartOrder = nil
+			a.organizePlan = nil
 			cur.dupNotice = L.DupMarkedAsParts(strconv.Itoa(count))
 			cur.dupNoticeTone = "ok"
 			if nextGroupID != "" {
@@ -464,7 +466,7 @@ func (a *App) duplicatesPage() {
 
 		if st.dupFilter == "recovery" {
 			a.scrollView("dup-rec-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-				a.renderSyncRecoverySection(p, st.dupLibID, recItems)
+				a.renderSyncRecoverySectionWithReason(p, st.dupLibID, peersync.RecoveryReasonDuplicateCleanup, recItems)
 			})
 			return
 		}

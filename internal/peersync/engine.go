@@ -1055,6 +1055,7 @@ func (e *Engine) applyRemotePolicyPayload(ctx context.Context, libraryID identit
 		lib.Mode = rp.Mode
 		lib.PathTemplate = rp.PathTemplate
 		lib.UnknownYearLabel = strings.TrimSpace(rp.UnknownYearLabel)
+		lib.MissingCodeFolder = strings.TrimSpace(rp.MissingCodeFolder)
 		lib.PartFormat = storage.NormalizePartFormat(rp.PartFormat)
 		lib.MoveSidecars = rp.MoveSidecars
 		lib.SanitizeFilenames = rp.SanitizeFilenames

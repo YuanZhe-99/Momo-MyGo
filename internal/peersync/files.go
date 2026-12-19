@@ -1325,6 +1325,103 @@ func (e *Engine) PurgeExpiredRecoveries(ctx context.Context) (purged, skipped in
 	return purged, skipped, nil
 }
 
+// DeleteSyncRecovery permanently removes a single active sync_recovery file
+// (committed or needs_attention) strictly inside <root>/.momo-recovery/ and
+// marks its database row as "deleted" while leaving any sync_file_tombstone
+// intact so peers do not re-download it. Offline/unhealthy roots return
+// ErrRootOffline without modifying the record.
+// Inputs: ctx and recoveryID.
+// Returns: freed bytes (0 if already absent on disk or already deleted) and error.
+func (e *Engine) DeleteSyncRecovery(ctx context.Context, recoveryID string) (int64, error) {
+	rec, err := e.store.GetSyncRecovery(ctx, recoveryID)
+	if err != nil {
+		return 0, err
+	}
+	return e.deleteSyncRecovery(ctx, rec, true)
+}
+
+// DeleteAllSyncRecoveries permanently removes all active sync_recovery files
+// matching optional libraryID and reason (for example duplicate_cleanup),
+// skipping offline/unhealthy roots or entries that cannot be removed.
+// Inputs: ctx, optional libraryID, and optional reason filter.
+// Returns: deleted count, skipped count, total freed bytes, and any query error.
+func (e *Engine) DeleteAllSyncRecoveries(ctx context.Context, libraryID identity.LibraryID, reason string) (deleted, skipped int, freedBytes int64, err error) {
+	reason = strings.TrimSpace(reason)
+	attempted := map[string]bool{}
+	for {
+		recs, lerr := e.store.ListSyncRecoveries(ctx, libraryID, "active", 500)
+		if lerr != nil {
+			if deleted > 0 {
+				e.emitStateChanged()
+			}
+			return deleted, skipped, freedBytes, lerr
+		}
+		progressed := false
+		for _, rec := range recs {
+			if attempted[rec.RecoveryID] {
+				continue
+			}
+			if reason != "" && rec.Reason != reason {
+				continue
+			}
+			attempted[rec.RecoveryID] = true
+			progressed = true
+			if ctx.Err() != nil {
+				if deleted > 0 {
+					e.emitStateChanged()
+				}
+				return deleted, skipped, freedBytes, ctx.Err()
+			}
+			freed, derr := e.deleteSyncRecovery(ctx, rec, false)
+			if derr != nil {
+				skipped++
+				continue
+			}
+			deleted++
+			freedBytes += freed
+		}
+		if !progressed || len(recs) < 500 {
+			break
+		}
+	}
+	if deleted > 0 {
+		e.emitStateChanged()
+	}
+	return deleted, skipped, freedBytes, nil
+}
+
+func (e *Engine) deleteSyncRecovery(ctx context.Context, rec storage.SyncRecoveryRecord, notify bool) (int64, error) {
+	if rec.State == "deleted" || rec.State == "expired" {
+		return 0, nil
+	}
+	if rec.State != "committed" && rec.State != "needs_attention" {
+		return 0, fmt.Errorf("peersync: recovery %s is not deletable (state=%s)", rec.RecoveryID, rec.State)
+	}
+	if h := e.checkSingleRootHealth(ctx, rec.LibraryID, rec.OrigRootPath, 0); !h.Healthy {
+		return 0, ErrRootOffline
+	}
+	var freed int64
+	if rec.RecoveryPath != "" {
+		recoveryDir := filepath.Join(filepath.Clean(rec.OrigRootPath), ".momo-recovery")
+		if _, err := safefs.PathWithinRoot(recoveryDir, rec.RecoveryPath); err != nil {
+			return 0, err
+		}
+		if st, serr := os.Lstat(rec.RecoveryPath); serr == nil && !st.IsDir() {
+			freed = st.Size()
+		}
+		if rerr := os.Remove(rec.RecoveryPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			return 0, rerr
+		}
+	}
+	if uerr := e.store.UpdateSyncRecoveryState(ctx, rec.RecoveryID, "deleted"); uerr != nil {
+		return freed, uerr
+	}
+	if notify {
+		e.emitStateChanged()
+	}
+	return freed, nil
+}
+
 func (e *Engine) cleanLibraryStaging(ctx context.Context, libraryID identity.LibraryID) {
 	roots, err := e.store.ListLibraryRoots(ctx, libraryID)
 	if err != nil {

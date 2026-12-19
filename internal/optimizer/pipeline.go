@@ -1537,3 +1537,63 @@ func PurgeExpiredRecoveries(ctx context.Context, store *storage.Store) (int, int
 	}
 	return purged, freed, nil
 }
+
+// DeleteRecovery permanently removes one active optimizer recovery original
+// (committed or needs_attention) strictly inside <root>/.momo-recovery/ and
+// marks its record "deleted". In-flight (staging/orig_moved) entries, restored
+// entries, offline roots, committed entries whose AV1 replacement is missing,
+// and committed entries whose recovery bytes no longer match orig_sha256 are
+// refused without deleting the file.
+// Inputs: ctx, store, and recoveryID.
+// Returns: freed bytes and any error.
+func DeleteRecovery(ctx context.Context, store *storage.Store, recoveryID string) (int64, error) {
+	rec, err := store.GetOptimizerRecovery(ctx, recoveryID)
+	if err != nil {
+		return 0, err
+	}
+	if rec.State == "deleted" || rec.State == "expired" {
+		return 0, nil
+	}
+	if !rec.RestoredAt.IsZero() || rec.State == "restored" || rec.State == "staging" || rec.State == "orig_moved" {
+		return 0, fmt.Errorf("optimizer: recovery %s is in state %q and cannot be deleted", recoveryID, rec.State)
+	}
+	if rec.OrigRootPath == "" || rec.RecoveryPath == "" {
+		return 0, errors.New("optimizer: recovery entry missing path")
+	}
+	if _, err := os.Stat(rec.OrigRootPath); err != nil {
+		return 0, fmt.Errorf("optimizer: library root is offline: %w", err)
+	}
+	recoveryDir := filepath.Join(filepath.Clean(rec.OrigRootPath), ".momo-recovery")
+	if _, err := safefs.PathWithinRoot(recoveryDir, rec.RecoveryPath); err != nil {
+		return 0, err
+	}
+	if rec.State == "committed" || rec.State == "" {
+		if rec.ReplacedRelPath != "" {
+			repFull := filepath.Join(rec.OrigRootPath, filepath.FromSlash(rec.ReplacedRelPath))
+			if _, err := safefs.PathWithinRoot(rec.OrigRootPath, repFull); err != nil {
+				return 0, err
+			}
+			if st, err := os.Stat(repFull); err != nil || st.IsDir() || st.Size() == 0 {
+				return 0, errors.New("optimizer: replacement file is missing; restore the original instead")
+			}
+		}
+		if rec.OrigSHA256 != "" {
+			kind := classifyRecoveryPath(ctx, rec.RecoveryPath, rec.OrigSHA256, rec.OrigBytes, rec.ReplacedSHA256, rec.ReplacedBytes)
+			if kind == recoveryFileUnknown || kind == recoveryFileReplaced {
+				_ = store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "needs_attention")
+				return 0, errors.New("optimizer: recovery file contents changed unexpectedly; inspect before deleting")
+			}
+		}
+	}
+	var freed int64
+	if st, serr := os.Lstat(rec.RecoveryPath); serr == nil && !st.IsDir() {
+		freed = st.Size()
+	}
+	if rerr := os.Remove(rec.RecoveryPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		return 0, rerr
+	}
+	if err := store.UpdateOptimizerRecoveryState(ctx, rec.RecoveryID, "deleted"); err != nil {
+		return freed, err
+	}
+	return freed, nil
+}

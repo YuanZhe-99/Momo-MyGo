@@ -21,7 +21,7 @@ Momo MyGo 的永久 AV1 优化器（`internal/optimizer`）与临时实时播放
 
 - **`RestoreOriginal`：** 校验恢复文件与 `orig_sha256` 及替换文件与 `replaced_sha256`，拒绝覆盖无关文件，原子还原，并清除 `derived_from_sha256` 与 `derived_from_sync_file_id`（覆盖同扩展名与不同扩展名路径）。
 - **`RecoverInterrupted`：** 严格按内容 SHA-256 与数据库状态对账中断的 `staging` 与 `orig_moved` 日志（前推已提交更新、回滚未提交输出并清除谱系、将冲突保留为 `needs_attention`）。同时将遗留在 `analyzing`、`trial_encode`、`quality_eval`、`full_encode` 或恢复前 `verifying`（且无待处理恢复项）的孤立 `optimizer_jobs` 标为 `failed`（`interrupted:`），并删除已挂载根目录内游离的普通 `.momo-av1-tmp-*` 文件（跳过 `.momo-recovery`、`.momo-archive`、`.momo-trash`、`.momo-staging`、真实媒体文件与符号链接）。
-- **`PurgeExpiredRecoveries`：** 仅在确认根目录已挂载、替换文件存在且 `orig_sha256` 匹配后删除过期的 `committed` 恢复文件。离线根目录与 `needs_attention` 冲突绝不自动删除。
+- **`PurgeExpiredRecoveries` 与 `DeleteRecovery`：** `PurgeExpiredRecoveries` 仅在确认根目录已挂载、替换文件存在且 `orig_sha256` 匹配后删除过期的 `committed` 恢复文件；离线根目录与 `needs_attention` 冲突绝不自动删除。`DeleteRecovery`（`DELETE /api/v1/optimizer/recoveries/{recoveryID}`）允许用户在界面二次确认后显式永久删除严格位于 `.momo-recovery/` 内的活跃条目（`committed` 或 `needs_attention`），拒绝 `staging`/`orig_moved`/`restored` 条目、离线根目录、缺失 AV1 替换文件以及内容被篡改的 `committed` 副本。
 - **本机设备与库级作用域拆分（`#13`）：**
   - **库级（`optimizer_policies`，经 `policy_rev` / `policy_node` 同步）：** `enabled`、画质档位、`replace_mode`、`min_savings_pct`、`encode_locally`（默认 `1`）与 `worker_node_ids_json`（取代单一全局 `allow_remote_workers` 开关）。
   - **本机设备（`node.json`，绝不同步；经 `AV1DeviceMigrated` 一次性回填）：** `AV1MaxThreads`、`AV1OnlyOnAC`、`AV1OnlyWhenIdle`（`>= 5 min`）与 `AV1MinFreeGB`（默认 `2`）。旧数据库列保持原样以保障回退安全。交互播放期间（`Node.IsPlaybackActive`）自动延后后台优化。

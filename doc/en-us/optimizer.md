@@ -53,9 +53,13 @@ never counts as available.
   pre-recovery `verifying` (without pending recoveries) as `failed` (`interrupted:`), and removes
   stray regular `.momo-av1-tmp-*` files inside mounted library roots (skipping `.momo-recovery`,
   `.momo-archive`, `.momo-trash`, `.momo-staging`, real media files, and symlinks).
-- **`PurgeExpiredRecoveries`:** Removes only expired `committed` recovery files after confirming the
-  root is mounted, the replacement exists, and `orig_sha256` matches. Offline roots and
-  `needs_attention` conflicts are never deleted automatically.
+- **`PurgeExpiredRecoveries` & `DeleteRecovery`:** `PurgeExpiredRecoveries` removes only expired
+  `committed` recovery files after confirming the root is mounted, the replacement exists, and
+  `orig_sha256` matches; offline roots and `needs_attention` conflicts are never deleted
+  automatically. `DeleteRecovery` (`DELETE /api/v1/optimizer/recoveries/{recoveryID}`) allows
+  explicit permanent deletion of an active (`committed` or `needs_attention`) entry strictly inside
+  `.momo-recovery/` with two-step UI confirmation, refusing `staging`/`orig_moved`/`restored`
+  entries, offline roots, missing AV1 replacements, and altered `committed` copies.
 - **Device-local vs. per-library scope split (`#13`):**
   - **Per-library (`optimizer_policies`, synced via `policy_rev` / `policy_node`):** `enabled`,
     quality profile, `replace_mode`, `min_savings_pct`, `encode_locally` (default `1`), and

@@ -43,7 +43,7 @@ Momo MyGo 提供「媒体库 × 电脑」对称对等同步（`internal/peersync
      - `prefer_local` / `prefer_remote`：传输选定一侧，将另一侧移入恢复区（`reason = 'encode_diff_prune'`）。
      - `keep_both`：双端互传并保留在同一 `Edition` 下（同路径撞名仍进入 `sync_path_conflict`）。
   4. **第四层 — 独有未匹配文件：** 按选定的首次同步模式处理。
-- **恢复区保留：** 远端删除与裁剪副本移入 `<libraryRoot>/.momo-recovery/sync/` 并记入 `sync_recovery`（`Off / 7 / 14 / 30d`）。`RestoreSyncRecovery` 以 `content_rev = deleted_rev + 1` 复活文件。`PurgeExpiredRecoveries` 跳过未挂载根目录；保留为 `0` 时仅在 `(size, fast_hash)` 未变化时直接删除。删除记录单独存放在 `sync_file_tombstones`（与 `media_files` 分离以便路径复用）。
+- **恢复区保留与手动删除：** 远端删除与裁剪副本移入 `<libraryRoot>/.momo-recovery/sync/` 并记入 `sync_recovery`（`Off / 7 / 14 / 30d`）。`RestoreSyncRecovery` 以 `content_rev = deleted_rev + 1` 复活文件。`PurgeExpiredRecoveries` 跳过未挂载根目录；`DeleteSyncRecovery`（`DELETE /api/v1/sync/recoveries/{recoveryID}`）与 `DeleteAllSyncRecoveries`（`POST /api/v1/sync/recoveries/delete-all`，可按 `libraryId` 与 `reason` 筛选）支持用户在界面二次确认后，于到期前永久删除严格位于 `.momo-recovery/` 内的活跃条目（`ListSyncRecoveries` 支持 `state = "active"`），跳过离线根目录（`ErrRootOffline` / `409`），将行状态标为 `deleted` 并保留 `sync_file_tombstones` 以防止对端重新下载。保留为 `0` 时仅在 `(size, fast_hash)` 未变化时直接删除。删除记录单独存放在 `sync_file_tombstones`（与 `media_files` 分离以便路径复用）。
 
 ## 本地快照导入导出与旧版选择性备份
 

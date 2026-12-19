@@ -1,5 +1,14 @@
 # 版本历史
 
+## 0.1.10 · 2026-12-18
+
+2026-12-18 发布 `v0.1.10` — 整理执行实时进度条、排除恢复区文件与陈旧预览失效、恢复区手动永久删除，以及按媒体库可选的无番号归类文件夹（`internal/version` 与 `mygo.json` 升级至 `0.1.10`；增量零清空 `media.db` **v15**）：
+- **整理执行实时进度与取消：** 新增 `organize.ApplyProgress` 与 `ApplyPlanWithProgress`（`ApplyPlan` 委托调用），在每个待移动项开始前与完成后上报已完成数、总数、百分比与当前文件名（basename）。更新 `Node.applyLibraryOrganizePlan` 在创建任务后立即通知订阅者，按节流周期上报进度（移动与伴随文件同步阶段封顶 `99%`，完成后 `100%`），支持暂停/继续，并将 `context.Canceled` 记为 `cancelled`。在桌面端**整理**页新增 `activeOrganizeTask`、内联 `scanBar` 进度条（含百分比、明细、跳转任务中心与取消按钮）、统一的 `orgRunning` 按钮禁用与完成提示。
+- **排除恢复区文件与陈旧预览失效：** 更新 `organize.PlanLibrary` 与 `ApplyPlanWithProgress`，跳过位于内部受管目录（`.momo-recovery`、`.momo-trash`、`.momo-archive`、`.momo-staging`）、活跃 `sync_recovery` / `optimizer_recovery` 路径的条目，以及预览后已被移入恢复区、删除或标为不可用的陈旧计划项（记为 `skipped_recovery` / `skipped_removed`，不计为失败）；同时保留文件仍在磁盘但数据库行丢失时的失败回滚语义。桌面端在重复清理、设为分集、恢复区还原与缺失记录清理后自动清空陈旧 `organizePlan`，**整理**页亦隐藏归属其他媒体库的旧预览。
+- **恢复区手动永久删除：** 在 `Store.ListSyncRecoveries` 中新增 `state = "active"` 筛选（匹配 `committed` 与 `needs_attention`；桌面端刷新拉取最多 500 条活跃记录）。新增 `DeleteSyncRecovery`（`DELETE /api/v1/sync/recoveries/{recoveryID}`）与作用域批量 `DeleteAllSyncRecoveries`（`POST /api/v1/sync/recoveries/delete-all`，支持可选 `libraryId` 与 `reason`），严格限定在 `<root>/.momo-recovery/` 内，跳过离线根目录（`ErrRootOffline` / HTTP `409`），将行状态置为 `deleted` 并保留 `sync_file_tombstones`。新增 `optimizer.DeleteRecovery`（`DELETE /api/v1/optimizer/recoveries/{recoveryID}`），拒绝删除 `staging`/`orig_moved`/`restored`、离线根目录、替换文件缺失、内容被篡改的 `committed` 副本及越界路径。在**同步**与**重复清理 → 恢复区**新增二次确认的**永久删除**与作用域**全部删除**按钮（同时修复已清理的 `expired` 行仍使「清理过期项」保持可点的问题），并在 **AV1 优化**恢复区新增二次确认**永久删除**按钮。
+- **按媒体库可选无番号文件夹（`media.db` v15）：** 新增增量 `media.db` **v15** 迁移（`libraries.missing_code_folder`）、`NormalizeMissingCodeFolder` / `RenderMissingCodeFolder`（支持 `0000/Unknown` 等固定路径及复用 `UnknownYearLabel` 的 `{Year}/Unknown`，自动过滤路径穿越与点号开头段）、经 `organize_template_rev` 的 `LibraryPolicyPayload` 同步、`PATCH /api/v1/libraries/{libraryID}` 支持，以及**整理**页的**无番号文件夹**设置行。配置后无番号作品将移入该目录并保留原文件名（同步移动伴随文件，支持 Dry Run 预览、撤销与对端 0 字节同步）；留空则沿用原有原地跳过（`ReasonMissingCode`）守卫。四语言目录各新增 11 条本地化文案（共 1,313 条/语言）。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.9 · 2026-12-18
 
 2026-12-18 发布 `v0.1.9` — 区分文件缺失（已删除）与媒体库离线（文件夹未挂载/断连）、新增显式缺失记录清理，并修复 CI 中移动端播放器 HUD 自动隐藏计时器数据竞争（`internal/version` 与 `mygo.json` 升级至 `0.1.9`；零数据库架构迁移）：

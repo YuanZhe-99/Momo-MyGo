@@ -15660,3 +15660,135 @@ func LibPruneMissingNone() string {
 func (msgs Messages) LibPruneMissingNone() string {
 	return Catalog.Format(msgs.locale, "LibPruneMissingNone", nil)
 }
+
+// OrganizeApplyingTitle says "Organizing files"
+// in the language the app shows.
+func OrganizeApplyingTitle() string {
+	return Catalog.Say("OrganizeApplyingTitle", nil)
+}
+
+// OrganizeApplyingTitle says "Organizing files"
+// in the language of msgs.
+func (msgs Messages) OrganizeApplyingTitle() string {
+	return Catalog.Format(msgs.locale, "OrganizeApplyingTitle", nil)
+}
+
+// OrganizeApplyingHint says "Moving files safely…"
+// in the language the app shows.
+func OrganizeApplyingHint() string {
+	return Catalog.Say("OrganizeApplyingHint", nil)
+}
+
+// OrganizeApplyingHint says "Moving files safely…"
+// in the language of msgs.
+func (msgs Messages) OrganizeApplyingHint() string {
+	return Catalog.Format(msgs.locale, "OrganizeApplyingHint", nil)
+}
+
+// OrganizeDoneNotice says "Organize finished: {moved} moved, {conflicts} skipped"
+// in the language the app shows.
+func OrganizeDoneNotice(moved string, conflicts string) string {
+	return Catalog.Say("OrganizeDoneNotice", map[string]any{"moved": moved, "conflicts": conflicts})
+}
+
+// OrganizeDoneNotice says "Organize finished: {moved} moved, {conflicts} skipped"
+// in the language of msgs.
+func (msgs Messages) OrganizeDoneNotice(moved string, conflicts string) string {
+	return Catalog.Format(msgs.locale, "OrganizeDoneNotice", map[string]any{"moved": moved, "conflicts": conflicts})
+}
+
+// RecoveryDeleteAll says "Delete all"
+// in the language the app shows.
+func RecoveryDeleteAll() string {
+	return Catalog.Say("RecoveryDeleteAll", nil)
+}
+
+// RecoveryDeleteAll says "Delete all"
+// in the language of msgs.
+func (msgs Messages) RecoveryDeleteAll() string {
+	return Catalog.Format(msgs.locale, "RecoveryDeleteAll", nil)
+}
+
+// RecoveryConfirmDelete says "Delete permanently"
+// in the language the app shows.
+func RecoveryConfirmDelete() string {
+	return Catalog.Say("RecoveryConfirmDelete", nil)
+}
+
+// RecoveryConfirmDelete says "Delete permanently"
+// in the language of msgs.
+func (msgs Messages) RecoveryConfirmDelete() string {
+	return Catalog.Format(msgs.locale, "RecoveryConfirmDelete", nil)
+}
+
+// RecoveryConfirmDeleteAll says "Delete all ({count})?"
+// in the language the app shows.
+func RecoveryConfirmDeleteAll(count string) string {
+	return Catalog.Say("RecoveryConfirmDeleteAll", map[string]any{"count": count})
+}
+
+// RecoveryConfirmDeleteAll says "Delete all ({count})?"
+// in the language of msgs.
+func (msgs Messages) RecoveryConfirmDeleteAll(count string) string {
+	return Catalog.Format(msgs.locale, "RecoveryConfirmDeleteAll", map[string]any{"count": count})
+}
+
+// RecoveryDeletedNotice says "Permanently deleted 1 file from recovery ({size})"
+// in the language the app shows.
+func RecoveryDeletedNotice(size string) string {
+	return Catalog.Say("RecoveryDeletedNotice", map[string]any{"size": size})
+}
+
+// RecoveryDeletedNotice says "Permanently deleted 1 file from recovery ({size})"
+// in the language of msgs.
+func (msgs Messages) RecoveryDeletedNotice(size string) string {
+	return Catalog.Format(msgs.locale, "RecoveryDeletedNotice", map[string]any{"size": size})
+}
+
+// RecoveryDeletedAllNotice says "Permanently deleted {count} file(s) from recovery ({size})"
+// in the language the app shows.
+func RecoveryDeletedAllNotice(count string, size string) string {
+	return Catalog.Say("RecoveryDeletedAllNotice", map[string]any{"count": count, "size": size})
+}
+
+// RecoveryDeletedAllNotice says "Permanently deleted {count} file(s) from recovery ({size})"
+// in the language of msgs.
+func (msgs Messages) RecoveryDeletedAllNotice(count string, size string) string {
+	return Catalog.Format(msgs.locale, "RecoveryDeletedAllNotice", map[string]any{"count": count, "size": size})
+}
+
+// RecoveryDeletedSkippedSuffix says "{count} skipped (folder offline)"
+// in the language the app shows.
+func RecoveryDeletedSkippedSuffix(count string) string {
+	return Catalog.Say("RecoveryDeletedSkippedSuffix", map[string]any{"count": count})
+}
+
+// RecoveryDeletedSkippedSuffix says "{count} skipped (folder offline)"
+// in the language of msgs.
+func (msgs Messages) RecoveryDeletedSkippedSuffix(count string) string {
+	return Catalog.Format(msgs.locale, "RecoveryDeletedSkippedSuffix", map[string]any{"count": count})
+}
+
+// OrganizeMissingCodeFolder says "Uncoded files folder"
+// in the language the app shows.
+func OrganizeMissingCodeFolder() string {
+	return Catalog.Say("OrganizeMissingCodeFolder", nil)
+}
+
+// OrganizeMissingCodeFolder says "Uncoded files folder"
+// in the language of msgs.
+func (msgs Messages) OrganizeMissingCodeFolder() string {
+	return Catalog.Format(msgs.locale, "OrganizeMissingCodeFolder", nil)
+}
+
+// OrganizeMissingCodeFolderDesc says "Optional folder for files without a code (e.g. 0000/Unknown or {Year}/Unknown). Keeps original filenames; leave blank…"
+// in the language the app shows.
+func OrganizeMissingCodeFolderDesc(Year string) string {
+	return Catalog.Say("OrganizeMissingCodeFolderDesc", map[string]any{"Year": Year})
+}
+
+// OrganizeMissingCodeFolderDesc says "Optional folder for files without a code (e.g. 0000/Unknown or {Year}/Unknown). Keeps original filenames; leave blank…"
+// in the language of msgs.
+func (msgs Messages) OrganizeMissingCodeFolderDesc(Year string) string {
+	return Catalog.Format(msgs.locale, "OrganizeMissingCodeFolderDesc", map[string]any{"Year": Year})
+}

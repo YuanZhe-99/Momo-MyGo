@@ -58,6 +58,11 @@ type syncViewState struct {
 
 	// Explicit target library selection for the local library snapshot card.
 	snapshotLibID identity.LibraryID
+
+	// Inline two-step confirmation state for permanent recovery deletion.
+	confirmDelRecID    string
+	confirmDelAllScope string
+	recBusy            bool
 }
 
 var (
@@ -1503,21 +1508,36 @@ func syncRecoveryReasonLabel(reason string) string {
 }
 
 // renderSyncRecoverySection displays files currently retained in the sync
-// recovery area with Restore and Clear expired controls.
+// recovery area with Restore, manual Delete, Delete all, and Clean expired controls.
 func (a *App) renderSyncRecoverySection(p *palette, selLibID identity.LibraryID, recoveries []storage.SyncRecoveryRecord) {
+	a.renderSyncRecoverySectionWithReason(p, selLibID, "", recoveries)
+}
+
+func (a *App) renderSyncRecoverySectionWithReason(p *palette, selLibID identity.LibraryID, reasonFilter string, recoveries []storage.SyncRecoveryRecord) {
 	now := time.Now().UTC()
 	expiredCount := 0
 	var active []storage.SyncRecoveryRecord
 	for _, r := range recoveries {
-		if r.State == "expired" || (r.State == "committed" && !r.ExpiresAt.IsZero() && !r.ExpiresAt.After(now)) {
+		if selLibID != "" && r.LibraryID != selLibID {
+			continue
+		}
+		if reasonFilter != "" && r.Reason != reasonFilter {
+			continue
+		}
+		if r.State == "committed" && !r.ExpiresAt.IsZero() && !r.ExpiresAt.After(now) {
 			expiredCount++
 		}
 		if r.State == "committed" || r.State == "needs_attention" {
-			if selLibID == "" || r.LibraryID == selLibID {
-				active = append(active, r)
-			}
+			active = append(active, r)
 		}
 	}
+	scopeKey := string(selLibID) + "\x00" + reasonFilter
+	sst := a.getSyncState()
+	sst.mu.Lock()
+	confirmID := sst.confirmDelRecID
+	confirmAllScope := sst.confirmDelAllScope
+	recBusy := sst.recBusy
+	sst.mu.Unlock()
 
 	ui.Column().Key("sync-recovery-sec").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -1528,9 +1548,51 @@ func (a *App) renderSyncRecoverySection(p *palette, selLibID identity.LibraryID,
 				label:    L.SyncRecoveryClearExpired(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: expiredCount == 0,
+				disabled: expiredCount == 0 || recBusy,
 				onClick:  func() { a.purgeExpiredSyncRecoveries() },
 			})
+			if len(active) > 0 {
+				if confirmAllScope == scopeKey {
+					btn(p, btnOpts{
+						key:      "sync-rec-del-all-cancel",
+						label:    L.ActionCancel(),
+						variant:  btnGhost,
+						small:    true,
+						disabled: recBusy,
+						onClick: func() {
+							sst.mu.Lock()
+							sst.confirmDelAllScope = ""
+							sst.mu.Unlock()
+							a.changed()
+						},
+					})
+					btn(p, btnOpts{
+						key:      "sync-rec-del-all-ok",
+						icon:     icTrash,
+						label:    L.RecoveryConfirmDeleteAll(strconv.Itoa(len(active))),
+						variant:  btnDanger,
+						small:    true,
+						disabled: recBusy,
+						onClick:  func() { a.deleteAllSyncRecoveries(selLibID, reasonFilter) },
+					})
+				} else {
+					btn(p, btnOpts{
+						key:      "sync-rec-del-all",
+						icon:     icTrash,
+						label:    L.RecoveryDeleteAll(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: recBusy,
+						onClick: func() {
+							sst.mu.Lock()
+							sst.confirmDelAllScope = scopeKey
+							sst.confirmDelRecID = ""
+							sst.mu.Unlock()
+							a.changed()
+						},
+					})
+				}
+			}
 		})
 		if len(active) == 0 {
 			insetList(p, false, func() {
@@ -1561,13 +1623,56 @@ func (a *App) renderSyncRecoverySection(p *palette, selLibID identity.LibraryID,
 					name,
 					strings.Join(meta, " · "),
 					func() {
-						btn(p, btnOpts{
-							key:     "sync-rec-rst-" + r.RecoveryID,
-							icon:    icUndo,
-							label:   L.SyncRecoveryRestore(),
-							variant: btnDefault,
-							small:   true,
-							onClick: func() { a.restoreSyncRecovery(r.RecoveryID) },
+						ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+							if confirmID == r.RecoveryID {
+								btn(p, btnOpts{
+									key:      "sync-rec-del-cancel-" + r.RecoveryID,
+									label:    L.ActionCancel(),
+									variant:  btnGhost,
+									small:    true,
+									disabled: recBusy,
+									onClick: func() {
+										sst.mu.Lock()
+										sst.confirmDelRecID = ""
+										sst.mu.Unlock()
+										a.changed()
+									},
+								})
+								btn(p, btnOpts{
+									key:      "sync-rec-del-ok-" + r.RecoveryID,
+									icon:     icTrash,
+									label:    L.RecoveryConfirmDelete(),
+									variant:  btnDanger,
+									small:    true,
+									disabled: recBusy,
+									onClick:  func() { a.deleteSyncRecovery(r.RecoveryID) },
+								})
+								return
+							}
+							btn(p, btnOpts{
+								key:      "sync-rec-rst-" + r.RecoveryID,
+								icon:     icUndo,
+								label:    L.SyncRecoveryRestore(),
+								variant:  btnDefault,
+								small:    true,
+								disabled: recBusy,
+								onClick:  func() { a.restoreSyncRecovery(r.RecoveryID) },
+							})
+							btn(p, btnOpts{
+								key:      "sync-rec-del-" + r.RecoveryID,
+								icon:     icTrash,
+								label:    L.DupActionDelete(),
+								variant:  btnGhost,
+								small:    true,
+								disabled: recBusy,
+								onClick: func() {
+									sst.mu.Lock()
+									sst.confirmDelRecID = r.RecoveryID
+									sst.confirmDelAllScope = ""
+									sst.mu.Unlock()
+									a.changed()
+								},
+							})
 						})
 					},
 				)
@@ -2035,12 +2140,18 @@ func (a *App) restoreSyncRecovery(recoveryID string) {
 	if a.node == nil || recoveryID == "" {
 		return
 	}
+	sst := a.getSyncState()
+	sst.mu.Lock()
+	sst.confirmDelRecID = ""
+	sst.confirmDelAllScope = ""
+	sst.mu.Unlock()
 	a.async(func() {
 		mf, err := a.node.RestoreSyncRecovery(a.ctx, recoveryID)
 		a.later(func() {
 			if err != nil {
 				a.backupNotice = uiErr(err)
 			} else {
+				a.organizePlan = nil
 				a.backupNotice = L.SyncRecoveryRestore() + ": " + filepath.Base(mf.RelPath)
 			}
 			a.Refresh()
@@ -2056,6 +2167,92 @@ func (a *App) restoreSyncRecovery(recoveryID string) {
 					a.scanDuplicatesWithOpts(false)
 				}
 			}
+		})
+	})
+}
+
+// deleteSyncRecovery permanently deletes a single file from the sync recovery area.
+func (a *App) deleteSyncRecovery(recoveryID string) {
+	if a.node == nil || recoveryID == "" {
+		return
+	}
+	sst := a.getSyncState()
+	sst.mu.Lock()
+	if sst.recBusy {
+		sst.mu.Unlock()
+		return
+	}
+	sst.recBusy = true
+	sst.confirmDelRecID = ""
+	sst.confirmDelAllScope = ""
+	sst.mu.Unlock()
+	a.changed()
+	a.async(func() {
+		freed, err := a.node.DeleteSyncRecovery(a.ctx, recoveryID)
+		a.later(func() {
+			sst.mu.Lock()
+			sst.recBusy = false
+			sst.mu.Unlock()
+			tone := "ok"
+			if err != nil {
+				a.backupNotice = uiErr(err)
+				tone = "danger"
+			} else {
+				a.backupNotice = L.RecoveryDeletedNotice(fmtBytes(freed))
+			}
+			if a.page == pageDuplicates {
+				mst := a.getManageState()
+				mst.dupNotice = a.backupNotice
+				mst.dupNoticeTone = tone
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// deleteAllSyncRecoveries permanently deletes all active sync recovery entries
+// matching optional libID and reasonFilter.
+func (a *App) deleteAllSyncRecoveries(libID identity.LibraryID, reasonFilter string) {
+	if a.node == nil {
+		return
+	}
+	sst := a.getSyncState()
+	sst.mu.Lock()
+	if sst.recBusy {
+		sst.mu.Unlock()
+		return
+	}
+	sst.recBusy = true
+	sst.confirmDelRecID = ""
+	sst.confirmDelAllScope = ""
+	sst.mu.Unlock()
+	a.changed()
+	a.async(func() {
+		deleted, skipped, freed, err := a.node.DeleteAllSyncRecoveries(a.ctx, libID, reasonFilter)
+		a.later(func() {
+			sst.mu.Lock()
+			sst.recBusy = false
+			sst.mu.Unlock()
+			tone := "ok"
+			if err != nil {
+				a.backupNotice = uiErr(err)
+				tone = "danger"
+			} else if deleted > 0 {
+				a.backupNotice = L.RecoveryDeletedAllNotice(strconv.Itoa(deleted), fmtBytes(freed))
+				if skipped > 0 {
+					a.backupNotice += " · " + L.RecoveryDeletedSkippedSuffix(strconv.Itoa(skipped))
+					tone = "warn"
+				}
+			} else if skipped > 0 {
+				a.backupNotice = L.RecoveryDeletedSkippedSuffix(strconv.Itoa(skipped))
+				tone = "warn"
+			}
+			if a.page == pageDuplicates && (err != nil || deleted > 0 || skipped > 0) {
+				mst := a.getManageState()
+				mst.dupNotice = a.backupNotice
+				mst.dupNoticeTone = tone
+			}
+			a.Refresh()
 		})
 	})
 }

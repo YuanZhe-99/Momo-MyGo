@@ -709,6 +709,7 @@ func (a *App) optimizerRecoverySection(p *palette) {
 		rightMeta = fmtBytes(totalRecBytes)
 	}
 
+	st := a.getManageState()
 	ui.Column().Key("opt-recovery").Style(s.Width(s.Fill)).Children(func() {
 		sectionGroupHeader(p, L.OptRecoveryTitle(), "", rightMeta, func() {
 			btn(p, btnOpts{
@@ -754,14 +755,43 @@ func (a *App) optimizerRecoverySection(p *palette) {
 							if r.State == "needs_attention" {
 								statusPill(p, "warn", L.TasksFilterAttention())
 							}
+							if st.optConfirmDelRecID == r.RecoveryID {
+								btn(p, btnOpts{
+									key:      "rec-del-cancel-" + r.RecoveryID,
+									label:    L.ActionCancel(),
+									variant:  btnGhost,
+									small:    true,
+									disabled: st.optRecBusy,
+									onClick:  a.act(func() { st.optConfirmDelRecID = "" }),
+								})
+								btn(p, btnOpts{
+									key:      "rec-del-ok-" + r.RecoveryID,
+									icon:     icTrash,
+									label:    L.RecoveryConfirmDelete(),
+									variant:  btnDanger,
+									small:    true,
+									disabled: a.node == nil || st.optRecBusy,
+									onClick:  func() { a.deleteOptimizerRecovery(r.RecoveryID) },
+								})
+								return
+							}
 							btn(p, btnOpts{
 								key:      "rec-rst-" + r.RecoveryID,
 								icon:     icUndo,
 								label:    L.OptRestore(),
 								variant:  btnDefault,
 								small:    true,
-								disabled: a.node == nil,
+								disabled: a.node == nil || st.optRecBusy,
 								onClick:  func() { a.restoreOptimized(r.RecoveryID) },
+							})
+							btn(p, btnOpts{
+								key:      "rec-del-" + r.RecoveryID,
+								icon:     icTrash,
+								label:    L.DupActionDelete(),
+								variant:  btnGhost,
+								small:    true,
+								disabled: a.node == nil || st.optRecBusy,
+								onClick:  a.act(func() { st.optConfirmDelRecID = r.RecoveryID }),
 							})
 						})
 					})
@@ -912,13 +942,42 @@ func (a *App) restoreOptimized(recoveryID string) {
 	if a.node == nil {
 		return
 	}
+	st := a.getManageState()
+	st.optConfirmDelRecID = ""
 	a.async(func() {
 		err := a.node.RestoreOptimizedOriginal(a.ctx, recoveryID)
 		a.later(func() {
 			if err != nil {
 				a.optNotice = uiErr(err)
 			} else {
+				a.organizePlan = nil
 				a.optNotice = L.OptRestoredNotice()
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// deleteOptimizerRecovery permanently removes one original from the AV1 recovery area.
+func (a *App) deleteOptimizerRecovery(recoveryID string) {
+	if a.node == nil || recoveryID == "" {
+		return
+	}
+	st := a.getManageState()
+	if st.optRecBusy {
+		return
+	}
+	st.optRecBusy = true
+	st.optConfirmDelRecID = ""
+	a.changed()
+	a.async(func() {
+		freed, err := a.node.DeleteOptimizerRecovery(a.ctx, recoveryID)
+		a.later(func() {
+			st.optRecBusy = false
+			if err != nil {
+				a.optNotice = uiErr(err)
+			} else {
+				a.optNotice = L.RecoveryDeletedNotice(fmtBytes(freed))
 			}
 			a.Refresh()
 		})

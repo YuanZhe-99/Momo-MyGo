@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -533,5 +534,137 @@ func TestDuplicatesSuspectedPartsAndManualPartAssignment(t *testing.T) {
 	}
 	if parts[fEarly.FileID] != 1 || parts[fLate.FileID] != 2 {
 		t.Fatalf("scanner clobbered manual part numbers: %v", parts)
+	}
+}
+
+func TestManualSyncRecoveryDeleteAndOrganizeExclusion(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	libDir := t.TempDir()
+
+	n, err := Open(ctx, dataDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	st := n.Store()
+	lib, err := st.CreateLibrary(ctx, storage.Library{
+		Name: "Main", Roots: []string{libDir}, Mode: storage.ModeOrganize, PathTemplate: "{Code}/{Code}.{Ext}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m1 := mustCodeID(t, "MOMO-850")
+	_, _ = st.UpsertWork(ctx, storage.WorkMetadataUpdate{
+		MediaID: m1, Namespace: identity.NamespaceStandard, Code: "MOMO-850", Title: "Sample", Source: storage.SourceUser,
+	})
+	ed1, _ := st.AddEdition(ctx, identity.Edition{MediaID: m1, Label: "Original", CutKind: identity.CutStandard})
+	fA, _ := addSynthVideoFile(t, st, libDir, "in/MOMO-850-a.mp4", []byte("copy-a-payload"), identity.MediaFile{
+		MediaID: m1, EditionID: ed1.EditionID, LibraryID: lib.LibraryID,
+	})
+	fB, _ := addSynthVideoFile(t, st, libDir, "in/MOMO-850-b.mp4", []byte("copy-b-payload-extra"), identity.MediaFile{
+		MediaID: m1, EditionID: ed1.EditionID, LibraryID: lib.LibraryID,
+	})
+	fC, _ := addSynthVideoFile(t, st, libDir, "in/MOMO-850-c.mp4", []byte("copy-c-payload-more"), identity.MediaFile{
+		MediaID: m1, EditionID: ed1.EditionID, LibraryID: lib.LibraryID,
+	})
+	_ = fA
+
+	// Preview organize before cleaning duplicates (captures stale plan containing fB and fC).
+	stalePlan, err := n.PlanLibraryOrganize(ctx, lib.LibraryID, "")
+	if err != nil || stalePlan.ReadyCount != 3 {
+		t.Fatalf("stale PlanLibraryOrganize = %+v err=%v", stalePlan, err)
+	}
+
+	// Clean fB and fC into .momo-recovery/sync/.
+	cleanRes, err := n.CleanDuplicates(ctx, DuplicateCleanupRequest{RemoveFileIDs: []identity.FileID{fB.FileID, fC.FileID}})
+	if err != nil || cleanRes.RemovedCount != 2 || len(cleanRes.Recoveries) != 2 {
+		t.Fatalf("CleanDuplicates = %+v err=%v", cleanRes, err)
+	}
+	recB := cleanRes.Recoveries[0]
+	recC := cleanRes.Recoveries[1]
+
+	// Fresh organize plan must exclude fB and fC completely.
+	freshPlan, err := n.PlanLibraryOrganize(ctx, lib.LibraryID, "")
+	if err != nil || freshPlan.ReadyCount != 1 {
+		t.Fatalf("fresh PlanLibraryOrganize = %+v err=%v", freshPlan, err)
+	}
+
+	// Applying the stale plan moves fA, cleanly skips fB/fC with 0 failures, and leaves both in recovery.
+	batch, err := n.ApplyLibraryOrganizePlan(ctx, stalePlan)
+	if err != nil || batch.MovedCount != 1 || batch.FailedCount != 0 {
+		t.Fatalf("stale ApplyLibraryOrganizePlan = %+v err=%v", batch, err)
+	}
+	if _, err := os.Stat(recB.RecoveryPath); err != nil {
+		t.Fatalf("expected recB to stay in recovery: %v", err)
+	}
+
+	// Manual single delete permanently removes recB, marks row "deleted", and preserves its tombstone.
+	freed, err := n.DeleteSyncRecovery(ctx, recB.RecoveryID)
+	if err != nil || freed != recB.OrigBytes {
+		t.Fatalf("DeleteSyncRecovery = (%d, %v), want (%d, nil)", freed, err, recB.OrigBytes)
+	}
+	if _, err := os.Stat(recB.RecoveryPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected recB deleted from disk, err=%v", err)
+	}
+	gotB, _ := st.GetSyncRecovery(ctx, recB.RecoveryID)
+	if gotB.State != "deleted" {
+		t.Fatalf("recB state = %q, want deleted", gotB.State)
+	}
+	if recB.SyncFileID != "" {
+		if _, found, _ := st.GetSyncFileTombstone(ctx, lib.LibraryID, recB.SyncFileID); !found {
+			t.Fatal("expected sync_file_tombstone retained after manual recovery deletion")
+		}
+	}
+
+	// Guard: path escaping .momo-recovery/ must be rejected without deleting the victim file.
+	victim := filepath.Join(libDir, "keep-me.mp4")
+	_ = os.WriteFile(victim, []byte("precious"), 0o600)
+	escapeRec, _ := st.RecordSyncRecovery(ctx, storage.SyncRecoveryRecord{
+		LibraryID: lib.LibraryID, Reason: peersync.RecoveryReasonDuplicateCleanup,
+		OrigRootPath: libDir, OrigRelPath: "keep-me.mp4", RecoveryPath: victim,
+		State: "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	if _, err := n.DeleteSyncRecovery(ctx, escapeRec.RecoveryID); err == nil {
+		t.Fatal("expected error deleting recovery path outside .momo-recovery")
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatalf("victim file outside .momo-recovery was removed: %v", err)
+	}
+
+	// Guard: offline root returns ErrRootOffline and keeps row committed.
+	missingRoot := filepath.Join(t.TempDir(), "unmounted")
+	offRec, _ := st.RecordSyncRecovery(ctx, storage.SyncRecoveryRecord{
+		LibraryID: lib.LibraryID, Reason: peersync.RecoveryReasonDuplicateCleanup,
+		OrigRootPath: missingRoot, OrigRelPath: "x.mp4",
+		RecoveryPath: filepath.Join(missingRoot, ".momo-recovery", "sync", "x.mp4"),
+		State:        "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+	if _, err := n.DeleteSyncRecovery(ctx, offRec.RecoveryID); !errors.Is(err, peersync.ErrRootOffline) {
+		t.Fatalf("expected ErrRootOffline, got %v", err)
+	}
+
+	// Add an unrelated remote_delete recovery; DeleteAll with duplicate_cleanup must leave it intact.
+	remPath := filepath.Join(libDir, ".momo-recovery", "sync", "remote-del.mp4")
+	_ = os.WriteFile(remPath, []byte("remote"), 0o600)
+	remRec, _ := st.RecordSyncRecovery(ctx, storage.SyncRecoveryRecord{
+		LibraryID: lib.LibraryID, Reason: peersync.RecoveryReasonRemoteDelete,
+		OrigRootPath: libDir, OrigRelPath: "remote-del.mp4", RecoveryPath: remPath,
+		OrigBytes: 6, State: "committed", ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	})
+
+	delCnt, skipCnt, delFreed, err := n.DeleteAllSyncRecoveries(ctx, lib.LibraryID, peersync.RecoveryReasonDuplicateCleanup)
+	if err != nil || delCnt != 1 || skipCnt != 2 || delFreed != recC.OrigBytes {
+		t.Fatalf("DeleteAllSyncRecoveries = (%d, %d, %d, %v), want (1, 2, %d, nil)", delCnt, skipCnt, delFreed, err, recC.OrigBytes)
+	}
+	if _, err := os.Stat(remPath); err != nil {
+		t.Fatalf("remote_delete recovery should remain intact: %v", err)
+	}
+	if gotRem, _ := st.GetSyncRecovery(ctx, remRec.RecoveryID); gotRem.State != "committed" {
+		t.Fatalf("remote_delete state = %q, want committed", gotRem.State)
+	}
+	if active, err := n.ListSyncRecoveries(ctx, lib.LibraryID, "active", 100); err != nil || len(active) != 3 {
+		t.Fatalf("active recoveries = %d err=%v, want 3 (remote + offline + escape)", len(active), err)
 	}
 }

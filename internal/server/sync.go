@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,6 +62,7 @@ func writeSyncError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "plan_stale", "code": "plan_stale"})
 	case errors.Is(err, peersync.ErrPlanExpired),
 		errors.Is(err, peersync.ErrRootStillUnhealthy),
+		errors.Is(err, peersync.ErrRootOffline),
 		errors.Is(err, peersync.ErrMassDeleteUnconfirmed),
 		errors.Is(err, peersync.ErrGuardRequiresResolve),
 		errors.Is(err, peersync.ErrFileModifiedSinceCheck):
@@ -88,7 +90,9 @@ func (s *Server) registerSyncRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/sync/options", s.handleSyncUpdateSettings)
 	mux.HandleFunc("GET /api/v1/sync/recoveries", s.handleSyncListRecoveries)
 	mux.HandleFunc("POST /api/v1/sync/recoveries/{recoveryID}/restore", s.handleSyncRestoreRecovery)
+	mux.HandleFunc("DELETE /api/v1/sync/recoveries/{recoveryID}", s.handleSyncDeleteRecovery)
 	mux.HandleFunc("POST /api/v1/sync/recoveries/purge-expired", s.handleSyncPurgeRecoveries)
+	mux.HandleFunc("POST /api/v1/sync/recoveries/delete-all", s.handleSyncDeleteAllRecoveries)
 	mux.HandleFunc("GET /api/v1/sync/peers/{nodeID}/offers", s.handlePeerRemoteLibraries)
 	mux.HandleFunc("GET /api/v1/peers/{nodeID}/remote-libraries", s.handlePeerRemoteLibraries)
 	mux.HandleFunc("DELETE /api/v1/files/{fileID}", s.handleDeleteLocalFile)
@@ -400,6 +404,44 @@ func (s *Server) handleSyncPurgeRecoveries(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"purged": purged, "skipped": skipped})
 }
 
+func (s *Server) handleSyncDeleteRecovery(w http.ResponseWriter, r *http.Request) {
+	rid := strings.TrimSpace(r.PathValue("recoveryID"))
+	if !identity.ValidID(rid) {
+		writeJSONError(w, http.StatusBadRequest, "invalid recoveryId")
+		return
+	}
+	freed, err := s.node.DeleteSyncRecovery(r.Context(), rid)
+	if err != nil {
+		writeSyncError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "freedBytes": freed})
+}
+
+func (s *Server) handleSyncDeleteAllRecoveries(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		LibraryID string `json:"libraryId"`
+		Reason    string `json:"reason"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	lid := identity.LibraryID(strings.TrimSpace(body.LibraryID))
+	if lid != "" && !identity.ValidID(string(lid)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	deleted, skipped, freed, err := s.node.DeleteAllSyncRecoveries(r.Context(), lid, strings.TrimSpace(body.Reason))
+	if err != nil {
+		writeSyncError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "skipped": skipped, "freedBytes": freed})
+}
+
 func (s *Server) handlePeerRemoteLibraries(w http.ResponseWriter, r *http.Request) {
 	nid := identity.NodeID(r.PathValue("nodeID"))
 	if !identity.ValidID(string(nid)) {
@@ -471,6 +513,7 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		Mode              *string `json:"mode"`
 		PathTemplate      *string `json:"pathTemplate"`
 		UnknownYearLabel  *string `json:"unknownYearLabel"`
+		MissingCodeFolder *string `json:"missingCodeFolder"`
 		PartFormat        *string `json:"partFormat"`
 		AutoFetch         *bool   `json:"autoFetch"`
 		MoveSidecars      *bool   `json:"moveSidecars"`
@@ -484,7 +527,7 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	onlyName := body.Name != nil && body.Mode == nil && body.PathTemplate == nil &&
-		body.UnknownYearLabel == nil && body.PartFormat == nil &&
+		body.UnknownYearLabel == nil && body.MissingCodeFolder == nil && body.PartFormat == nil &&
 		body.AutoFetch == nil && body.MoveSidecars == nil && body.SanitizeFilenames == nil &&
 		body.FetchSourceScope == nil && body.FetchMode == nil && body.AV1Enabled == nil
 	if onlyName {
@@ -520,6 +563,9 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.UnknownYearLabel != nil {
 		cur.UnknownYearLabel = *body.UnknownYearLabel
+	}
+	if body.MissingCodeFolder != nil {
+		cur.MissingCodeFolder = *body.MissingCodeFolder
 	}
 	if body.PartFormat != nil {
 		cur.PartFormat = *body.PartFormat

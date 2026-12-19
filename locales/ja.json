@@ -1315,5 +1315,16 @@
   "LibPruneMissingConfirmBtn": "{count} 件を削除",
   "LibPruneMissingDone": "{count} 件の欠落記録を削除しました",
   "LibPruneMissingRestored": "{count} 件のファイルを再検出して復元しました",
-  "LibPruneMissingNone": "削除された欠落記録はありません。"
+  "LibPruneMissingNone": "削除された欠落記録はありません。",
+  "OrganizeApplyingTitle": "ファイルを整理中",
+  "OrganizeApplyingHint": "ファイルを安全に移動中…",
+  "OrganizeDoneNotice": "整理完了: {moved} 件移動、{conflicts} 件スキップ",
+  "RecoveryDeleteAll": "すべて削除",
+  "RecoveryConfirmDelete": "完全に削除",
+  "RecoveryConfirmDeleteAll": "すべて削除（{count}）？",
+  "RecoveryDeletedNotice": "リカバリーから 1 件を完全に削除しました（{size}）",
+  "RecoveryDeletedAllNotice": "リカバリーから {count} 件を完全に削除しました（{size}）",
+  "RecoveryDeletedSkippedSuffix": "{count} 件スキップ（フォルダーがオフライン）",
+  "OrganizeMissingCodeFolder": "品番なしフォルダ",
+  "OrganizeMissingCodeFolderDesc": "任意。品番のないファイルを移動するフォルダ（例: 0000/Unknown や {Year}/Unknown）。元のファイル名を保持し、空欄の場合はその場でスキップします。"
 }

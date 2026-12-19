@@ -194,6 +194,7 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/optimizer/recoveries", s.handleOptimizerRecoveries)
 	mux.HandleFunc("POST /api/v1/optimizer/run", s.handleOptimizerRun)
 	mux.HandleFunc("POST /api/v1/optimizer/restore/{recoveryID}", s.handleOptimizerRestore)
+	mux.HandleFunc("DELETE /api/v1/optimizer/recoveries/{recoveryID}", s.handleOptimizerDeleteRecovery)
 	mux.HandleFunc("GET /api/v1/optimizer/device-settings", s.handleOptimizerDeviceSettings)
 	mux.HandleFunc("PUT /api/v1/optimizer/device-settings", s.handleOptimizerDeviceSettings)
 	mux.HandleFunc("POST /api/v1/optimizer/purge-expired", s.handleOptimizerPurgeExpired)

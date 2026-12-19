@@ -205,6 +205,31 @@ func (n *Node) PurgeExpiredSyncRecoveries(ctx context.Context) (int, int, error)
 	return purged, skipped, err
 }
 
+// DeleteSyncRecovery permanently removes one active sync_recovery file inside
+// .momo-recovery/ without waiting for its retention deadline, keeping the
+// sync_file_tombstone so peers do not re-download it.
+// Inputs: ctx and recoveryID.
+// Returns: freed bytes and any error.
+func (n *Node) DeleteSyncRecovery(ctx context.Context, recoveryID string) (int64, error) {
+	freed, err := n.peersync.DeleteSyncRecovery(ctx, recoveryID)
+	if err == nil {
+		n.notify()
+	}
+	return freed, err
+}
+
+// DeleteAllSyncRecoveries permanently removes all active sync_recovery files
+// matching optional libraryID and reason, skipping offline/unhealthy roots.
+// Inputs: ctx, optional libraryID, and optional reason filter.
+// Returns: deleted count, skipped count, freed bytes, and any error.
+func (n *Node) DeleteAllSyncRecoveries(ctx context.Context, libraryID identity.LibraryID, reason string) (int, int, int64, error) {
+	deleted, skipped, freed, err := n.peersync.DeleteAllSyncRecoveries(ctx, libraryID, reason)
+	if deleted > 0 {
+		n.notify()
+	}
+	return deleted, skipped, freed, err
+}
+
 // UpdateDeviceSyncSettings updates device-local sync options in node.json
 // (delete recovery retention days, pause-while-playing, and transfer rate limit).
 // Inputs: in, partial DeviceSyncSettings where non-nil fields are applied.
@@ -392,6 +417,7 @@ func (n *Node) UpdateLibrarySettings(ctx context.Context, lib storage.Library) (
 		merged.PathTemplate = cur.PathTemplate
 	}
 	merged.UnknownYearLabel = organize.NormalizeStoredUnknownYearLabel(merged.UnknownYearLabel)
+	merged.MissingCodeFolder = organize.NormalizeMissingCodeFolder(merged.MissingCodeFolder)
 	merged.PartFormat = storage.NormalizePartFormat(merged.PartFormat)
 	if merged.BackupMode == "" {
 		merged.BackupMode = cur.BackupMode
@@ -418,6 +444,7 @@ func (n *Node) UpdateLibrarySettings(ctx context.Context, lib storage.Library) (
 	orgChanged := merged.Mode != cur.Mode ||
 		merged.PathTemplate != cur.PathTemplate ||
 		merged.UnknownYearLabel != cur.UnknownYearLabel ||
+		merged.MissingCodeFolder != cur.MissingCodeFolder ||
 		merged.PartFormat != cur.PartFormat ||
 		merged.MoveSidecars != cur.MoveSidecars ||
 		merged.SanitizeFilenames != cur.SanitizeFilenames

@@ -103,11 +103,20 @@ Rules and recent hardening enforced by `internal/fetch`:
 adjacent dangling separators (`-`, `_`, `.`, spaces), while supporting per-library
 `UnknownYearLabel` (default `"Unknown Year"`) and `PartFormat` (`cd`, `num`, `num2`, `part`):
 
-- **Dry Run & journal before move:** `PlanLibrary` previews every move, per-part companion sidecar,
-  and same-name conflict without touching disk. `ApplyPlan` writes `organize_batches` and
-  `organize_ops` first. Same-volume moves use atomic no-overwrite renames (`internal/safefs`);
-  cross-volume moves copy to `.momo-part`, verify SHA-256, rename atomically, commit `media.db`, and
-  only then delete the source.
+- **Dry Run, recovery exclusions, journal & live progress:** `PlanLibrary` previews every move,
+  per-part companion sidecar, and same-name conflict without touching disk, excluding files inside
+  internal managed directories (`.momo-recovery`, `.momo-trash`, `.momo-archive`, `.momo-staging`)
+  and stale rows pointing to absent files held in active `sync_recovery` / `optimizer_recovery`.
+  `ApplyPlan` (delegating to `ApplyPlanWithProgress`) writes `organize_batches` and `organize_ops`
+  first, re-checks internal/recovery paths and skips files already moved to recovery, removed, or
+  marked unavailable since preview (`skipped_recovery` / `skipped_removed`) without counting them as
+  failures. Same-volume moves use atomic no-overwrite renames (`internal/safefs`); cross-volume
+  moves copy to `.momo-part`, verify SHA-256, rename atomically, commit `media.db`, and only then
+  delete the source. `ApplyLibraryOrganizePlan` notifies subscribers immediately on task creation,
+  emits throttled `ApplyProgress` updates (`0–99%` during moves/sidecar sync, `100%` on completion)
+  with pause/cancel support (`cancelled` status on `context.Canceled`), and the desktop **Organize**
+  view displays a live `scanBar` progress meter while clearing stale preview plans after duplicate
+  cleanup, part reassignment, recovery restore, or missing-file pruning.
 - **Multi-part, case-only renames & sync propagation:** See
   [library-and-playback.md](library-and-playback.md) for deterministic multi-part (`#24`)
   disambiguation, per-part sidecars, and two-hop case-only renames. Every applied or undone move

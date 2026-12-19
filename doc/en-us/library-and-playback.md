@@ -89,8 +89,11 @@ and then updates availability in `catalog.db`:
   and disambiguates same-`MediaID` collisions (contiguous `-A`/`-B` sibling set, else distinct
   `Edition`/`Subtitle`/`Resolution`/`VideoCodec`, else `FormatPart`), while marking `skipped_conflict` for unrelated/untracked files or duplicate unnamed
   drops onto an already-organized `noop` file. When a path template includes `{Code}` and a work
-  has an empty catalog code, `PlanLibrary` marks it `skipped_conflict` with `ReasonMissingCode` so
-  the original filename is never renamed away or truncated before the code is known. Binds per-part sidecars (including language-tagged
+  has an empty catalog code, `PlanLibrary` routes it into the library's optional sanitized
+  `MissingCodeFolder` (`missing_code_folder`, e.g. `0000/Unknown` or `{Year}/Unknown` reusing
+  `UnknownYearLabel`, keeping the original filename and moving companions/supporting Undo and peer
+  sync via `organize_template_rev`), or marks it `skipped_conflict` with `ReasonMissingCode` when
+  blank so the original filename is never renamed away or truncated before the code is known. Binds per-part sidecars (including language-tagged
   `.zh.srt` as well as `.sub`/`.sup`/`.idx`) strictly to their own part, supports case-only renames via two-hop
   `safefs.LinkOrMoveNoOverwrite`, replaces the `"LOCAL"` fallback with sanitized `Title`/stem/
   `"Untitled"`, honors `MoveSidecars` and `SanitizeFilenames`, and bumps `path_rev` + `sync_seq`
@@ -128,7 +131,7 @@ and then updates availability in `catalog.db`:
   companion sidecars untouched. The desktop **Duplicates** view (`pageDuplicates`) pairs a summary
   KPI strip, library/category filters, and preset controls with a master-detail per-code comparison
   panel (inline preview, keep/remove toggles, two-click confirmation) and a filtered **Recovery**
-  tab for one-click restoration.
+  tab for one-click restoration plus two-step permanent **Delete** and scoped **Delete all**.
 - **`internal/watcher`:** Releases `w.mu` before filesystem walks and `onReady` callbacks (using
   generation counters to stay race-free), aborts promptly on `ctx.Err()`, exposes `RecordKnown` and
   `Forget` to suppress sync/organize feedback loops, skips `.`/`@`/`$RECYCLE.BIN`/

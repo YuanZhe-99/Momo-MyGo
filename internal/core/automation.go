@@ -909,13 +909,64 @@ func (n *Node) applyLibraryOrganizePlan(ctx context.Context, plan organize.Plan,
 		Status:    "running",
 		LibraryID: string(lib.LibraryID),
 	})
+	if task.TaskID != "" {
+		n.notify()
+	}
 	taskCtx, cleanup := n.registerTaskForLibrary(ctx, task.TaskID, lib.LibraryID)
 	defer cleanup()
-	batch, err := organize.ApplyPlan(taskCtx, n.store, plan, false)
-	if err != nil {
-		_ = n.store.UpdateTask(context.Background(), task.TaskID, "failed", storage.RedactLog(err.Error()), -1, err.Error())
+
+	willSyncSidecars := lib.Mode == storage.ModeOrganize
+	var progMu sync.Mutex
+	lastDone := -1
+	lastPct := -1
+	lastName := ""
+	var lastUpdate time.Time
+	batch, err := organize.ApplyPlanWithProgress(taskCtx, n.store, plan, false, func(pr organize.ApplyProgress) {
+		if task.TaskID == "" {
+			return
+		}
+		if n.isTaskPaused(task.TaskID) {
+			_ = n.waitIfTaskPaused(taskCtx, task.TaskID)
+			if taskCtx.Err() != nil {
+				return
+			}
+		}
+		pct := pr.Percent
+		if willSyncSidecars && pct >= 100 && pr.Total > 0 {
+			pct = 99
+		}
+		now := time.Now()
+		progMu.Lock()
+		changed := pr.Done != lastDone || pct != lastPct || pr.CurrentName != lastName
+		boundary := pr.Done == 0 || (pr.Total > 0 && pr.Done == pr.Total)
+		shouldEmit := changed && (boundary || lastUpdate.IsZero() || now.Sub(lastUpdate) >= 200*time.Millisecond)
+		if shouldEmit {
+			lastDone = pr.Done
+			lastPct = pct
+			lastName = pr.CurrentName
+			lastUpdate = now
+		}
+		progMu.Unlock()
+		if !shouldEmit || n.isTaskPaused(task.TaskID) {
+			return
+		}
+		detail := fmt.Sprintf("%d / %d", pr.Done, pr.Total)
+		if pr.CurrentName != "" {
+			detail += " · " + pr.CurrentName
+		}
+		_ = n.store.UpdateTask(context.Background(), task.TaskID, "running", detail, pct, "")
 		n.notify()
-		n.emitTaskNotification("organize", task.Title, "failed", batch.MovedCount)
+	})
+	if err != nil {
+		status := "failed"
+		if errors.Is(err, context.Canceled) || errors.Is(taskCtx.Err(), context.Canceled) {
+			status = "cancelled"
+		}
+		if task.TaskID != "" {
+			_ = n.store.UpdateTask(context.Background(), task.TaskID, status, storage.RedactLog(err.Error()), -1, err.Error())
+		}
+		n.notify()
+		n.emitTaskNotification("organize", task.Title, status, batch.MovedCount)
 		return batch, err
 	}
 	if batch.MovedCount > 0 {
@@ -927,9 +978,17 @@ func (n *Node) applyLibraryOrganizePlan(ctx context.Context, plan organize.Plan,
 		if confirmOrganize && !lib.OrganizeConfirmed && (batch.MovedCount > 0 || plan.ReadyCount == 0) {
 			if cerr := n.store.SetLibraryOrganizeConfirmed(ctx, lib.LibraryID, true); cerr == nil {
 				lib.OrganizeConfirmed = true
+				if task.TaskID != "" {
+					_ = n.store.UpdateTask(context.Background(), task.TaskID, "running", "Syncing sidecars...", 99, "")
+					n.notify()
+				}
 				sidecarsSynced, _ = n.SyncLibrarySidecars(ctx, lib.LibraryID)
 			}
 		} else if lib.SidecarsInLibrary() && batch.MovedCount > 0 {
+			if task.TaskID != "" {
+				_ = n.store.UpdateTask(context.Background(), task.TaskID, "running", "Syncing sidecars...", 99, "")
+				n.notify()
+			}
 			seen := map[identity.MediaID]bool{}
 			for _, it := range plan.Items {
 				if it.Status == "ready" && it.MediaID != "" && !seen[it.MediaID] {

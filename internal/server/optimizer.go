@@ -1,7 +1,9 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -172,6 +174,24 @@ func (s *Server) handleOptimizerPurgeExpired(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"purged": cnt, "freedBytes": freed})
+}
+
+func (s *Server) handleOptimizerDeleteRecovery(w http.ResponseWriter, r *http.Request) {
+	recID := strings.TrimSpace(r.PathValue("recoveryID"))
+	if !identity.ValidID(recID) {
+		writeJSONError(w, http.StatusBadRequest, "invalid recoveryId")
+		return
+	}
+	freed, err := s.node.DeleteOptimizerRecovery(r.Context(), recID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSONError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "freedBytes": freed})
 }
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {

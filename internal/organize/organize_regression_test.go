@@ -55,7 +55,7 @@ func TestMultiPartVariantsAndPerPartSidecars(t *testing.T) {
 	_ = os.MkdirAll(in, 0o755)
 
 	files := map[string]string{
-		"XX-1234565-1_C.mp4":     "XX-1234565/XX-1234565-cd1.mp4",
+		"XX-1234565-1_C.mp4":     "XX-1234565/XX-1234565-C-cd1.mp4",
 		"XX-1234565_2.mp4":       "XX-1234565/XX-1234565-cd2.mp4",
 		"XX-1234565__3.mp4":      "XX-1234565/XX-1234565-cd3.mp4",
 		"XX-1234565-_4.mp4":      "XX-1234565/XX-1234565-cd4.mp4",
@@ -114,8 +114,8 @@ func TestMultiPartVariantsAndPerPartSidecars(t *testing.T) {
 			t.Fatalf("%s = %q err=%v, want %q", rel, string(b), err, want)
 		}
 	}
-	assertFileContent("XX-1234565/XX-1234565-cd1.srt", "sub-1")
-	assertFileContent("XX-1234565/XX-1234565-cd1.zh.srt", "sub-1-zh")
+	assertFileContent("XX-1234565/XX-1234565-C-cd1.srt", "sub-1")
+	assertFileContent("XX-1234565/XX-1234565-C-cd1.zh.srt", "sub-1-zh")
 	assertFileContent("XX-1234565/XX-1234565-cd2.srt", "sub-2")
 	assertFileContent("XX-1234565/XX-1234565-cd2.nfo", "<movie><num>XX-1234565</num></movie>")
 }

@@ -15216,3 +15216,207 @@ func DupReasonCodedWork() string {
 func (msgs Messages) DupReasonCodedWork() string {
 	return Catalog.Format(msgs.locale, "DupReasonCodedWork", nil)
 }
+
+// OrganizeExampleSingle says "Single"
+// in the language the app shows.
+func OrganizeExampleSingle() string {
+	return Catalog.Say("OrganizeExampleSingle", nil)
+}
+
+// OrganizeExampleSingle says "Single"
+// in the language of msgs.
+func (msgs Messages) OrganizeExampleSingle() string {
+	return Catalog.Format(msgs.locale, "OrganizeExampleSingle", nil)
+}
+
+// OrganizeExampleMulti says "Multi-part"
+// in the language the app shows.
+func OrganizeExampleMulti() string {
+	return Catalog.Say("OrganizeExampleMulti", nil)
+}
+
+// OrganizeExampleMulti says "Multi-part"
+// in the language of msgs.
+func (msgs Messages) OrganizeExampleMulti() string {
+	return Catalog.Format(msgs.locale, "OrganizeExampleMulti", nil)
+}
+
+// OrganizePartFormat says "Multi-part numbering"
+// in the language the app shows.
+func OrganizePartFormat() string {
+	return Catalog.Say("OrganizePartFormat", nil)
+}
+
+// OrganizePartFormat says "Multi-part numbering"
+// in the language of msgs.
+func (msgs Messages) OrganizePartFormat() string {
+	return Catalog.Format(msgs.locale, "OrganizePartFormat", nil)
+}
+
+// OrganizePartFormatDesc says "How multi-part suffixes are formatted. Single-part standard releases omit empty edition and part tags automatically."
+// in the language the app shows.
+func OrganizePartFormatDesc() string {
+	return Catalog.Say("OrganizePartFormatDesc", nil)
+}
+
+// OrganizePartFormatDesc says "How multi-part suffixes are formatted. Single-part standard releases omit empty edition and part tags automatically."
+// in the language of msgs.
+func (msgs Messages) OrganizePartFormatDesc() string {
+	return Catalog.Format(msgs.locale, "OrganizePartFormatDesc", nil)
+}
+
+// OrganizeUnknownYear says "Unknown year folder"
+// in the language the app shows.
+func OrganizeUnknownYear() string {
+	return Catalog.Say("OrganizeUnknownYear", nil)
+}
+
+// OrganizeUnknownYear says "Unknown year folder"
+// in the language of msgs.
+func (msgs Messages) OrganizeUnknownYear() string {
+	return Catalog.Format(msgs.locale, "OrganizeUnknownYear", nil)
+}
+
+// OrganizeUnknownYearDesc says "Folder name used when a work has no release year. Leave blank for “Unknown Year”."
+// in the language the app shows.
+func OrganizeUnknownYearDesc() string {
+	return Catalog.Say("OrganizeUnknownYearDesc", nil)
+}
+
+// OrganizeUnknownYearDesc says "Folder name used when a work has no release year. Leave blank for “Unknown Year”."
+// in the language of msgs.
+func (msgs Messages) OrganizeUnknownYearDesc() string {
+	return Catalog.Format(msgs.locale, "OrganizeUnknownYearDesc", nil)
+}
+
+// OrganizeSavedNotice says "Organize settings saved."
+// in the language the app shows.
+func OrganizeSavedNotice() string {
+	return Catalog.Say("OrganizeSavedNotice", nil)
+}
+
+// OrganizeSavedNotice says "Organize settings saved."
+// in the language of msgs.
+func (msgs Messages) OrganizeSavedNotice() string {
+	return Catalog.Format(msgs.locale, "OrganizeSavedNotice", nil)
+}
+
+// DupKindSuspectedParts says "Suspected parts"
+// in the language the app shows.
+func DupKindSuspectedParts() string {
+	return Catalog.Say("DupKindSuspectedParts", nil)
+}
+
+// DupKindSuspectedParts says "Suspected parts"
+// in the language of msgs.
+func (msgs Messages) DupKindSuspectedParts() string {
+	return Catalog.Format(msgs.locale, "DupKindSuspectedParts", nil)
+}
+
+// DupKindPartsShort says "Parts"
+// in the language the app shows.
+func DupKindPartsShort() string {
+	return Catalog.Say("DupKindPartsShort", nil)
+}
+
+// DupKindPartsShort says "Parts"
+// in the language of msgs.
+func (msgs Messages) DupKindPartsShort() string {
+	return Catalog.Format(msgs.locale, "DupKindPartsShort", nil)
+}
+
+// DupSuspectedPartsHint says "These files differ in duration or look like separate unnumbered parts of the same work. All are kept by default — m…"
+// in the language the app shows.
+func DupSuspectedPartsHint() string {
+	return Catalog.Say("DupSuspectedPartsHint", nil)
+}
+
+// DupSuspectedPartsHint says "These files differ in duration or look like separate unnumbered parts of the same work. All are kept by default — m…"
+// in the language of msgs.
+func (msgs Messages) DupSuspectedPartsHint() string {
+	return Catalog.Format(msgs.locale, "DupSuspectedPartsHint", nil)
+}
+
+// DupReasonSuspectedPart says "Likely a separate part"
+// in the language the app shows.
+func DupReasonSuspectedPart() string {
+	return Catalog.Say("DupReasonSuspectedPart", nil)
+}
+
+// DupReasonSuspectedPart says "Likely a separate part"
+// in the language of msgs.
+func (msgs Messages) DupReasonSuspectedPart() string {
+	return Catalog.Format(msgs.locale, "DupReasonSuspectedPart", nil)
+}
+
+// DupMarkAsParts says "Mark as parts"
+// in the language the app shows.
+func DupMarkAsParts() string {
+	return Catalog.Say("DupMarkAsParts", nil)
+}
+
+// DupMarkAsParts says "Mark as parts"
+// in the language of msgs.
+func (msgs Messages) DupMarkAsParts() string {
+	return Catalog.Format(msgs.locale, "DupMarkAsParts", nil)
+}
+
+// DupPartsOrderHint says "Check or reorder the #1, #2, … sequence below, then confirm. Files will merge into one multi-part edition and leave…"
+// in the language the app shows.
+func DupPartsOrderHint() string {
+	return Catalog.Say("DupPartsOrderHint", nil)
+}
+
+// DupPartsOrderHint says "Check or reorder the #1, #2, … sequence below, then confirm. Files will merge into one multi-part edition and leave…"
+// in the language of msgs.
+func (msgs Messages) DupPartsOrderHint() string {
+	return Catalog.Format(msgs.locale, "DupPartsOrderHint", nil)
+}
+
+// DupConfirmParts says "Save as {count} parts"
+// in the language the app shows.
+func DupConfirmParts(count string) string {
+	return Catalog.Say("DupConfirmParts", map[string]any{"count": count})
+}
+
+// DupConfirmParts says "Save as {count} parts"
+// in the language of msgs.
+func (msgs Messages) DupConfirmParts(count string) string {
+	return Catalog.Format(msgs.locale, "DupConfirmParts", map[string]any{"count": count})
+}
+
+// DupMarkedAsParts says "Saved as {count} separate parts."
+// in the language the app shows.
+func DupMarkedAsParts(count string) string {
+	return Catalog.Say("DupMarkedAsParts", map[string]any{"count": count})
+}
+
+// DupMarkedAsParts says "Saved as {count} separate parts."
+// in the language of msgs.
+func (msgs Messages) DupMarkedAsParts(count string) string {
+	return Catalog.Format(msgs.locale, "DupMarkedAsParts", map[string]any{"count": count})
+}
+
+// DupMovePartUp says "Move earlier"
+// in the language the app shows.
+func DupMovePartUp() string {
+	return Catalog.Say("DupMovePartUp", nil)
+}
+
+// DupMovePartUp says "Move earlier"
+// in the language of msgs.
+func (msgs Messages) DupMovePartUp() string {
+	return Catalog.Format(msgs.locale, "DupMovePartUp", nil)
+}
+
+// DupMovePartDown says "Move later"
+// in the language the app shows.
+func DupMovePartDown() string {
+	return Catalog.Say("DupMovePartDown", nil)
+}
+
+// DupMovePartDown says "Move later"
+// in the language of msgs.
+func (msgs Messages) DupMovePartDown() string {
+	return Catalog.Format(msgs.locale, "DupMovePartDown", nil)
+}

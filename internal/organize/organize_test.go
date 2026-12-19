@@ -167,3 +167,198 @@ func TestDryRunApplyCrossVolumeConflictAndUndo(t *testing.T) {
 		t.Fatalf("expected UndoBatch to restore %s: %v", srcNFO, err)
 	}
 }
+
+func TestRenderTemplateOptionalTokensSeparatorsAndFormatting(t *testing.T) {
+	cases := []struct {
+		name string
+		tpl  string
+		in   TemplateFields
+		want string
+	}{
+		{
+			name: "custom unknown year label",
+			tpl:  "{Year}/{Code}/{Code}.{Ext}",
+			in:   TemplateFields{UnknownYearLabel: "Unknown", Code: "MOMO-104", Ext: "mkv"},
+			want: "Unknown/MOMO-104/MOMO-104.mkv",
+		},
+		{
+			name: "unsafe unknown year label sanitized or falls back",
+			tpl:  "{Year}/{Code}.{Ext}",
+			in:   TemplateFields{UnknownYearLabel: "../..", Code: "MOMO-104", Ext: "mp4"},
+			want: "Unknown Year/MOMO-104.mp4",
+		},
+		{
+			name: "single-part strips trailing hyphen before empty Part",
+			tpl:  "{Year}/{Code}/{Code}-{Part}.{Ext}",
+			in:   TemplateFields{Year: "2026", Code: "MOMO-104", Ext: "mkv"},
+			want: "2026/MOMO-104/MOMO-104.mkv",
+		},
+		{
+			name: "single-part strips underscore and double separator",
+			tpl:  "{Code}__{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Ext: "mkv"},
+			want: "MOMO-104.mkv",
+		},
+		{
+			name: "standard and original editions omitted with separators and brackets",
+			tpl:  "{Code} - [{Edition}]_({Subtitle})_{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Edition: "Standard", Ext: "mkv"},
+			want: "MOMO-104.mkv",
+		},
+		{
+			name: "original edition omitted while uncensored preserved",
+			tpl:  "{Code}-{Edition}-{Subtitle}-{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Edition: "Original", Subtitle: "C", Ext: "mp4"},
+			want: "MOMO-104-C.mp4",
+		},
+		{
+			name: "non-generic edition and numeric part preserved",
+			tpl:  "{Code}-{Edition}-{Subtitle}-{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Edition: "Uncensored", Subtitle: "C", Part: FormatPart(2, PartFormatNum), Ext: "mp4"},
+			want: "MOMO-104-Uncensored-C-2.mp4",
+		},
+		{
+			name: "zero-padded part format",
+			tpl:  "{Code}_{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Part: FormatPart(3, PartFormatNum2), Ext: "mkv"},
+			want: "MOMO-104_03.mkv",
+		},
+		{
+			name: "part keyword format",
+			tpl:  "{Code}-{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Part: FormatPart(1, PartFormatPart), Ext: "mkv"},
+			want: "MOMO-104-part1.mkv",
+		},
+		{
+			name: "implicit subtitle preserved before explicit Part token",
+			tpl:  "{Year}/{Code}/{Code}-{Part}.{Ext}",
+			in:   TemplateFields{Year: "2026", Code: "MOMO-104", Subtitle: "C", Part: FormatPart(1, PartFormatNum), Ext: "mkv"},
+			want: "2026/MOMO-104/MOMO-104-C-1.mkv",
+		},
+		{
+			name: "explicit subtitle after part respected without duplication",
+			tpl:  "{Code}-{Part}-{Subtitle}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Subtitle: "C", Part: "1", Ext: "mkv"},
+			want: "MOMO-104-1-C.mkv",
+		},
+		{
+			name: "implicit subtitle preserved for single-part",
+			tpl:  "{Year}/{Code}/{Code}-{Part}.{Ext}",
+			in:   TemplateFields{Year: "2026", Code: "MOMO-104", Subtitle: "C", Ext: "mkv"},
+			want: "2026/MOMO-104/MOMO-104-C.mkv",
+		},
+		{
+			name: "leading empty optional token trims trailing separator",
+			tpl:  "{Edition}-{Subtitle}_{Code}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Ext: "mp4"},
+			want: "MOMO-104.mp4",
+		},
+		{
+			name: "empty optional directory segment dropped",
+			tpl:  "{Year}/{Edition}/{Code}.{Ext}",
+			in:   TemplateFields{Year: "2026", Edition: "Original", Code: "MOMO-104", Ext: "mp4"},
+			want: "2026/MOMO-104.mp4",
+		},
+		{
+			name: "nested group keeps remaining token without stray separator",
+			tpl:  "{Code} ({Edition}-{Part}).{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Part: "1", Ext: "mkv"},
+			want: "MOMO-104 (1).mkv",
+		},
+		{
+			name: "nested group removed entirely when both empty",
+			tpl:  "{Code} ({Edition}-{Part}).{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Ext: "mkv"},
+			want: "MOMO-104.mkv",
+		},
+		{
+			name: "dot-separated optional token keeps extension dot",
+			tpl:  "{Code}.{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Ext: "mkv"},
+			want: "MOMO-104.mkv",
+		},
+		{
+			name: "middle optional token leaves single separator",
+			tpl:  "{Code} - {Edition} - {Title}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Title: "Harbor", Ext: "mkv"},
+			want: "MOMO-104 - Harbor.mkv",
+		},
+		{
+			name: "literal word before Part avoids splitting word with -C",
+			tpl:  "{Code}-part{Part}.{Ext}",
+			in:   TemplateFields{Code: "MOMO-104", Subtitle: "C", Part: "2", Ext: "mkv"},
+			want: "MOMO-104-part2-C.mkv",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := RenderTemplate(tc.tpl, tc.in)
+			if err != nil {
+				t.Fatalf("RenderTemplate: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlanLibraryCustomUnknownYearNumericPartsAndSubtitle(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	root := t.TempDir()
+	in := filepath.Join(root, "in")
+	_ = os.MkdirAll(in, 0o755)
+	_ = os.WriteFile(filepath.Join(in, "MOMO-301-C.mp4"), testMP4("av01", 1920, 1080, 3600, 1), 0o600)
+	_ = os.WriteFile(filepath.Join(in, "MOMO-301-C.sup"), []byte("pgs-sub"), 0o600)
+	_ = os.WriteFile(filepath.Join(in, "MOMO-301.mp4"), testMP4("av01", 1920, 1080, 3600, 2), 0o600)
+	_ = os.WriteFile(filepath.Join(in, "MOMO-302-cd1.mp4"), testMP4("av01", 1920, 1080, 1800, 3), 0o600)
+	_ = os.WriteFile(filepath.Join(in, "MOMO-302-cd2.mp4"), testMP4("av01", 1920, 1080, 1800, 4), 0o600)
+
+	lib, err := st.CreateLibrary(ctx, storage.Library{
+		Name:             "CustomOrg",
+		Roots:            []string{root},
+		Mode:             storage.ModeOrganize,
+		PathTemplate:     "{Year}/{Code}/{Code}-{Edition}-{Part}.{Ext}",
+		UnknownYearLabel: "Unknown",
+		PartFormat:       PartFormatNum,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.ScanLibrary(ctx, st, lib); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanLibrary(ctx, st, lib, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.ConflictCount != 0 || plan.ReadyCount != 4 {
+		t.Fatalf("ready=%d conflict=%d want 4/0 (%+v)", plan.ReadyCount, plan.ConflictCount, plan.Items)
+	}
+	bySrc := map[string]PlanItem{}
+	for _, it := range plan.Items {
+		bySrc[it.SrcRel] = it
+	}
+	want := map[string]string{
+		"in/MOMO-301-C.mp4":   "Unknown/MOMO-301/MOMO-301-C.mp4",
+		"in/MOMO-301.mp4":     "Unknown/MOMO-301/MOMO-301.mp4",
+		"in/MOMO-302-cd1.mp4": "Unknown/MOMO-302/MOMO-302-1.mp4",
+		"in/MOMO-302-cd2.mp4": "Unknown/MOMO-302/MOMO-302-2.mp4",
+	}
+	for src, dst := range want {
+		if got := bySrc[src].DstRel; got != dst {
+			t.Fatalf("%s -> %q, want %q", src, got, dst)
+		}
+	}
+	if len(bySrc["in/MOMO-301-C.mp4"].Companions) != 1 || bySrc["in/MOMO-301-C.mp4"].Companions[0].DstRel != "Unknown/MOMO-301/MOMO-301-C.sup" {
+		t.Fatalf("expected .sup companion moved with -C file, got %+v", bySrc["in/MOMO-301-C.mp4"].Companions)
+	}
+}

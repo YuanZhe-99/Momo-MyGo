@@ -35,6 +35,8 @@ type Library struct {
 	Mode                 string
 	OrganizeConfirmed    bool
 	PathTemplate         string
+	UnknownYearLabel     string
+	PartFormat           string
 	AutoFetch            bool
 	BackupMode           string
 	AV1Enabled           bool
@@ -926,9 +928,16 @@ ALTER TABLE libraries ADD COLUMN organize_confirmed INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_works_cover_asset ON works(cover_asset) WHERE cover_asset != '';
 `,
 	},
+	{
+		version: 13,
+		sql: `
+ALTER TABLE libraries ADD COLUMN unknown_year_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE libraries ADD COLUMN part_format TEXT NOT NULL DEFAULT '';
+`,
+	},
 }
 
-const libraryCols = `library_id, name, mode, organize_confirmed, path_template, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
+const libraryCols = `library_id, name, mode, organize_confirmed, path_template, unknown_year_label, part_format, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
 
 func scanLibrary(scan func(dest ...any) error) (Library, error) {
 	var l Library
@@ -936,7 +945,7 @@ func scanLibrary(scan func(dest ...any) error) (Library, error) {
 	var orgNode, polNode string
 	var created, updated int64
 	if err := scan(
-		&l.LibraryID, &l.Name, &l.Mode, &orgConf, &l.PathTemplate, &af, &l.BackupMode, &av1,
+		&l.LibraryID, &l.Name, &l.Mode, &orgConf, &l.PathTemplate, &l.UnknownYearLabel, &l.PartFormat, &af, &l.BackupMode, &av1,
 		&l.SyncGroupID, &l.OrganizeTemplateRev, &orgNode, &moveSidecars, &sanitize,
 		&l.FetchSourceScope, &l.FetchMode, &l.PolicyRev, &polNode, &created, &updated,
 	); err != nil {
@@ -987,6 +996,8 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 	if lib.FetchMode == "" {
 		lib.FetchMode = "missing"
 	}
+	lib.UnknownYearLabel = strings.TrimSpace(lib.UnknownYearLabel)
+	lib.PartFormat = strings.TrimSpace(lib.PartFormat)
 	lib.MoveSidecars = true
 	lib.SanitizeFilenames = true
 	now := s.nowUnix()
@@ -1001,13 +1012,13 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO libraries (
-			library_id, name, mode, organize_confirmed, path_template, auto_fetch, backup_mode, av1_enabled,
+			library_id, name, mode, organize_confirmed, path_template, unknown_year_label, part_format, auto_fetch, backup_mode, av1_enabled,
 			sync_group_id, organize_template_rev, organize_template_node,
 			move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
 			policy_rev, policy_node, created_at, updated_at
 		)
-		VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
-		string(lib.LibraryID), lib.Name, lib.Mode, lib.PathTemplate, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
+		VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
+		string(lib.LibraryID), lib.Name, lib.Mode, lib.PathTemplate, lib.UnknownYearLabel, lib.PartFormat, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
 		lib.SyncGroupID, lib.OrganizeTemplateRev, string(lib.OrganizeTemplateNode),
 		lib.FetchSourceScope, lib.FetchMode, lib.PolicyRev, string(lib.PolicyNode), now, now,
 	); err != nil {
@@ -3133,6 +3144,55 @@ func multiPartEditionLabel(p identity.CutProfile, tr identity.ReleaseTraits) str
 		return base + " (Multi-part)"
 	}
 	return "Multi-part"
+}
+
+// SetMediaFilePartNumbers atomically updates persisted part_number values (0..99)
+// for the specified media files inside a single transaction.
+// Inputs: ctx and assignments mapping FileID to part index (0 clears the slot).
+// Returns: number of updated rows or an error.
+func (s *Store) SetMediaFilePartNumbers(ctx context.Context, assignments map[identity.FileID]int) (int, error) {
+	if len(assignments) == 0 {
+		return 0, nil
+	}
+	for fid, part := range assignments {
+		if !identity.ValidID(string(fid)) {
+			return 0, fmt.Errorf("storage: invalid fileID %q", fid)
+		}
+		if part < 0 || part > 99 {
+			return 0, fmt.Errorf("storage: invalid part number %d for %s", part, fid)
+		}
+	}
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	now := s.nowUnix()
+	updated := 0
+	for fid, part := range assignments {
+		res, err := tx.ExecContext(ctx, `UPDATE media_files SET part_number = ?, updated_at = ? WHERE file_id = ?`, part, now, string(fid))
+		if err != nil {
+			return 0, err
+		}
+		n, _ := res.RowsAffected()
+		updated += int(n)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return updated, nil
+}
+
+// NormalizePartFormat returns the canonical persisted multi-part format token:
+// "" for the default ("cd" -> cd1, cd2), or "num", "num2", "part".
+func NormalizePartFormat(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "num", "num2", "part":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
 }
 
 func boolInt(v bool) int {

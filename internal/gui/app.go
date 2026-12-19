@@ -203,27 +203,28 @@ type App struct {
 	coverBitmaps map[string]*ui.Bitmap
 	coverLoading map[string]bool
 
-	fetchProviders   []storage.FetchProviderRecord
-	fetchCatFilter   string
-	fetchCredProv    string
-	fetchCredKey     *ui.Signal[string]
-	fetchCredNotice  string
-	fetchEndpointIn  *ui.Signal[string]
-	fetchEndpointPrv string
-	fetchCustomName  *ui.Signal[string]
-	fetchCustomURL   *ui.Signal[string]
-	fetchFieldPrios  map[string][]string
-	fetchPrioInputs  map[string]*ui.Signal[string]
-	reviewItems      []storage.ReviewItem
-	reviewFilter     string // "", "conflict", "edition"
-	reviewPicks      map[string]string
-	selectedReview   string
-	organizeTpl      *ui.Signal[string]
-	organizePlan     *organize.Plan
-	organizeBatches  []storage.OrganizeBatch
-	organizeNotice   string
-	tasks            []storage.TaskRecord
-	taskFilter       string // "", "running", "needs_attention", "completed"
+	fetchProviders      []storage.FetchProviderRecord
+	fetchCatFilter      string
+	fetchCredProv       string
+	fetchCredKey        *ui.Signal[string]
+	fetchCredNotice     string
+	fetchEndpointIn     *ui.Signal[string]
+	fetchEndpointPrv    string
+	fetchCustomName     *ui.Signal[string]
+	fetchCustomURL      *ui.Signal[string]
+	fetchFieldPrios     map[string][]string
+	fetchPrioInputs     map[string]*ui.Signal[string]
+	reviewItems         []storage.ReviewItem
+	reviewFilter        string // "", "conflict", "edition"
+	reviewPicks         map[string]string
+	selectedReview      string
+	organizeTpl         *ui.Signal[string]
+	organizeUnknownYear *ui.Signal[string]
+	organizePlan        *organize.Plan
+	organizeBatches     []storage.OrganizeBatch
+	organizeNotice      string
+	tasks               []storage.TaskRecord
+	taskFilter          string // "", "running", "needs_attention", "completed"
 
 	importPeachPath *ui.Signal[string]
 	importJFURL     *ui.Signal[string]
@@ -425,6 +426,7 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		fetchPrioInputs:       map[string]*ui.Signal[string]{},
 		reviewPicks:           map[string]string{},
 		organizeTpl:           ui.NewSignal(organize.DefaultTemplate),
+		organizeUnknownYear:   ui.NewSignal(""),
 		importPeachPath:       ui.NewSignal(""),
 		importJFURL:           ui.NewSignal(""),
 		importJFUser:          ui.NewSignal(""),
@@ -1222,6 +1224,7 @@ func (a *App) Refresh() {
 			a.optRecoveries = oRecs
 			if a.selectedOrgLib == "" && len(libs) > 0 {
 				a.selectedOrgLib = libs[0].LibraryID
+				a.syncOrganizeInputs(&libs[0])
 			}
 			if a.selectedOptLib == "" && len(libs) > 0 {
 				a.selectedOptLib = libs[0].LibraryID
@@ -1541,6 +1544,11 @@ func (a *App) navigateTo(target page) {
 	}
 	a.page = target
 	a.changed()
+	if target == pageOrganize {
+		if l := a.resolveManagedLibrary(a.selectedOrgLib); l != nil {
+			a.syncOrganizeInputs(l)
+		}
+	}
 	if target == pageDuplicates && a.node != nil {
 		if st := a.getManageState(); !st.dupLoaded && !st.dupScanning {
 			a.scanDuplicates()

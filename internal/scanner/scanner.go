@@ -795,6 +795,9 @@ func ScanLibraryWithOptions(ctx context.Context, store *storage.Store, lib stora
 			fileParsed = identity.ParseCode(stem)
 		}
 		ns, code, part := fileParsed.Namespace, fileParsed.Code, fileParsed.Part
+		if part == 0 && existsAtPath && !contentChanged && ef.PartNumber > 0 {
+			part = ef.PartNumber
+		}
 		reviewState := ""
 		if hasNFO {
 			if len(nfoMeta.ConflictingCodes) > 0 {

@@ -247,6 +247,8 @@ type LibraryPolicyPayload struct {
 	Name                 string                      `json:"name"`
 	Mode                 string                      `json:"mode"`
 	PathTemplate         string                      `json:"pathTemplate"`
+	UnknownYearLabel     string                      `json:"unknownYearLabel,omitempty"`
+	PartFormat           string                      `json:"partFormat,omitempty"`
 	MoveSidecars         bool                        `json:"moveSidecars"`
 	SanitizeFilenames    bool                        `json:"sanitizeFilenames"`
 	OrganizeTemplateRev  int64                       `json:"organizeTemplateRev"`
@@ -750,6 +752,8 @@ func (e *Engine) buildPolicyPayload(ctx context.Context, lib storage.Library) (L
 		Name:                 lib.Name,
 		Mode:                 lib.Mode,
 		PathTemplate:         lib.PathTemplate,
+		UnknownYearLabel:     lib.UnknownYearLabel,
+		PartFormat:           lib.PartFormat,
 		MoveSidecars:         lib.MoveSidecars,
 		SanitizeFilenames:    lib.SanitizeFilenames,
 		OrganizeTemplateRev:  lib.OrganizeTemplateRev,

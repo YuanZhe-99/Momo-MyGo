@@ -97,7 +97,11 @@ Rules and recent hardening enforced by `internal/fetch`:
 ## Safe file organization, Dry Run, and Undo
 
 `internal/organize` renders cross-platform path templates (`{Year}`, `{Studio}`, `{Series}`,
-`{Performer}`, `{Namespace}`, `{Code}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Part}`, `{Ext}`):
+`{Performer}`, `{Namespace}`, `{Code}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Subtitle}`,
+`{Part}`, `{Ext}`), omitting empty optional tags (`{Edition}` for generic `Original`/`Standard`/
+`Default`, `{Resolution}`, `{Subtitle}`, `{Part}`) together with enclosing empty brackets and
+adjacent dangling separators (`-`, `_`, `.`, spaces), while supporting per-library
+`UnknownYearLabel` (default `"Unknown Year"`) and `PartFormat` (`cd`, `num`, `num2`, `part`):
 
 - **Dry Run & journal before move:** `PlanLibrary` previews every move, per-part companion sidecar,
   and same-name conflict without touching disk. `ApplyPlan` writes `organize_batches` and

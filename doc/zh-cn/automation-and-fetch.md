@@ -31,7 +31,7 @@ Momo MyGo 提供兼容 Peach 的元数据 Fetch、冲突待审核队列、Dry Ru
 
 ## 安全文件整理、Dry Run 与撤销
 
-`internal/organize` 渲染跨平台路径模板（`{Year}`、`{Studio}`、`{Series}`、`{Performer}`、`{Namespace}`、`{Code}`、`{Title}`、`{Edition}`、`{Resolution}`、`{Part}`、`{Ext}`）：
+`internal/organize` 渲染跨平台路径模板（`{Year}`、`{Studio}`、`{Series}`、`{Performer}`、`{Namespace}`、`{Code}`、`{Title}`、`{Edition}`、`{Resolution}`、`{Subtitle}`、`{Part}`、`{Ext}`），自动省略空的可选占位符（`{Edition}` 在 `Original`/`Standard`/`Default` 等普通版本时、`{Resolution}`、`{Subtitle}`、`{Part}`）连同包裹它的空括号与相邻悬空分隔符（`-`、`_`、`.`、空格），并支持按媒体库配置 `UnknownYearLabel`（默认 `"Unknown Year"`）与 `PartFormat`（`cd`、`num`、`num2`、`part`）：
 
 - **先 Dry Run、移动前写日志：** `PlanLibrary` 在不触碰磁盘的前提下预览所有移动、逐段伴随文件与同名冲突。`ApplyPlan` 先写入 `organize_batches` 与 `organize_ops`。同卷移动使用原子防覆盖重命名（`internal/safefs`）；跨卷移动先复制到 `.momo-part`、校验 SHA-256、原子重命名、提交 `media.db`，最后再删除源文件。
 - **多段、纯大小写重命名与同步传播：** 确定性多段（`#24`）消歧、逐段伴随文件与两步纯大小写重命名详见 [library-and-playback.md](library-and-playback.md)。每次应用或撤销移动都会递增 `path_rev` 与 `sync_seq`（`SaveTemplate` 递增 `organize_template_rev`），使已配对 PC 仅执行 0 字节本地移动（`#19`）。`UndoBatch` 按逆序还原视频、伴随文件与路径，不覆盖新建文件。

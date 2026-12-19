@@ -62,14 +62,20 @@ and then updates availability in `catalog.db`:
   recording `ConflictingCodes`), and discovers companion posters (including `.webp`) inside the
   library root.
 - **`internal/organize` multi-part & safety (`#19`, `#24`):** Reuses `identity.ParseCode` and
-  `FormatPartTag` (`cd1`, `cd2`, …), sorts deterministically by `(sync_file_id, rel_path,
-  root_path, file_id)`, keeps files in their own root, and disambiguates same-`MediaID` collisions
-  (contiguous `-A`/`-B` sibling set, else distinct `Edition`/`Resolution`/`VideoCodec`, else
-  `-cd1`/`-cd2`) while marking `skipped_conflict` for unrelated/untracked files or duplicate unnamed
+  `FormatPart` (per-library `PartFormat`: `cd` default `cd1`/`cd2`, `num` `1`/`2`, `num2` `01`/`02`,
+  `part` `part1`/`part2`) plus per-library `UnknownYearLabel` (default `"Unknown Year"`), synced
+  via `LibraryPolicyPayload` and `organize_template_rev`. Automatically strips empty optional tags
+  (`{Edition}` for generic `Original`/`Standard`/`Default`, `{Resolution}`, `{Subtitle}`, `{Part}`)
+  together with enclosing empty brackets and adjacent dangling separators (`-`, `_`, `.`, spaces),
+  preserves Chinese-subtitle markers (`-C` via `identity.ExtractReleaseTraits`, either at an
+  explicit `{Subtitle}` token or auto-inserted before `{Part}`/extension), and sorts
+  deterministically by `(sync_file_id, rel_path, root_path, file_id)`, keeps files in their own root,
+  and disambiguates same-`MediaID` collisions (contiguous `-A`/`-B` sibling set, else distinct
+  `Edition`/`Subtitle`/`Resolution`/`VideoCodec`, else `FormatPart`), while marking `skipped_conflict` for unrelated/untracked files or duplicate unnamed
   drops onto an already-organized `noop` file. When a path template includes `{Code}` and a work
   has an empty catalog code, `PlanLibrary` marks it `skipped_conflict` with `ReasonMissingCode` so
   the original filename is never renamed away or truncated before the code is known. Binds per-part sidecars (including language-tagged
-  `.zh.srt`) strictly to their own part, supports case-only renames via two-hop
+  `.zh.srt` as well as `.sub`/`.sup`/`.idx`) strictly to their own part, supports case-only renames via two-hop
   `safefs.LinkOrMoveNoOverwrite`, replaces the `"LOCAL"` fallback with sanitized `Title`/stem/
   `"Untitled"`, honors `MoveSidecars` and `SanitizeFilenames`, and bumps `path_rev` + `sync_seq`
   (`SaveTemplate` bumps `organize_template_rev` via Lamport clock). On the first explicit successful
@@ -87,9 +93,17 @@ and then updates availability in `catalog.db`:
   offline cache library and unavailable files), grouping same-work files by `(CutProfile, PartNumber)`
   so multi-part slots (`#1`, `#2`, …) never collide, lazily checking candidate directories once for
   companion subtitles (`.srt`/`.ass`/`.ssa`/`.vtt`/`.sub`/`.sup`), and classifying groups into
-  `exact` (including cross-work byte-identical copies preferring coded works), `quality` (same cut
-  with different resolution, codec, subtitle, or size), and `different_cuts` (distinct cuts kept by
-  default with `RecommendedKeep = true` and `ReclaimableBytes = 0`). `ApplyDuplicatePreference`
+  `exact` (including cross-work byte-identical copies preferring coded works, and exact sub-clusters
+  pulled out of mixed multi-part slots), `quality` (same cut with different resolution, codec,
+  subtitle, or size), `suspected_parts` (non-identical files in the same slot whose durations differ
+  by more than `max(3%, 90 s)` or unparted same-folder siblings with distinct `>= 6`-digit numeric
+  stems and identical resolution/codec/container; kept by default with `RecommendedKeep = true` and
+  `ReclaimableBytes = 0`, sorted naturally), and `different_cuts` (distinct cuts kept by default
+  with `RecommendedKeep = true` and `ReclaimableBytes = 0`). `Node.SetFilePartNumbers` (backed by
+  `Store.SetMediaFilePartNumbers` + `ConsolidateMultiPartEditions`) persists manual `1..99` part
+  assignments from **Duplicates** (inline **Mark as parts** reorder flow) or **Work Detail**
+  (`↑`/`↓` adjacent swap), and `scanner` preserves manual `part_number > 0` across slow-path rescans
+  when the filename carries no part marker and file bytes are unchanged. `ApplyDuplicatePreference`
   re-scores groups in memory across `subtitle`, `quality`, `size`, and `keep_all` presets.
   `Node.CleanDuplicates` refuses to delete the last remaining file of a work unless a surviving
   byte-identical copy exists elsewhere, delegates removal to `peersync.DeleteLocalFileWithReason`

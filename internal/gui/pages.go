@@ -2205,6 +2205,29 @@ func (a *App) renderWorkEditionsAndSources(
 			}
 		}
 		partSeenBest := map[int]bool{}
+		type localPartSlot struct {
+			fileID identity.FileID
+			part   int
+		}
+		var localParts []localPartSlot
+		localPartPos := map[identity.FileID]int{}
+		if multiPart && a.node != nil {
+			for _, src := range displaySources {
+				if !src.IsLocal || src.FileID == "" {
+					continue
+				}
+				pn := src.PartNumber
+				if pn == 0 {
+					if mf, ok := fileByID[src.FileID]; ok {
+						pn = mf.PartNumber
+					}
+				}
+				if pn > 0 {
+					localPartPos[src.FileID] = len(localParts)
+					localParts = append(localParts, localPartSlot{fileID: src.FileID, part: pn})
+				}
+			}
+		}
 
 		var rows []func()
 		for i, src := range displaySources {
@@ -2314,6 +2337,43 @@ func (a *App) renderWorkEditionsAndSources(
 							})
 						}
 					})
+					if lpIdx, ok := localPartPos[cand.FileID]; ok && len(localParts) >= 2 && a.node != nil {
+						mid := d.Work.MediaID
+						swapParts := func(otherIdx int) {
+							if otherIdx < 0 || otherIdx >= len(localParts) || otherIdx == lpIdx {
+								return
+							}
+							curSlot := localParts[lpIdx]
+							othSlot := localParts[otherIdx]
+							if curSlot.part == othSlot.part {
+								return
+							}
+							assign := map[identity.FileID]int{
+								curSlot.fileID: othSlot.part,
+								othSlot.fileID: curSlot.part,
+							}
+							a.async(func() {
+								_ = a.node.SetFilePartNumbers(a.ctx, mid, assign)
+								a.later(func() { a.Refresh() })
+							})
+						}
+						btn(p, btnOpts{
+							key:      "wd-part-up-" + string(cand.FileID),
+							icon:     icArrowUp,
+							variant:  btnGhost,
+							small:    true,
+							disabled: lpIdx == 0,
+							onClick:  func() { swapParts(lpIdx - 1) },
+						}).Label(L.DupMovePartUp()).Tooltip(L.DupMovePartUp())
+						btn(p, btnOpts{
+							key:      "wd-part-dn-" + string(cand.FileID),
+							icon:     icArrowDown,
+							variant:  btnGhost,
+							small:    true,
+							disabled: lpIdx >= len(localParts)-1,
+							onClick:  func() { swapParts(lpIdx + 1) },
+						}).Label(L.DupMovePartDown()).Tooltip(L.DupMovePartDown())
+					}
 					btn(p, btnOpts{
 						key:     playKey,
 						icon:    icPlay,

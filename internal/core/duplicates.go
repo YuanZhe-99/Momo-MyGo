@@ -16,9 +16,10 @@ import (
 
 // Duplicate group classifications returned by ScanDuplicatesWithPreference.
 const (
-	DupKindExact         = "exact"
-	DupKindQuality       = "quality"
-	DupKindDifferentCuts = "different_cuts"
+	DupKindExact          = "exact"
+	DupKindQuality        = "quality"
+	DupKindSuspectedParts = "suspected_parts"
+	DupKindDifferentCuts  = "different_cuts"
 )
 
 // Duplicate recommendation presets controlling which copy is marked RecommendedKeep.
@@ -31,14 +32,15 @@ const (
 
 // Duplicate recommendation reason token codes rendered via localized labels in UI.
 const (
-	DupReasonExternalSub  = "external_sub"
-	DupReasonChineseSub   = "chinese_sub"
-	DupReasonHigherRes    = "higher_res"
-	DupReasonBetterCodec  = "better_codec"
-	DupReasonWatched      = "watched"
-	DupReasonLargerFile   = "larger_file"
-	DupReasonCodedWork    = "coded_work"
-	DupReasonDifferentCut = "different_cut"
+	DupReasonExternalSub   = "external_sub"
+	DupReasonChineseSub    = "chinese_sub"
+	DupReasonHigherRes     = "higher_res"
+	DupReasonBetterCodec   = "better_codec"
+	DupReasonWatched       = "watched"
+	DupReasonLargerFile    = "larger_file"
+	DupReasonCodedWork     = "coded_work"
+	DupReasonDifferentCut  = "different_cut"
+	DupReasonSuspectedPart = "suspected_part"
 )
 
 // DuplicateFile describes one concrete local video copy participating in a DuplicateGroup.
@@ -84,17 +86,18 @@ type DuplicateGroup struct {
 // DuplicateScanReport summarizes all detected duplicate video groups across one
 // library or all user libraries on this node.
 type DuplicateScanReport struct {
-	LibraryID          identity.LibraryID `json:"libraryId,omitempty"`
-	Preference         string             `json:"preference"`
-	Groups             []DuplicateGroup   `json:"groups"`
-	TotalGroups        int                `json:"totalGroups"`
-	ExactGroups        int                `json:"exactGroups"`
-	QualityGroups      int                `json:"qualityGroups"`
-	DifferentCutGroups int                `json:"differentCutGroups"`
-	ExtraFiles         int                `json:"extraFiles"`
-	ReclaimableBytes   int64              `json:"reclaimableBytes"`
-	ScannedFiles       int                `json:"scannedFiles"`
-	RecoveryDays       int                `json:"recoveryDays"`
+	LibraryID           identity.LibraryID `json:"libraryId,omitempty"`
+	Preference          string             `json:"preference"`
+	Groups              []DuplicateGroup   `json:"groups"`
+	TotalGroups         int                `json:"totalGroups"`
+	ExactGroups         int                `json:"exactGroups"`
+	QualityGroups       int                `json:"qualityGroups"`
+	SuspectedPartGroups int                `json:"suspectedPartGroups"`
+	DifferentCutGroups  int                `json:"differentCutGroups"`
+	ExtraFiles          int                `json:"extraFiles"`
+	ReclaimableBytes    int64              `json:"reclaimableBytes"`
+	ScannedFiles        int                `json:"scannedFiles"`
+	RecoveryDays        int                `json:"recoveryDays"`
 }
 
 // DuplicateCleanupRequest lists the specific FileIDs the user explicitly chose
@@ -335,12 +338,80 @@ func (n *Node) ScanDuplicatesWithPreference(ctx context.Context, libraryID ident
 					break
 				}
 			}
-			kind := DupKindQuality
 			if allExact {
-				kind = DupKindExact
+				for _, f := range sfiles {
+					inActionableGroup[f.File.FileID] = true
+				}
+				gid := fmt.Sprintf("work:%s:%s:%s:%s:%d", mid, sk.cut.Censor, sk.cut.Cut, sk.cut.Projection, sk.part)
+				groups = append(groups, DuplicateGroup{
+					GroupID:    gid,
+					Kind:       DupKindExact,
+					MediaID:    mid,
+					Code:       strings.TrimSpace(w.Code),
+					Title:      strings.TrimSpace(w.Title),
+					CoverAsset: w.CoverAsset,
+					PartNumber: sk.part,
+					CutLabel:   sfiles[0].CutLabel,
+					Files:      sfiles,
+				})
+				continue
 			}
-			for _, f := range sfiles {
-				inActionableGroup[f.File.FileID] = true
+
+			// Pull out any exact-hash sub-clusters inside a mixed slot so true
+			// byte-identical copies remain actionable even when distinct parts
+			// share the same unnumbered slot (e.g. part1, part1_copy, part2).
+			remaining := sfiles
+			if isLikelyDifferentParts(sfiles, sk.part) {
+				subByExact := map[string][]DuplicateFile{}
+				var subKeys []string
+				var singles []DuplicateFile
+				for _, f := range sfiles {
+					if f.exactKey == "" {
+						singles = append(singles, f)
+						continue
+					}
+					if _, ok := subByExact[f.exactKey]; !ok {
+						subKeys = append(subKeys, f.exactKey)
+					}
+					subByExact[f.exactKey] = append(subByExact[f.exactKey], f)
+				}
+				sort.Strings(subKeys)
+				remaining = singles
+				for _, ek := range subKeys {
+					efiles := subByExact[ek]
+					if len(efiles) >= 2 {
+						for _, f := range efiles {
+							inActionableGroup[f.File.FileID] = true
+						}
+						groups = append(groups, DuplicateGroup{
+							GroupID:    fmt.Sprintf("work:%s:%s:%s:%s:%d:exact:%s", mid, sk.cut.Censor, sk.cut.Cut, sk.cut.Projection, sk.part, ek),
+							Kind:       DupKindExact,
+							MediaID:    mid,
+							Code:       strings.TrimSpace(w.Code),
+							Title:      strings.TrimSpace(w.Title),
+							CoverAsset: w.CoverAsset,
+							PartNumber: sk.part,
+							CutLabel:   efiles[0].CutLabel,
+							Files:      efiles,
+						})
+						repCopy := append([]DuplicateFile(nil), efiles...)
+						sortDuplicateFiles(repCopy, pref)
+						remaining = append(remaining, repCopy[0])
+					} else {
+						remaining = append(remaining, efiles[0])
+					}
+				}
+			}
+			if len(remaining) < 2 {
+				continue
+			}
+			kind := DupKindQuality
+			if isLikelyDifferentParts(remaining, sk.part) {
+				kind = DupKindSuspectedParts
+			} else {
+				for _, f := range remaining {
+					inActionableGroup[f.File.FileID] = true
+				}
 			}
 			gid := fmt.Sprintf("work:%s:%s:%s:%s:%d", mid, sk.cut.Censor, sk.cut.Cut, sk.cut.Projection, sk.part)
 			groups = append(groups, DuplicateGroup{
@@ -351,8 +422,8 @@ func (n *Node) ScanDuplicatesWithPreference(ctx context.Context, libraryID ident
 				Title:      strings.TrimSpace(w.Title),
 				CoverAsset: w.CoverAsset,
 				PartNumber: sk.part,
-				CutLabel:   sfiles[0].CutLabel,
-				Files:      sfiles,
+				CutLabel:   remaining[0].CutLabel,
+				Files:      remaining,
 			})
 		}
 
@@ -468,6 +539,7 @@ func ApplyDuplicatePreference(rep *DuplicateScanReport, preference string) {
 	rep.TotalGroups = len(rep.Groups)
 	rep.ExactGroups = 0
 	rep.QualityGroups = 0
+	rep.SuspectedPartGroups = 0
 	rep.DifferentCutGroups = 0
 	rep.ExtraFiles = 0
 	rep.ReclaimableBytes = 0
@@ -480,6 +552,15 @@ func ApplyDuplicatePreference(rep *DuplicateScanReport, preference string) {
 			g.TotalBytes += g.Files[j].File.SizeBytes
 			g.Files[j].RecommendedKeep = false
 			g.Files[j].RecommendReasons = nil
+		}
+		if g.Kind == DupKindSuspectedParts {
+			sortDuplicateFilesNatural(g.Files)
+			for j := range g.Files {
+				g.Files[j].RecommendedKeep = true
+				g.Files[j].RecommendReasons = []string{DupReasonSuspectedPart}
+			}
+			rep.SuspectedPartGroups++
+			continue
 		}
 		if g.Kind == DupKindDifferentCuts {
 			sortDuplicateFiles(g.Files, pref)
@@ -517,8 +598,10 @@ func ApplyDuplicatePreference(rep *DuplicateScanReport, preference string) {
 			return 0
 		case DupKindQuality:
 			return 1
-		default:
+		case DupKindSuspectedParts:
 			return 2
+		default:
+			return 3
 		}
 	}
 	sort.SliceStable(rep.Groups, func(i, j int) bool {
@@ -997,4 +1080,225 @@ func computeRecommendReasons(best DuplicateFile, others []DuplicateFile) []strin
 		reasons = append(reasons, DupReasonLargerFile)
 	}
 	return reasons
+}
+
+// SetFilePartNumbers persists explicit multi-part indices (0..99) for files
+// belonging to mediaID, consolidates split multi-part editions into a single
+// segmented edition per cut profile, and notifies UI subscribers.
+// Inputs: ctx, mediaID, and assignments mapping FileID to part index (0 clears).
+// Returns: an error if any file does not belong to mediaID or a part is invalid.
+// Side effects: updates media_files.part_number, merges compatible editions in
+// media.db, and fires node refresh listeners.
+func (n *Node) SetFilePartNumbers(ctx context.Context, mediaID identity.MediaID, assignments map[identity.FileID]int) error {
+	if !identity.ValidID(string(mediaID)) {
+		return fmt.Errorf("invalid media identifier")
+	}
+	if len(assignments) == 0 {
+		return nil
+	}
+	files, err := n.store.ListMediaFiles(ctx, mediaID)
+	if err != nil {
+		return err
+	}
+	owned := make(map[identity.FileID]bool, len(files))
+	for _, f := range files {
+		owned[f.FileID] = true
+	}
+	for fid, part := range assignments {
+		if !owned[fid] {
+			return fmt.Errorf("file does not belong to the selected work")
+		}
+		if part < 0 || part > 99 {
+			return fmt.Errorf("part number must be between 0 and 99")
+		}
+	}
+	if _, err := n.store.SetMediaFilePartNumbers(ctx, assignments); err != nil {
+		return err
+	}
+	if _, err := n.store.ConsolidateMultiPartEditions(ctx, mediaID); err != nil {
+		return err
+	}
+	n.notify()
+	return nil
+}
+
+// OrderDuplicateFilesForParts returns file IDs sorted in deterministic natural
+// filename ascending order (tie-breaking on FileID) for default #1, #2, ... numbering.
+func OrderDuplicateFilesForParts(files []DuplicateFile) []identity.FileID {
+	cp := append([]DuplicateFile(nil), files...)
+	sortDuplicateFilesNatural(cp)
+	out := make([]identity.FileID, 0, len(cp))
+	for _, f := range cp {
+		if f.File.FileID != "" {
+			out = append(out, f.File.FileID)
+		}
+	}
+	return out
+}
+
+// isLikelyDifferentParts reports whether non-identical files sharing a same-work
+// (CutProfile, PartNumber) slot look like distinct segments rather than alternate
+// encodes of the same video.
+// Notes: triggers on (a) duration mismatch exceeding max(3% of shorter, 90 s)
+// when at least two files have known positive durations, or (b) unparted (part 0)
+// sibling files in the exact same directory with distinct >=6-digit numeric stems
+// (e.g. timestamp recordings) and identical resolution/codec/container.
+func isLikelyDifferentParts(files []DuplicateFile, part int) bool {
+	if len(files) < 2 {
+		return false
+	}
+	var minDur, maxDur int64
+	durCount := 0
+	for _, f := range files {
+		d := f.File.DurationMs
+		if d <= 0 {
+			continue
+		}
+		if durCount == 0 || d < minDur {
+			minDur = d
+		}
+		if d > maxDur {
+			maxDur = d
+		}
+		durCount++
+	}
+	if durCount >= 2 {
+		tol := (minDur * 3) / 100
+		if tol < 90_000 {
+			tol = 90_000
+		}
+		if maxDur-minDur > tol {
+			return true
+		}
+	}
+	if part != 0 {
+		return false
+	}
+	first := files[0]
+	if first.File.Width <= 0 && first.File.Height <= 0 && strings.TrimSpace(first.File.VideoCodec) == "" {
+		return false
+	}
+	firstDir := filepath.ToSlash(filepath.Dir(filepath.Clean(first.File.RelPath)))
+	firstRoot := strings.ToLower(filepath.ToSlash(filepath.Clean(first.File.RootPath)))
+	firstCodec := strings.ToLower(strings.TrimSpace(first.File.VideoCodec))
+	firstCont := strings.ToLower(strings.TrimSpace(first.File.Container))
+	seenStems := make(map[string]bool, len(files))
+	seenExact := make(map[string]bool, len(files))
+	for _, f := range files {
+		if f.File.LibraryID != first.File.LibraryID {
+			return false
+		}
+		if strings.ToLower(filepath.ToSlash(filepath.Clean(f.File.RootPath))) != firstRoot {
+			return false
+		}
+		if filepath.ToSlash(filepath.Dir(filepath.Clean(f.File.RelPath))) != firstDir {
+			return false
+		}
+		if f.File.Width != first.File.Width || f.File.Height != first.File.Height ||
+			strings.ToLower(strings.TrimSpace(f.File.VideoCodec)) != firstCodec ||
+			strings.ToLower(strings.TrimSpace(f.File.Container)) != firstCont {
+			return false
+		}
+		if f.exactKey != "" {
+			if seenExact[f.exactKey] {
+				continue
+			}
+			seenExact[f.exactKey] = true
+		}
+		name := f.FileName
+		if name == "" {
+			name = filepath.Base(f.File.RelPath)
+		}
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		if !isLongNumericStem(stem) || seenStems[stem] {
+			return false
+		}
+		seenStems[stem] = true
+	}
+	return len(seenStems) >= 2
+}
+
+func isLongNumericStem(s string) bool {
+	if len(s) < 6 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func sortDuplicateFilesNatural(files []DuplicateFile) {
+	sort.SliceStable(files, func(i, j int) bool {
+		ni := files[i].FileName
+		if ni == "" {
+			ni = filepath.Base(files[i].File.RelPath)
+		}
+		nj := files[j].FileName
+		if nj == "" {
+			nj = filepath.Base(files[j].File.RelPath)
+		}
+		if c := compareNaturalFold(ni, nj); c != 0 {
+			return c < 0
+		}
+		return files[i].File.FileID < files[j].File.FileID
+	})
+}
+
+func compareNaturalFold(a, b string) int {
+	la, lb := strings.ToLower(a), strings.ToLower(b)
+	ia, ib := 0, 0
+	for ia < len(la) && ib < len(lb) {
+		da := la[ia] >= '0' && la[ia] <= '9'
+		db := lb[ib] >= '0' && lb[ib] <= '9'
+		if da && db {
+			ea, eb := ia, ib
+			for ea < len(la) && la[ea] >= '0' && la[ea] <= '9' {
+				ea++
+			}
+			for eb < len(lb) && lb[eb] >= '0' && lb[eb] <= '9' {
+				eb++
+			}
+			na := strings.TrimLeft(la[ia:ea], "0")
+			nb := strings.TrimLeft(lb[ib:eb], "0")
+			if len(na) != len(nb) {
+				if len(na) < len(nb) {
+					return -1
+				}
+				return 1
+			}
+			if na != nb {
+				if na < nb {
+					return -1
+				}
+				return 1
+			}
+			if (ea - ia) != (eb - ib) {
+				if (ea - ia) < (eb - ib) {
+					return -1
+				}
+				return 1
+			}
+			ia, ib = ea, eb
+			continue
+		}
+		if la[ia] != lb[ib] {
+			if la[ia] < lb[ib] {
+				return -1
+			}
+			return 1
+		}
+		ia++
+		ib++
+	}
+	switch {
+	case len(la) < len(lb):
+		return -1
+	case len(la) > len(lb):
+		return 1
+	default:
+		return 0
+	}
 }

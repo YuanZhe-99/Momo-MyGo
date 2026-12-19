@@ -33,6 +33,8 @@ func (a *App) scanDuplicatesWithOpts(clearNotice bool) {
 	pref := core.NormalizeDuplicatePreference(st.dupPref)
 	st.dupScanning = true
 	st.dupConfirmTarget = ""
+	st.dupPartEditGroup = ""
+	st.dupPartOrder = nil
 	if clearNotice {
 		st.dupNotice = ""
 	}
@@ -64,7 +66,7 @@ func (a *App) scanDuplicatesWithOpts(clearNotice bool) {
 func defaultDuplicateRemoveMap(rep core.DuplicateScanReport) map[identity.FileID]bool {
 	out := map[identity.FileID]bool{}
 	for _, g := range rep.Groups {
-		if g.Kind == core.DupKindDifferentCuts {
+		if g.Kind == core.DupKindDifferentCuts || g.Kind == core.DupKindSuspectedParts {
 			continue
 		}
 		for _, f := range g.Files {
@@ -93,6 +95,8 @@ func (a *App) applyDuplicatePrefChoice(pref string) {
 	norm := core.NormalizeDuplicatePreference(pref)
 	st.dupPref = norm
 	st.dupConfirmTarget = ""
+	st.dupPartEditGroup = ""
+	st.dupPartOrder = nil
 	st.dupNotice = ""
 	core.ApplyDuplicatePreference(&st.dupReport, norm)
 	st.dupRemove = defaultDuplicateRemoveMap(st.dupReport)
@@ -143,6 +147,8 @@ func (a *App) runDuplicateCleanup(fileIDs []identity.FileID, nextGroupID string)
 	ids := append([]identity.FileID(nil), fileIDs...)
 	st.dupCleaning = true
 	st.dupConfirmTarget = ""
+	st.dupPartEditGroup = ""
+	st.dupPartOrder = nil
 	st.dupNotice = ""
 	a.changed()
 	a.async(func() {
@@ -172,6 +178,53 @@ func (a *App) runDuplicateCleanup(fileIDs []identity.FileID, nextGroupID string)
 			} else if len(res.Errors) > 0 {
 				cur.dupNotice = L.DupCleanSkipped(strconv.Itoa(res.SkippedCount))
 				cur.dupNoticeTone = "warn"
+			}
+			a.Refresh()
+			a.scanDuplicatesWithOpts(false)
+		})
+	})
+}
+
+// runSetDuplicateParts persists 1-based multi-part indices in order for mediaID,
+// consolidating split editions into a single segmented edition and rescanning.
+func (a *App) runSetDuplicateParts(mediaID identity.MediaID, order []identity.FileID, nextGroupID string) {
+	if a.node == nil || mediaID == "" || len(order) < 2 {
+		return
+	}
+	st := a.getManageState()
+	if st.dupPartSaving || st.dupCleaning {
+		return
+	}
+	assign := make(map[identity.FileID]int, len(order))
+	for i, fid := range order {
+		if fid != "" {
+			assign[fid] = i + 1
+		}
+	}
+	if len(assign) < 2 {
+		return
+	}
+	count := len(assign)
+	st.dupPartSaving = true
+	st.dupConfirmTarget = ""
+	st.dupNotice = ""
+	a.changed()
+	a.async(func() {
+		err := a.node.SetFilePartNumbers(a.ctx, mediaID, assign)
+		a.later(func() {
+			cur := a.getManageState()
+			cur.dupPartSaving = false
+			if err != nil {
+				cur.dupNotice = uiErr(err)
+				cur.dupNoticeTone = "danger"
+				return
+			}
+			cur.dupPartEditGroup = ""
+			cur.dupPartOrder = nil
+			cur.dupNotice = L.DupMarkedAsParts(strconv.Itoa(count))
+			cur.dupNoticeTone = "ok"
+			if nextGroupID != "" {
+				cur.dupSelectedGroup = nextGroupID
 			}
 			a.Refresh()
 			a.scanDuplicatesWithOpts(false)
@@ -290,18 +343,32 @@ func (a *App) duplicatesPage() {
 				fmtBytes(exactBytes), st.dupFilter == core.DupKindExact, func() {
 					st.dupFilter = core.DupKindExact
 					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
 					a.changed()
 				})
 			a.dupSummaryCard(p, "dup-kpi-quality", L.DupKindQuality(), strconv.Itoa(rep.QualityGroups),
 				fmtBytes(qualityBytes), st.dupFilter == core.DupKindQuality, func() {
 					st.dupFilter = core.DupKindQuality
 					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
+					a.changed()
+				})
+			a.dupSummaryCard(p, "dup-kpi-parts", L.DupKindSuspectedParts(), strconv.Itoa(rep.SuspectedPartGroups),
+				L.DupKeptByDefault(), st.dupFilter == core.DupKindSuspectedParts, func() {
+					st.dupFilter = core.DupKindSuspectedParts
+					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
 					a.changed()
 				})
 			a.dupSummaryCard(p, "dup-kpi-cuts", L.DupKindDifferentCuts(), strconv.Itoa(rep.DifferentCutGroups),
 				L.DupKeptByDefault(), st.dupFilter == core.DupKindDifferentCuts, func() {
 					st.dupFilter = core.DupKindDifferentCuts
 					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
 					a.changed()
 				})
 			a.dupSummaryCard(p, "dup-kpi-reclaim", L.DupSelectedToClean(), fmtBytes(markedBytes),
@@ -319,11 +386,37 @@ func (a *App) duplicatesPage() {
 				a.scanDuplicates()
 			})
 			segControl(p, "dup-filter", []segOpt{
-				{key: "dup-f-all", label: L.ReviewFilterAll(), count: strconv.Itoa(rep.TotalGroups), active: st.dupFilter == "", onClick: a.act(func() { st.dupFilter = ""; st.dupConfirmTarget = "" })},
-				{key: "dup-f-exact", label: L.DupKindExactShort(), count: strconv.Itoa(rep.ExactGroups), active: st.dupFilter == core.DupKindExact, onClick: a.act(func() { st.dupFilter = core.DupKindExact; st.dupConfirmTarget = "" })},
-				{key: "dup-f-qual", label: L.DupKindQualityShort(), count: strconv.Itoa(rep.QualityGroups), active: st.dupFilter == core.DupKindQuality, onClick: a.act(func() { st.dupFilter = core.DupKindQuality; st.dupConfirmTarget = "" })},
-				{key: "dup-f-cuts", label: L.DupKindCutsShort(), count: strconv.Itoa(rep.DifferentCutGroups), active: st.dupFilter == core.DupKindDifferentCuts, onClick: a.act(func() { st.dupFilter = core.DupKindDifferentCuts; st.dupConfirmTarget = "" })},
-				{key: "dup-f-rec", label: L.DupRecoveryTab(), count: strconv.Itoa(recActiveCount), active: st.dupFilter == "recovery", onClick: a.act(func() { st.dupFilter = "recovery"; st.dupConfirmTarget = "" })},
+				{key: "dup-f-all", label: L.ReviewFilterAll(), count: strconv.Itoa(rep.TotalGroups), active: st.dupFilter == "", onClick: a.act(func() { st.dupFilter = ""; st.dupConfirmTarget = ""; st.dupPartEditGroup = ""; st.dupPartOrder = nil })},
+				{key: "dup-f-exact", label: L.DupKindExactShort(), count: strconv.Itoa(rep.ExactGroups), active: st.dupFilter == core.DupKindExact, onClick: a.act(func() {
+					st.dupFilter = core.DupKindExact
+					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
+				})},
+				{key: "dup-f-qual", label: L.DupKindQualityShort(), count: strconv.Itoa(rep.QualityGroups), active: st.dupFilter == core.DupKindQuality, onClick: a.act(func() {
+					st.dupFilter = core.DupKindQuality
+					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
+				})},
+				{key: "dup-f-parts", label: L.DupKindPartsShort(), count: strconv.Itoa(rep.SuspectedPartGroups), active: st.dupFilter == core.DupKindSuspectedParts, onClick: a.act(func() {
+					st.dupFilter = core.DupKindSuspectedParts
+					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
+				})},
+				{key: "dup-f-cuts", label: L.DupKindCutsShort(), count: strconv.Itoa(rep.DifferentCutGroups), active: st.dupFilter == core.DupKindDifferentCuts, onClick: a.act(func() {
+					st.dupFilter = core.DupKindDifferentCuts
+					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
+				})},
+				{key: "dup-f-rec", label: L.DupRecoveryTab(), count: strconv.Itoa(recActiveCount), active: st.dupFilter == "recovery", onClick: a.act(func() {
+					st.dupFilter = "recovery"
+					st.dupConfirmTarget = ""
+					st.dupPartEditGroup = ""
+					st.dupPartOrder = nil
+				})},
 			})
 			ui.Box().Style(s.Grow(1))
 			if st.dupFilter != "recovery" {
@@ -470,6 +563,10 @@ func (a *App) duplicatesPage() {
 							}).OnClick(a.act(func() {
 								st.dupSelectedGroup = g.GroupID
 								st.dupConfirmTarget = ""
+								if st.dupPartEditGroup != g.GroupID {
+									st.dupPartEditGroup = ""
+									st.dupPartOrder = nil
+								}
 							}))
 						}
 					})
@@ -500,13 +597,13 @@ func (a *App) dupSummaryCard(p *palette, key, label, value, sub string, active b
 	}
 	if onClick == nil {
 		ui.Box().Key(key).Style(
-			s.Grow(1), s.MinWidth(160), s.Padding(12, 14), s.Radius(radiusCard),
+			s.Grow(1), s.MinWidth(132), s.Padding(12, 14), s.Radius(radiusCard),
 			s.Background(bg), s.BorderWidth(1), s.BorderColor(brd),
 		).Children(content)
 		return
 	}
 	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Grow(1), s.MinWidth(160), s.Padding(12, 14), s.Radius(radiusCard),
+		s.Grow(1), s.MinWidth(132), s.Padding(12, 14), s.Radius(radiusCard),
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(brd),
 		s.Hover(s.BorderColor(p.borderStrong)),
 	).Children(content).OnClick(onClick)
@@ -544,6 +641,17 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 		}
 	}
 
+	canMarkParts := g.Kind != core.DupKindExact && g.MediaID != "" && len(g.Files) >= 2 && a.node != nil
+	if canMarkParts {
+		for _, f := range g.Files {
+			if f.File.MediaID != g.MediaID || f.File.FileID == "" {
+				canMarkParts = false
+				break
+			}
+		}
+	}
+	editingParts := canMarkParts && st.dupPartEditGroup == g.GroupID && len(st.dupPartOrder) == len(g.Files)
+
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.PaddingBottom(16)).Children(func() {
 		// Group header card.
 		ui.Row().Style(
@@ -571,6 +679,31 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 				)
 			})
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true), s.NoShrink(true)).Children(func() {
+				if editingParts {
+					btn(p, btnOpts{
+						key:      "dup-grp-parts-cancel",
+						label:    L.ActionCancel(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: st.dupPartSaving,
+						onClick: a.act(func() {
+							st.dupPartEditGroup = ""
+							st.dupPartOrder = nil
+						}),
+					})
+					btn(p, btnOpts{
+						key:      "dup-grp-parts-save",
+						icon:     icLayers,
+						label:    L.DupConfirmParts(strconv.Itoa(len(st.dupPartOrder))),
+						variant:  btnPrimary,
+						small:    true,
+						disabled: st.dupPartSaving,
+						onClick: func() {
+							a.runSetDuplicateParts(g.MediaID, st.dupPartOrder, nextGroupID)
+						},
+					})
+					return
+				}
 				if g.MediaID != "" {
 					mid := g.MediaID
 					btn(p, btnOpts{
@@ -579,6 +712,25 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 						variant: btnGhost,
 						small:   true,
 						onClick: func() { a.openWork(mid) },
+					})
+				}
+				if canMarkParts {
+					partVar := btnDefault
+					if g.Kind == core.DupKindSuspectedParts {
+						partVar = btnPrimary
+					}
+					btn(p, btnOpts{
+						key:      "dup-grp-parts",
+						icon:     icLayers,
+						label:    L.DupMarkAsParts(),
+						variant:  partVar,
+						small:    true,
+						disabled: st.dupCleaning || st.dupPartSaving,
+						onClick: a.act(func() {
+							st.dupConfirmTarget = ""
+							st.dupPartEditGroup = g.GroupID
+							st.dupPartOrder = core.OrderDuplicateFilesForParts(g.Files)
+						}),
 					})
 				}
 				btn(p, btnOpts{
@@ -628,7 +780,25 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 			})
 		})
 
-		if g.Kind == core.DupKindDifferentCuts {
+		if editingParts {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
+				s.Background(p.tint), s.BorderWidth(1), s.BorderColor(p.tintBorder),
+				s.Align(s.Center), s.Gap(8),
+			).Children(func() {
+				ui.Icon(icLayers).Style(s.Width(14), s.Height(14), s.TextColor(p.accentText), s.NoShrink(true))
+				ui.Text(L.DupPartsOrderHint()).Style(s.FontSize(fontSmall), s.TextColor(p.accentText), s.Grow(1))
+			})
+		} else if g.Kind == core.DupKindSuspectedParts {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
+				s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
+				s.Align(s.Center), s.Gap(8),
+			).Children(func() {
+				ui.Icon(icLayers).Style(s.Width(14), s.Height(14), s.TextColor(p.warn), s.NoShrink(true))
+				ui.Text(L.DupSuspectedPartsHint()).Style(s.FontSize(fontSmall), s.TextColor(p.warn), s.Grow(1))
+			})
+		} else if g.Kind == core.DupKindDifferentCuts {
 			ui.Row().Style(
 				s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
 				s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
@@ -639,15 +809,31 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 			})
 		}
 
-		// Per-file comparison cards.
-		for _, df := range g.Files {
+		// Per-file comparison cards (ordered by pending #1, #2, ... sequence when assigning parts).
+		orderedFiles := g.Files
+		if editingParts {
+			byID := make(map[identity.FileID]core.DuplicateFile, len(g.Files))
+			for _, f := range g.Files {
+				byID[f.File.FileID] = f
+			}
+			orderedFiles = make([]core.DuplicateFile, 0, len(st.dupPartOrder))
+			for _, fid := range st.dupPartOrder {
+				if f, ok := byID[fid]; ok {
+					orderedFiles = append(orderedFiles, f)
+				}
+			}
+		}
+		for idx, df := range orderedFiles {
 			f := df
+			partIdx := idx
 			fid := f.File.FileID
-			removing := st.dupRemove[fid]
+			removing := !editingParts && st.dupRemove[fid]
 			isLastKept := !removing && keptCount <= 1
 
 			bg, brd := p.surface, p.border
-			if removing {
+			if editingParts {
+				bg, brd = p.surface, p.tintBorder
+			} else if removing {
 				bg, brd = p.warnBg, p.warnBorder
 				if recoveryDays == 0 {
 					bg, brd = p.dangerBg, p.dangerBorder
@@ -679,7 +865,9 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 				s.Background(bg), s.BorderWidth(1), s.BorderColor(brd), s.Gap(8),
 			).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-					if removing {
+					if editingParts {
+						statusPill(p, "accent", fmt.Sprintf("#%d", partIdx+1))
+					} else if removing {
 						if recoveryDays > 0 {
 							statusPill(p, "warn", L.DupActionMoveRecovery())
 						} else {
@@ -728,6 +916,33 @@ func (a *App) renderDuplicateGroupDetail(p *palette, st *manageOpsState, g core.
 								})
 							},
 						}).Label(L.ActionPlay()).Tooltip(L.ActionPlay())
+						if editingParts {
+							btn(p, btnOpts{
+								key:      "dup-part-up-" + string(fid),
+								icon:     icArrowUp,
+								variant:  btnDefault,
+								small:    true,
+								disabled: partIdx == 0 || st.dupPartSaving,
+								onClick: a.act(func() {
+									if partIdx > 0 && partIdx < len(st.dupPartOrder) {
+										st.dupPartOrder[partIdx-1], st.dupPartOrder[partIdx] = st.dupPartOrder[partIdx], st.dupPartOrder[partIdx-1]
+									}
+								}),
+							}).Label(L.DupMovePartUp()).Tooltip(L.DupMovePartUp())
+							btn(p, btnOpts{
+								key:      "dup-part-dn-" + string(fid),
+								icon:     icArrowDown,
+								variant:  btnDefault,
+								small:    true,
+								disabled: partIdx >= len(orderedFiles)-1 || st.dupPartSaving,
+								onClick: a.act(func() {
+									if partIdx >= 0 && partIdx+1 < len(st.dupPartOrder) {
+										st.dupPartOrder[partIdx+1], st.dupPartOrder[partIdx] = st.dupPartOrder[partIdx], st.dupPartOrder[partIdx+1]
+									}
+								}),
+							}).Label(L.DupMovePartDown()).Tooltip(L.DupMovePartDown())
+							return
+						}
 						if len(g.Files) > 1 {
 							btn(p, btnOpts{
 								key:      "dup-only-" + string(fid),
@@ -837,6 +1052,8 @@ func dupKindShortLabel(kind string) string {
 		return L.DupKindExactShort()
 	case core.DupKindQuality:
 		return L.DupKindQualityShort()
+	case core.DupKindSuspectedParts:
+		return L.DupKindPartsShort()
 	default:
 		return L.DupKindCutsShort()
 	}
@@ -847,6 +1064,8 @@ func dupKindTone(kind string) string {
 	case core.DupKindExact:
 		return "warn"
 	case core.DupKindQuality:
+		return "accent"
+	case core.DupKindSuspectedParts:
 		return "accent"
 	default:
 		return "muted"
@@ -871,6 +1090,8 @@ func dupReasonLabel(code string) string {
 		return L.DupReasonCodedWork()
 	case core.DupReasonDifferentCut:
 		return L.DupKeptByDefault()
+	case core.DupReasonSuspectedPart:
+		return L.DupReasonSuspectedPart()
 	default:
 		return ""
 	}

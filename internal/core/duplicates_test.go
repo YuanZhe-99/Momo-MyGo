@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peersync"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/probe"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/scanner"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
 )
 
@@ -401,5 +403,135 @@ func TestCleanDuplicatesRecoveryRestoreAndLastCopyGuard(t *testing.T) {
 	}
 	if _, err := os.Stat(absUnc); !os.IsNotExist(err) {
 		t.Fatalf("orphan.mp4 should be moved to recovery, stat err=%v", err)
+	}
+}
+
+func TestDuplicatesSuspectedPartsAndManualPartAssignment(t *testing.T) {
+	ctx := context.Background()
+	n, err := Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+
+	st := n.Store()
+	libDir := t.TempDir()
+	lib, err := st.CreateLibrary(ctx, storage.Library{Name: "PartsCheck", Roots: []string{libDir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Two unnumbered timestamp files in the same folder with differing durations (55:33 vs 1:03:40).
+	mDiff := mustCodeID(t, "MOMO-801")
+	_, _ = st.UpsertWork(ctx, storage.WorkMetadataUpdate{MediaID: mDiff, Namespace: identity.NamespaceStandard, Code: "MOMO-801", Source: storage.SourceUser})
+	ed1, _ := st.AddEdition(ctx, identity.Edition{MediaID: mDiff, Label: "Uncensored Leak", CutKind: identity.CutUncut})
+	ed2, _ := st.AddEdition(ctx, identity.Edition{MediaID: mDiff, Label: "Uncensored Leak", CutKind: identity.CutUncut})
+	fLate, _ := addSynthVideoFile(t, st, libDir, "MOMO-801/20260212184837.mp4", []byte("part-two-bytes"), identity.MediaFile{
+		MediaID: mDiff, EditionID: ed2.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_820_000,
+	})
+	fEarly, _ := addSynthVideoFile(t, st, libDir, "MOMO-801/20260212144334.mp4", []byte("part-one-bytes"), identity.MediaFile{
+		MediaID: mDiff, EditionID: ed1.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_333_000,
+	})
+
+	// 2. Two equal-duration unnumbered 14-digit timestamp files with identical specs in the same folder.
+	mEq := mustCodeID(t, "MOMO-802")
+	_, _ = st.UpsertWork(ctx, storage.WorkMetadataUpdate{MediaID: mEq, Namespace: identity.NamespaceStandard, Code: "MOMO-802", Source: storage.SourceUser})
+	edEq, _ := st.AddEdition(ctx, identity.Edition{MediaID: mEq, Label: "Original", CutKind: identity.CutStandard})
+	addSynthVideoFile(t, st, libDir, "MOMO-802/20260301100000.mp4", []byte("eq-part-1"), identity.MediaFile{
+		MediaID: mEq, EditionID: edEq.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_600_000,
+	})
+	addSynthVideoFile(t, st, libDir, "MOMO-802/20260301110000.mp4", []byte("eq-part-2"), identity.MediaFile{
+		MediaID: mEq, EditionID: edEq.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_600_000,
+	})
+
+	// 3. Mixed slot: part1 + exact copy of part1 + part2 (distinct duration).
+	mMix := mustCodeID(t, "MOMO-803")
+	_, _ = st.UpsertWork(ctx, storage.WorkMetadataUpdate{MediaID: mMix, Namespace: identity.NamespaceStandard, Code: "MOMO-803", Source: storage.SourceUser})
+	edMix, _ := st.AddEdition(ctx, identity.Edition{MediaID: mMix, Label: "Original", CutKind: identity.CutStandard})
+	p1Body := []byte("mixed-part-one-shared")
+	addSynthVideoFile(t, st, libDir, "MOMO-803/a.mp4", p1Body, identity.MediaFile{
+		MediaID: mMix, EditionID: edMix.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_000_000,
+	})
+	addSynthVideoFile(t, st, libDir, "MOMO-803/a_copy.mp4", p1Body, identity.MediaFile{
+		MediaID: mMix, EditionID: edMix.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_000_000,
+	})
+	addSynthVideoFile(t, st, libDir, "MOMO-803/b.mp4", []byte("mixed-part-two"), identity.MediaFile{
+		MediaID: mMix, EditionID: edMix.EditionID, LibraryID: lib.LibraryID,
+		Width: 1920, Height: 1080, VideoCodec: "av1", Container: "mp4", DurationMs: 3_700_000,
+	})
+
+	rep, err := n.ScanDuplicates(ctx, lib.LibraryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.SuspectedPartGroups != 3 || rep.ExactGroups != 1 || rep.QualityGroups != 0 {
+		t.Fatalf("counts suspected=%d exact=%d quality=%d, want 3/1/0 (groups=%+v)", rep.SuspectedPartGroups, rep.ExactGroups, rep.QualityGroups, rep.Groups)
+	}
+
+	var gDiff *DuplicateGroup
+	for i := range rep.Groups {
+		if rep.Groups[i].MediaID == mDiff {
+			gDiff = &rep.Groups[i]
+		}
+		if rep.Groups[i].Kind == DupKindSuspectedParts {
+			if rep.Groups[i].ReclaimableBytes != 0 {
+				t.Fatalf("suspected parts group %s must have 0 reclaimable bytes, got %d", rep.Groups[i].Code, rep.Groups[i].ReclaimableBytes)
+			}
+			for _, f := range rep.Groups[i].Files {
+				if !f.RecommendedKeep {
+					t.Fatalf("suspected part %s must default to RecommendedKeep=true", f.FileName)
+				}
+			}
+		}
+	}
+	if gDiff == nil {
+		t.Fatal("missing MOMO-801 suspected parts group")
+	}
+	order := OrderDuplicateFilesForParts(gDiff.Files)
+	if len(order) != 2 || order[0] != fEarly.FileID || order[1] != fLate.FileID {
+		t.Fatalf("natural order = %v, want [%s %s]", order, fEarly.FileID, fLate.FileID)
+	}
+
+	// Assign #1 and #2 -> consolidates into one CutSegmented edition and leaves Duplicates.
+	if err := n.SetFilePartNumbers(ctx, mDiff, map[identity.FileID]int{
+		fEarly.FileID: 1,
+		fLate.FileID:  2,
+	}); err != nil {
+		t.Fatalf("SetFilePartNumbers: %v", err)
+	}
+	eds, err := st.ListEditions(ctx, mDiff)
+	if err != nil || len(eds) != 1 || eds[0].CutKind != identity.CutSegmented || eds[0].PartCount != 2 {
+		t.Fatalf("expected 1 CutSegmented edition with PartCount=2, got %+v (err=%v)", eds, err)
+	}
+	after, err := n.ScanDuplicates(ctx, lib.LibraryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range after.Groups {
+		if g.MediaID == mDiff {
+			t.Fatalf("MOMO-801 should no longer appear in duplicates after marking as parts: %+v", g)
+		}
+	}
+
+	// Slow-path rescan (force by touching mtime without changing content) must preserve manual part_number.
+	earlyAbs := filepath.Join(libDir, "MOMO-801", "20260212144334.mp4")
+	info, _ := os.Stat(earlyAbs)
+	_ = os.Chtimes(earlyAbs, info.ModTime().Add(2*time.Second), info.ModTime().Add(2*time.Second))
+	if _, err := scanner.ScanLibrary(ctx, st, lib); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := st.ListMediaFiles(ctx, mDiff)
+	parts := map[identity.FileID]int{}
+	for _, f := range files {
+		parts[f.FileID] = f.PartNumber
+	}
+	if parts[fEarly.FileID] != 1 || parts[fLate.FileID] != 2 {
+		t.Fatalf("scanner clobbered manual part numbers: %v", parts)
 	}
 }

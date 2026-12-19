@@ -470,6 +470,8 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		Name              *string `json:"name"`
 		Mode              *string `json:"mode"`
 		PathTemplate      *string `json:"pathTemplate"`
+		UnknownYearLabel  *string `json:"unknownYearLabel"`
+		PartFormat        *string `json:"partFormat"`
 		AutoFetch         *bool   `json:"autoFetch"`
 		MoveSidecars      *bool   `json:"moveSidecars"`
 		SanitizeFilenames *bool   `json:"sanitizeFilenames"`
@@ -482,6 +484,7 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	onlyName := body.Name != nil && body.Mode == nil && body.PathTemplate == nil &&
+		body.UnknownYearLabel == nil && body.PartFormat == nil &&
 		body.AutoFetch == nil && body.MoveSidecars == nil && body.SanitizeFilenames == nil &&
 		body.FetchSourceScope == nil && body.FetchMode == nil && body.AV1Enabled == nil
 	if onlyName {
@@ -514,6 +517,12 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.PathTemplate != nil {
 		cur.PathTemplate = *body.PathTemplate
+	}
+	if body.UnknownYearLabel != nil {
+		cur.UnknownYearLabel = *body.UnknownYearLabel
+	}
+	if body.PartFormat != nil {
+		cur.PartFormat = *body.PartFormat
 	}
 	if body.AutoFetch != nil {
 		cur.AutoFetch = *body.AutoFetch

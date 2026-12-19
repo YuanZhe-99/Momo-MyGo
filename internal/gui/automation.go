@@ -134,6 +134,9 @@ type manageOpsState struct {
 	dupSelectedGroup string
 	dupRemove        map[identity.FileID]bool
 	dupConfirmTarget string
+	dupPartEditGroup string
+	dupPartOrder     []identity.FileID
+	dupPartSaving    bool
 	dupNotice        string
 	dupNoticeTone    string // "ok", "warn", "danger"
 }
@@ -1584,11 +1587,7 @@ func (a *App) organizePage() {
 					a.organizePlan = nil
 					a.organizeNotice = ""
 					st.orgTplLoadedLib = lid
-					if l := a.findLibrary(lid); l != nil && l.PathTemplate != "" {
-						a.organizeTpl.Set(l.PathTemplate)
-					} else {
-						a.organizeTpl.Set(organize.DefaultTemplate)
-					}
+					a.syncOrganizeInputs(a.findLibrary(lid))
 					if len(a.peerOverview.Paired) > 0 {
 						a.loadOrganizeSyncedPeers(lid)
 					} else {
@@ -1670,7 +1669,7 @@ func (a *App) organizePage() {
 							})
 						})
 						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-							tokens := []string{"{Year}", "{Studio}", "{Code}", "{Title}", "{Series}", "{Edition}", "{Resolution}", "{Part}", "{Ext}"}
+							tokens := []string{"{Year}", "{Studio}", "{Code}", "{Title}", "{Series}", "{Edition}", "{Resolution}", "{Subtitle}", "{Part}", "{Ext}"}
 							for i, tok := range tokens {
 								t := tok
 								ui.ButtonBase().Key("org-tok-"+strconv.Itoa(i)).Label(t).Style(
@@ -1683,42 +1682,123 @@ func (a *App) organizePage() {
 								})
 							}
 						})
-						// Live rendered example using strictly synthetic multi-part-aware fields.
+						// Live rendered examples using strictly synthetic fields, reflecting
+						// PartFormat, UnknownYearLabel, and automatic omission of empty optional tags.
+						partFmt := organize.NormalizePartFormat(lib.PartFormat)
 						ui.DynamicOn(func() string {
 							a.rev.Get()
-							return a.organizeTpl.Get()
-						}, func(tpl string) {
-							ex, err := organize.RenderTemplate(tpl, organize.TemplateFields{
-								Year:       "2026",
-								Studio:     "Kaze Pictures",
-								Series:     "Harbor Walk",
-								Code:       "MOMO-104",
-								Title:      "Summer Harbor Walk",
-								Edition:    "Standard",
-								Resolution: "1080p",
-								Part:       "cd1",
-								Ext:        "mkv",
-							})
-							ui.Row().Key("org-example").Style(
+							unk := ""
+							if a.organizeUnknownYear != nil {
+								unk = a.organizeUnknownYear.Get()
+							}
+							return a.organizeTpl.Get() + "\x00" + unk + "\x00" + partFmt
+						}, func(_ string) {
+							tpl := a.organizeTpl.Peek()
+							unk := lib.UnknownYearLabel
+							if a.organizeUnknownYear != nil {
+								unk = a.organizeUnknownYear.Peek()
+							}
+							base := organize.TemplateFields{
+								Year:             "2026",
+								UnknownYearLabel: unk,
+								Studio:           "Kaze Pictures",
+								Series:           "Harbor Walk",
+								Code:             "MOMO-104",
+								Title:            "Summer Harbor Walk",
+								Resolution:       "1080p",
+								Ext:              "mkv",
+							}
+							singleEx, err := organize.RenderTemplate(tpl, base)
+							multiFields := base
+							multiFields.Part = organize.FormatPart(1, partFmt)
+							if strings.Contains(tpl, "{Edition}") {
+								multiFields.Edition = "Uncensored"
+							}
+							if strings.Contains(tpl, "{Subtitle}") {
+								multiFields.Subtitle = "C"
+							}
+							multiEx, mErr := organize.RenderTemplate(tpl, multiFields)
+							if err == nil {
+								err = mErr
+							}
+							ui.Column().Key("org-example").Style(
 								s.Width(s.Fill), s.Padding(8, 12), s.Radius(radiusCtl),
 								s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.hairline),
-								s.Align(s.Center), s.Gap(8),
+								s.Gap(4),
 							).Children(func() {
-								ui.Text(L.OrganizeExampleLabel()).Style(s.FontSize(12), s.TextColor(p.faint), s.NoShrink(true))
-								ui.Icon(icArrowRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint), s.NoShrink(true))
 								if err != nil {
-									ui.Text(uiErr(err)).Style(s.FontSize(12), s.TextColor(p.warn), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
-								} else {
-									ui.Text(ex).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.text), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+										ui.Text(L.OrganizeExampleLabel()).Style(s.FontSize(12), s.TextColor(p.faint), s.NoShrink(true))
+										ui.Icon(icArrowRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint), s.NoShrink(true))
+										ui.Text(uiErr(err)).Style(s.FontSize(12), s.TextColor(p.warn), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+									})
+									return
 								}
+								if singleEx == multiEx {
+									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+										ui.Text(L.OrganizeExampleLabel()).Style(s.FontSize(12), s.TextColor(p.faint), s.NoShrink(true))
+										ui.Icon(icArrowRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint), s.NoShrink(true))
+										ui.Text(multiEx).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.text), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+									})
+									return
+								}
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+									ui.Text(L.OrganizeExampleLabel()).Style(s.FontSize(12), s.TextColor(p.faint), s.NoShrink(true))
+									ui.Icon(icArrowRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint), s.NoShrink(true))
+									specChip(p, L.OrganizeExampleSingle())
+									ui.Text(singleEx).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.text), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+								})
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+									specChip(p, L.OrganizeExampleMulti())
+									ui.Text(multiEx).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.text), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+								})
 							})
 						})
 					})
 				})
 
-				// Library organize switches (MoveSidecars, SanitizeFilenames).
+				// Library organize options (PartFormat, UnknownYearLabel, MoveSidecars, SanitizeFilenames).
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					curPartFmt := organize.NormalizePartFormat(lib.PartFormat)
+					setPartFmt := func(fmtVal string) {
+						next := lib
+						next.PartFormat = fmtVal
+						a.saveLibrarySettings(next, func() {
+							a.organizePlan = nil
+							a.organizeNotice = L.OrganizeSavedNotice()
+						})
+					}
 					insetList(p, false,
+						func() {
+							insetRow(p, nil, L.OrganizePartFormat(), L.OrganizePartFormatDesc(), func() {
+								segControl(p, "org-part-fmt", []segOpt{
+									{key: "org-pf-num", label: "1, 2", active: curPartFmt == organize.PartFormatNum, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatNum) }},
+									{key: "org-pf-num2", label: "01, 02", active: curPartFmt == organize.PartFormatNum2, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatNum2) }},
+									{key: "org-pf-cd", label: "cd1, cd2", active: curPartFmt == organize.PartFormatCD, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatCD) }},
+									{key: "org-pf-part", label: "part1, part2", active: curPartFmt == organize.PartFormatPart, disabled: st.orgBusy, onClick: func() { setPartFmt(organize.PartFormatPart) }},
+								})
+							})
+						},
+						func() {
+							insetRow(p, nil, L.OrganizeUnknownYear(), L.OrganizeUnknownYearDesc(), func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+									ui.TextInput(a.organizeUnknownYear).
+										Placeholder(organize.DefaultUnknownYearLabel).
+										Key("org-unk-year").
+										Style(s.Width(160))
+									btn(p, btnOpts{
+										key:      "org-unk-year-save",
+										label:    L.ActionSave(),
+										variant:  btnDefault,
+										small:    true,
+										disabled: st.orgBusy,
+										onClick: func() {
+											a.saveOrganizeUnknownYear(lib)
+										},
+									})
+								})
+							})
+						},
 						func() {
 							insetRow(p, nil, L.OrganizeMoveSidecars(), L.OrganizeMoveSidecarsDesc(), func() {
 								toggleSwitch("org-sw-sidecars", lib.MoveSidecars, st.orgBusy, func(nextVal bool) {
@@ -1916,22 +1996,72 @@ func (a *App) saveLibrarySettings(lib storage.Library, onDone func()) {
 	})
 }
 
+// syncOrganizeInputs populates the Organize template and unknown-year input
+// signals from lib. Must be called from event/navigation/refresh handlers only,
+// never during a UI build pass.
+func (a *App) syncOrganizeInputs(lib *storage.Library) {
+	if a.organizeTpl != nil {
+		if lib != nil && lib.PathTemplate != "" {
+			a.organizeTpl.Set(lib.PathTemplate)
+		} else {
+			a.organizeTpl.Set(organize.DefaultTemplate)
+		}
+	}
+	if a.organizeUnknownYear != nil {
+		if lib != nil {
+			a.organizeUnknownYear.Set(lib.UnknownYearLabel)
+		} else {
+			a.organizeUnknownYear.Set("")
+		}
+	}
+}
+
+// saveOrganizeUnknownYear sanitizes and saves lib's custom UnknownYearLabel
+// (clearing stale Dry Run preview and bumping organize_template_rev for peers).
+func (a *App) saveOrganizeUnknownYear(lib storage.Library) {
+	raw := ""
+	if a.organizeUnknownYear != nil {
+		raw = a.organizeUnknownYear.Peek()
+	}
+	next := lib
+	next.UnknownYearLabel = organize.NormalizeStoredUnknownYearLabel(raw)
+	a.saveLibrarySettings(next, func() {
+		a.organizePlan = nil
+		a.organizeNotice = L.OrganizeSavedNotice()
+		if a.organizeUnknownYear != nil {
+			a.organizeUnknownYear.Set(next.UnknownYearLabel)
+		}
+	})
+}
+
 // saveOrganizeTemplate validates and saves the library's organize path template
-// via SaveLibraryTemplate.
+// via SaveLibraryTemplate (and also persists UnknownYearLabel if edited).
 func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 	if a.node == nil || libID == "" {
 		return
 	}
 	tpl := a.organizeTpl.Peek()
+	hasUnk := a.organizeUnknownYear != nil
+	rawUnk := ""
+	if hasUnk {
+		rawUnk = organize.NormalizeStoredUnknownYearLabel(a.organizeUnknownYear.Peek())
+	}
 	a.async(func() {
 		out, err := a.node.SaveLibraryTemplate(a.ctx, libID, tpl)
+		if err == nil && hasUnk && out.UnknownYearLabel != rawUnk {
+			out.UnknownYearLabel = rawUnk
+			out, err = a.node.UpdateLibrarySettings(a.ctx, out)
+		}
 		a.later(func() {
 			if err != nil {
 				a.organizeNotice = uiErr(err)
 				return
 			}
-			a.organizeNotice = ""
+			a.organizeNotice = L.OrganizeSavedNotice()
 			a.patchLocalLibrary(out)
+			if a.organizeUnknownYear != nil {
+				a.organizeUnknownYear.Set(out.UnknownYearLabel)
+			}
 			a.organizePlan = nil
 		})
 	})

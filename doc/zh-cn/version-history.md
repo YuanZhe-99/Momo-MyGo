@@ -1,5 +1,12 @@
 # 版本历史
 
+## 0.1.7 · 2026-12-18
+
+2026-12-18 发布 `v0.1.7` — 按媒体库自定义缺少年份目录与分集编号样式、整理字幕版本（`-C`）支持、空可选占位符悬空分隔符清理、疑似分集防误删与手动设为分集（`internal/version` 与 `mygo.json` 升级至 `0.1.7`；增量零清空 `media.db` **v13**）：
+- **整理模板与字幕版本优化：** 新增按媒体库 `unknown_year_label`（默认 `"Unknown Year"`）与 `part_format`（`cd` / `num` / `num2` / `part`，默认 `cd`），随 `LibraryPolicyPayload`（`organize_template_rev`）同步并在 `PATCH /api/v1/libraries/{libraryID}` 与**整理**页暴露。新增 `{Subtitle}` 占位符（未显式写入时自动保留 `-C`，与 `{Part}` 一致），将 `isSubtitleExt` 扩展至 `.sub`/`.sup`/`.idx`，自动剥离空的可选占位符（`{Edition}` 在 `Original`/`Standard`/`Default` 等普通版本时、`{Resolution}`、`{Subtitle}`、`{Part}`）连同包裹它的空括号与相邻悬空分隔符（`-`、`_`、`.`、空格），从 `{Edition}` 剥离尾部 ` (Multi-part)`，并升级**整理**页实时预览以同时展示单集与多集示例。
+- **疑似分集防误删与手动设为分集：** 新增 `DupKindSuspectedParts`（`suspected_parts`，默认全部保留、`ReclaimableBytes = 0`、按自然文件名排序），保护同槽位时长差 `> max(3%, 90 s)` 的非字节一致文件，以及同目录无分集标记、具有不同 `>= 6` 位纯数字文件名且分辨率/编码/容器完全一致的组合（同时仍拆出字节完全一致的 `exact` 子组）。新增 `Store.SetMediaFilePartNumbers` 与 `Node.SetFilePartNumbers`（自动合并版本），在文件内容未变时于 `scanner` 慢路径重扫中保留手动 `part_number > 0`，在**重复清理**页新增**疑似分集** KPI/筛选与内联**设为分集**排序保存流程，并在**作品详情**页新增本地分集相邻 `↑`/`↓` 互换按钮。四语言目录各新增 17 条本地化文案（共 1,282 条/语言）。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.6 · 2026-12-18
 
 2026-12-18 发布 `v0.1.6` — 同番号多分段合并与作品详情去重、真正全屏视频播放、可恢复重复视频清理，以及整理模式正式开启后的 NFO/封面伴随文件校验迁移与自动写回（`internal/version` 与 `mygo.json` 升级至 `0.1.6`；增量零清空 `media.db` **v12**）：

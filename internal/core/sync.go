@@ -391,6 +391,8 @@ func (n *Node) UpdateLibrarySettings(ctx context.Context, lib storage.Library) (
 	if strings.TrimSpace(merged.PathTemplate) == "" {
 		merged.PathTemplate = cur.PathTemplate
 	}
+	merged.UnknownYearLabel = organize.NormalizeStoredUnknownYearLabel(merged.UnknownYearLabel)
+	merged.PartFormat = storage.NormalizePartFormat(merged.PartFormat)
 	if merged.BackupMode == "" {
 		merged.BackupMode = cur.BackupMode
 	}
@@ -415,6 +417,8 @@ func (n *Node) UpdateLibrarySettings(ctx context.Context, lib storage.Library) (
 	localNode := n.Config().NodeID
 	orgChanged := merged.Mode != cur.Mode ||
 		merged.PathTemplate != cur.PathTemplate ||
+		merged.UnknownYearLabel != cur.UnknownYearLabel ||
+		merged.PartFormat != cur.PartFormat ||
 		merged.MoveSidecars != cur.MoveSidecars ||
 		merged.SanitizeFilenames != cur.SanitizeFilenames
 	if orgChanged && merged.OrganizeTemplateRev <= cur.OrganizeTemplateRev {

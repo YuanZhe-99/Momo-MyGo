@@ -1,5 +1,12 @@
 # Version history
 
+## 0.1.7 · 2026-12-18
+
+2026-12-18 Release `v0.1.7` — Per-library unknown-year folder and part numbering style, subtitle-version (`-C`) organize support, empty optional-tag separator cleanup, suspected-parts duplicate guard, and manual part assignment (`internal/version` and `mygo.json` updated to `0.1.7`; additive zero-wipe `media.db` **v13**):
+- **Organize template & subtitle-version polish:** Added per-library `unknown_year_label` (default `"Unknown Year"`) and `part_format` (`cd` / `num` / `num2` / `part`, default `cd`), synced via `LibraryPolicyPayload` (`organize_template_rev`) and exposed in `PATCH /api/v1/libraries/{libraryID}` and the **Organize** view. Added the `{Subtitle}` token (with automatic `-C` preservation when omitted, matching `{Part}`), expanded `isSubtitleExt` to `.sub`/`.sup`/`.idx`, stripped empty optional tags (`{Edition}` for generic `Original`/`Standard`/`Default`, `{Resolution}`, `{Subtitle}`, `{Part}`) along with enclosing empty brackets and adjacent dangling separators (`-`, `_`, `.`, spaces), stripped trailing ` (Multi-part)` from `{Edition}`, and upgraded the **Organize** live preview to show both single-part and multi-part examples.
+- **Suspected-parts duplicate guard & manual part assignment:** Added `DupKindSuspectedParts` (`suspected_parts`, kept by default with `ReclaimableBytes = 0`, sorted naturally) for same-slot non-identical files differing in duration by `> max(3%, 90 s)` or unparted same-folder siblings with distinct `>= 6`-digit numeric stems and identical resolution/codec/container (while still pulling out byte-identical `exact` sub-clusters). Added `Store.SetMediaFilePartNumbers` and `Node.SetFilePartNumbers` (consolidating editions automatically), preserved manual `part_number > 0` across slow-path `scanner` rescans when file bytes are unchanged, added the **Suspected parts** KPI/filter and inline **Mark as parts** reorder flow in **Duplicates**, and added adjacent `↑`/`↓` local part swap controls in **Work Detail**. Added 17 localized keys across all 4 catalogs (1,282 messages/locale).
+Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-18, unchanged.
+
 ## 0.1.6 · 2026-12-18
 
 2026-12-18 Release `v0.1.6` — Multi-part merging & Work Detail deduplication, true edge-to-edge video fullscreen, recoverable duplicate video cleanup, and verified organize-mode sidecar migration (`internal/version` and `mygo.json` updated to `0.1.6`; additive zero-wipe `media.db` **v12**):

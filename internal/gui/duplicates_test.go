@@ -171,3 +171,104 @@ func TestDuplicatesPageSummaryPresetsConfirmationAndRecovery(t *testing.T) {
 		t.Fatal("expected Restore button in Duplicates Recovery tab")
 	}
 }
+
+func TestDuplicatesSuspectedPartsAndOrganizeOptionsUI(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+
+	a, _ := newTestApp(t, true)
+	en := L.In("en")
+
+	// 1. Organize page renders {Subtitle} token, PartFormat choices, UnknownYearLabel row,
+	//    and single/multi live preview reflecting numeric parts + stripped separators.
+	lib := storage.Library{
+		LibraryID:         identity.NewLibraryID(),
+		Name:              "OrgPrefs",
+		Mode:              storage.ModeOrganize,
+		PathTemplate:      "{Year}/{Code}/{Code}-{Edition}-{Part}.{Ext}",
+		UnknownYearLabel:  "Unknown",
+		PartFormat:        "num",
+		MoveSidecars:      true,
+		SanitizeFilenames: true,
+	}
+	a.libraries = []storage.Library{lib}
+	a.selectedOrgLib = lib.LibraryID
+	a.syncOrganizeInputs(&lib)
+	a.page = pageOrganize
+	a.changed()
+
+	tt := ui.NewTester(a.view, 1280, 820)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	for _, want := range []string{
+		"{Subtitle}",
+		en.OrganizePartFormat(),
+		en.OrganizeUnknownYear(),
+		"1, 2",
+		"01, 02",
+		"cd1, cd2",
+		"part1, part2",
+		"2026/MOMO-104/MOMO-104.mkv",
+		"2026/MOMO-104/MOMO-104-Uncensored-1.mkv",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Organize UI missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+
+	// 2. Duplicates page keeps suspected parts by default and toggles inline Mark-as-parts order editor.
+	mid := identity.MediaID("0123456789abcdef0123456789abcdef")
+	f1 := identity.NewFileID()
+	f2 := identity.NewFileID()
+	st := a.getManageState()
+	st.dupLoaded = true
+	st.dupReport = core.DuplicateScanReport{
+		Preference:          core.DupPrefSubtitle,
+		TotalGroups:         1,
+		SuspectedPartGroups: 1,
+		RecoveryDays:        14,
+		Groups: []core.DuplicateGroup{
+			{
+				GroupID: "work:" + string(mid) + "::::0",
+				Kind:    core.DupKindSuspectedParts,
+				MediaID: mid,
+				Code:    "MOMO-808",
+				Files: []core.DuplicateFile{
+					{File: identity.MediaFile{FileID: f1, MediaID: mid, SizeBytes: 3 << 30, DurationMs: 3_300_000}, FileName: "20260212140000.mp4", RecommendedKeep: true},
+					{File: identity.MediaFile{FileID: f2, MediaID: mid, SizeBytes: 3 << 30, DurationMs: 3_800_000}, FileName: "20260212180000.mp4", RecommendedKeep: true},
+				},
+			},
+		},
+	}
+	st.dupRemove = defaultDuplicateRemoveMap(st.dupReport)
+	if len(st.dupRemove) != 0 {
+		t.Fatalf("expected suspected parts kept by default, got dupRemove=%v", st.dupRemove)
+	}
+	a.page = pageDuplicates
+	a.changed()
+	tt.Frame()
+
+	for _, want := range []string{en.DupKindSuspectedParts(), en.DupSuspectedPartsHint(), en.DupMarkAsParts()} {
+		if !tt.HasText(want) {
+			t.Fatalf("Duplicates UI missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click(en.DupMarkAsParts()); err != nil {
+		t.Fatalf("Click %q: %v", en.DupMarkAsParts(), err)
+	}
+	tt.Frame()
+	if st.dupPartEditGroup == "" || len(st.dupPartOrder) != 2 || st.dupPartOrder[0] != f1 || st.dupPartOrder[1] != f2 {
+		t.Fatalf("unexpected part order after clicking Mark as parts: group=%q order=%v", st.dupPartEditGroup, st.dupPartOrder)
+	}
+	if !tt.HasText(en.DupConfirmParts("2")) {
+		t.Fatalf("expected confirm button %q; texts=%v", en.DupConfirmParts("2"), tt.Texts())
+	}
+	if err := tt.Click(en.ActionCancel()); err != nil {
+		t.Fatalf("Click Cancel: %v", err)
+	}
+	tt.Frame()
+	if st.dupPartEditGroup != "" {
+		t.Fatalf("expected Cancel to exit part edit mode, got %q", st.dupPartEditGroup)
+	}
+}

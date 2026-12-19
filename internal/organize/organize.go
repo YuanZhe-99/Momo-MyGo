@@ -26,23 +26,83 @@ import (
 // DefaultTemplate is the default organization path template matching design/Organize.html.
 const DefaultTemplate = "{Year}/{Studio}/{Code} - {Title}/{Code}.{Ext}"
 
+// DefaultUnknownYearLabel is used for {Year} when a work has no release year
+// and the library has not configured a custom UnknownYearLabel.
+const DefaultUnknownYearLabel = "Unknown Year"
+
+// Supported multi-part numbering formats for {Part} and collision disambiguation.
+const (
+	PartFormatCD   = "cd"   // cd1, cd2 (default)
+	PartFormatNum  = "num"  // 1, 2
+	PartFormatNum2 = "num2" // 01, 02
+	PartFormatPart = "part" // part1, part2
+)
+
 // ReasonMissingCode identifies a skipped_conflict plan item skipped because the
 // path template includes {Code} and the work currently has no catalog code.
 const ReasonMissingCode = "missing_code"
 
 // TemplateFields supplies metadata values interpolated into a path template.
 type TemplateFields struct {
-	Year       string
-	Studio     string
-	Series     string
-	Performer  string
-	Namespace  string
-	Code       string
-	Title      string
-	Edition    string
-	Resolution string
-	Part       string
-	Ext        string
+	Year             string
+	UnknownYearLabel string
+	Studio           string
+	Series           string
+	Performer        string
+	Namespace        string
+	Code             string
+	Title            string
+	Edition          string
+	Resolution       string
+	Subtitle         string
+	Part             string
+	Ext              string
+}
+
+// NormalizePartFormat maps empty or unrecognized part-format tokens to PartFormatCD.
+func NormalizePartFormat(raw string) string {
+	if norm := storage.NormalizePartFormat(raw); norm != "" {
+		return norm
+	}
+	return PartFormatCD
+}
+
+// FormatPart formats a positive multi-part index using the chosen format style
+// (cd -> "cd1", num -> "1", num2 -> "01", part -> "part1"), or "" when part <= 0.
+func FormatPart(part int, format string) string {
+	if part <= 0 {
+		return ""
+	}
+	switch NormalizePartFormat(format) {
+	case PartFormatNum:
+		return fmt.Sprintf("%d", part)
+	case PartFormatNum2:
+		return fmt.Sprintf("%02d", part)
+	case PartFormatPart:
+		return fmt.Sprintf("part%d", part)
+	default:
+		return identity.FormatPartTag(part)
+	}
+}
+
+// EffectiveUnknownYearLabel returns the sanitized folder name used when {Year}
+// is missing, falling back to DefaultUnknownYearLabel if raw is empty or unsafe.
+func EffectiveUnknownYearLabel(raw string) string {
+	clean := sanitizeSegment(strings.TrimSpace(raw), 32)
+	if clean == "" || clean == "." || clean == ".." {
+		return DefaultUnknownYearLabel
+	}
+	return clean
+}
+
+// NormalizeStoredUnknownYearLabel returns "" when raw resolves to the default
+// label (keeping storage and peer sync payloads minimal), or the sanitized label.
+func NormalizeStoredUnknownYearLabel(raw string) string {
+	eff := EffectiveUnknownYearLabel(raw)
+	if eff == DefaultUnknownYearLabel {
+		return ""
+	}
+	return eff
 }
 
 // PlanItem describes one proposed file move or conflict skip in a Dry Run.
@@ -102,7 +162,7 @@ func renderTemplate(tpl string, f TemplateFields, sanitize bool) (string, error)
 		year = year[:4]
 	}
 	if year == "" {
-		year = "Unknown Year"
+		year = EffectiveUnknownYearLabel(f.UnknownYearLabel)
 	}
 	studio := fallback(f.Studio, "Unknown Studio")
 	series := fallback(f.Series, "Standalone")
@@ -114,7 +174,11 @@ func renderTemplate(tpl string, f TemplateFields, sanitize bool) (string, error)
 	}
 	title := fallback(f.Title, code)
 	edition := strings.TrimSpace(f.Edition)
+	if isGenericEditionLabel(edition) {
+		edition = ""
+	}
 	res := strings.TrimSpace(f.Resolution)
+	sub := strings.TrimSpace(f.Subtitle)
 	part := strings.TrimSpace(f.Part)
 	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(f.Ext)), ".")
 	if ext == "" {
@@ -128,8 +192,19 @@ func renderTemplate(tpl string, f TemplateFields, sanitize bool) (string, error)
 		return sanitizeMinimal(s)
 	}
 
+	hasSubTok := strings.Contains(tpl, "{Subtitle}")
+	hasPartTok := strings.Contains(tpl, "{Part}")
+	cleanSub := cleanSeg(sub, 16)
+	cleanPart := cleanSeg(part, 16)
+	emptyOptional := map[string]bool{
+		"{Edition}":    edition == "",
+		"{Resolution}": res == "",
+		"{Subtitle}":   cleanSub == "",
+		"{Part}":       cleanPart == "",
+	}
+
 	repl := strings.NewReplacer(
-		"{Year}", cleanSeg(year, 16),
+		"{Year}", cleanSeg(year, 32),
 		"{Studio}", cleanSeg(studio, 64),
 		"{Series}", cleanSeg(series, 64),
 		"{Performer}", cleanSeg(performer, 64),
@@ -138,25 +213,40 @@ func renderTemplate(tpl string, f TemplateFields, sanitize bool) (string, error)
 		"{Title}", cleanSeg(title, 80),
 		"{Edition}", cleanSeg(edition, 32),
 		"{Resolution}", cleanSeg(res, 16),
-		"{Part}", cleanSeg(part, 16),
+		"{Subtitle}", cleanSub,
+		"{Part}", cleanPart,
 		"{Ext}", sanitizeSegment(ext, 12),
 	)
 
-	raw := strings.ReplaceAll(repl.Replace(tpl), `\`, "/")
-	rawParts := strings.Split(raw, "/")
+	tplSlash := strings.ReplaceAll(tpl, `\`, "/")
+	tplParts := strings.Split(tplSlash, "/")
 	var cleanParts []string
-	for i, seg := range rawParts {
-		seg = strings.TrimSpace(seg)
+	for i, rawSeg := range tplParts {
+		isFile := i == len(tplParts)-1
+		rawSeg = stripEmptyOptionalTokens(rawSeg, emptyOptional, isFile)
+		injectedSub := false
+		if isFile && cleanSub != "" && !hasSubTok && cleanPart != "" && strings.Contains(rawSeg, "{Part}") {
+			if inserted, ok := insertTagBeforePartToken(rawSeg, cleanSub); ok {
+				rawSeg = inserted
+				injectedSub = true
+			}
+		}
+		seg := strings.TrimSpace(repl.Replace(rawSeg))
 		if seg == "" || seg == "." || seg == ".." {
 			continue
 		}
-		isFile := i == len(rawParts)-1
 		if isFile {
-			// Preserve multi-part suffix before extension if {Part} wasn't in template.
-			if part != "" && !strings.Contains(tpl, "{Part}") {
+			// Preserve Chinese-subtitle marker (e.g. -C) and multi-part suffix before
+			// extension when the template does not place them explicitly.
+			if cleanSub != "" && !hasSubTok && !injectedSub {
 				e := filepath.Ext(seg)
 				base := strings.TrimSuffix(seg, e)
-				seg = base + "-" + cleanSeg(part, 16) + e
+				seg = base + "-" + cleanSub + e
+			}
+			if cleanPart != "" && !hasPartTok {
+				e := filepath.Ext(seg)
+				base := strings.TrimSuffix(seg, e)
+				seg = base + "-" + cleanPart + e
 			}
 			if sanitize {
 				seg = sanitizeFilename(seg, 140)
@@ -180,6 +270,120 @@ func renderTemplate(tpl string, f TemplateFields, sanitize bool) (string, error)
 	return strings.Join(cleanParts, "/"), nil
 }
 
+var optionalTemplateTokens = []string{"{Edition}", "{Resolution}", "{Subtitle}", "{Part}"}
+
+// stripEmptyOptionalTokens removes each empty optional placeholder along with
+// any immediately enclosing empty bracket pair and one adjacent separator run
+// (-, _, ., spaces) so omitted tags leave no dangling punctuation.
+func stripEmptyOptionalTokens(seg string, empty map[string]bool, isFile bool) string {
+	for _, tok := range optionalTemplateTokens {
+		if !empty[tok] {
+			continue
+		}
+		for {
+			idx := strings.Index(seg, tok)
+			if idx < 0 {
+				break
+			}
+			start, end := idx, idx+len(tok)
+			// Expand across an enclosing pair such as ({Part}), [{Subtitle}], （{Edition}）, 【{Part}】.
+			for {
+				ls := strings.TrimRight(seg[:start], " \t")
+				rs := strings.TrimLeft(seg[end:], " \t")
+				if ls == "" || rs == "" {
+					break
+				}
+				openR, openSz := utf8.DecodeLastRuneInString(ls)
+				closeR, closeSz := utf8.DecodeRuneInString(rs)
+				if !matchingWrapperPair(openR, closeR) {
+					break
+				}
+				start = len(ls) - openSz
+				end = len(seg) - len(rs) + closeSz
+			}
+			leftTrim := trimRightSepIndex(seg, start)
+			afterOpener := false
+			if start > 0 {
+				prevR, _ := utf8.DecodeLastRuneInString(seg[:start])
+				afterOpener = isWrapperOpener(prevR)
+			}
+			if leftTrim < start && leftTrim > 0 {
+				start = leftTrim
+			} else if leftTrim == 0 || afterOpener {
+				start = leftTrim
+				end = trimLeftSepIndex(seg, end, isFile)
+			}
+			seg = seg[:start] + seg[end:]
+		}
+	}
+	return seg
+}
+
+func matchingWrapperPair(open, close rune) bool {
+	return (open == '(' && close == ')') ||
+		(open == '[' && close == ']') ||
+		(open == '（' && close == '）') ||
+		(open == '【' && close == '】')
+}
+
+func isWrapperOpener(r rune) bool {
+	return r == '(' || r == '[' || r == '（' || r == '【'
+}
+
+func isTemplateSepByte(b byte) bool {
+	return b == '-' || b == '_' || b == '.' || b == ' ' || b == '\t'
+}
+
+func trimRightSepIndex(seg string, pos int) int {
+	for pos > 0 && isTemplateSepByte(seg[pos-1]) {
+		pos--
+	}
+	return pos
+}
+
+func trimLeftSepIndex(seg string, pos int, isFile bool) int {
+	for pos < len(seg) {
+		b := seg[pos]
+		if b == '-' || b == '_' || b == ' ' || b == '\t' {
+			pos++
+			continue
+		}
+		if b == '.' {
+			// Keep the dot that introduces the file extension (e.g. ".{Ext}" or ".mkv").
+			rest := seg[pos+1:]
+			if isFile && (rest == "{Ext}" || (strings.IndexByte(rest, '.') < 0 && !strings.ContainsAny(rest, "-_ \t{}"))) {
+				break
+			}
+			pos++
+			continue
+		}
+		break
+	}
+	return pos
+}
+
+// insertTagBeforePartToken inserts "-<tag>" immediately before the separator or
+// wrapper preceding {Part} inside a filename template segment when non-leading.
+func insertTagBeforePartToken(rawSeg, tag string) (string, bool) {
+	pIdx := strings.Index(rawSeg, "{Part}")
+	if pIdx <= 0 {
+		return rawSeg, false
+	}
+	ins := pIdx
+	for ins > 0 {
+		r, sz := utf8.DecodeLastRuneInString(rawSeg[:ins])
+		if r == '-' || r == '_' || r == '.' || r == ' ' || r == '\t' || isWrapperOpener(r) {
+			ins -= sz
+			continue
+		}
+		break
+	}
+	if ins <= 0 || ins == pIdx {
+		return rawSeg, false
+	}
+	return rawSeg[:ins] + "-" + tag + rawSeg[ins:], true
+}
+
 // SaveTemplate validates and persists a library's organization path template,
 // advancing organize_template_rev and organize_template_node so synced peers
 // converge on the updated layout via LWW revision rules.
@@ -200,6 +404,7 @@ func SaveTemplate(ctx context.Context, store *storage.Store, libraryID identity.
 		Title:      "Title",
 		Edition:    "Edition",
 		Resolution: "1080p",
+		Subtitle:   "C",
 		Part:       "cd1",
 		Ext:        "mp4",
 	}); err != nil {
@@ -231,6 +436,7 @@ type planCandidate struct {
 	dstKey     string
 	crossVol   bool
 	editionTag string
+	subTag     string
 	resolution string
 	videoCodec string
 	siblingLtr string
@@ -338,7 +544,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 				break
 			}
 		}
-		edTag := rawEdLabel
+		edTag := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rawEdLabel), " (Multi-part)"))
 		if isGenericEditionLabel(edTag) {
 			edTag = ""
 		}
@@ -349,7 +555,9 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 
 		srcRelNorm := filepath.ToSlash(filepath.Clean(mf.RelPath))
 		srcStem := strings.TrimSuffix(filepath.Base(srcRelNorm), filepath.Ext(srcRelNorm))
-		part := detectPart(srcRelNorm, mf.PartNumber)
+		partNum := detectPartNumber(srcRelNorm, mf.PartNumber)
+		part := FormatPart(partNum, lib.PartFormat)
+		subTag := detectSubtitleTag(srcRelNorm, rawEdLabel)
 		res := resolutionLabel(mf.Height)
 		ext := strings.TrimPrefix(filepath.Ext(srcRelNorm), ".")
 
@@ -380,17 +588,19 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 		}
 
 		dstRel, err := renderTemplate(tpl, TemplateFields{
-			Year:       w.ReleaseDate,
-			Studio:     rel.StudioName,
-			Series:     rel.SeriesName,
-			Performer:  firstPerf,
-			Namespace:  w.Namespace,
-			Code:       codeField,
-			Title:      titleField,
-			Edition:    edTag,
-			Resolution: res,
-			Part:       part,
-			Ext:        ext,
+			Year:             w.ReleaseDate,
+			UnknownYearLabel: lib.UnknownYearLabel,
+			Studio:           rel.StudioName,
+			Series:           rel.SeriesName,
+			Performer:        firstPerf,
+			Namespace:        w.Namespace,
+			Code:             codeField,
+			Title:            titleField,
+			Edition:          edTag,
+			Resolution:       res,
+			Subtitle:         subTag,
+			Part:             part,
+			Ext:              ext,
 		}, lib.SanitizeFilenames)
 		if err != nil {
 			continue
@@ -411,6 +621,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 			dstRoot:    dstRoot,
 			crossVol:   !sameVolume(cleanRoot, dstRoot),
 			editionTag: edTag,
+			subTag:     subTag,
 			resolution: res,
 			videoCodec: strings.ToLower(strings.TrimSpace(mf.VideoCodec)),
 			siblingLtr: extractSiblingLetter(srcStem),
@@ -468,7 +679,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 				}
 				continue
 			}
-			disambiguateSameMediaGroup(sub, lib.SanitizeFilenames)
+			disambiguateSameMediaGroup(sub, lib.SanitizeFilenames, lib.PartFormat)
 		}
 	}
 
@@ -532,7 +743,7 @@ func PlanLibrary(ctx context.Context, store *storage.Store, lib storage.Library,
 	return plan, nil
 }
 
-func disambiguateSameMediaGroup(group []*planCandidate, sanitize bool) {
+func disambiguateSameMediaGroup(group []*planCandidate, sanitize bool, partFormat string) {
 	if len(group) < 2 {
 		return
 	}
@@ -543,7 +754,7 @@ func disambiguateSameMediaGroup(group []*planCandidate, sanitize bool) {
 		}
 		return
 	}
-	// (b) Minimal combination of distinct Edition / Resolution / VideoCodec tags.
+	// (b) Minimal combination of distinct Edition / Subtitle / Resolution / VideoCodec tags.
 	if tags, ok := distinctAttributeTags(group); ok {
 		for i, c := range group {
 			if tags[i] != "" {
@@ -552,10 +763,10 @@ func disambiguateSameMediaGroup(group []*planCandidate, sanitize bool) {
 		}
 		return
 	}
-	// (c) Deterministic canonical part tags (-cd1, -cd2, ...) following the
+	// (c) Deterministic part tags (using the library's PartFormat) following the
 	// pre-sorted (sync_file_id, rel_path, file_id) order.
 	for i, c := range group {
-		c.setDstRel(appendFilenameSuffix(c.dstRel, identity.FormatPartTag(i+1), sanitize))
+		c.setDstRel(appendFilenameSuffix(c.dstRel, FormatPart(i+1, partFormat), sanitize))
 	}
 }
 
@@ -588,9 +799,10 @@ func contiguousSiblingLetters(group []*planCandidate) ([]string, bool) {
 
 func distinctAttributeTags(group []*planCandidate) ([]string, bool) {
 	edDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.editionTag) })
+	subDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.subTag) })
 	resDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.resolution) })
 	codecDiff := hasDifferingValues(group, func(c *planCandidate) string { return strings.ToLower(c.videoCodec) })
-	if !edDiff && !resDiff && !codecDiff {
+	if !edDiff && !subDiff && !resDiff && !codecDiff {
 		return nil, false
 	}
 
@@ -600,6 +812,9 @@ func distinctAttributeTags(group []*planCandidate) ([]string, bool) {
 		var parts []string
 		if edDiff && c.editionTag != "" {
 			parts = append(parts, c.editionTag)
+		}
+		if subDiff && c.subTag != "" {
+			parts = append(parts, c.subTag)
 		}
 		if resDiff && c.resolution != "" {
 			parts = append(parts, c.resolution)
@@ -622,6 +837,9 @@ func distinctTagAgainst(mover, holder *planCandidate) string {
 	var parts []string
 	if mover.editionTag != "" && !strings.EqualFold(mover.editionTag, holder.editionTag) {
 		parts = append(parts, mover.editionTag)
+	}
+	if mover.subTag != "" && !strings.EqualFold(mover.subTag, holder.subTag) {
+		parts = append(parts, mover.subTag)
 	}
 	if mover.resolution != "" && !strings.EqualFold(mover.resolution, holder.resolution) {
 		parts = append(parts, mover.resolution)
@@ -680,7 +898,7 @@ func extractSiblingLetter(stem string) string {
 
 func isGenericEditionLabel(label string) bool {
 	low := strings.ToLower(strings.TrimSpace(label))
-	if low == "" || low == "original" {
+	if low == "" || low == "original" || low == "standard" || low == "default" {
 		return true
 	}
 	if strings.HasPrefix(low, "multi-part") || strings.Contains(low, "unknown duration") {
@@ -1279,7 +1497,7 @@ func findCompanionMoves(root, srcRel, dstRel string, claimedSrc map[string]bool,
 
 func isSubtitleExt(ext string) bool {
 	switch ext {
-	case ".srt", ".ass", ".ssa", ".vtt":
+	case ".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx":
 		return true
 	default:
 		return false
@@ -1317,17 +1535,41 @@ func sameVolume(a, b string) bool {
 	return va == vb
 }
 
-// detectPart returns the canonical lowercase part tag (e.g. "cd1", "cd2") using
-// a persisted positive partNum first, falling back to identity.ParseCode on the
-// filename stem (supporting -1, _1, __2, -_3, -01, -1_C, cd1, part2, etc.).
-func detectPart(relPath string, partNum int) string {
+// detectPartNumber returns the positive multi-part index using a persisted
+// partNum first, falling back to identity.ParseCode on the filename stem
+// (supporting -1, _1, __2, -_3, -01, -1_C, cd1, part2, etc.), or 0 if single-part.
+func detectPartNumber(relPath string, partNum int) int {
 	if partNum > 0 {
-		return identity.FormatPartTag(partNum)
+		return partNum
 	}
 	base := filepath.Base(relPath)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	if parsed := identity.ParseCode(stem); parsed.Part > 0 {
-		return identity.FormatPartTag(parsed.Part)
+		return parsed.Part
+	}
+	return 0
+}
+
+// detectSubtitleTag returns "C" when the filename, immediate parent folder, or
+// non-default edition label carries a Chinese-subtitle release trait.
+func detectSubtitleTag(relSlash, editionLabel string) string {
+	norm := strings.Trim(strings.ReplaceAll(strings.TrimSpace(relSlash), `\`, "/"), "/")
+	parts := strings.Split(norm, "/")
+	base := ""
+	if len(parts) > 0 {
+		base = parts[len(parts)-1]
+	}
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if identity.ExtractReleaseTraits(stem).ChineseSub {
+		return "C"
+	}
+	if len(parts) >= 2 && identity.ExtractReleaseTraits(parts[len(parts)-2]).ChineseSub {
+		return "C"
+	}
+	if ed := strings.TrimSpace(editionLabel); ed != "" && !strings.EqualFold(ed, "Original") {
+		if identity.ExtractReleaseTraits(ed).ChineseSub {
+			return "C"
+		}
 	}
 	return ""
 }

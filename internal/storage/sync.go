@@ -703,6 +703,36 @@ func (s *Store) ListSyncFilesPage(ctx context.Context, libraryID identity.Librar
 	return out, hasMore, nil
 }
 
+// AddMediaFileWithSyncMeta upserts a media_files row and its sync metadata
+// (sync_file_id, fast_hash, path/content revisions and nodes, and optional
+// per-library sync_seq) atomically in one transaction so concurrent readers
+// never observe a transient file_id-derived sync_file_id or zero sync_seq.
+// Inputs: ctx, media file fields, sync metadata fields, and bumpSeq.
+// Returns: the persisted MediaFile, assigned sync_seq, or an error.
+func (s *Store) AddMediaFileWithSyncMeta(ctx context.Context, f identity.MediaFile, syncFileID, fastHash string, pathRev int64, pathNode identity.NodeID, contentRev int64, contentNode identity.NodeID, bumpSeq bool) (identity.MediaFile, int64, error) {
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return identity.MediaFile{}, 0, err
+	}
+	defer tx.Rollback()
+	fileID, err := s.upsertMediaFileTx(ctx, tx, f, syncFileID)
+	if err != nil {
+		return identity.MediaFile{}, 0, err
+	}
+	seq, err := s.updateMediaFileSyncMetaTx(ctx, tx, fileID, syncFileID, fastHash, pathRev, pathNode, contentRev, contentNode, bumpSeq)
+	if err != nil {
+		return identity.MediaFile{}, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return identity.MediaFile{}, 0, err
+	}
+	saved, err := s.GetMediaFile(ctx, fileID)
+	if err != nil {
+		return identity.MediaFile{}, 0, err
+	}
+	return saved, seq, nil
+}
+
 // UpdateMediaFileSyncMeta updates a file's sync_file_id, fast_hash, path/content
 // revisions and nodes, and optionally assigns a fresh per-library sync_seq.
 func (s *Store) UpdateMediaFileSyncMeta(ctx context.Context, fileID identity.FileID, syncFileID, fastHash string, pathRev int64, pathNode identity.NodeID, contentRev int64, contentNode identity.NodeID, bumpSeq bool) (int64, error) {
@@ -711,12 +741,21 @@ func (s *Store) UpdateMediaFileSyncMeta(ctx context.Context, fileID identity.Fil
 		return 0, err
 	}
 	defer tx.Rollback()
+	seq, err := s.updateMediaFileSyncMetaTx(ctx, tx, fileID, syncFileID, fastHash, pathRev, pathNode, contentRev, contentNode, bumpSeq)
+	if err != nil {
+		return 0, err
+	}
+	return seq, tx.Commit()
+}
+
+func (s *Store) updateMediaFileSyncMetaTx(ctx context.Context, tx *sql.Tx, fileID identity.FileID, syncFileID, fastHash string, pathRev int64, pathNode identity.NodeID, contentRev int64, contentNode identity.NodeID, bumpSeq bool) (int64, error) {
 	var libID string
 	var seq int64
 	if err := tx.QueryRowContext(ctx, `SELECT library_id, sync_seq FROM media_files WHERE file_id = ?`, string(fileID)).Scan(&libID, &seq); err != nil {
 		return 0, err
 	}
 	if bumpSeq {
+		var err error
 		seq, err = nextSyncSeqTx(ctx, tx, SyncFileScope(identity.LibraryID(libID)))
 		if err != nil {
 			return 0, err
@@ -738,7 +777,7 @@ func (s *Store) UpdateMediaFileSyncMeta(ctx context.Context, fileID identity.Fil
 		seq, s.nowUnix(), string(fileID)); err != nil {
 		return 0, err
 	}
-	return seq, tx.Commit()
+	return seq, nil
 }
 
 // UpdateMediaFileFastHash persists a computed fast head/tail fingerprint on fileID.

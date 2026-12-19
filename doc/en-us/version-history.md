@@ -1,5 +1,13 @@
 # Version history
 
+## 0.1.11 · 2026-12-18
+
+2026-12-18 Release `v0.1.11` — Fix concurrent peer-sync `sync_file_id` split-brain and state-overwrite races behind the `v0.1.10` `ubuntu-24.04` CI failure (`internal/version` and `mygo.json` updated to `0.1.11`; zero database schema migrations):
+- **Atomic synced-file and recovery-restore commit:** Extracted `upsertMediaFileTx` and `updateMediaFileSyncMetaTx` and added `Store.AddMediaFileWithSyncMeta` so `commitSyncedFileRecord` and `RestoreSyncRecovery` compute `fast_hash` up front and persist `media_files` together with `sync_file_id`, revisions, nodes, and `sync_seq` in a single SQLite transaction. Concurrent change-feed readers (`ensureFileSyncSeqs`) can no longer observe and publish a transient `file_id`-derived `sync_file_id` or zero `sync_seq`.
+- **Commutative `min()` tie-break for incremental same-path matches:** Updated `downloadSyncFile`'s byte-identical destination branch to apply the same `orderedPair` (`min()`) `sync_file_id` lattice as initial deduplication when a differently keyed `media_files` row already exists at the destination path, preventing peers from swapping `sync_file_id` values and re-downloading files on subsequent organize moves (backfilling a missing/stale local `content_hash` with a single `sync_seq` bump when the local ID wins).
+- **Avoid clobbering sync state when enabling `sync`:** Updated `Engine.SetPeerLibraryMode` to initialize `awaiting_peer` (preserving `paused_warning`) before flipping `peer_library_permissions` to `sync`, and to avoid resetting already-active `sync_peer_library_state` rows when `sync` is already enabled. Added regression coverage in `TestAddMediaFileWithSyncMetaAtomicVisibilityAndSamePathMinTieBreak` and richer delta diagnostics in `TestTwoNodeSyncOrganizeZeroByteMoveAndUndo`.
+Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-18, unchanged.
+
 ## 0.1.10 · 2026-12-18
 
 2026-12-18 Release `v0.1.10` — Live organize progress bar, recovery-area exclusion & stale-plan invalidation, manual permanent recovery deletion, and per-library optional uncoded-files folder (`internal/version` and `mygo.json` updated to `0.1.10`; additive zero-wipe `media.db` **v15**):

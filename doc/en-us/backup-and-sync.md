@@ -19,7 +19,9 @@ Per the confirmed 2026-12-17 decision (`#12`), sharing is configured per `(libra
 - **Logical identity vs. local primary keys:** Local `library_id` and `file_id` stay intact. Synced
   libraries link via `sync_group_id` and `remote_library_id`; files link via `media_files.sync_file_id`
   (32-hex). Synced copies are stored as first-class `FileRoleOriginal` or `FileRoleAV1Derivative`
-  (never `FileRoleBackupCopy`).
+  (never `FileRoleBackupCopy`). Synced and recovery-restored rows commit `media_files` together with
+  `sync_file_id`, revisions, and `sync_seq` in a single transaction (`AddMediaFileWithSyncMeta`) so
+  concurrent change-feed readers never observe a transient `file_id`-derived `sync_file_id`.
 - **Pull-based transfers & device-local limits:** Each node is the sole writer to its own disk and
   database. Downloads run in **8 MiB chunked `Range` pulls** (60 s per-chunk timeout, resuming into
   `.momo-staging/` and verifying full SHA-256 before commit). Device-local options live in
@@ -49,6 +51,9 @@ Per the confirmed 2026-12-17 decision (`#12`), sharing is configured per `(libra
   candidates (`POST .../hashes`, batch `<= 50`). Verified matches unify with the commutative `min()`
   lattice (`min((media_id, edition_id))` for `NamespaceLocal`) and rename locally with **0 bytes**
   transferred. Same-size/same-head-tail files whose middle differs fail SHA-256 and stay distinct.
+  Incremental pulls that encounter an already-indexed, byte-identical file at the same destination
+  path with a different `sync_file_id` reuse the same commutative `min()` tie-break so concurrent
+  peers converge instead of swapping IDs.
 
 ## Library-delete and root-error guard (`#21`)
 

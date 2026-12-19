@@ -1819,10 +1819,26 @@ func (s *Store) scanMediaFile(scan func(dest ...any) error) (identity.MediaFile,
 // (library_id, root_path, rel_path) identity; when FileID is omitted for an
 // already-registered path, the existing FileID is reused cleanly.
 func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identity.MediaFile, error) {
+	tx, err := s.mediaDB.BeginTx(ctx, nil)
+	if err != nil {
+		return identity.MediaFile{}, err
+	}
+	defer tx.Rollback()
+	fileID, err := s.upsertMediaFileTx(ctx, tx, f, "")
+	if err != nil {
+		return identity.MediaFile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return identity.MediaFile{}, err
+	}
+	return s.GetMediaFile(ctx, fileID)
+}
+
+func (s *Store) upsertMediaFileTx(ctx context.Context, tx *sql.Tx, f identity.MediaFile, initialSyncFileID string) (identity.FileID, error) {
 	cleanRoot := filepath.Clean(f.RootPath)
 	cleanRel := filepath.ToSlash(filepath.Clean(f.RelPath))
 	if !identity.ValidID(string(f.MediaID)) || !identity.ValidID(string(f.EditionID)) || !identity.ValidID(string(f.LibraryID)) {
-		return identity.MediaFile{}, errors.New("storage: invalid IDs for media file")
+		return "", errors.New("storage: invalid IDs for media file")
 	}
 	explicitRole := strings.TrimSpace(f.FileRole) != ""
 	if !explicitRole {
@@ -1834,11 +1850,6 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 			f.FileRole = identity.FileRoleOriginal
 		}
 	}
-	tx, err := s.mediaDB.BeginTx(ctx, nil)
-	if err != nil {
-		return identity.MediaFile{}, err
-	}
-	defer tx.Rollback()
 
 	if f.FileID == "" {
 		var existingID string
@@ -1847,13 +1858,13 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 		if err == nil && existingID != "" {
 			f.FileID = identity.FileID(existingID)
 		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return identity.MediaFile{}, err
+			return "", err
 		} else {
 			f.FileID = identity.NewFileID()
 		}
 	}
 	if !identity.ValidID(string(f.FileID)) {
-		return identity.MediaFile{}, errors.New("storage: invalid fileID for media file")
+		return "", errors.New("storage: invalid fileID for media file")
 	}
 	now := s.nowUnix()
 	f.NodeID = s.localNode
@@ -1862,13 +1873,16 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 	f.UpdatedAt = time.Unix(now, 0).UTC()
 	syncFileID := ""
 	if f.FileRole != identity.FileRoleOfflineCache {
-		syncFileID = string(f.FileID)
+		syncFileID = strings.TrimSpace(initialSyncFileID)
+		if syncFileID == "" {
+			syncFileID = string(f.FileID)
+		}
 	}
 	initContentRev := int64(0)
 	if f.Available {
 		initContentRev = 1
 	}
-	_, err = tx.ExecContext(ctx, `
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO media_files (
 			file_id, media_id, edition_id, library_id, root_path, rel_path,
 			content_hash, size_bytes, mtime_ns, duration_ms, video_codec, audio_codec,
@@ -1933,12 +1947,9 @@ func (s *Store) AddMediaFile(ctx context.Context, f identity.MediaFile) (identit
 		syncFileID, initContentRev, boolInt(explicitRole),
 	)
 	if err != nil {
-		return identity.MediaFile{}, err
+		return "", err
 	}
-	if err := tx.Commit(); err != nil {
-		return identity.MediaFile{}, err
-	}
-	return s.GetMediaFile(ctx, f.FileID)
+	return f.FileID, nil
 }
 
 // GetMediaFile looks up one local MediaFile by its validated FileID.

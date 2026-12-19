@@ -310,7 +310,7 @@ func TestTwoNodeSyncOrganizeZeroByteMoveAndUndo(t *testing.T) {
 	}
 	bytesAfterMove := getPeerState(t, b, libB.LibraryID, a.Config().NodeID).TransferredBytes
 	if bytesAfterMove != bytesBefore {
-		t.Fatalf("expected 0 bytes downloaded on organize move, delta=%d", bytesAfterMove-bytesBefore)
+		t.Fatalf("expected 0 bytes downloaded on organize move, before=%d after=%d delta=%d", bytesBefore, bytesAfterMove, bytesAfterMove-bytesBefore)
 	}
 
 	// Undo organize on A -> B must restore original path with 0 bytes transferred.
@@ -809,5 +809,151 @@ func TestScanTaskCenterProgressPreservationMigrationAndDeviceSettings(t *testing
 	page, err := n.ListCatalogPage(ctx, storage.CatalogQuery{Scope: "local"})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Code != "SCN-001" {
 		t.Fatalf("expected ListCatalogPage fallback to w.Code SCN-001, got %+v err=%v", page.Items, err)
+	}
+}
+
+func TestAddMediaFileWithSyncMetaAtomicVisibilityAndSamePathMinTieBreak(t *testing.T) {
+	ctx := context.Background()
+	clk := newSyncTestClock()
+	a := openSyncNode(t, t.TempDir(), clk, true)
+	b := openSyncNode(t, t.TempDir(), clk, true)
+	pairCoreNodes(t, a, b)
+
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	libA, _ := a.CreateLibrary(ctx, CreateLibraryInput{Name: "Sync", Roots: []string{rootA}, Mode: storage.ModeOrganize, PathTemplate: "{Studio}/{Code}/{Code}.{Ext}"})
+	libB, _ := b.CreateLibrary(ctx, CreateLibraryInput{Name: "Sync", Roots: []string{rootB}})
+
+	// 1. Concurrent change-feed reader must never observe a transient file_id-derived
+	// sync_file_id or zero sync_seq when AddMediaFileWithSyncMeta commits a row.
+	const wantSyncID = "000000000000000000000000000000aa"
+	const twinSmallID = "000000000000000000000000000000a1"
+	const twinLargeID = "000000000000000000000000000000b1"
+	midA, err := identity.MediaIDForCode(identity.NamespaceStandard, "ATM-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wA, err := a.Store().UpsertWork(ctx, storage.WorkMetadataUpdate{
+		MediaID: midA, Namespace: identity.NamespaceStandard, Code: "ATM-101", Title: "Atom", StudioName: "Kaze", Source: storage.SourceUser,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edA, err := a.Store().AddEdition(ctx, identity.Edition{MediaID: wA.MediaID, Label: "Original", CutKind: identity.CutStandard, DurationMs: 600_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := makeSyncPayload(4096, 0x33)
+	absA := filepath.Join(rootA, "ATM-101.mp4")
+	if err := os.WriteFile(absA, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, present, err := safefs.EnsureRootMarker(rootA); err == nil {
+		_ = a.Store().UpdateLibraryRootMarker(ctx, libA.LibraryID, rootA, tok, present, clk.Now().UTC())
+	}
+	fh, _, err := probe.FastHash(ctx, absA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	errCh := make(chan error, 1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				rows, rerr := a.Store().ListMediaFileSyncChanges(ctx, libA.LibraryID, -1, 10)
+				if rerr != nil {
+					continue
+				}
+				for _, r := range rows {
+					if r.SyncFileID != wantSyncID || r.SyncSeq == 0 {
+						select {
+						case errCh <- errors.New("observed transient sync metadata: id=" + r.SyncFileID):
+						default:
+						}
+						return
+					}
+				}
+			}
+		}
+	}()
+	savedA, seqA, err := a.Store().AddMediaFileWithSyncMeta(ctx, identity.MediaFile{
+		MediaID: wA.MediaID, EditionID: edA.EditionID, LibraryID: libA.LibraryID,
+		RootPath: rootA, RelPath: "ATM-101.mp4", ContentHash: sha256Hex(payload),
+		SizeBytes: int64(len(payload)), VideoCodec: "h264", Container: "mp4", DurationMs: 600_000, Available: true,
+	}, wantSyncID, fh, 0, a.Config().NodeID, 1, a.Config().NodeID, true)
+	close(stop)
+	wg.Wait()
+	select {
+	case rerr := <-errCh:
+		t.Fatal(rerr)
+	default:
+	}
+	if err != nil || seqA == 0 {
+		t.Fatalf("AddMediaFileWithSyncMeta = %+v seq=%d err=%v", savedA, seqA, err)
+	}
+	if _, err := a.Store().UpsertLocalCatalogEntry(ctx, wA.MediaID, libA.LibraryID, wA.Namespace, wA.Code, storage.AvailabilityAvailable, wA.MetadataRevision); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Establish sync link first (B empty -> auto merge), then insert a second
+	// byte-identical file at the same path on both nodes with distinct sync_file_id
+	// values. Both directions must converge on the lexicographically smaller ID
+	// instead of swapping IDs, keeping a subsequent organize move at 0 bytes.
+	_, _ = a.SetPeerLibrarySyncMode(ctx, libA.LibraryID, b.Config().NodeID, storage.SyncModeSync, libB.LibraryID, false)
+	_, _ = b.SetPeerLibrarySyncMode(ctx, libB.LibraryID, a.Config().NodeID, storage.SyncModeSync, libA.LibraryID, false)
+	if err := b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID); err != nil {
+		t.Fatalf("initial sync B: %v", err)
+	}
+	if err := a.SyncPeerLibraryNow(ctx, libA.LibraryID, b.Config().NodeID); err != nil {
+		t.Fatalf("initial sync A: %v", err)
+	}
+
+	samePayload := makeSyncPayload(8192, 0x44)
+	_, mfA2 := seedSyncedFile(t, a, libA.LibraryID, rootA, seedSyncFileSpec{
+		Code: "ATM-102", Title: "Twin", Studio: "Kaze", RelPath: "ATM-102.mp4", Content: samePayload, WithFullHash: true,
+	})
+	_, mfB2 := seedSyncedFile(t, b, libB.LibraryID, rootB, seedSyncFileSpec{
+		Code: "ATM-102", Title: "Twin", Studio: "Kaze", RelPath: "ATM-102.mp4", Content: samePayload, WithFullHash: true,
+	})
+	if _, err := a.Store().UpdateMediaFileSyncMeta(ctx, mfA2.FileID, twinSmallID, "", 0, a.Config().NodeID, 1, a.Config().NodeID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Store().UpdateMediaFileSyncMeta(ctx, mfB2.FileID, twinLargeID, "", 0, b.Config().NodeID, 1, b.Config().NodeID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pull in both directions (A sees larger twinLargeID first and must keep twinSmallID).
+	if err := a.SyncPeerLibraryNow(ctx, libA.LibraryID, b.Config().NodeID); err != nil {
+		t.Fatalf("sync A<-B: %v", err)
+	}
+	if err := b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID); err != nil {
+		t.Fatalf("sync B<-A: %v", err)
+	}
+	gotA2, err := a.Store().GetSyncMediaFile(ctx, mfA2.FileID)
+	if err != nil || gotA2.SyncFileID != twinSmallID {
+		t.Fatalf("A sync_file_id = %q err=%v, want %q", gotA2.SyncFileID, err, twinSmallID)
+	}
+	gotB2, err := b.Store().GetSyncMediaFile(ctx, mfB2.FileID)
+	if err != nil || gotB2.SyncFileID != twinSmallID {
+		t.Fatalf("B sync_file_id = %q err=%v, want %q", gotB2.SyncFileID, err, twinSmallID)
+	}
+	bytesBefore := getPeerState(t, b, libB.LibraryID, a.Config().NodeID).TransferredBytes
+	if _, err := a.ApplyLibraryOrganize(ctx, libA.LibraryID, "{Studio}/{Code}/{Code}.{Ext}"); err != nil {
+		t.Fatalf("ApplyLibraryOrganize: %v", err)
+	}
+	if err := b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID); err != nil {
+		t.Fatalf("sync after organize: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(rootB, "Kaze", "ATM-102", "ATM-102.mp4")); err != nil {
+		t.Fatalf("expected organized ATM-102.mp4 on B: %v", err)
+	}
+	if bytesAfter := getPeerState(t, b, libB.LibraryID, a.Config().NodeID).TransferredBytes; bytesAfter != bytesBefore {
+		t.Fatalf("expected 0 bytes downloaded after tie-break organize, delta=%d", bytesAfter-bytesBefore)
 	}
 }

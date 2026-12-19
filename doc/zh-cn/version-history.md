@@ -1,5 +1,13 @@
 # 版本历史
 
+## 0.1.11 · 2026-12-18
+
+2026-12-18 发布 `v0.1.11` — 修复导致 `v0.1.10` `ubuntu-24.04` CI 失败的并发对等同步 `sync_file_id` 分裂与状态覆写竞态（`internal/version` 与 `mygo.json` 升级至 `0.1.11`；零数据库架构迁移）：
+- **同步文件与恢复区还原单事务原子提交：** 提取 `upsertMediaFileTx` 与 `updateMediaFileSyncMetaTx` 并新增 `Store.AddMediaFileWithSyncMeta`，使 `commitSyncedFileRecord` 与 `RestoreSyncRecovery` 先计算 `fast_hash`，再在单次 SQLite 事务内原子写入 `media_files` 与 `sync_file_id`、版本号、节点及 `sync_seq`。并发变更流读取（`ensureFileSyncSeqs`）不再观察并广播临时的 `file_id` 派生 `sync_file_id` 或零值 `sync_seq`。
+- **增量同路径字节一致匹配采用可交换 `min()` 决胜：** 更新 `downloadSyncFile` 目标路径字节完全一致分支，若目标路径已存在不同 `sync_file_id` 的已索引行，沿用与首次去重相同的 `orderedPair`（`min()`）格点决胜，避免并发对端互换 `sync_file_id` 并在后续整理移动时整文件重下（本地 ID 胜出且本地 `content_hash` 缺失/陈旧时补写并递增一次 `sync_seq`）。
+- **启用 `sync` 时避免覆写同步状态：** 更新 `Engine.SetPeerLibraryMode`，在将 `peer_library_permissions` 切换为 `sync` 之前先初始化 `awaiting_peer`（保留 `paused_warning`）状态行，且在已处于 `sync` 时不再重置活跃的 `sync_peer_library_state` 行。新增回归测试 `TestAddMediaFileWithSyncMetaAtomicVisibilityAndSamePathMinTieBreak`，并补充 `TestTwoNodeSyncOrganizeZeroByteMoveAndUndo` 的差值诊断输出。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.10 · 2026-12-18
 
 2026-12-18 发布 `v0.1.10` — 整理执行实时进度条、排除恢复区文件与陈旧预览失效、恢复区手动永久删除，以及按媒体库可选的无番号归类文件夹（`internal/version` 与 `mygo.json` 升级至 `0.1.10`；增量零清空 `media.db` **v15**）：

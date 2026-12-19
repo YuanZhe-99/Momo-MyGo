@@ -773,6 +773,21 @@ func (e *Engine) downloadSyncFile(ctx context.Context, cli *peer.SyncClient, lib
 				return 0, true, nil
 			}
 			// Identical bytes already on disk; commit metadata without overwriting.
+			// If a different sync_file_id is already registered at this path, apply
+			// the same commutative min() lattice as initial dedup so concurrent peers
+			// converge instead of swapping sync_file_id values.
+			if atPath, hasAtPath, perr := e.store.FindFileByPath(ctx, libraryID, root.RootPath, rf.RelPath); perr == nil && hasAtPath {
+				if smf, serr := e.store.GetSyncMediaFile(ctx, atPath.FileID); serr == nil && smf.SyncFileID != "" && smf.SyncFileID != rf.SyncFileID {
+					if canon, _ := orderedPair(smf.SyncFileID, rf.SyncFileID); canon == smf.SyncFileID {
+						if !strings.EqualFold(smf.ContentHash, localHash) {
+							_ = e.store.UpdateMediaFileContentHash(ctx, smf.FileID, strings.ToLower(localHash))
+							_, _ = e.store.UpdateMediaFileSyncMeta(ctx, smf.FileID, smf.SyncFileID, smf.FastHash, smf.PathRev, smf.PathNode, smf.ContentRev, smf.ContentNode, true)
+						}
+						_ = e.store.DeleteSyncDeferredOp(ctx, libraryID, rf.SyncFileID, "download")
+						return 0, false, nil
+					}
+				}
+			}
 			if err := e.commitSyncedFileRecord(ctx, libraryID, root.RootPath, dstAbs, rf, localHash, syncGroupID, nil); err != nil {
 				return 0, false, err
 			}
@@ -988,17 +1003,14 @@ func (e *Engine) commitSyncedFileRecord(ctx context.Context, libraryID identity.
 	if reuseFileID != nil {
 		mf.FileID = *reuseFileID
 	}
-	saved, err := e.store.AddMediaFile(ctx, mf)
-	if err != nil {
-		return err
-	}
 	fastHash := rf.FastHash
 	if fastHash == "" {
 		if fh, _, ferr := probe.FastHash(ctx, absPath); ferr == nil {
 			fastHash = fh
 		}
 	}
-	if _, err := e.store.UpdateMediaFileSyncMeta(ctx, saved.FileID, rf.SyncFileID, fastHash, rf.PathRev, rf.PathNode, rf.ContentRev, rf.ContentNode, true); err != nil {
+	saved, _, err := e.store.AddMediaFileWithSyncMeta(ctx, mf, rf.SyncFileID, fastHash, rf.PathRev, rf.PathNode, rf.ContentRev, rf.ContentNode, true)
+	if err != nil {
 		return err
 	}
 	if rf.DerivedFromSHA256 != "" || rf.DerivedFromSyncFileID != "" {
@@ -1244,7 +1256,13 @@ func (e *Engine) RestoreSyncRecovery(ctx context.Context, recoveryID string) (id
 		DurationMs: om.DurationMs,
 		PartCount:  1,
 	})
-	saved, err := e.store.AddMediaFile(ctx, identity.MediaFile{
+	fh := om.FastHash
+	if fh == "" {
+		if computed, _, ferr := probe.FastHash(ctx, restoredAbs); ferr == nil {
+			fh = computed
+		}
+	}
+	saved, _, err := e.store.AddMediaFileWithSyncMeta(ctx, identity.MediaFile{
 		MediaID:     rec.MediaID,
 		EditionID:   rec.EditionID,
 		LibraryID:   rec.LibraryID,
@@ -1262,17 +1280,8 @@ func (e *Engine) RestoreSyncRecovery(ctx context.Context, recoveryID string) (id
 		FileRole:    role,
 		PartNumber:  om.PartNumber,
 		Available:   true,
-	})
+	}, rec.SyncFileID, fh, contentRev, e.localNode, contentRev, e.localNode, true)
 	if err != nil {
-		return identity.MediaFile{}, err
-	}
-	fh := om.FastHash
-	if fh == "" {
-		if computed, _, ferr := probe.FastHash(ctx, restoredAbs); ferr == nil {
-			fh = computed
-		}
-	}
-	if _, err := e.store.UpdateMediaFileSyncMeta(ctx, saved.FileID, rec.SyncFileID, fh, contentRev, e.localNode, contentRev, e.localNode, true); err != nil {
 		return identity.MediaFile{}, err
 	}
 	if om.DerivedFromSHA256 != "" || om.DerivedFromSyncFileID != "" {

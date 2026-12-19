@@ -219,6 +219,18 @@ func (e *Engine) SetPeerLibraryMode(ctx context.Context, libraryID identity.Libr
 		}
 	}
 
+	if normMode == storage.SyncModeSync && prevPerm.SyncMode != storage.SyncModeSync {
+		// Initialize awaiting_peer before exposing sync_mode='sync' so a concurrent
+		// notify-triggered sync cycle cannot complete and then get its progress or
+		// initial_dedup_done overwritten by a stale upsert below.
+		st, _, _ := e.store.GetSyncPeerLibraryState(ctx, peerID, libraryID)
+		st.RemoteLibraryID = remoteLibraryID
+		if st.State != storage.SyncStatePausedWarning {
+			st.State = storage.SyncStateAwaitingPeer
+		}
+		_ = e.store.UpsertSyncPeerLibraryState(ctx, st)
+	}
+
 	perm, err := e.store.SetPeerLibrarySyncMode(ctx, peerID, libraryID, normMode, remoteLibraryID, syncGroupID, canAV1)
 	if err != nil {
 		return storage.PeerLibraryPermission{}, err
@@ -246,11 +258,13 @@ func (e *Engine) SetPeerLibraryMode(ctx context.Context, libraryID identity.Libr
 		st.RemoteLibraryID = ""
 		_ = e.store.UpsertSyncPeerLibraryState(ctx, st)
 	case storage.SyncModeSync:
-		st.RemoteLibraryID = remoteLibraryID
-		if st.State != storage.SyncStatePausedWarning {
-			st.State = storage.SyncStateAwaitingPeer
+		if prevPerm.SyncMode == storage.SyncModeSync && (st.RemoteLibraryID != remoteLibraryID || st.State == storage.SyncStateOff || st.State == storage.SyncStateStreamOnly) {
+			st.RemoteLibraryID = remoteLibraryID
+			if st.State == storage.SyncStateOff || st.State == storage.SyncStateStreamOnly {
+				st.State = storage.SyncStateAwaitingPeer
+			}
+			_ = e.store.UpsertSyncPeerLibraryState(ctx, st)
 		}
-		_ = e.store.UpsertSyncPeerLibraryState(ctx, st)
 	}
 
 	e.notifySinglePeer(ctx, peerRec, libraryID, "mode")

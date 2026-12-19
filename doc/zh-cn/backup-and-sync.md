@@ -12,7 +12,7 @@ Momo MyGo 提供「媒体库 × 电脑」对称对等同步（`internal/peersync
 | `stream` | PC / 移动端（手机端 `On` 映射为 `stream`） | 交换轻量索引（`catalog.db`）、按需元数据/封面、HTTP Range 播放与用户数据同步；不复制视频文件 |
 | `sync` | 仅 PC（移动端拒绝，返回 `400` / `ErrMobileSyncUnsupported`） | 需**双方同意**（双方均设为 `sync`，否则停留 `awaiting_peer`）；基于拉取并配合 `POST /peer/v1/sync/notify` 唤醒；同步媒体文件、伴随文件、元数据、封面/头像、字段锁、版本、非本机待审核项、库策略/整理模板与用户数据 |
 
-- **逻辑身份与本地主键：** 本地 `library_id` 与 `file_id` 保持不变。同步媒体库通过 `sync_group_id` 与 `remote_library_id` 关联；文件通过 `media_files.sync_file_id`（32 位十六进制）关联。同步副本以一等 `FileRoleOriginal` 或 `FileRoleAV1Derivative` 入库（绝非 `FileRoleBackupCopy`）。
+- **逻辑身份与本地主键：** 本地 `library_id` 与 `file_id` 保持不变。同步媒体库通过 `sync_group_id` 与 `remote_library_id` 关联；文件通过 `media_files.sync_file_id`（32 位十六进制）关联。同步副本以一等 `FileRoleOriginal` 或 `FileRoleAV1Derivative` 入库（绝非 `FileRoleBackupCopy`）。同步下载与恢复区还原的记录通过单事务（`AddMediaFileWithSyncMeta`）原子提交 `media_files` 与 `sync_file_id`、版本号及 `sync_seq`，避免并发拉取变更流读到临时的 `file_id` 派生 `sync_file_id`。
 - **拉取传输与本机限制：** 每个节点是自身磁盘与数据库的唯一写入者。下载采用 **8 MiB 分块 `Range` 拉取**（每块 60 秒超时，暂存至 `.momo-staging/` 并校验全量 SHA-256 后提交）。本机选项保存在 `node.json`（绝不同步）：`SyncDeleteRecoveryDays`（`0`、`7`、默认 `14`、`30`）、`SyncPauseWhilePlaying`（默认 `true`，分块间检查 `Node.IsPlaybackActive()`）与 `SyncRateLimitBps`（`0` = 不限速）。
 - **降级与撤权安全：** 从 `sync → stream/off` 或撤销节点授权时，已同步到本地的视频文件完整保留，同时清理受保护缓存、游标与 `offline_cache` 副本，并立即对后续请求返回 `403`。协议 v1 对端自动降级为 `stream`（`EffectiveSyncModeForProtocol`）。
 
@@ -20,7 +20,7 @@ Momo MyGo 提供「媒体库 × 电脑」对称对等同步（`internal/peersync
 
 - **整理传播（`#19`）：** 文件按 `sync_file_id` 与内容哈希追踪而非相对路径。整理移动与撤销通过 Lamport 时钟递增 `(path_rev, path_node)`（严格按 `(rev, nodeID)` 降序决胜）并发送 `files` 唤醒；已持有该文件的对端通过 `internal/safefs` 执行 **0 字节本地原子移动**。
 - **交换环、大小写重命名与跨 OS 路径：** 多文件交换环（如 `a.mkv ↔ b.mkv`）经 `sync_move_journal` 执行并在启动时自动恢复（`RecoverMoveJournal`）。大小写不敏感文件系统上的纯大小写重命名在 `safefs.LinkOrMoveNoOverwrite` 中通过同目录临时文件两步完成。传入的 NFC 正斜杠 `relPath` 经 `safefs.ValidateRelPathForOS` 校验；系统非法路径（如 Windows 保留字符/设备名）及不同文件的同路径撞名绝不覆盖，而是写入本机 `review_items`（`sync_path_conflict`），不阻塞同批其余文件。
-- **已有独立副本去重（`#20`）：** 两台已各自索引相同文件的 PC 先交换 `(size, fast_hash)`（`POST .../fingerprint-index`），仅对候选文件按需请求全量 SHA-256（`POST .../hashes`，每批 `<= 50`）。校验一致的副本按可交换 `min()` 格点统一（`NamespaceLocal` 取 `min((media_id, edition_id))`）并本地重命名，**传输 0 字节**。大小与首尾相同但中间不同的文件会因 SHA-256 不匹配而保持独立。
+- **已有独立副本去重（`#20`）：** 两台已各自索引相同文件的 PC 先交换 `(size, fast_hash)`（`POST .../fingerprint-index`），仅对候选文件按需请求全量 SHA-256（`POST .../hashes`，每批 `<= 50`）。校验一致的副本按可交换 `min()` 格点统一（`NamespaceLocal` 取 `min((media_id, edition_id))`）并本地重命名，**传输 0 字节**。大小与首尾相同但中间不同的文件会因 SHA-256 不匹配而保持独立。增量拉取若在目标路径遇到已索引且字节完全相同但 `sync_file_id` 不同的文件，同样沿用可交换 `min()` 决胜规则，确保并发同步收敛而非互换 ID。
 
 ## 删库与路径异常暂停保护（`#21`）
 

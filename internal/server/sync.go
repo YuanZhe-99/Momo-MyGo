@@ -509,25 +509,26 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name              *string `json:"name"`
-		Mode              *string `json:"mode"`
-		PathTemplate      *string `json:"pathTemplate"`
-		UnknownYearLabel  *string `json:"unknownYearLabel"`
-		MissingCodeFolder *string `json:"missingCodeFolder"`
-		PartFormat        *string `json:"partFormat"`
-		AutoFetch         *bool   `json:"autoFetch"`
-		MoveSidecars      *bool   `json:"moveSidecars"`
-		SanitizeFilenames *bool   `json:"sanitizeFilenames"`
-		FetchSourceScope  *string `json:"fetchSourceScope"`
-		FetchMode         *string `json:"fetchMode"`
-		AV1Enabled        *bool   `json:"av1Enabled"`
+		Name                   *string `json:"name"`
+		Mode                   *string `json:"mode"`
+		PathTemplate           *string `json:"pathTemplate"`
+		UnknownYearLabel       *string `json:"unknownYearLabel"`
+		MissingCodeFolder      *string `json:"missingCodeFolder"`
+		OrganizeConfirmChanges *bool   `json:"organizeConfirmChanges"`
+		PartFormat             *string `json:"partFormat"`
+		AutoFetch              *bool   `json:"autoFetch"`
+		MoveSidecars           *bool   `json:"moveSidecars"`
+		SanitizeFilenames      *bool   `json:"sanitizeFilenames"`
+		FetchSourceScope       *string `json:"fetchSourceScope"`
+		FetchMode              *string `json:"fetchMode"`
+		AV1Enabled             *bool   `json:"av1Enabled"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid library payload")
 		return
 	}
 	onlyName := body.Name != nil && body.Mode == nil && body.PathTemplate == nil &&
-		body.UnknownYearLabel == nil && body.MissingCodeFolder == nil && body.PartFormat == nil &&
+		body.UnknownYearLabel == nil && body.MissingCodeFolder == nil && body.OrganizeConfirmChanges == nil && body.PartFormat == nil &&
 		body.AutoFetch == nil && body.MoveSidecars == nil && body.SanitizeFilenames == nil &&
 		body.FetchSourceScope == nil && body.FetchMode == nil && body.AV1Enabled == nil
 	if onlyName {
@@ -566,6 +567,9 @@ func (s *Server) handleUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.MissingCodeFolder != nil {
 		cur.MissingCodeFolder = *body.MissingCodeFolder
+	}
+	if body.OrganizeConfirmChanges != nil {
+		cur.OrganizeConfirmChanges = *body.OrganizeConfirmChanges
 	}
 	if body.PartFormat != nil {
 		cur.PartFormat = *body.PartFormat

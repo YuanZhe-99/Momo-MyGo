@@ -1326,5 +1326,8 @@
   "RecoveryDeletedAllNotice": "リカバリーから {count} 件を完全に削除しました（{size}）",
   "RecoveryDeletedSkippedSuffix": "{count} 件スキップ（フォルダーがオフライン）",
   "OrganizeMissingCodeFolder": "品番なしフォルダ",
-  "OrganizeMissingCodeFolderDesc": "任意。品番のないファイルを移動するフォルダ（例: 0000/Unknown や {Year}/Unknown）。元のファイル名を保持し、空欄の場合はその場でスキップします。"
+  "OrganizeMissingCodeFolderDesc": "任意。品番のないファイルを移動するフォルダ（例: 0000/Unknown や {Year}/Unknown）。元のファイル名を保持し、空欄の場合はその場でスキップします。",
+  "OrganizeMissingCodePlaceholder": "空欄でスキップ（例: 0000/Unknown）",
+  "OrganizeConfirmChangesTitle": "変更時に確認してから整理",
+  "OrganizeConfirmChangesDesc": "オフ：新しいファイルや情報更新、ルール保存時に自動整理します。オン：プレビューのみ更新し、適用をクリックするまで移動しません。"
 }

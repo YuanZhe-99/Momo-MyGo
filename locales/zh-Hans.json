@@ -1326,5 +1326,8 @@
   "RecoveryDeletedAllNotice": "已从恢复区永久删除 {count} 个文件（{size}）",
   "RecoveryDeletedSkippedSuffix": "{count} 个已跳过（文件夹离线）",
   "OrganizeMissingCodeFolder": "无番号文件夹",
-  "OrganizeMissingCodeFolderDesc": "可选。为没有番号的文件指定归类目录（如 0000/Unknown 或 {Year}/Unknown），保留原文件名；留空则原地跳过。"
+  "OrganizeMissingCodeFolderDesc": "可选。为没有番号的文件指定归类目录（如 0000/Unknown 或 {Year}/Unknown），保留原文件名；留空则原地跳过。",
+  "OrganizeMissingCodePlaceholder": "留空跳过，如 0000/Unknown",
+  "OrganizeConfirmChangesTitle": "变化时先询问再整理",
+  "OrganizeConfirmChangesDesc": "关闭时：新增文件、资料更新或保存规则后自动整理；开启时：仅更新预览，等待你点击应用后再移动文件。"
 }

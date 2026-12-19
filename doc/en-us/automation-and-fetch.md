@@ -117,6 +117,22 @@ adjacent dangling separators (`-`, `_`, `.`, spaces), while supporting per-libra
   with pause/cancel support (`cancelled` status on `context.Canceled`), and the desktop **Organize**
   view displays a live `scanBar` progress meter while clearing stale preview plans after duplicate
   cleanup, part reassignment, recovery restore, or missing-file pruning.
+- **Automatic organization & confirmation toggle:** Once a library has formally entered Organize
+  mode (`organize_confirmed == 1` after its first explicit Apply), `Node.triggerAutoOrganize`
+  (coalesced per library, serialized against manual Apply/Undo via `orgOpMu`) runs automatically
+  whenever the stability watcher settles new/changed files, `ScanLibrary` adds or updates files,
+  Fetch/Import/manual metadata edits update a work, a pending review item is resolved, or organize
+  template/folder settings are saved — including uncoded/`local` files whenever `MissingCodeFolder`
+  is configured (leaving it blank still skips them) and relocating previously synced files after
+  local metadata or rule edits so peers perform 0-byte moves via `path_rev`. Setting the per-library
+  `OrganizeConfirmChanges` switch (`libraries.organize_confirm_changes`, default `false`, also on
+  `PATCH /api/v1/libraries/{libraryID}`) suppresses automatic moves and instead waits for explicit
+  Apply. On the desktop **Organize** view, opening the page, switching libraries, enabling Organize
+  mode, or saving rules while awaiting confirmation automatically refreshes the preview using
+  `Node.PlanLibraryOrganizePreview` (honoring unsaved `UnknownYearLabel` and `MissingCodeFolder`
+  inputs), and `org-apply` stays enabled whenever no preview is loaded or inputs have unsaved edits
+  (saving dirty inputs and either showing the preview for confirmation or applying immediately).
+  `UndoOrganizeBatch` never triggers auto-organize.
 - **Multi-part, case-only renames & sync propagation:** See
   [library-and-playback.md](library-and-playback.md) for deterministic multi-part (`#24`)
   disambiguation, per-part sidecars, and two-hop case-only renames. Every applied or undone move

@@ -53,6 +53,7 @@ type manageOpsState struct {
 	orgAction       string // "", "preview", "apply", "undo"
 	orgShowBatches  bool
 	orgTplLoadedLib identity.LibraryID
+	orgPreviewSig   string
 
 	// Sources per-library override, filter, expansion, probe & feedback state.
 	srcFilter       string // "", "works", "people", "setup"
@@ -1587,14 +1588,26 @@ func (a *App) organizePage() {
 				disabled: curOrgLib == nil || !isOrganize || orgRunning,
 				onClick:  func() { a.runOrganizeDryRun() },
 			})
-			btn(p, btnOpts{
-				key:      "org-apply",
-				icon:     icCheck,
-				label:    applyLbl,
-				variant:  btnPrimary,
-				small:    true,
-				disabled: curOrgLib == nil || !isOrganize || readyCount == 0 || orgRunning,
-				onClick:  func() { a.applyOrganizePlan() },
+			hasPlan := activePlan != nil
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				dirty := isOrganize && curOrgLib != nil && a.organizeInputsDirty(curOrgLib)
+				return fmt.Sprintf("%s|%t|%t|%t|%d|%t", curLibID, isOrganize, orgRunning, hasPlan, readyCount, dirty)
+			}, func(string) {
+				dirty := isOrganize && curOrgLib != nil && a.organizeInputsDirtyPeek(curOrgLib)
+				lbl := applyLbl
+				if dirty {
+					lbl = L.OrganizeApplyBtn()
+				}
+				btn(p, btnOpts{
+					key:      "org-apply",
+					icon:     icCheck,
+					label:    lbl,
+					variant:  btnPrimary,
+					small:    true,
+					disabled: curOrgLib == nil || !isOrganize || orgRunning || (hasPlan && readyCount == 0 && !dirty),
+					onClick:  func() { a.applyOrRunOrganize() },
+				})
 			})
 		},
 	})
@@ -1618,7 +1631,11 @@ func (a *App) organizePage() {
 					a.organizePlan = nil
 					a.organizeNotice = ""
 					st.orgTplLoadedLib = lid
-					a.syncOrganizeInputs(a.findLibrary(lid))
+					nextLib := a.findLibrary(lid)
+					a.syncOrganizeInputs(nextLib)
+					if a.node != nil && nextLib != nil && nextLib.Mode == storage.ModeOrganize {
+						a.runOrganizeDryRun()
+					}
 					if len(a.peerOverview.Paired) > 0 {
 						a.loadOrganizeSyncedPeers(lid)
 					} else {
@@ -1712,7 +1729,10 @@ func (a *App) organizePage() {
 							}
 							next := lib
 							next.Mode = storage.ModeOrganize
-							a.saveLibrarySettings(next, nil)
+							a.saveLibrarySettings(next, func() {
+								a.organizePlan = nil
+								a.runOrganizeDryRun()
+							})
 						},
 					)
 				})
@@ -1874,9 +1894,9 @@ func (a *App) organizePage() {
 							insetRow(p, nil, L.OrganizeMissingCodeFolder(), L.OrganizeMissingCodeFolderDesc("{Year}"), func() {
 								ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 									ui.TextInput(a.organizeMissingCode).
-										Placeholder("0000/Unknown").
+										Placeholder(L.OrganizeMissingCodePlaceholder()).
 										Key("org-missing-code").
-										Style(s.Width(180))
+										Style(s.Width(220))
 									btn(p, btnOpts{
 										key:      "org-missing-code-save",
 										label:    L.ActionSave(),
@@ -1906,6 +1926,19 @@ func (a *App) organizePage() {
 									next.SanitizeFilenames = nextVal
 									a.saveLibrarySettings(next, nil)
 								}).Label(L.OrganizeSanitizeNames())
+							})
+						},
+						func() {
+							insetRow(p, nil, L.OrganizeConfirmChangesTitle(), L.OrganizeConfirmChangesDesc(), func() {
+								toggleSwitch("org-sw-confirm-changes", lib.OrganizeConfirmChanges, orgRunning, func(nextVal bool) {
+									next := lib
+									next.OrganizeConfirmChanges = nextVal
+									a.saveLibrarySettings(next, func() {
+										if nextVal && next.Mode == storage.ModeOrganize && a.organizePlan == nil {
+											a.runOrganizeDryRun()
+										}
+									})
+								}).Label(L.OrganizeConfirmChangesTitle())
 							})
 						},
 					)
@@ -2114,6 +2147,52 @@ func (a *App) syncOrganizeInputs(lib *storage.Library) {
 	}
 }
 
+func (a *App) organizeInputsDirty(lib *storage.Library) bool {
+	if lib == nil {
+		return false
+	}
+	savedTpl := lib.PathTemplate
+	if savedTpl == "" {
+		savedTpl = organize.DefaultTemplate
+	}
+	curTpl := savedTpl
+	if a.organizeTpl != nil {
+		curTpl = strings.TrimSpace(a.organizeTpl.Get())
+	}
+	curUnk := lib.UnknownYearLabel
+	if a.organizeUnknownYear != nil {
+		curUnk = organize.NormalizeStoredUnknownYearLabel(a.organizeUnknownYear.Get())
+	}
+	curMiss := lib.MissingCodeFolder
+	if a.organizeMissingCode != nil {
+		curMiss = organize.NormalizeMissingCodeFolder(a.organizeMissingCode.Get())
+	}
+	return curTpl != strings.TrimSpace(savedTpl) || curUnk != lib.UnknownYearLabel || curMiss != lib.MissingCodeFolder
+}
+
+func (a *App) organizeInputsDirtyPeek(lib *storage.Library) bool {
+	if lib == nil {
+		return false
+	}
+	savedTpl := lib.PathTemplate
+	if savedTpl == "" {
+		savedTpl = organize.DefaultTemplate
+	}
+	curTpl := savedTpl
+	if a.organizeTpl != nil {
+		curTpl = strings.TrimSpace(a.organizeTpl.Peek())
+	}
+	curUnk := lib.UnknownYearLabel
+	if a.organizeUnknownYear != nil {
+		curUnk = organize.NormalizeStoredUnknownYearLabel(a.organizeUnknownYear.Peek())
+	}
+	curMiss := lib.MissingCodeFolder
+	if a.organizeMissingCode != nil {
+		curMiss = organize.NormalizeMissingCodeFolder(a.organizeMissingCode.Peek())
+	}
+	return curTpl != strings.TrimSpace(savedTpl) || curUnk != lib.UnknownYearLabel || curMiss != lib.MissingCodeFolder
+}
+
 // saveOrganizeMissingCodeFolder sanitizes and saves lib's optional
 // MissingCodeFolder (clearing stale Dry Run preview and bumping
 // organize_template_rev for peers).
@@ -2129,6 +2208,9 @@ func (a *App) saveOrganizeMissingCodeFolder(lib storage.Library) {
 		a.organizeNotice = L.OrganizeSavedNotice()
 		if a.organizeMissingCode != nil {
 			a.organizeMissingCode.Set(next.MissingCodeFolder)
+		}
+		if cur := a.findLibrary(next.LibraryID); cur != nil && cur.Mode == storage.ModeOrganize && (!cur.OrganizeConfirmed || cur.OrganizeConfirmChanges) {
+			a.runOrganizeDryRun()
 		}
 	})
 }
@@ -2148,16 +2230,20 @@ func (a *App) saveOrganizeUnknownYear(lib storage.Library) {
 		if a.organizeUnknownYear != nil {
 			a.organizeUnknownYear.Set(next.UnknownYearLabel)
 		}
+		if cur := a.findLibrary(next.LibraryID); cur != nil && cur.Mode == storage.ModeOrganize && (!cur.OrganizeConfirmed || cur.OrganizeConfirmChanges) {
+			a.runOrganizeDryRun()
+		}
 	})
 }
 
 // saveOrganizeTemplate validates and saves the library's organize path template
-// via SaveLibraryTemplate (and also persists UnknownYearLabel if edited).
+// together with UnknownYearLabel and MissingCodeFolder in a single update so
+// auto-organize triggers at most once with all edited values.
 func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 	if a.node == nil || libID == "" {
 		return
 	}
-	tpl := a.organizeTpl.Peek()
+	rawTpl := a.organizeTpl.Peek()
 	hasUnk := a.organizeUnknownYear != nil
 	rawUnk := ""
 	if hasUnk {
@@ -2169,15 +2255,21 @@ func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 		rawMiss = organize.NormalizeMissingCodeFolder(a.organizeMissingCode.Peek())
 	}
 	a.async(func() {
-		out, err := a.node.SaveLibraryTemplate(a.ctx, libID, tpl)
-		if err == nil && ((hasUnk && out.UnknownYearLabel != rawUnk) || (hasMiss && out.MissingCodeFolder != rawMiss)) {
-			if hasUnk {
-				out.UnknownYearLabel = rawUnk
+		tpl, err := organize.ValidateTemplate(rawTpl)
+		var out storage.Library
+		if err == nil {
+			var cur storage.Library
+			cur, err = a.node.Store().GetLibrary(a.ctx, libID)
+			if err == nil {
+				cur.PathTemplate = tpl
+				if hasUnk {
+					cur.UnknownYearLabel = rawUnk
+				}
+				if hasMiss {
+					cur.MissingCodeFolder = rawMiss
+				}
+				out, err = a.node.UpdateLibrarySettings(a.ctx, cur)
 			}
-			if hasMiss {
-				out.MissingCodeFolder = rawMiss
-			}
-			out, err = a.node.UpdateLibrarySettings(a.ctx, out)
 		}
 		a.later(func() {
 			if err != nil {
@@ -2186,6 +2278,9 @@ func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 			}
 			a.organizeNotice = L.OrganizeSavedNotice()
 			a.patchLocalLibrary(out)
+			if a.organizeTpl != nil {
+				a.organizeTpl.Set(out.PathTemplate)
+			}
 			if a.organizeUnknownYear != nil {
 				a.organizeUnknownYear.Set(out.UnknownYearLabel)
 			}
@@ -2193,6 +2288,9 @@ func (a *App) saveOrganizeTemplate(libID identity.LibraryID) {
 				a.organizeMissingCode.Set(out.MissingCodeFolder)
 			}
 			a.organizePlan = nil
+			if out.Mode == storage.ModeOrganize && (!out.OrganizeConfirmed || out.OrganizeConfirmChanges) {
+				a.runOrganizeDryRun()
+			}
 		})
 	})
 }
@@ -2223,7 +2321,8 @@ func (a *App) undoOrganizeBatch(batchID string) {
 }
 
 // runOrganizeDryRun computes a non-destructive organize preview plan for the
-// selected library and stores it in a.organizePlan.
+// selected library (including unsaved unknown-year and missing-code folder
+// inputs) and stores it in a.organizePlan.
 func (a *App) runOrganizeDryRun() {
 	if a.node == nil {
 		return
@@ -2233,7 +2332,18 @@ func (a *App) runOrganizeDryRun() {
 		return
 	}
 	lid := lib.LibraryID
-	tpl := a.organizeTpl.Peek()
+	tpl := lib.PathTemplate
+	if a.organizeTpl != nil {
+		tpl = a.organizeTpl.Peek()
+	}
+	unk := lib.UnknownYearLabel
+	if a.organizeUnknownYear != nil {
+		unk = a.organizeUnknownYear.Peek()
+	}
+	miss := lib.MissingCodeFolder
+	if a.organizeMissingCode != nil {
+		miss = a.organizeMissingCode.Peek()
+	}
 	st := a.getManageState()
 	if st.orgBusy {
 		return
@@ -2242,7 +2352,7 @@ func (a *App) runOrganizeDryRun() {
 	st.orgAction = "preview"
 	a.changed()
 	a.async(func() {
-		pl, err := a.node.PlanLibraryOrganize(a.ctx, lid, tpl)
+		pl, err := a.node.PlanLibraryOrganizePreview(a.ctx, lid, tpl, unk, miss)
 		a.later(func() {
 			st.orgBusy = false
 			st.orgAction = ""
@@ -2251,10 +2361,108 @@ func (a *App) runOrganizeDryRun() {
 				return
 			}
 			a.organizeNotice = ""
+			st.orgPreviewSig = organizeInputsSig(tpl, unk, miss)
 			p := pl
 			a.organizePlan = &p
 		})
 	})
+}
+
+// applyOrRunOrganize applies the current preview when clean and ready; when no
+// preview is loaded or organize inputs have unsaved edits, it saves any edited
+// inputs, computes a fresh plan, and either previews it (when first-time
+// confirmation or OrganizeConfirmChanges is active, or when 0 items need moving)
+// or applies it immediately.
+func (a *App) applyOrRunOrganize() {
+	if a.node == nil {
+		return
+	}
+	lib := a.resolveManagedLibrary(a.selectedOrgLib)
+	if lib == nil {
+		return
+	}
+	dirty := a.organizeInputsDirtyPeek(lib)
+	if a.organizePlan != nil && a.organizePlan.LibraryID == lib.LibraryID && a.organizePlan.ReadyCount > 0 && !dirty {
+		a.applyOrganizePlan()
+		return
+	}
+	st := a.getManageState()
+	if st.orgBusy {
+		return
+	}
+	lid := lib.LibraryID
+	rawTpl := lib.PathTemplate
+	if a.organizeTpl != nil {
+		rawTpl = a.organizeTpl.Peek()
+	}
+	rawUnk := lib.UnknownYearLabel
+	if a.organizeUnknownYear != nil {
+		rawUnk = organize.NormalizeStoredUnknownYearLabel(a.organizeUnknownYear.Peek())
+	}
+	rawMiss := lib.MissingCodeFolder
+	if a.organizeMissingCode != nil {
+		rawMiss = organize.NormalizeMissingCodeFolder(a.organizeMissingCode.Peek())
+	}
+	previewMatches := a.organizePlan != nil && a.organizePlan.LibraryID == lib.LibraryID && a.organizePlan.ReadyCount > 0 && st.orgPreviewSig == organizeInputsSig(rawTpl, rawUnk, rawMiss)
+	st.orgBusy = true
+	st.orgAction = "apply"
+	if !previewMatches && (!lib.OrganizeConfirmed || lib.OrganizeConfirmChanges) {
+		st.orgAction = "preview"
+	}
+	a.organizeNotice = ""
+	a.changed()
+	a.async(func() {
+		cur, err := a.node.Store().GetLibrary(a.ctx, lid)
+		savedLib := false
+		if err == nil && dirty {
+			var tpl string
+			tpl, err = organize.ValidateTemplate(rawTpl)
+			if err == nil {
+				cur.PathTemplate = tpl
+				cur.UnknownYearLabel = rawUnk
+				cur.MissingCodeFolder = rawMiss
+				cur, err = a.node.UpdateLibrarySettings(a.ctx, cur)
+				savedLib = err == nil
+			}
+		}
+		var pl organize.Plan
+		var batch storage.OrganizeBatch
+		applied := false
+		if err == nil {
+			pl, err = a.node.PlanLibraryOrganize(a.ctx, lid, "")
+		}
+		if err == nil && pl.ReadyCount > 0 && (previewMatches || (cur.OrganizeConfirmed && !cur.OrganizeConfirmChanges)) {
+			batch, err = a.node.ApplyLibraryOrganizePlan(a.ctx, pl)
+			applied = err == nil
+		}
+		a.later(func() {
+			st.orgBusy = false
+			st.orgAction = ""
+			if savedLib {
+				a.patchLocalLibrary(cur)
+				a.syncOrganizeInputs(&cur)
+			}
+			if err != nil {
+				a.organizeNotice = uiErr(err)
+				a.Refresh()
+				return
+			}
+			if applied {
+				a.organizeNotice = L.OrganizeDoneNotice(strconv.Itoa(batch.MovedCount), strconv.Itoa(batch.ConflictCount))
+				a.organizePlan = nil
+				st.orgPreviewSig = ""
+			} else {
+				cp := pl
+				a.organizePlan = &cp
+				st.orgPreviewSig = organizeInputsSig(cur.PathTemplate, cur.UnknownYearLabel, cur.MissingCodeFolder)
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func organizeInputsSig(tpl, unk, miss string) string {
+	return strings.TrimSpace(tpl) + "\x00" + organize.NormalizeStoredUnknownYearLabel(unk) + "\x00" + organize.NormalizeMissingCodeFolder(miss)
 }
 
 // applyOrganizePlan executes the currently previewed organize plan and clears

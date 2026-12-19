@@ -458,15 +458,14 @@ func insertTagBeforePartToken(rawSeg, tag string) (string, bool) {
 	return rawSeg[:ins] + "-" + tag + rawSeg[ins:], true
 }
 
-// SaveTemplate validates and persists a library's organization path template,
-// advancing organize_template_rev and organize_template_node so synced peers
-// converge on the updated layout via LWW revision rules.
-// Inputs: ctx, store, libraryID, and template (must be non-empty and render cleanly).
-// Returns: the updated storage.Library record or an error.
-func SaveTemplate(ctx context.Context, store *storage.Store, libraryID identity.LibraryID, template string) (storage.Library, error) {
+// ValidateTemplate trims and validates an organize path template against
+// synthetic sample fields without modifying storage.
+// Inputs: raw template string.
+// Returns: trimmed template string or a validation error.
+func ValidateTemplate(template string) (string, error) {
 	tpl := strings.TrimSpace(template)
 	if tpl == "" {
-		return storage.Library{}, errors.New("organize: template cannot be empty")
+		return "", errors.New("organize: template cannot be empty")
 	}
 	if _, err := RenderTemplate(tpl, TemplateFields{
 		Year:       "2026",
@@ -482,6 +481,16 @@ func SaveTemplate(ctx context.Context, store *storage.Store, libraryID identity.
 		Part:       "cd1",
 		Ext:        "mp4",
 	}); err != nil {
+		return "", err
+	}
+	return tpl, nil
+}
+
+// SaveTemplate validates a path template against synthetic fields, bumps the
+// library's organize_template_rev, and persists it in media.db.
+func SaveTemplate(ctx context.Context, store *storage.Store, libraryID identity.LibraryID, template string) (storage.Library, error) {
+	tpl, err := ValidateTemplate(template)
+	if err != nil {
 		return storage.Library{}, err
 	}
 	lib, err := store.GetLibrary(ctx, libraryID)

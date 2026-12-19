@@ -56,50 +56,57 @@ type TaskNotifier func(kind, title, status string, count int)
 // Node is one complete Momo MyGo node (local management, API server backing,
 // and peer catalog owner).
 type Node struct {
-	mu               sync.RWMutex
-	dir              string
-	cfg              config.NodeConfig
-	store            *storage.Store
-	fetchEng         *fetch.Engine
-	peerID           peer.Identity
-	peerSrv          *peer.Server
-	peersync         *peersync.Engine
-	discovery        *peer.Discovery
-	streams          *streaming.Manager
-	secrets          *platform.SecretStore
-	taskNotifier     TaskNotifier
-	resourceProbe    func() ResourceSnapshot
-	playbackActive   bool
-	clock            func() time.Time
-	bgCtx            context.Context
-	bgCancel         context.CancelFunc
-	watcher          *watcher.Watcher
-	syncWakeMu       sync.Mutex
-	syncWakeClosed   bool
-	syncWakePending  map[identity.LibraryID]bool
-	syncWakeWg       sync.WaitGroup
-	syncOpMu         sync.Mutex
-	scanMu           sync.Mutex
-	scanLocks        map[identity.LibraryID]*sync.Mutex
-	peerRTTMu        sync.Mutex
-	peerRTTAt        map[identity.NodeID]time.Time
-	probeMu          sync.Mutex
-	probeCached      bool
-	probeReport      optimizer.ProbeReport
-	optAutoMu        sync.Mutex
-	optAutoRunning   map[identity.LibraryID]bool
-	fetchAutoMu      sync.Mutex
-	fetchAutoClosed  bool
-	fetchAutoRunning map[identity.LibraryID]bool
-	fetchAutoLastRun map[identity.LibraryID]time.Time
-	fetchAutoWg      sync.WaitGroup
-	taskMu           sync.Mutex
-	taskCancels      map[string]context.CancelFunc
-	taskPaused       map[string]bool
-	taskVerifyPaused map[string]bool
-	taskLibs         map[string]identity.LibraryID
-	subSeq           uint64
-	subs             map[uint64]func()
+	mu                 sync.RWMutex
+	dir                string
+	cfg                config.NodeConfig
+	store              *storage.Store
+	fetchEng           *fetch.Engine
+	peerID             peer.Identity
+	peerSrv            *peer.Server
+	peersync           *peersync.Engine
+	discovery          *peer.Discovery
+	streams            *streaming.Manager
+	secrets            *platform.SecretStore
+	taskNotifier       TaskNotifier
+	resourceProbe      func() ResourceSnapshot
+	playbackActive     bool
+	clock              func() time.Time
+	bgCtx              context.Context
+	bgCancel           context.CancelFunc
+	watcher            *watcher.Watcher
+	syncWakeMu         sync.Mutex
+	syncWakeClosed     bool
+	syncWakePending    map[identity.LibraryID]bool
+	syncWakeWg         sync.WaitGroup
+	syncOpMu           sync.Mutex
+	scanMu             sync.Mutex
+	scanLocks          map[identity.LibraryID]*sync.Mutex
+	peerRTTMu          sync.Mutex
+	peerRTTAt          map[identity.NodeID]time.Time
+	probeMu            sync.Mutex
+	probeCached        bool
+	probeReport        optimizer.ProbeReport
+	optAutoMu          sync.Mutex
+	optAutoRunning     map[identity.LibraryID]bool
+	fetchAutoMu        sync.Mutex
+	fetchAutoClosed    bool
+	fetchAutoRunning   map[identity.LibraryID]bool
+	fetchAutoLastRun   map[identity.LibraryID]time.Time
+	fetchAutoWg        sync.WaitGroup
+	orgOpMu            sync.Mutex
+	orgAutoMu          sync.Mutex
+	orgAutoClosed      bool
+	orgAutoRunning     map[identity.LibraryID]bool
+	orgAutoPending     map[identity.LibraryID]bool
+	orgAutoPendingMeta map[identity.LibraryID]bool
+	orgAutoWg          sync.WaitGroup
+	taskMu             sync.Mutex
+	taskCancels        map[string]context.CancelFunc
+	taskPaused         map[string]bool
+	taskVerifyPaused   map[string]bool
+	taskLibs           map[string]identity.LibraryID
+	subSeq             uint64
+	subs               map[uint64]func()
 }
 
 // NodeStatus summarizes node health and library counts for the UI and API.
@@ -250,26 +257,29 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	n := &Node{
-		dir:              dir,
-		cfg:              cfg,
-		store:            st,
-		fetchEng:         fe,
-		peerID:           pid,
-		streams:          streaming.NewManager(pid),
-		clock:            clock,
-		bgCtx:            bgCtx,
-		bgCancel:         bgCancel,
-		syncWakePending:  map[identity.LibraryID]bool{},
-		scanLocks:        map[identity.LibraryID]*sync.Mutex{},
-		peerRTTAt:        map[identity.NodeID]time.Time{},
-		optAutoRunning:   map[identity.LibraryID]bool{},
-		fetchAutoRunning: map[identity.LibraryID]bool{},
-		fetchAutoLastRun: map[identity.LibraryID]time.Time{},
-		taskCancels:      map[string]context.CancelFunc{},
-		taskPaused:       map[string]bool{},
-		taskVerifyPaused: map[string]bool{},
-		taskLibs:         map[string]identity.LibraryID{},
-		subs:             map[uint64]func(){},
+		dir:                dir,
+		cfg:                cfg,
+		store:              st,
+		fetchEng:           fe,
+		peerID:             pid,
+		streams:            streaming.NewManager(pid),
+		clock:              clock,
+		bgCtx:              bgCtx,
+		bgCancel:           bgCancel,
+		syncWakePending:    map[identity.LibraryID]bool{},
+		scanLocks:          map[identity.LibraryID]*sync.Mutex{},
+		peerRTTAt:          map[identity.NodeID]time.Time{},
+		optAutoRunning:     map[identity.LibraryID]bool{},
+		fetchAutoRunning:   map[identity.LibraryID]bool{},
+		fetchAutoLastRun:   map[identity.LibraryID]time.Time{},
+		orgAutoRunning:     map[identity.LibraryID]bool{},
+		orgAutoPending:     map[identity.LibraryID]bool{},
+		orgAutoPendingMeta: map[identity.LibraryID]bool{},
+		taskCancels:        map[string]context.CancelFunc{},
+		taskPaused:         map[string]bool{},
+		taskVerifyPaused:   map[string]bool{},
+		taskLibs:           map[string]identity.LibraryID{},
+		subs:               map[uint64]func(){},
 	}
 	n.backfillAV1DeviceConfig(ctx)
 	cfg = n.Config()
@@ -281,8 +291,8 @@ func Open(ctx context.Context, dir string, clock func() time.Time) (*Node, error
 			if lib.AutoFetch {
 				n.triggerAutoFetch(libID, true)
 			}
-			if lib.SidecarsInLibrary() {
-				_, _ = n.autoOrganizeHighConfidence(wctx, libID)
+			if lib.SidecarsInLibrary() && !lib.OrganizeConfirmChanges {
+				n.triggerAutoOrganize(libID, false)
 			}
 		}
 		if pol, err := n.store.GetOptimizerPolicy(wctx, libID); err == nil && pol.Enabled {
@@ -361,6 +371,9 @@ func (n *Node) Close() error {
 	n.fetchAutoMu.Lock()
 	n.fetchAutoClosed = true
 	n.fetchAutoMu.Unlock()
+	n.orgAutoMu.Lock()
+	n.orgAutoClosed = true
+	n.orgAutoMu.Unlock()
 	if n.bgCancel != nil {
 		n.bgCancel()
 	}
@@ -392,6 +405,7 @@ func (n *Node) Close() error {
 	}
 	n.syncWakeWg.Wait()
 	n.fetchAutoWg.Wait()
+	n.orgAutoWg.Wait()
 	return n.store.Close()
 }
 
@@ -1111,6 +1125,9 @@ func (n *Node) scanLibraryWithHash(ctx context.Context, libraryID identity.Libra
 	if rep.AddedWorks > 0 && lib.AutoFetch {
 		n.triggerAutoFetch(libraryID, true)
 	}
+	if (rep.AddedWorks > 0 || rep.UpdatedWorks > 0) && lib.SidecarsInLibrary() && !lib.OrganizeConfirmChanges {
+		n.triggerAutoOrganize(libraryID, false)
+	}
 	return rep, nil
 }
 
@@ -1317,6 +1334,7 @@ func (n *Node) EditWorkMetadata(ctx context.Context, mediaID identity.MediaID, i
 	_ = n.store.PublishWorkCatalogRevision(ctx, mediaID)
 	_, _ = n.SyncWorkSidecars(ctx, mediaID)
 	n.notifyPeersForMedia(ctx, mediaID, "metadata")
+	n.triggerAutoOrganizeForMedia(ctx, mediaID)
 	detail, err := n.GetWorkDetail(ctx, mediaID)
 	if err != nil {
 		return WorkDetail{}, err

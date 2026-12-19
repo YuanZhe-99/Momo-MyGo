@@ -1987,5 +1987,8 @@
   "RecoveryDeletedAllNotice": "Permanently deleted {count} file(s) from recovery ({size})",
   "RecoveryDeletedSkippedSuffix": "{count} skipped (folder offline)",
   "OrganizeMissingCodeFolder": "Uncoded files folder",
-  "OrganizeMissingCodeFolderDesc": "Optional folder for files without a code (e.g. 0000/Unknown or {Year}/Unknown). Keeps original filenames; leave blank to skip in place."
+  "OrganizeMissingCodeFolderDesc": "Optional folder for files without a code (e.g. 0000/Unknown or {Year}/Unknown). Keeps original filenames; leave blank to skip in place.",
+  "OrganizeMissingCodePlaceholder": "Leave blank to skip (e.g. 0000/Unknown)",
+  "OrganizeConfirmChangesTitle": "Ask before organizing changes",
+  "OrganizeConfirmChangesDesc": "Off: automatically organize new files, metadata updates, and saved rule changes. On: only refresh the preview and wait for you to click Apply."
 }

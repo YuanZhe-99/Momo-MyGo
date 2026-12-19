@@ -138,8 +138,8 @@ func TestMigrationsV2V9V4ToLatest(t *testing.T) {
 	_ = s.catalogDB.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&cv)
 	_ = s.mediaDB.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&mv)
 	_ = s.userdataDB.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&uv)
-	if cv != 3 || mv != 15 || uv != 5 {
-		t.Fatalf("versions = (cat=%d, med=%d, ud=%d), want (3, 15, 5)", cv, mv, uv)
+	if cv != 3 || mv != 16 || uv != 5 {
+		t.Fatalf("versions = (cat=%d, med=%d, ud=%d), want (3, 16, 5)", cv, mv, uv)
 	}
 
 	// Verify catalog indexes & sync_group_id.

@@ -42,6 +42,16 @@ protocol (v2) as a thin client without a separate server product.
 - `MasterKey()` wrapping a 32-byte key in Android Keystore (`AES/GCM/NoPadding`).
 - `AuthenticateDevice()` integrating Android `BiometricPrompt` / device-credential unlock with
   automatic lock-on-background (`OnHide`).
+- `SetOrientation(mode)` (`"landscape"`, `"portrait"`, `"auto"`) and `SetImmersive(enabled)`
+  auto-rotate playback to match the video's aspect ratio (using candidate dimensions immediately,
+  then ExoPlayer `onVideoSizeChanged` with `pixelWidthHeightRatio` until the user manually toggles
+  `mpl-rot`), enable immersive hidden system bars (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) and
+  display-cutout extension (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` on API 30+, `SHORT_EDGES` on API
+  28–29), and restore normal orientation/bars when exiting playback, locking the app, or handling a
+  pairing URI. `mob-player-bleed` extends `mob-video-stage`, `mob-pl-tap`, and HUD scrims past
+  MyGo's root `SafeArea()` padding across the full physical screen including the cutout while
+  keeping top/bottom HUD button padding clear of the cutout and keeping `mobShellMode.split`
+  stable while playing so rotations do not tear down ExoPlayer.
 - `ExoPlayerView` (`native.View`) embedding AndroidX Media3 ExoPlayer (`PlayerView`) directly in
   `ui.NativeView`, streaming over loopback mTLS 1.3 Range/Transcode tickets (`/stream/{ticketID}`)
   or local offline downloads. The mobile player HUD removes internal engine badges (such as

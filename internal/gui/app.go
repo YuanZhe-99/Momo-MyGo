@@ -876,6 +876,7 @@ func (a *App) LockNow() {
 		if a.isPlayerFullscreen() || a.isDetachedPlayerFullscreen() {
 			a.setPlayerFullscreen(false, a.playerPopped)
 		}
+		a.restoreMobileDisplay()
 		a.locked = true
 		a.lockPINBuf = ""
 		a.lockErr = ""
@@ -913,6 +914,7 @@ func (a *App) routeDeepLink(uri string) {
 			if ms.exo != nil {
 				ms.exo.Pause()
 			}
+			a.restoreMobileDisplay()
 			ms.playing = false
 		}
 		ms.detailOpen = false
@@ -1562,6 +1564,9 @@ func (a *App) navigateTo(target page) {
 	if target == pageOrganize {
 		if l := a.resolveManagedLibrary(a.selectedOrgLib); l != nil {
 			a.syncOrganizeInputs(l)
+			if a.node != nil && l.Mode == storage.ModeOrganize && (a.organizePlan == nil || a.organizePlan.LibraryID != l.LibraryID) {
+				a.runOrganizeDryRun()
+			}
 		}
 	}
 	if target == pageDuplicates && a.node != nil {

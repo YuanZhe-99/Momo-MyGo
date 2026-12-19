@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/identity"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/organize"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/peersync"
@@ -201,7 +202,8 @@ func TestOrganizeProgressBarAndManualRecoveryDeleteUI(t *testing.T) {
 		t.Fatalf("expected optimizer recovery file deleted, err=%v", err)
 	}
 
-	// 5. Organize missing-code folder row renders and saves normalized pattern while clearing stale plan.
+	// 5. Organize missing-code folder row renders, saves normalized pattern,
+	// and replaces stale ReadyCount=1 preview with a fresh preview when unconfirmed.
 	a.organizePlan = &organize.Plan{LibraryID: lib.LibraryID, ReadyCount: 1}
 	a.page = pageOrganize
 	a.changed()
@@ -209,14 +211,42 @@ func TestOrganizeProgressBarAndManualRecoveryDeleteUI(t *testing.T) {
 	if !tt.HasText(en.OrganizeMissingCodeFolder()) {
 		t.Fatalf("expected %q row on Organize page", en.OrganizeMissingCodeFolder())
 	}
+	if !tt.HasText(en.OrganizeConfirmChangesTitle()) {
+		t.Fatalf("expected %q toggle on Organize page", en.OrganizeConfirmChangesTitle())
+	}
 	a.organizeMissingCode.Set("../{Year}/Unknown")
 	prevRev := lib.OrganizeTemplateRev
 	a.saveOrganizeMissingCodeFolder(lib)
-	if a.organizePlan != nil {
-		t.Fatal("expected saveOrganizeMissingCodeFolder to clear stale organizePlan")
+	if a.organizePlan == nil || len(a.organizePlan.Items) != 1 || a.organizePlan.LibraryName != "Films" {
+		t.Fatalf("expected stale placeholder plan replaced with fresh preview, got %+v", a.organizePlan)
 	}
 	updatedLib, err := a.node.Store().GetLibrary(ctx, lib.LibraryID)
 	if err != nil || updatedLib.MissingCodeFolder != "{Year}/Unknown" || updatedLib.OrganizeTemplateRev <= prevRev {
 		t.Fatalf("updated library = %+v (prevRev=%d) err=%v", updatedLib, prevRev, err)
+	}
+
+	// 6. Unsaved missing-code folder is honored immediately by runOrganizeDryRun
+	// and org-apply stays enabled to apply the freshly previewed move.
+	rawPath := filepath.Join(root, "uncoded-clip.mp4")
+	if err := os.WriteFile(rawPath, []byte("uncoded-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := a.node.RegisterWork(ctx, core.RegisterWorkInput{
+		LibraryID: lib.LibraryID, RawCode: "", Title: "Uncoded", RootPath: root, RelPath: "uncoded-clip.mp4", SizeBytes: 13,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.organizeMissingCode.Set("0000/Unknown")
+	a.runOrganizeDryRun()
+	if a.organizePlan == nil || a.organizePlan.ReadyCount != 2 {
+		t.Fatalf("expected unsaved missing-code folder preview ReadyCount=2, got %+v", a.organizePlan)
+	}
+	a.applyOrRunOrganize()
+	if _, err := os.Stat(filepath.Join(root, "0000", "Unknown", "uncoded-clip.mp4")); err != nil {
+		t.Fatalf("expected uncoded-clip.mp4 moved to 0000/Unknown: %v", err)
+	}
+	finalLib, err := a.node.Store().GetLibrary(ctx, lib.LibraryID)
+	if err != nil || finalLib.MissingCodeFolder != "0000/Unknown" || !finalLib.OrganizeConfirmed {
+		t.Fatalf("finalLib = %+v err=%v, want MissingCodeFolder=0000/Unknown OrganizeConfirmed=true", finalLib, err)
 	}
 }

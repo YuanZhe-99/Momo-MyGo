@@ -17,12 +17,12 @@ Momo MyGo 将**作品**（`MediaID`）、**版本**（`EditionID`）与**媒体�
 
 ## 三库隔离
 
-所有架构迁移均为**增量、零清空**（当前版本：`catalog.db` **v3**、`media.db` **v15**、`userdata.db` **v5**）：
+所有架构迁移均为**增量、零清空**（当前版本：`catalog.db` **v3**、`media.db` **v16**、`userdata.db` **v5**）：
 
 | 数据库 | 当前版本与内容 | 边界契约 |
 |---|---|---|
 | `catalog.db` | **v3：** `catalog_entries`（+`sync_group_id`）、`idx_catalog_node_lib`、`idx_catalog_sync_group`、`peer_cursors`、`node_seq`、`catalog_fts` | 仅存身份与可用性；零片名、封面、简介或文件路径列（`TestCatalogSchemaBoundary`） |
-| `media.db` | **v15：** `libraries`（+同步/模板/Fetch/策略列、`organize_confirmed`、`unknown_year_label`、`missing_code_folder`、`part_format`）、`library_roots`（+标记列）、`works`（+`metadata_node`、`sync_seq`、`idx_works_cover_asset`）、`work_field_revs`、`field_locks`、`editions`、`review_items`、`studios`（+`logo_asset`）、`performers`（+`avatar_rev`、`avatar_node`）、`media_files`（+同步列、`fast_hash`、`missing_streak`、`derived_from_sha256`、`derived_from_sync_file_id`）、`sync_file_tombstones`、`media_sidecars`、`sync_seq_counters`、`paired_peers`（+`device_kind`、`addresses_json`）、`peer_library_permissions`（+同步列）、`sync_peer_library_state`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`（无指向 `libraries` 的外键）、`library_fetch_providers`、`library_fetch_field_priorities`、`optimizer_policies`（+`encode_locally`、`worker_node_ids_json`、`policy_rev`、`policy_node`）、完整保留的旧版 `backup_*` / `restore_drills`、`works_fts` | 完整本地元数据；用户锁定字段优先于自动 Fetch/导入/同步更新；本机同步/恢复/日志/保护表不进入元数据导出 |
+| `media.db` | **v16：** `libraries`（+同步/模板/Fetch/策略列、`organize_confirmed`、`organize_confirm_changes`、`unknown_year_label`、`missing_code_folder`、`part_format`）、`library_roots`（+标记列）、`works`（+`metadata_node`、`sync_seq`、`idx_works_cover_asset`）、`work_field_revs`、`field_locks`、`editions`、`review_items`、`studios`（+`logo_asset`）、`performers`（+`avatar_rev`、`avatar_node`）、`media_files`（+同步列、`fast_hash`、`missing_streak`、`derived_from_sha256`、`derived_from_sync_file_id`）、`sync_file_tombstones`、`media_sidecars`、`sync_seq_counters`、`paired_peers`（+`device_kind`、`addresses_json`）、`peer_library_permissions`（+同步列）、`sync_peer_library_state`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`（无指向 `libraries` 的外键）、`library_fetch_providers`、`library_fetch_field_priorities`、`optimizer_policies`（+`encode_locally`、`worker_node_ids_json`、`policy_rev`、`policy_node`）、完整保留的旧版 `backup_*` / `restore_drills`、`works_fts` | 完整本地元数据；用户锁定字段优先于自动 Fetch/导入/同步更新；本机同步/恢复/日志/保护表不进入元数据导出 |
 | `userdata.db` | **v5：** `favorites`、`edition_progress`、`watch_history`（+`deleted`、`logical_rev`、`updated_at`、`idx_watch_history_dev_played`）、`custom_lists`、`userdata_oplog`、`userdata_peer_cursors` | 私有用户状态；进度严格按 `EditionID` 键控；显式取消收藏与观看历史删除墓碑 |
 
 ## 观看历史合并与 3-PC 传递重放

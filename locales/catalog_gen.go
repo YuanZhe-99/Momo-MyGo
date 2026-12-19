@@ -15792,3 +15792,39 @@ func OrganizeMissingCodeFolderDesc(Year string) string {
 func (msgs Messages) OrganizeMissingCodeFolderDesc(Year string) string {
 	return Catalog.Format(msgs.locale, "OrganizeMissingCodeFolderDesc", map[string]any{"Year": Year})
 }
+
+// OrganizeMissingCodePlaceholder says "Leave blank to skip (e.g. 0000/Unknown)"
+// in the language the app shows.
+func OrganizeMissingCodePlaceholder() string {
+	return Catalog.Say("OrganizeMissingCodePlaceholder", nil)
+}
+
+// OrganizeMissingCodePlaceholder says "Leave blank to skip (e.g. 0000/Unknown)"
+// in the language of msgs.
+func (msgs Messages) OrganizeMissingCodePlaceholder() string {
+	return Catalog.Format(msgs.locale, "OrganizeMissingCodePlaceholder", nil)
+}
+
+// OrganizeConfirmChangesTitle says "Ask before organizing changes"
+// in the language the app shows.
+func OrganizeConfirmChangesTitle() string {
+	return Catalog.Say("OrganizeConfirmChangesTitle", nil)
+}
+
+// OrganizeConfirmChangesTitle says "Ask before organizing changes"
+// in the language of msgs.
+func (msgs Messages) OrganizeConfirmChangesTitle() string {
+	return Catalog.Format(msgs.locale, "OrganizeConfirmChangesTitle", nil)
+}
+
+// OrganizeConfirmChangesDesc says "Off: automatically organize new files, metadata updates, and saved rule changes. On: only refresh the preview and wai…"
+// in the language the app shows.
+func OrganizeConfirmChangesDesc() string {
+	return Catalog.Say("OrganizeConfirmChangesDesc", nil)
+}
+
+// OrganizeConfirmChangesDesc says "Off: automatically organize new files, metadata updates, and saved rule changes. On: only refresh the preview and wai…"
+// in the language of msgs.
+func (msgs Messages) OrganizeConfirmChangesDesc() string {
+	return Catalog.Format(msgs.locale, "OrganizeConfirmChangesDesc", nil)
+}

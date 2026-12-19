@@ -18,6 +18,7 @@ Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并作为轻�
 - `WatchPosture()` 监听 Jetpack Window `FoldingFeature` 铰链姿态。
 - `MasterKey()` 在 Android Keystore 中封装 32 字节密钥（`AES/GCM/NoPadding`）。
 - `AuthenticateDevice()` 集成 Android `BiometricPrompt` / 设备凭据解锁，并支持切后台自动锁定（`OnHide`）。
+- `SetOrientation(mode)`（`"landscape"`、`"portrait"`、`"auto"`）与 `SetImmersive(enabled)` 根据视频宽高比自动切换横竖屏（先用候选源元数据立即旋转，再随 ExoPlayer `onVideoSizeChanged` 与 `pixelWidthHeightRatio` 修正，用户手动点击 `mpl-rot` 后锁定当前视频方向直至退出），开启沉浸式隐藏系统栏（`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`）并允许画面延伸至挖孔区域（API 30+ 使用 `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`，API 28–29 使用 `SHORT_EDGES`），在退出播放、锁屏或处理配对 URI 时恢复系统默认方向与状态栏。`mob-player-bleed` 将 `mob-video-stage`、`mob-pl-tap` 与控制栏渐变遮罩向外突破 MyGo 根节点的 `SafeArea()` 内边距，铺满包含挖孔在内的整块物理屏幕，同时保持顶/底控制栏按钮避让挖孔并在播放期间冻结 `mobShellMode.split` 以免旋转销毁重建 ExoPlayer。
 - `ExoPlayerView`（`native.View`）在 `ui.NativeView` 中直接嵌入 AndroidX Media3 ExoPlayer（`PlayerView`），通过回环双向 TLS 1.3 Range/转码票据（`/stream/{ticketID}`）或本地离线下载播放。移动端播放器 HUD 移除内部引擎标签（如 `"MEDIA3 / EXOPLAYER"` 与 `"AV1 HW"`），采用 `icRewind10`/`icForward10` 图标与紧凑可折叠模式/来源菜单，在 `mob-video-stage` 上方常驻全屏透明点击捕获层（`mob-pl-tap`），确保 HUD 隐藏时 Android `SurfaceWindow` 仍将整个播放区域保留在 `NativeView` `covers` 中（避免 `PlayerView` 吞掉触摸事件导致无法再次呼出控制栏），并在持续播放空闲 3 秒后自动隐藏 HUD（暂停、报错或展开画质/音轨面板时取消自动隐藏），挂载 ExoPlayer 后锁定 `stageKey` 避免销毁重建原生视图，经 `resolver.ResolveFailoverWithCaps` 执行故障切换，仅在播放中自动保存进度（20 秒间隔、去重），并将对端用户数据推送节流至 60 秒（外加暂停/关闭/完播时立即刷新）。
 
 ## 轻量客户端同步、远端 PC 触发与离线缓存

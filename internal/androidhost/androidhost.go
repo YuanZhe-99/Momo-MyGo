@@ -113,8 +113,12 @@ type Host interface {
 	AuthenticateDevice(ctx context.Context, title, subtitle string) (bool, error)
 	// ScanQRCode launches the camera QR scanner activity and returns the scanned text.
 	ScanQRCode(ctx context.Context) (string, error)
-	// SetLandscape toggles sensor-landscape orientation for fullscreen playback.
-	SetLandscape(landscape bool)
+	// SetOrientation sets the requested activity orientation: "landscape"
+	// (sensor landscape), "portrait" (sensor portrait), or "auto" (unspecified).
+	SetOrientation(mode string)
+	// SetImmersive toggles fullscreen system-bar hiding and display-cutout
+	// extension so playback can render across the entire physical screen.
+	SetImmersive(enabled bool)
 }
 
 // ExoPlayerView embeds an AndroidX Media3 PlayerView backed by ExoPlayer

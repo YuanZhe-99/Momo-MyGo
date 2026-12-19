@@ -65,6 +65,9 @@ type mobileState struct {
 	hudHideGen    uint64
 	hudHideAfter  func(time.Duration, func()) func()
 	landscape     bool
+	orientLocked  bool
+	lastOrient    string
+	immersive     bool
 	streamMode    string // "direct", "720p", "480p"
 	modeOpen      bool
 	lockControl   bool
@@ -314,7 +317,7 @@ func (a *App) MobileView() {
 		return mobShellMode{
 			locked:  a.locked,
 			playing: ms.playing,
-			split:   isMobileSplitLayout(sz.Width, sz.Height, ms.posture),
+			split:   !ms.playing && isMobileSplitLayout(sz.Width, sz.Height, ms.posture),
 			dark:    c.Theme().Dark,
 			accent:  a.prefs.Accent,
 			lang:    a.prefs.Language,
@@ -348,10 +351,10 @@ func (a *App) mobileBack() {
 		if ms.exo != nil {
 			ms.exo.Pause()
 		}
-		if ms.landscape && ms.host != nil {
-			ms.landscape = false
-			ms.host.SetLandscape(false)
+		if ms.exo != nil {
+			ms.exo.Pause()
 		}
+		a.restoreMobileDisplay()
 		ms.playing = false
 		ms.modeOpen = false
 		ms.tracksOpen = false

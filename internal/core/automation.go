@@ -27,8 +27,10 @@ func (n *Node) FetchEngine() *fetch.Engine { return n.fetchEng }
 // and AutoFetch flag.
 func (n *Node) UpdateLibraryPolicy(ctx context.Context, libraryID identity.LibraryID, mode, pathTemplate string, autoFetch bool) (storage.Library, error) {
 	prevAuto := false
+	prevTpl := ""
 	if cur, err := n.store.GetLibrary(ctx, libraryID); err == nil {
 		prevAuto = cur.AutoFetch
+		prevTpl = cur.PathTemplate
 	}
 	lib, err := n.store.UpdateLibraryPolicy(ctx, libraryID, mode, pathTemplate, autoFetch)
 	if err != nil {
@@ -36,6 +38,9 @@ func (n *Node) UpdateLibraryPolicy(ctx context.Context, libraryID identity.Libra
 	}
 	if !prevAuto && lib.AutoFetch {
 		n.triggerAutoFetch(lib.LibraryID, true)
+	}
+	if prevTpl != lib.PathTemplate && lib.SidecarsInLibrary() && !lib.OrganizeConfirmChanges {
+		n.triggerAutoOrganize(lib.LibraryID, true)
 	}
 	n.notify()
 	return lib, nil
@@ -798,6 +803,11 @@ func (n *Node) runFetchIDsWithOptions(ctx context.Context, libraryID identity.Li
 	n.notify()
 	if res.UpdatedWorks > 0 && libraryID != "" {
 		n.notifyPeersIfReady(ctx, libraryID, "metadata")
+		n.triggerAutoOrganize(libraryID, true)
+	} else if res.UpdatedWorks > 0 {
+		for _, id := range ids {
+			n.triggerAutoOrganizeForMedia(ctx, id)
+		}
 	}
 	if res.UpdatedWorks > 0 || res.ConflictsFound > 0 {
 		n.emitTaskNotification("fetch", task.Title, finalStatus, res.UpdatedWorks)
@@ -864,6 +874,8 @@ func (n *Node) ResolveReviewItem(ctx context.Context, reviewID string, chosen ma
 		if _, err := n.EditWorkMetadata(ctx, mid, in); err != nil {
 			return err
 		}
+	} else {
+		n.triggerAutoOrganizeForMedia(ctx, mid)
 	}
 	n.notify()
 	return nil
@@ -887,6 +899,21 @@ func (n *Node) PlanLibraryOrganize(ctx context.Context, libraryID identity.Libra
 	return organize.PlanLibrary(ctx, n.store, lib, templateOverride)
 }
 
+// PlanLibraryOrganizePreview runs a non-destructive Dry Run plan for libraryID
+// using optional unsaved unknown-year and missing-code folder overrides so the
+// Organize UI reflects edits immediately before saving.
+// Inputs: ctx, libraryID, templateOverride, unknownYearOverride, missingCodeOverride.
+// Returns: preview Plan or an error.
+func (n *Node) PlanLibraryOrganizePreview(ctx context.Context, libraryID identity.LibraryID, templateOverride, unknownYearOverride, missingCodeOverride string) (organize.Plan, error) {
+	lib, err := n.findLibrary(ctx, libraryID)
+	if err != nil {
+		return organize.Plan{}, err
+	}
+	lib.UnknownYearLabel = organize.NormalizeStoredUnknownYearLabel(unknownYearOverride)
+	lib.MissingCodeFolder = organize.NormalizeMissingCodeFolder(missingCodeOverride)
+	return organize.PlanLibrary(ctx, n.store, lib, templateOverride)
+}
+
 // ApplyLibraryOrganizePlan executes the exact previewed Dry Run plan with
 // recovery journaling and logs the batch to Task Center (without silently
 // recomputing moves between preview and apply). On the first successful apply
@@ -898,6 +925,12 @@ func (n *Node) ApplyLibraryOrganizePlan(ctx context.Context, plan organize.Plan)
 }
 
 func (n *Node) applyLibraryOrganizePlan(ctx context.Context, plan organize.Plan, confirmOrganize bool) (storage.OrganizeBatch, error) {
+	n.orgOpMu.Lock()
+	defer n.orgOpMu.Unlock()
+	return n.applyLibraryOrganizePlanLocked(ctx, plan, confirmOrganize)
+}
+
+func (n *Node) applyLibraryOrganizePlanLocked(ctx context.Context, plan organize.Plan, confirmOrganize bool) (storage.OrganizeBatch, error) {
 	lib, err := n.findLibrary(ctx, plan.LibraryID)
 	if err != nil {
 		return storage.OrganizeBatch{}, err
@@ -1016,11 +1049,30 @@ func (n *Node) applyLibraryOrganizePlan(ctx context.Context, plan organize.Plan,
 	return batch, nil
 }
 
-// autoOrganizeHighConfidence organizes only unambiguous, non-local,
-// non-pending-review files with status "ready" after a watcher scan of an
-// organize-mode library. Conflicts and unverified items stay untouched.
+// autoOrganizeHighConfidence organizes unambiguous, non-pending-review files
+// with status "ready" for libraryID. Uncoded/local files are included when
+// libraryID configures MissingCodeFolder (preserving original filenames) and
+// skipped otherwise.
 func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identity.LibraryID) (storage.OrganizeBatch, error) {
-	plan, err := n.PlanLibraryOrganize(ctx, libraryID, "")
+	return n.autoOrganizeLibrary(ctx, libraryID, false)
+}
+
+func (n *Node) autoOrganizeLibrary(ctx context.Context, libraryID identity.LibraryID, allowSyncedRelocate bool) (storage.OrganizeBatch, error) {
+	n.orgOpMu.Lock()
+	defer n.orgOpMu.Unlock()
+	if tasks, terr := n.store.ListTasks(ctx, 50); terr == nil {
+		for _, t := range tasks {
+			if t.Kind == "organize" && (t.Status == "running" || t.Status == "paused") && t.LibraryID == string(libraryID) {
+				return storage.OrganizeBatch{}, nil
+			}
+		}
+	}
+	lib, err := n.findLibrary(ctx, libraryID)
+	if err != nil {
+		return storage.OrganizeBatch{}, err
+	}
+	allowUncoded := strings.TrimSpace(lib.MissingCodeFolder) != ""
+	plan, err := organize.PlanLibrary(ctx, n.store, lib, "")
 	if err != nil {
 		return storage.OrganizeBatch{}, err
 	}
@@ -1030,11 +1082,13 @@ func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identit
 		Template:    plan.Template,
 	}
 	hasSyncPeer := false
-	if perms, perr := n.store.ListLibraryPeerPermissions(ctx, libraryID); perr == nil {
-		for _, p := range perms {
-			if p.SyncMode == storage.SyncModeSync {
-				hasSyncPeer = true
-				break
+	if !allowSyncedRelocate {
+		if perms, perr := n.store.ListLibraryPeerPermissions(ctx, libraryID); perr == nil {
+			for _, p := range perms {
+				if p.SyncMode == storage.SyncModeSync {
+					hasSyncPeer = true
+					break
+				}
 			}
 		}
 	}
@@ -1048,7 +1102,10 @@ func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identit
 			}
 		}
 		w, werr := n.store.GetWork(ctx, it.MediaID)
-		if werr != nil || w.Namespace == "local" || strings.TrimSpace(w.Code) == "" || w.ReviewState == "pending" {
+		if werr != nil || w.ReviewState == "pending" {
+			continue
+		}
+		if (w.Namespace == "local" || strings.TrimSpace(w.Code) == "") && !allowUncoded {
 			continue
 		}
 		filtered.Items = append(filtered.Items, it)
@@ -1060,7 +1117,75 @@ func (n *Node) autoOrganizeHighConfidence(ctx context.Context, libraryID identit
 	if filtered.ReadyCount == 0 {
 		return storage.OrganizeBatch{}, nil
 	}
-	return n.applyLibraryOrganizePlan(ctx, filtered, false)
+	return n.applyLibraryOrganizePlanLocked(ctx, filtered, false)
+}
+
+// triggerAutoOrganize schedules a coalesced background auto-organize pass for
+// libraryID when it has formally entered Organize mode and has not enabled
+// OrganizeConfirmChanges.
+// Inputs: libraryID and allowSyncedRelocate (true after local metadata or
+// organize-rule changes so previously synced files relocate and propagate
+// 0-byte moves via path_rev).
+func (n *Node) triggerAutoOrganize(libraryID identity.LibraryID, allowSyncedRelocate bool) {
+	if libraryID == "" || n.bgCtx == nil || n.bgCtx.Err() != nil {
+		return
+	}
+	n.orgAutoMu.Lock()
+	if n.orgAutoClosed {
+		n.orgAutoMu.Unlock()
+		return
+	}
+	if n.orgAutoRunning[libraryID] {
+		n.orgAutoPending[libraryID] = true
+		if allowSyncedRelocate {
+			n.orgAutoPendingMeta[libraryID] = true
+		}
+		n.orgAutoMu.Unlock()
+		return
+	}
+	n.orgAutoRunning[libraryID] = true
+	n.orgAutoWg.Add(1)
+	n.orgAutoMu.Unlock()
+
+	go func(relocate bool) {
+		defer n.orgAutoWg.Done()
+		for {
+			ctx := n.bgCtx
+			if ctx.Err() == nil {
+				if lib, err := n.store.GetLibrary(ctx, libraryID); err == nil &&
+					lib.SidecarsInLibrary() && !lib.OrganizeConfirmChanges && !n.isOfflineCacheLibrary(lib) {
+					_, _ = n.autoOrganizeLibrary(ctx, libraryID, relocate)
+				}
+			}
+			n.orgAutoMu.Lock()
+			again := !n.orgAutoClosed && n.orgAutoPending[libraryID]
+			nextRelocate := n.orgAutoPendingMeta[libraryID]
+			delete(n.orgAutoPending, libraryID)
+			delete(n.orgAutoPendingMeta, libraryID)
+			if !again || n.bgCtx.Err() != nil {
+				delete(n.orgAutoRunning, libraryID)
+				n.orgAutoMu.Unlock()
+				return
+			}
+			n.orgAutoMu.Unlock()
+			relocate = nextRelocate
+		}
+	}(allowSyncedRelocate)
+}
+
+func (n *Node) triggerAutoOrganizeForMedia(ctx context.Context, mediaID identity.MediaID) {
+	files, err := n.store.ListMediaFiles(ctx, mediaID)
+	if err != nil {
+		return
+	}
+	seen := map[identity.LibraryID]bool{}
+	for _, f := range files {
+		if !f.Available || f.FileRole == identity.FileRoleOfflineCache || f.LibraryID == "" || seen[f.LibraryID] {
+			continue
+		}
+		seen[f.LibraryID] = true
+		n.triggerAutoOrganize(f.LibraryID, true)
+	}
 }
 
 // ApplyLibraryOrganize builds a Dry Run plan for libraryID and executes it via
@@ -1082,6 +1207,7 @@ func (n *Node) ListOrganizeBatches(ctx context.Context, libraryID identity.Libra
 // UndoOrganizeBatch reverses a committed organize batch using its recovery journal,
 // suppresses watcher feedback on moved paths, and notifies sync peers.
 func (n *Node) UndoOrganizeBatch(ctx context.Context, batchID string) error {
+	n.orgOpMu.Lock()
 	var libID identity.LibraryID
 	if batches, err := n.store.ListOrganizeBatches(ctx, "", 200); err == nil {
 		for _, b := range batches {
@@ -1092,9 +1218,11 @@ func (n *Node) UndoOrganizeBatch(ctx context.Context, batchID string) error {
 		}
 	}
 	if err := organize.UndoBatch(ctx, n.store, batchID); err != nil {
+		n.orgOpMu.Unlock()
 		return err
 	}
 	n.recordOrganizeOpsWithWatcher(ctx, batchID, true)
+	n.orgOpMu.Unlock()
 	if libID != "" {
 		n.notifyPeersIfReady(ctx, libID, "files")
 	}
@@ -1383,10 +1511,12 @@ func (n *Node) ApplyMigration(ctx context.Context, req migrate.Request) (migrate
 		if req.TargetLibraryID != "" {
 			_, _ = n.SyncLibrarySidecars(ctx, req.TargetLibraryID)
 			n.notifyPeersIfReady(ctx, req.TargetLibraryID, "metadata")
+			n.triggerAutoOrganize(req.TargetLibraryID, true)
 		} else if libs, lerr := n.store.ListLibraries(ctx); lerr == nil {
 			for _, l := range libs {
 				if l.SidecarsInLibrary() {
 					_, _ = n.SyncLibrarySidecars(ctx, l.LibraryID)
+					n.triggerAutoOrganize(l.LibraryID, true)
 				}
 			}
 		}

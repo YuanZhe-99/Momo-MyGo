@@ -476,6 +476,9 @@ func (n *Node) UpdateLibrarySettings(ctx context.Context, lib storage.Library) (
 	if !cur.AutoFetch && out.AutoFetch {
 		n.triggerAutoFetch(out.LibraryID, true)
 	}
+	if out.SidecarsInLibrary() && !out.OrganizeConfirmChanges && (orgChanged || cur.OrganizeConfirmChanges) {
+		n.triggerAutoOrganize(out.LibraryID, true)
+	}
 	n.notify()
 	return out, nil
 }
@@ -491,6 +494,9 @@ func (n *Node) SaveLibraryTemplate(ctx context.Context, libraryID identity.Libra
 		return storage.Library{}, err
 	}
 	n.notifyPeersIfReady(ctx, libraryID, "policy")
+	if lib.SidecarsInLibrary() && !lib.OrganizeConfirmChanges {
+		n.triggerAutoOrganize(libraryID, true)
+	}
 	n.notify()
 	return lib, nil
 }

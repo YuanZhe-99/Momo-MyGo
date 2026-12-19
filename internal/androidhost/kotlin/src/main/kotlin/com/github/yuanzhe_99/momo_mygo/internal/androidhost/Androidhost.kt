@@ -17,7 +17,11 @@ import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -25,6 +29,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.window.layout.FoldingFeature
@@ -52,6 +57,8 @@ fun makeHost(): Host = AndroidHost()
 private class AndroidHost : Host {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var savedCutoutMode: Int? = null
+    private var savedSystemUiVisibility: Int? = null
 
     override fun info(): DeviceInfo {
         val ctx = Native.context
@@ -286,13 +293,67 @@ private class AndroidHost : Host {
         return deferred.await()
     }
 
-    override fun setLandscape(landscape: Boolean) {
+    override fun setOrientation(mode: String) {
         mainHandler.post {
-            Native.activity?.requestedOrientation = if (landscape) {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            Native.activity?.requestedOrientation = when (mode) {
+                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
+        }
+    }
+
+    override fun setImmersive(enabled: Boolean) {
+        mainHandler.post {
+            val window = Native.activity?.window ?: return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = window.attributes
+                if (enabled) {
+                    if (savedCutoutMode == null) {
+                        savedCutoutMode = lp.layoutInDisplayCutoutMode
+                    }
+                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                } else {
+                    lp.layoutInDisplayCutoutMode = savedCutoutMode ?: WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    savedCutoutMode = null
+                }
+                window.attributes = lp
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.let { ctrl ->
+                    if (enabled) {
+                        ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    } else {
+                        ctrl.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val decor = window.decorView
+                @Suppress("DEPRECATION")
+                if (enabled) {
+                    if (savedSystemUiVisibility == null) {
+                        savedSystemUiVisibility = decor.systemUiVisibility
+                    }
+                    decor.systemUiVisibility = (
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            or View.SYSTEM_UI_FLAG_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        )
+                } else {
+                    decor.systemUiVisibility = savedSystemUiVisibility ?: View.SYSTEM_UI_FLAG_VISIBLE
+                    savedSystemUiVisibility = null
+                }
+            }
+            window.decorView.requestApplyInsets()
         }
     }
 }
@@ -327,6 +388,7 @@ private class AndroidExoPlayerView(context: Context) : FrameLayout(context), Exo
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) = emitState()
             override fun onPlaybackStateChanged(playbackState: Int) = emitState()
+            override fun onVideoSizeChanged(videoSize: VideoSize) = emitState()
             override fun onPlayerError(error: PlaybackException) {
                 lastError = error.localizedMessage ?: error.errorCodeName
                 emitState()
@@ -337,12 +399,17 @@ private class AndroidExoPlayerView(context: Context) : FrameLayout(context), Exo
     private fun emitState() {
         if (watchers.isEmpty()) return
         val vs = player.videoSize
+        val effWidth = if (vs.width > 0 && vs.pixelWidthHeightRatio > 0f) {
+            (vs.width * vs.pixelWidthHeightRatio).toLong().coerceAtLeast(1L)
+        } else {
+            vs.width.toLong()
+        }
         val upd = PlaybackUpdate(
             playing = player.isPlaying,
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.coerceAtLeast(0L),
             bufferedMs = player.bufferedPosition.coerceAtLeast(0L),
-            videoWidth = vs.width.toLong(),
+            videoWidth = effWidth,
             videoHeight = vs.height.toLong(),
             error = lastError,
         )

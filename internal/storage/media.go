@@ -30,29 +30,30 @@ const (
 
 // Library represents a local media library configuration and its root folders.
 type Library struct {
-	LibraryID            identity.LibraryID
-	Name                 string
-	Mode                 string
-	OrganizeConfirmed    bool
-	PathTemplate         string
-	UnknownYearLabel     string
-	MissingCodeFolder    string
-	PartFormat           string
-	AutoFetch            bool
-	BackupMode           string
-	AV1Enabled           bool
-	SyncGroupID          string
-	OrganizeTemplateRev  int64
-	OrganizeTemplateNode identity.NodeID
-	MoveSidecars         bool
-	SanitizeFilenames    bool
-	FetchSourceScope     string
-	FetchMode            string
-	PolicyRev            int64
-	PolicyNode           identity.NodeID
-	Roots                []string
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	LibraryID              identity.LibraryID
+	Name                   string
+	Mode                   string
+	OrganizeConfirmed      bool
+	OrganizeConfirmChanges bool
+	PathTemplate           string
+	UnknownYearLabel       string
+	MissingCodeFolder      string
+	PartFormat             string
+	AutoFetch              bool
+	BackupMode             string
+	AV1Enabled             bool
+	SyncGroupID            string
+	OrganizeTemplateRev    int64
+	OrganizeTemplateNode   identity.NodeID
+	MoveSidecars           bool
+	SanitizeFilenames      bool
+	FetchSourceScope       string
+	FetchMode              string
+	PolicyRev              int64
+	PolicyNode             identity.NodeID
+	Roots                  []string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 // SidecarsInLibrary reports whether the library has formally entered Organize
@@ -948,23 +949,30 @@ ALTER TABLE paired_peers ADD COLUMN addresses_json TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE libraries ADD COLUMN missing_code_folder TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 16,
+		sql: `
+ALTER TABLE libraries ADD COLUMN organize_confirm_changes INTEGER NOT NULL DEFAULT 0;
+`,
+	},
 }
 
-const libraryCols = `library_id, name, mode, organize_confirmed, path_template, unknown_year_label, missing_code_folder, part_format, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
+const libraryCols = `library_id, name, mode, organize_confirmed, organize_confirm_changes, path_template, unknown_year_label, missing_code_folder, part_format, auto_fetch, backup_mode, av1_enabled, sync_group_id, organize_template_rev, organize_template_node, move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode, policy_rev, policy_node, created_at, updated_at`
 
 func scanLibrary(scan func(dest ...any) error) (Library, error) {
 	var l Library
-	var orgConf, af, av1, moveSidecars, sanitize int
+	var orgConf, orgConfirmChg, af, av1, moveSidecars, sanitize int
 	var orgNode, polNode string
 	var created, updated int64
 	if err := scan(
-		&l.LibraryID, &l.Name, &l.Mode, &orgConf, &l.PathTemplate, &l.UnknownYearLabel, &l.MissingCodeFolder, &l.PartFormat, &af, &l.BackupMode, &av1,
+		&l.LibraryID, &l.Name, &l.Mode, &orgConf, &orgConfirmChg, &l.PathTemplate, &l.UnknownYearLabel, &l.MissingCodeFolder, &l.PartFormat, &af, &l.BackupMode, &av1,
 		&l.SyncGroupID, &l.OrganizeTemplateRev, &orgNode, &moveSidecars, &sanitize,
 		&l.FetchSourceScope, &l.FetchMode, &l.PolicyRev, &polNode, &created, &updated,
 	); err != nil {
 		return Library{}, err
 	}
 	l.OrganizeConfirmed = orgConf != 0
+	l.OrganizeConfirmChanges = orgConfirmChg != 0
 	l.AutoFetch = af != 0
 	l.AV1Enabled = av1 != 0
 	l.OrganizeTemplateNode = identity.NodeID(orgNode)
@@ -1026,13 +1034,13 @@ func (s *Store) CreateLibrary(ctx context.Context, lib Library) (Library, error)
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO libraries (
-			library_id, name, mode, organize_confirmed, path_template, unknown_year_label, missing_code_folder, part_format, auto_fetch, backup_mode, av1_enabled,
+			library_id, name, mode, organize_confirmed, organize_confirm_changes, path_template, unknown_year_label, missing_code_folder, part_format, auto_fetch, backup_mode, av1_enabled,
 			sync_group_id, organize_template_rev, organize_template_node,
 			move_sidecars, sanitize_filenames, fetch_source_scope, fetch_mode,
 			policy_rev, policy_node, created_at, updated_at
 		)
-		VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
-		string(lib.LibraryID), lib.Name, lib.Mode, lib.PathTemplate, lib.UnknownYearLabel, lib.MissingCodeFolder, lib.PartFormat, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
+		VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
+		string(lib.LibraryID), lib.Name, lib.Mode, boolInt(lib.OrganizeConfirmChanges), lib.PathTemplate, lib.UnknownYearLabel, lib.MissingCodeFolder, lib.PartFormat, boolInt(lib.AutoFetch), lib.BackupMode, boolInt(lib.AV1Enabled),
 		lib.SyncGroupID, lib.OrganizeTemplateRev, string(lib.OrganizeTemplateNode),
 		lib.FetchSourceScope, lib.FetchMode, lib.PolicyRev, string(lib.PolicyNode), now, now,
 	); err != nil {

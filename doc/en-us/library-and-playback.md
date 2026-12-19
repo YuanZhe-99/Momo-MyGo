@@ -29,6 +29,22 @@ and then updates availability in `catalog.db`:
   paths and subtrees never increment `missing_streak` or flip `available = 0`. A missing file on a
   healthy root emits a `sync_file_tombstone` only after `missing_streak >= 2` consecutive absences;
   reappearing resets `missing_streak`, clears the tombstone, and bumps `content_rev`.
+- **Missing-file vs. library-offline distinction & explicit cleanup:** `Store.ListUnavailableMediaFiles`
+  and `Node.OfflineFilesSummary` separate unavailable non-`offline_cache` files into `missing`
+  (file absent on an online `library_roots.available = 1` folder), `library_offline` (folder marked
+  offline/unmounted, never pruned), and `peer_offline` (remote peer offline), surfaced via
+  `CatalogSummary.OfflineReason`, `WorkDetail.FileStatuses`, `Node.ListMissingWorksPage`, and local
+  API routes `GET /api/v1/libraries/offline-summary` and `POST /api/v1/libraries/prune-missing`.
+  `Node.PruneMissingFiles` runs per-library under `libraryScanLock`, re-checks `library_roots.available`
+  plus live `safefs.CheckRootHealth` and `os.Stat` per file (never deleting files on disk; restoring
+  `available = 1` if a file reappeared, skipping offline/unhealthy roots), deletes confirmed-absent
+  `media_files` rows (marking emptied local `catalog_entries` deleted and soft-deleting emptied
+  `editions` while keeping `works` metadata, locks, and `userdata.db`), emits a `sync_file_tombstone`
+  for synced files so peers move copies to recovery instead of re-downloading them, and notifies
+  subscribers. `WorkFilter.HasFilesOnly` hides pruned fileless works from desktop search/facet
+  results. The desktop **Library** view, **Work Detail** source rows, and **Settings → Libraries**
+  surface distinct `Missing` / `Library offline` / `Offline` badges and two-step cleanup controls
+  (single-row **Remove** for missing files in **Work Detail**).
 - **NFC/case reconciliation, relinking & matching:** Matches root and relative paths using NFC plus
   case-folding (probing root case sensitivity and `os.SameFile`). Unchanged fast-path entries repair
   missing/stale `catalog.db` rows without sequence churn. Relinking uses `probe.FastHash` (`fh1:`

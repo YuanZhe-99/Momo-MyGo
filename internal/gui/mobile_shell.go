@@ -51,26 +51,26 @@ type mobileState struct {
 	posture    androidhost.Posture
 	postureSub io.Closer
 
-	tab          int
-	favSubTab    int
-	selectedLst  string
-	listMembers  map[string][]identity.MediaID
-	nodeFilter   string // "" = all, "av1", or NodeID
-	detailOpen   bool
-	pairOpen     bool
-	pairBusy     bool
-	playing      bool
-	hudHidden    bool
-	hudHideTimer *time.Timer
-	hudHideGen   uint64
-	hudHideDelay time.Duration
-	landscape    bool
-	streamMode   string // "direct", "720p", "480p"
-	modeOpen     bool
-	lockControl  bool
-	tracksOpen   bool
-	tracks       []androidhost.TrackInfo
-	notice       string
+	tab           int
+	favSubTab     int
+	selectedLst   string
+	listMembers   map[string][]identity.MediaID
+	nodeFilter    string // "" = all, "av1", or NodeID
+	detailOpen    bool
+	pairOpen      bool
+	pairBusy      bool
+	playing       bool
+	hudHidden     bool
+	hudHideCancel func()
+	hudHideGen    uint64
+	hudHideAfter  func(time.Duration, func()) func()
+	landscape     bool
+	streamMode    string // "direct", "720p", "480p"
+	modeOpen      bool
+	lockControl   bool
+	tracksOpen    bool
+	tracks        []androidhost.TrackInfo
+	notice        string
 
 	targetPeer     identity.NodeID
 	peerPerms      map[identity.NodeID]peer.PeerSelfPermissions

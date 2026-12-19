@@ -1,5 +1,12 @@
 # 版本历史
 
+## 0.1.9 · 2026-12-18
+
+2026-12-18 发布 `v0.1.9` — 区分文件缺失（已删除）与媒体库离线（文件夹未挂载/断连）、新增显式缺失记录清理，并修复 CI 中移动端播放器 HUD 自动隐藏计时器数据竞争（`internal/version` 与 `mygo.json` 升级至 `0.1.9`；零数据库架构迁移）：
+- **文件缺失与媒体库离线区分及清理：** 新增 `Store.ListUnavailableMediaFiles`、`WorkFilter.HasFilesOnly`、`Node.OfflineFilesSummary`、`Node.ListMissingWorksPage`、`Node.PruneMissingFiles`、`CatalogSummary.OfflineReason`、`WorkDetail.FileStatuses` 以及本地 API `GET /api/v1/libraries/offline-summary` 与 `POST /api/v1/libraries/prune-missing`。将不可用文件区分为 `missing`（在线文件夹中文件缺失）、`library_offline`（离线/未挂载文件夹，绝不清理）与 `peer_offline`（远端设备离线）。`PruneMissingFiles` 在 `libraryScanLock` 下逐根目录复查 `library_roots.available` 与实时 `safefs.CheckRootHealth`，并逐文件执行 `os.Stat`（绝不删除磁盘文件；重新出现的文件自动恢复；离线根目录跳过），删除已确认不存在的 `media_files` 记录（将清空的本地目录项标删并软删除空 `editions`，保留 `works` 元数据、字段锁与 `userdata.db`），并为同步文件写入 `sync_file_tombstone` 使对端将副本移入恢复区而非反向重下。更新桌面端**媒体库**、**作品详情**与**设置 → 媒体库**，提供区分标签、**文件缺失 (N)** 筛选、二次确认清理以及缺失来源行单条**移除**按钮。四语言目录各新增 12 条本地化文案（共 1,302 条/语言）。
+- **CI 竞态检测修复（移动端播放器 HUD 计时器）：** 修复 `v0.1.8` CI 在 `ubuntu-24.04` 与 `macos-latest` 上 `scheduleMobileHUDHide` 与 `newTestApp` 同步 `a.later` 及 MyGo 响应式调度器之间的数据竞争。为每次计时增加独立的 `atomic.Bool` 取消标记与 `a.ctx.Err()` 检查，改为经 `a.laterQuiet` 派发（仅在 `hudHidden` 实际翻转时调用 `a.changed()`），并在 `TestMobilePlayerHUDTapToggleAutoHideDeviceNameAndPeerAddrs` 中以确定性 `hudHideAfter` 钩子替代 `hudHideDelay` 与 `time.Sleep`。
+Go 1.27.5（最新稳定版）与 MyGo v1.0.0-beta.14（最新标签）已于 2026-12-18 检查，版本不变。
+
 ## 0.1.8 · 2026-12-18
 
 2026-12-18 发布 `v0.1.8` — 全平台多地址节点配对与故障切换、移动端播放器控制层点击显隐与自动隐藏、移动端设备改名（`internal/version` 与 `mygo.json` 升级至 `0.1.8`；增量零清空 `media.db` **v14**）：

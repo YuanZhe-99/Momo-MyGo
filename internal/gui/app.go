@@ -161,6 +161,10 @@ type App struct {
 	libraryNodeID       identity.NodeID
 	libraryAV1Only      bool
 	libraryPlayableOnly bool
+	libraryMissingOnly  bool
+	libraryPruneConfirm bool
+	libraryPruneBusy    bool
+	offlineSummary      core.OfflineFilesSummary
 	libraryGrid         bool
 	libraryPageNum      int
 	librarySelected     map[identity.MediaID]bool
@@ -937,6 +941,7 @@ func (a *App) Refresh() {
 	nodeFilterID := a.libraryNodeID
 	av1Only := a.libraryAV1Only
 	playableOnly := a.libraryPlayableOnly
+	missingOnly := a.libraryMissingOnly
 	srcPolicy := a.prefs.effectiveSourcePolicy()
 	query := strings.TrimSpace(a.searchInput.Peek())
 	pageNum := a.libraryPageNum
@@ -958,11 +963,15 @@ func (a *App) Refresh() {
 			return
 		}
 		libs, _ := a.node.ListLibraries(ctx)
+		offSum, _ := a.node.OfflineFilesSummary(ctx)
 		var cat core.CatalogSummaryPage
 		hasFacet := filter.StudioID != "" || filter.PerformerID != "" || filter.SeriesID != "" || filter.TagID != ""
-		if hasFacet || (query != "" && scope != "remote" && nodeFilterID == "") {
+		if missingOnly && !hasFacet && query == "" {
+			cat, _ = a.node.ListMissingWorksPage(ctx, pageNum, 24)
+		} else if hasFacet || (query != "" && scope != "remote" && nodeFilterID == "") {
 			f := filter
 			f.Query = query
+			f.HasFilesOnly = true
 			f.Page = pageNum
 			f.PageSize = 24
 			if av1Only {
@@ -1143,6 +1152,10 @@ func (a *App) Refresh() {
 				a.syncSelectedLibID = ""
 			}
 			a.catalogPage = cat
+			a.offlineSummary = offSum
+			if offSum.MissingFileCount == 0 {
+				a.libraryPruneConfirm = false
+			}
 			a.exploreItems = entItems
 			a.exploreTotal = entTotal
 			a.continueW = cw

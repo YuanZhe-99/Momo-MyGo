@@ -1303,5 +1303,17 @@
   "NodesAddressesBtn": "位址",
   "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
   "NodesAddressesInvalid": "請至少輸入一個有效的位址（如 主機:連接埠）。",
-  "MobPlayerToggleControls": "顯示或隱藏播放控制"
+  "MobPlayerToggleControls": "顯示或隱藏播放控制",
+  "BadgeMissing": "檔案缺失",
+  "BadgeLibraryOffline": "媒體庫離線",
+  "LibFilterMissing": "檔案缺失 ({count})",
+  "LibMissingBanner": "有 {count} 個影片檔案已從目前線上的媒體庫資料夾中移除。",
+  "LibOfflineRootCount": "另有 {count} 個位於離線資料夾（已保留）",
+  "LibOfflineRootBanner": "有 {count} 個影片位於目前離線的媒體庫資料夾，重新連線前會保留其記錄。",
+  "LibPruneMissingBtn": "清理缺失記錄",
+  "LibPruneMissingConfirmDesc": "僅清理線上資料夾中已確認不存在的影片記錄，不會刪除本機檔案；離線資料夾會自動略過，收藏與觀看紀錄會保留（開啟同步的電腦會將對應副本移入恢復區）。",
+  "LibPruneMissingConfirmBtn": "移除 {count} 筆記錄",
+  "LibPruneMissingDone": "已移除 {count} 筆缺失記錄",
+  "LibPruneMissingRestored": "已重新找回並恢復 {count} 個檔案",
+  "LibPruneMissingNone": "沒有可移除的缺失記錄。"
 }

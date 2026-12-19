@@ -607,6 +607,9 @@ func (a *App) libraryPage() {
 				}
 				a.facetChip("lib-flt-play", L.LibFilterPlayable(), a.libraryPlayableOnly, func() {
 					a.libraryPlayableOnly = !a.libraryPlayableOnly
+					if a.libraryPlayableOnly {
+						a.libraryMissingOnly = false
+					}
 					a.libraryPageNum = 1
 					a.changed()
 					a.Refresh()
@@ -617,6 +620,17 @@ func (a *App) libraryPage() {
 					a.changed()
 					a.Refresh()
 				})
+				if a.offlineSummary.MissingFileCount > 0 || a.libraryMissingOnly {
+					a.facetChip("lib-flt-missing", L.LibFilterMissing(a.offlineSummary.MissingFileCount), a.libraryMissingOnly, func() {
+						a.libraryMissingOnly = !a.libraryMissingOnly
+						if a.libraryMissingOnly {
+							a.libraryPlayableOnly = false
+						}
+						a.libraryPageNum = 1
+						a.changed()
+						a.Refresh()
+					})
+				}
 				if !a.libraryGrid {
 					btn(p, btnOpts{
 						key:      "lib-sel-all",
@@ -664,6 +678,64 @@ func (a *App) libraryPage() {
 				})
 			}
 
+			if a.offlineSummary.MissingFileCount > 0 && a.node != nil {
+				msg := L.LibMissingBanner(a.offlineSummary.MissingFileCount)
+				if a.offlineSummary.OfflineRootFileCount > 0 {
+					msg += " · " + L.LibOfflineRootCount(a.offlineSummary.OfflineRootFileCount)
+				}
+				ui.Column().Key("lib-missing-banner").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+					s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
+					s.Gap(8),
+				).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+						statusPill(p, "danger", L.BadgeMissing())
+						ui.Text(msg).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1), s.MinWidth(180))
+						if !a.libraryPruneConfirm {
+							btn(p, btnOpts{
+								key:      "lib-prune-missing",
+								icon:     icTrash,
+								label:    L.LibPruneMissingBtn(),
+								variant:  btnDanger,
+								small:    true,
+								disabled: sp.Active || a.libraryPruneBusy,
+								onClick:  a.act(func() { a.libraryPruneConfirm = true }),
+							})
+						}
+					})
+					if a.libraryPruneConfirm {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(L.LibPruneMissingConfirmDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1), s.MinWidth(200))
+							btn(p, btnOpts{
+								key:     "lib-prune-cancel",
+								label:   L.ActionCancel(),
+								variant: btnDefault,
+								small:   true,
+								onClick: a.act(func() { a.libraryPruneConfirm = false }),
+							})
+							btn(p, btnOpts{
+								key:      "lib-prune-confirm",
+								icon:     icTrash,
+								label:    L.LibPruneMissingConfirmBtn(a.offlineSummary.MissingFileCount),
+								variant:  btnDanger,
+								small:    true,
+								disabled: sp.Active || a.libraryPruneBusy,
+								onClick:  func() { a.runPruneMissingFiles("", nil, false) },
+							})
+						})
+					}
+				})
+			} else if a.offlineSummary.OfflineRootFileCount > 0 && a.node != nil {
+				ui.Row().Key("lib-offline-root-banner").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+					s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+					s.Align(s.Center), s.Gap(10), s.Wrap(true),
+				).Children(func() {
+					statusPill(p, "warn", L.BadgeLibraryOffline())
+					ui.Text(L.LibOfflineRootBanner(a.offlineSummary.OfflineRootFileCount)).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1), s.MinWidth(180))
+				})
+			}
+
 			if a.libraryBulkNotice != "" {
 				ui.Text(a.libraryBulkNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
@@ -675,7 +747,7 @@ func (a *App) libraryPage() {
 						return
 					}
 					emptyBox(p, icFilm, L.LibraryEmpty(), "", func() {
-						if a.activeFilterLabel != "" || a.libraryAV1Only || a.libraryPlayableOnly || a.libraryScope != "all" || a.libraryNodeID != "" || strings.TrimSpace(a.searchInput.Peek()) != "" {
+						if a.activeFilterLabel != "" || a.libraryAV1Only || a.libraryPlayableOnly || a.libraryMissingOnly || a.libraryScope != "all" || a.libraryNodeID != "" || strings.TrimSpace(a.searchInput.Peek()) != "" {
 							btn(p, btnOpts{
 								key:     "lib-empty-reset",
 								label:   L.ActionClearFilter(),
@@ -687,6 +759,7 @@ func (a *App) libraryPage() {
 									a.libraryNodeID = ""
 									a.libraryAV1Only = false
 									a.libraryPlayableOnly = false
+									a.libraryMissingOnly = false
 									a.clearLibraryFilter()
 								},
 							})
@@ -1067,6 +1140,90 @@ func (a *App) facetChip(key, label string, active bool, onClick func()) {
 	}).OnClick(onClick)
 }
 
+func catalogOfflineBadge(reason string) (string, string) {
+	switch reason {
+	case core.UnavailableReasonMissing:
+		return L.BadgeMissing(), "danger"
+	case core.UnavailableReasonLibraryOffline:
+		return L.BadgeLibraryOffline(), "warn"
+	default:
+		return L.BadgeOffline(), "warn"
+	}
+}
+
+func formatPruneMissingNotice(res core.PruneMissingFilesResult) string {
+	var parts []string
+	if res.RemovedCount > 0 {
+		parts = append(parts, L.LibPruneMissingDone(res.RemovedCount))
+	}
+	if res.RestoredCount > 0 {
+		parts = append(parts, L.LibPruneMissingRestored(res.RestoredCount))
+	}
+	if res.SkippedOfflineRootCount > 0 {
+		parts = append(parts, L.LibOfflineRootCount(res.SkippedOfflineRootCount))
+	}
+	if len(parts) == 0 {
+		return L.LibPruneMissingNone()
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a *App) runPruneMissingFiles(libID identity.LibraryID, fileIDs []identity.FileID, fromSettings bool) {
+	if a.node == nil || a.libraryPruneBusy {
+		return
+	}
+	a.libraryPruneBusy = true
+	a.changed()
+	prevMissing := a.offlineSummary.MissingFileCount
+	singleRemoved := identity.FileID("")
+	if len(fileIDs) == 1 {
+		singleRemoved = fileIDs[0]
+	}
+	a.async(func() {
+		res, err := a.node.PruneMissingFiles(a.ctx, libID, fileIDs)
+		a.laterQuiet(func() {
+			a.libraryPruneBusy = false
+			a.libraryPruneConfirm = false
+			st := a.getSettingsState()
+			st.confirmPruneID = ""
+			if err != nil {
+				msg := uiErr(err)
+				if fromSettings {
+					st.libErr = msg
+				} else {
+					a.libraryBulkNotice = msg
+				}
+			} else {
+				msg := formatPruneMissingNotice(res)
+				if fromSettings {
+					st.libErr = ""
+					st.libNotice = msg
+				} else {
+					a.libraryBulkNotice = msg
+				}
+				if a.libraryMissingOnly && prevMissing > 0 && res.RemovedCount+res.RestoredCount >= prevMissing {
+					a.libraryMissingOnly = false
+				}
+				if singleRemoved != "" && res.RemovedCount > 0 && a.page == pageWorkDetail && a.workDetail != nil {
+					remainLocal := 0
+					for _, f := range a.workDetail.Files {
+						if f.FileID != singleRemoved {
+							remainLocal++
+						}
+					}
+					if remainLocal == 0 && len(a.workDetailSources) == 0 && len(a.workDetailOfflinePeers) == 0 {
+						a.page = pageLibrary
+						a.selectedWork = ""
+						a.workDetail = nil
+					}
+				}
+			}
+			a.changed()
+			a.Refresh()
+		})
+	})
+}
+
 func (a *App) runBulkFetch() {
 	if a.node == nil || len(a.librarySelected) == 0 {
 		return
@@ -1145,6 +1302,14 @@ func (a *App) displayTitle(raw string) string {
 }
 
 func (a *App) renderPosterBox(p *palette, bmp *ui.Bitmap, tone s.Color, code string, w, h, radius float32, hasAV1, favored, offline bool, progFrac float32) {
+	lbl := ""
+	if offline {
+		lbl = L.BadgeOffline()
+	}
+	a.renderPosterBoxLabeled(p, bmp, tone, code, w, h, radius, hasAV1, favored, lbl, false, progFrac)
+}
+
+func (a *App) renderPosterBoxLabeled(p *palette, bmp *ui.Bitmap, tone s.Color, code string, w, h, radius float32, hasAV1, favored bool, offlineLabel string, offlineDanger bool, progFrac float32) {
 	box := ui.Box().Style(
 		s.Width(w), s.Height(h), s.NoShrink(true), s.Radius(radius), s.Overflow(s.Clip),
 		s.Background(tone.Alpha(0.24)), s.Justify(s.Center), s.Align(s.Center),
@@ -1153,7 +1318,7 @@ func (a *App) renderPosterBox(p *palette, bmp *ui.Bitmap, tone s.Color, code str
 	if bmp == nil && !a.prefs.PrivacyBlur {
 		topCol := tone.Alpha(0.46)
 		botCol := tone.Alpha(0.18)
-		if offline {
+		if offlineLabel != "" {
 			topCol = p.faint.Alpha(0.32)
 			botCol = p.faint.Alpha(0.14)
 		}
@@ -1183,7 +1348,7 @@ func (a *App) renderPosterBox(p *palette, bmp *ui.Bitmap, tone s.Color, code str
 			}
 		}
 
-		if (hasAV1 || offline) && w >= 90 {
+		if (hasAV1 || offlineLabel != "") && w >= 90 {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Gap(4)).Children(func() {
 				if hasAV1 {
 					ui.Text("AV1").Style(
@@ -1191,10 +1356,14 @@ func (a *App) renderPosterBox(p *palette, bmp *ui.Bitmap, tone s.Color, code str
 						s.Background(s.RGBA(22, 163, 74, 0.88)), s.Padding(1, 5), s.Radius(5),
 					)
 				}
-				if offline {
-					ui.Text(L.BadgeOffline()).Style(
+				if offlineLabel != "" {
+					badgeBg := s.RGBA(12, 14, 20, 0.72)
+					if offlineDanger {
+						badgeBg = s.RGBA(220, 38, 38, 0.88)
+					}
+					ui.Text(offlineLabel).Style(
 						s.FontSize(10), s.FontWeight(700), s.TextColor(s.Hex("#FFFFFF")),
-						s.Background(s.RGBA(12, 14, 20, 0.72)), s.Padding(1, 5), s.Radius(5),
+						s.Background(badgeBg), s.Padding(1, 5), s.Radius(5),
 					)
 				}
 			})
@@ -1244,7 +1413,14 @@ func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
 			s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
 		).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-				a.renderPosterBox(p, bmp, tone, code, 158, 232, 10, it.HasAV1, it.Favored, offline, 0)
+				offLabel := ""
+				offDanger := false
+				if offline {
+					var offTone string
+					offLabel, offTone = catalogOfflineBadge(it.OfflineReason)
+					offDanger = offTone == "danger"
+				}
+				a.renderPosterBoxLabeled(p, bmp, tone, code, 158, 232, 10, it.HasAV1, it.Favored, offLabel, offDanger, 0)
 				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 2, 0, 2), s.Gap(2)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 						ui.Text(primary).Style(
@@ -1365,7 +1541,8 @@ func (a *App) workListRow(key string, it core.CatalogSummary) {
 				ui.Text(studio).Style(s.FontSize(12.5), s.TextColor(p.muted), s.Width(140), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"))
 				ui.Row().Style(s.Width(180), s.NoShrink(true), s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
 					if offline {
-						statusPill(p, "warn", L.BadgeOffline())
+						offLbl, offTone := catalogOfflineBadge(it.OfflineReason)
+						statusPill(p, offTone, offLbl)
 					} else {
 						if vc := m3CodecLabel(it.VideoCodec); vc != "" {
 							specChip(p, vc)
@@ -1634,9 +1811,33 @@ func (a *App) workDetailPage() {
 		return pi < pj
 	})
 
+	edHasOfflineRoot := false
+	edHasMissing := false
+	for _, f := range edFiles {
+		switch d.FileStatuses[f.FileID] {
+		case core.UnavailableReasonLibraryOffline:
+			edHasOfflineRoot = true
+		case core.UnavailableReasonMissing:
+			edHasMissing = true
+		}
+	}
+
 	playLabel := L.ActionPlay()
+	heroOffLabel := L.BadgeOffline()
+	heroOffTone := "warn"
 	if !playable {
-		playLabel = L.BadgeOffline()
+		if edHasOfflineRoot {
+			playLabel = L.BadgeOffline()
+			heroOffLabel = L.BadgeLibraryOffline()
+		} else if len(a.workDetailOfflinePeers) > 0 {
+			playLabel = L.BadgeOffline()
+		} else if edHasMissing {
+			playLabel = L.BadgeMissing()
+			heroOffLabel = L.BadgeMissing()
+			heroOffTone = "danger"
+		} else {
+			playLabel = L.BadgeOffline()
+		}
 	} else if selectedEdDetail != nil {
 		if selectedEdDetail.Progress.PositionMs > 0 && !selectedEdDetail.Progress.Completed {
 			playLabel = L.HistResume() + " · " + fmtDurationMs(selectedEdDetail.Progress.PositionMs)
@@ -1685,7 +1886,7 @@ func (a *App) workDetailPage() {
 									specChip(p, L.TraitChineseSub())
 								}
 								if !playable {
-									statusPill(p, "warn", L.BadgeOffline())
+									statusPill(p, heroOffTone, heroOffLabel)
 								}
 								if keepOriginalLocked {
 									statusPill(p, "ok", L.WorkKeepOriginalLocked())
@@ -2431,8 +2632,15 @@ func (a *App) renderWorkEditionsAndSources(
 							} else if f.FileRole == identity.FileRoleBackupCopy {
 								statusPill(p, "muted", L.StatusSynced())
 							}
+							fileStatus := d.FileStatuses[f.FileID]
 							if !f.Available {
-								statusPill(p, "warn", L.BadgeOffline())
+								if fileStatus == core.UnavailableReasonMissing {
+									statusPill(p, "danger", L.BadgeMissing())
+								} else if fileStatus == core.UnavailableReasonLibraryOffline {
+									statusPill(p, "warn", L.BadgeLibraryOffline())
+								} else {
+									statusPill(p, "warn", L.BadgeOffline())
+								}
 							}
 						})
 						if len(specs) > 0 {
@@ -2477,6 +2685,16 @@ func (a *App) renderWorkEditionsAndSources(
 									SizeBytes:      f.SizeBytes,
 								})
 							},
+						})
+					} else if d.FileStatuses[f.FileID] == core.UnavailableReasonMissing && a.node != nil {
+						btn(p, btnOpts{
+							key:      "wd-file-rm-" + string(f.FileID),
+							icon:     icTrash,
+							label:    L.ActionRemove(),
+							variant:  btnDanger,
+							small:    true,
+							disabled: a.libraryPruneBusy,
+							onClick:  func() { a.runPruneMissingFiles(f.LibraryID, []identity.FileID{f.FileID}, false) },
 						})
 					}
 				})

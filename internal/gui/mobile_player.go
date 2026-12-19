@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -31,9 +32,9 @@ func (a *App) cancelMobileHUDTimer() {
 	if a.mobile == nil {
 		return
 	}
-	if a.mobile.hudHideTimer != nil {
-		a.mobile.hudHideTimer.Stop()
-		a.mobile.hudHideTimer = nil
+	if a.mobile.hudHideCancel != nil {
+		a.mobile.hudHideCancel()
+		a.mobile.hudHideCancel = nil
 	}
 	a.mobile.hudHideGen++
 }
@@ -45,23 +46,43 @@ func (a *App) scheduleMobileHUDHide() {
 		ms.modeOpen || ms.tracksOpen || ms.playErr != "" || ms.playState.Error != "" {
 		return
 	}
-	delay := ms.hudHideDelay
-	if delay <= 0 {
-		delay = defaultMobileHUDHideDelay
-	}
 	gen := ms.hudHideGen
-	ms.hudHideTimer = time.AfterFunc(delay, func() {
-		a.later(func() {
+	var cancelled atomic.Bool
+	fire := func() {
+		if cancelled.Load() || (a.ctx != nil && a.ctx.Err() != nil) {
+			return
+		}
+		a.laterQuiet(func() {
+			if cancelled.Load() {
+				return
+			}
 			cur := a.mobile
 			if cur == nil || cur.hudHideGen != gen || !cur.playing ||
 				cur.modeOpen || cur.tracksOpen || !cur.playState.Playing ||
 				cur.playErr != "" || cur.playState.Error != "" {
 				return
 			}
-			cur.hudHideTimer = nil
-			cur.hudHidden = true
+			cur.hudHideCancel = nil
+			if !cur.hudHidden {
+				cur.hudHidden = true
+				a.changed()
+			}
 		})
-	})
+	}
+	afterFn := ms.hudHideAfter
+	if afterFn == nil {
+		afterFn = func(d time.Duration, fn func()) func() {
+			t := time.AfterFunc(d, fn)
+			return func() { t.Stop() }
+		}
+	}
+	stop := afterFn(defaultMobileHUDHideDelay, fire)
+	ms.hudHideCancel = func() {
+		cancelled.Store(true)
+		if stop != nil {
+			stop()
+		}
+	}
 }
 
 func (a *App) hideMobilePlayerHUD() {

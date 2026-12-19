@@ -15516,3 +15516,147 @@ func MobPlayerToggleControls() string {
 func (msgs Messages) MobPlayerToggleControls() string {
 	return Catalog.Format(msgs.locale, "MobPlayerToggleControls", nil)
 }
+
+// BadgeMissing says "Missing"
+// in the language the app shows.
+func BadgeMissing() string {
+	return Catalog.Say("BadgeMissing", nil)
+}
+
+// BadgeMissing says "Missing"
+// in the language of msgs.
+func (msgs Messages) BadgeMissing() string {
+	return Catalog.Format(msgs.locale, "BadgeMissing", nil)
+}
+
+// BadgeLibraryOffline says "Library offline"
+// in the language the app shows.
+func BadgeLibraryOffline() string {
+	return Catalog.Say("BadgeLibraryOffline", nil)
+}
+
+// BadgeLibraryOffline says "Library offline"
+// in the language of msgs.
+func (msgs Messages) BadgeLibraryOffline() string {
+	return Catalog.Format(msgs.locale, "BadgeLibraryOffline", nil)
+}
+
+// LibFilterMissing says "Missing ({count})"
+// in the language the app shows.
+func LibFilterMissing(count int) string {
+	return Catalog.Say("LibFilterMissing", map[string]any{"count": count})
+}
+
+// LibFilterMissing says "Missing ({count})"
+// in the language of msgs.
+func (msgs Messages) LibFilterMissing(count int) string {
+	return Catalog.Format(msgs.locale, "LibFilterMissing", map[string]any{"count": count})
+}
+
+// LibMissingBanner says "{count, plural, one {# file was removed from an online library folder.} other {# files were removed from online libra…"
+// in the language the app shows.
+func LibMissingBanner(count int) string {
+	return Catalog.Say("LibMissingBanner", map[string]any{"count": count})
+}
+
+// LibMissingBanner says "{count, plural, one {# file was removed from an online library folder.} other {# files were removed from online libra…"
+// in the language of msgs.
+func (msgs Messages) LibMissingBanner(count int) string {
+	return Catalog.Format(msgs.locale, "LibMissingBanner", map[string]any{"count": count})
+}
+
+// LibOfflineRootCount says "{count, plural, one {# in offline folder (kept)} other {# in offline folders (kept)}}"
+// in the language the app shows.
+func LibOfflineRootCount(count int) string {
+	return Catalog.Say("LibOfflineRootCount", map[string]any{"count": count})
+}
+
+// LibOfflineRootCount says "{count, plural, one {# in offline folder (kept)} other {# in offline folders (kept)}}"
+// in the language of msgs.
+func (msgs Messages) LibOfflineRootCount(count int) string {
+	return Catalog.Format(msgs.locale, "LibOfflineRootCount", map[string]any{"count": count})
+}
+
+// LibOfflineRootBanner says "{count, plural, one {# item is in an offline library folder and is kept until reconnected.} other {# items are in off…"
+// in the language the app shows.
+func LibOfflineRootBanner(count int) string {
+	return Catalog.Say("LibOfflineRootBanner", map[string]any{"count": count})
+}
+
+// LibOfflineRootBanner says "{count, plural, one {# item is in an offline library folder and is kept until reconnected.} other {# items are in off…"
+// in the language of msgs.
+func (msgs Messages) LibOfflineRootBanner(count int) string {
+	return Catalog.Format(msgs.locale, "LibOfflineRootBanner", map[string]any{"count": count})
+}
+
+// LibPruneMissingBtn says "Clean up missing"
+// in the language the app shows.
+func LibPruneMissingBtn() string {
+	return Catalog.Say("LibPruneMissingBtn", nil)
+}
+
+// LibPruneMissingBtn says "Clean up missing"
+// in the language of msgs.
+func (msgs Messages) LibPruneMissingBtn() string {
+	return Catalog.Format(msgs.locale, "LibPruneMissingBtn", nil)
+}
+
+// LibPruneMissingConfirmDesc says "Removes records only for files confirmed absent from online folders. Offline folders are skipped, no local files are …"
+// in the language the app shows.
+func LibPruneMissingConfirmDesc() string {
+	return Catalog.Say("LibPruneMissingConfirmDesc", nil)
+}
+
+// LibPruneMissingConfirmDesc says "Removes records only for files confirmed absent from online folders. Offline folders are skipped, no local files are …"
+// in the language of msgs.
+func (msgs Messages) LibPruneMissingConfirmDesc() string {
+	return Catalog.Format(msgs.locale, "LibPruneMissingConfirmDesc", nil)
+}
+
+// LibPruneMissingConfirmBtn says "Remove {count, plural, one {# record} other {# records}}"
+// in the language the app shows.
+func LibPruneMissingConfirmBtn(count int) string {
+	return Catalog.Say("LibPruneMissingConfirmBtn", map[string]any{"count": count})
+}
+
+// LibPruneMissingConfirmBtn says "Remove {count, plural, one {# record} other {# records}}"
+// in the language of msgs.
+func (msgs Messages) LibPruneMissingConfirmBtn(count int) string {
+	return Catalog.Format(msgs.locale, "LibPruneMissingConfirmBtn", map[string]any{"count": count})
+}
+
+// LibPruneMissingDone says "Removed {count, plural, one {# missing record} other {# missing records}}"
+// in the language the app shows.
+func LibPruneMissingDone(count int) string {
+	return Catalog.Say("LibPruneMissingDone", map[string]any{"count": count})
+}
+
+// LibPruneMissingDone says "Removed {count, plural, one {# missing record} other {# missing records}}"
+// in the language of msgs.
+func (msgs Messages) LibPruneMissingDone(count int) string {
+	return Catalog.Format(msgs.locale, "LibPruneMissingDone", map[string]any{"count": count})
+}
+
+// LibPruneMissingRestored says "{count, plural, one {# file found and restored} other {# files found and restored}}"
+// in the language the app shows.
+func LibPruneMissingRestored(count int) string {
+	return Catalog.Say("LibPruneMissingRestored", map[string]any{"count": count})
+}
+
+// LibPruneMissingRestored says "{count, plural, one {# file found and restored} other {# files found and restored}}"
+// in the language of msgs.
+func (msgs Messages) LibPruneMissingRestored(count int) string {
+	return Catalog.Format(msgs.locale, "LibPruneMissingRestored", map[string]any{"count": count})
+}
+
+// LibPruneMissingNone says "No missing records were removed."
+// in the language the app shows.
+func LibPruneMissingNone() string {
+	return Catalog.Say("LibPruneMissingNone", nil)
+}
+
+// LibPruneMissingNone says "No missing records were removed."
+// in the language of msgs.
+func (msgs Messages) LibPruneMissingNone() string {
+	return Catalog.Format(msgs.locale, "LibPruneMissingNone", nil)
+}

@@ -1303,5 +1303,17 @@
   "NodesAddressesBtn": "アドレス",
   "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
   "NodesAddressesInvalid": "有効なアドレス（例: ホスト:ポート）を 1 つ以上入力してください。",
-  "MobPlayerToggleControls": "再生コントロールの表示切替"
+  "MobPlayerToggleControls": "再生コントロールの表示切替",
+  "BadgeMissing": "ファイル欠落",
+  "BadgeLibraryOffline": "ライブラリオフライン",
+  "LibFilterMissing": "欠落 ({count})",
+  "LibMissingBanner": "オンラインのライブラリフォルダから {count} 件のファイルが見つかりません。",
+  "LibOfflineRootCount": "オフラインフォルダ内 {count} 件（保持）",
+  "LibOfflineRootBanner": "{count} 件の項目はオフラインのライブラリフォルダにあり、再接続されるまで保持されます。",
+  "LibPruneMissingBtn": "欠落記録を整理",
+  "LibPruneMissingConfirmDesc": "オンラインフォルダ上で削除が確認された記録のみを削除します。オフラインフォルダはスキップされ、ローカルファイル・お気に入り・視聴履歴は保持されます（同期先の PC では復旧領域へ移動します）。",
+  "LibPruneMissingConfirmBtn": "{count} 件を削除",
+  "LibPruneMissingDone": "{count} 件の欠落記録を削除しました",
+  "LibPruneMissingRestored": "{count} 件のファイルを再検出して復元しました",
+  "LibPruneMissingNone": "削除された欠落記録はありません。"
 }

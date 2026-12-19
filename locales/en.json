@@ -1915,5 +1915,66 @@
   "NodesAddressesBtn": "Addresses",
   "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
   "NodesAddressesInvalid": "Enter at least one valid host:port address.",
-  "MobPlayerToggleControls": "Toggle player controls"
+  "MobPlayerToggleControls": "Toggle player controls",
+  "BadgeMissing": "Missing",
+  "BadgeLibraryOffline": "Library offline",
+  "LibFilterMissing": "Missing ({count})",
+  "@LibFilterMissing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibMissingBanner": "{count, plural, one {# file was removed from an online library folder.} other {# files were removed from online library folders.}}",
+  "@LibMissingBanner": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibOfflineRootCount": "{count, plural, one {# in offline folder (kept)} other {# in offline folders (kept)}}",
+  "@LibOfflineRootCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibOfflineRootBanner": "{count, plural, one {# item is in an offline library folder and is kept until reconnected.} other {# items are in offline library folders and are kept until reconnected.}}",
+  "@LibOfflineRootBanner": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibPruneMissingBtn": "Clean up missing",
+  "LibPruneMissingConfirmDesc": "Removes records only for files confirmed absent from online folders. Offline folders are skipped, no local files are deleted, and favorites and watch history stay intact (synced computers move their copy to recovery).",
+  "LibPruneMissingConfirmBtn": "Remove {count, plural, one {# record} other {# records}}",
+  "@LibPruneMissingConfirmBtn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibPruneMissingDone": "Removed {count, plural, one {# missing record} other {# missing records}}",
+  "@LibPruneMissingDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibPruneMissingRestored": "{count, plural, one {# file found and restored} other {# files found and restored}}",
+  "@LibPruneMissingRestored": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "LibPruneMissingNone": "No missing records were removed."
 }

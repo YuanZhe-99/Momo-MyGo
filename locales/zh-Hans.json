@@ -1303,5 +1303,17 @@
   "NodesAddressesBtn": "地址",
   "NodesAddressesPlaceholder": "192.168.1.10:42891, 100.x.x.x:42891",
   "NodesAddressesInvalid": "请至少输入一个有效的地址（如 主机:端口）。",
-  "MobPlayerToggleControls": "显示或隐藏播放控制"
+  "MobPlayerToggleControls": "显示或隐藏播放控制",
+  "BadgeMissing": "文件缺失",
+  "BadgeLibraryOffline": "媒体库离线",
+  "LibFilterMissing": "文件缺失 ({count})",
+  "LibMissingBanner": "有 {count} 个影片文件已从当前在线的媒体库文件夹中移除。",
+  "LibOfflineRootCount": "另有 {count} 个位于离线文件夹（已保留）",
+  "LibOfflineRootBanner": "有 {count} 个影片位于当前离线的媒体库文件夹，重新连接前会保留其记录。",
+  "LibPruneMissingBtn": "清理缺失记录",
+  "LibPruneMissingConfirmDesc": "仅清理在线文件夹中已确认不存在的影片记录，不会删除本地文件；离线文件夹会自动跳过，收藏与观看历史会保留（开启同步的电脑会将对应副本移入恢复区）。",
+  "LibPruneMissingConfirmBtn": "移除 {count} 条记录",
+  "LibPruneMissingDone": "已移除 {count} 条缺失记录",
+  "LibPruneMissingRestored": "已重新找回并恢复 {count} 个文件",
+  "LibPruneMissingNone": "没有可移除的缺失记录。"
 }

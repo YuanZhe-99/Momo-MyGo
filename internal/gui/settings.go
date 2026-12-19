@@ -46,6 +46,7 @@ type settingsViewState struct {
 	editLibID         identity.LibraryID
 	editLibName       *ui.Signal[string]
 	confirmDelID      identity.LibraryID
+	confirmPruneID    identity.LibraryID
 	confirmDelSnap    string
 	confirmPruneSnap  bool
 	libNotice         string
@@ -117,51 +118,52 @@ func (a *App) settingsSheet() {
 	a.region(func() any {
 		st := a.getSettingsState()
 		type key struct {
-			open        bool
-			tab         int
-			search      string
-			accent      string
-			theme       string
-			lang        string
-			effLang     string
-			nav         string
-			rail        bool
-			det         bool
-			extPl       bool
-			srcPol      string
-			startMin    bool
-			cq          bool
-			hideDock    bool
-			notifOff    bool
-			notifRed    bool
-			blur        bool
-			lockOn      bool
-			lockMode    string
-			lockErr     string
-			blurStart   bool
-			idleMin     int
-			hideHist    bool
-			autostart   bool
-			diag        string
-			diagOpen    bool
-			updNotice   string
-			updBusy     bool
-			updInst     bool
-			hasDiag     bool
-			libCount    int
-			scanning    bool
-			editLib     string
-			confirmDel  string
-			libNotice   string
-			libErr      string
-			deviceName  string
-			editDevName bool
-			devNotice   string
-			devErr      string
-			delSnap     string
-			pruneSnap   bool
-			snapCount   int
-			settingsRv  uint64
+			open         bool
+			tab          int
+			search       string
+			accent       string
+			theme        string
+			lang         string
+			effLang      string
+			nav          string
+			rail         bool
+			det          bool
+			extPl        bool
+			srcPol       string
+			startMin     bool
+			cq           bool
+			hideDock     bool
+			notifOff     bool
+			notifRed     bool
+			blur         bool
+			lockOn       bool
+			lockMode     string
+			lockErr      string
+			blurStart    bool
+			idleMin      int
+			hideHist     bool
+			autostart    bool
+			diag         string
+			diagOpen     bool
+			updNotice    string
+			updBusy      bool
+			updInst      bool
+			hasDiag      bool
+			libCount     int
+			scanning     bool
+			editLib      string
+			confirmDel   string
+			confirmPrune string
+			libNotice    string
+			libErr       string
+			deviceName   string
+			editDevName  bool
+			devNotice    string
+			devErr       string
+			delSnap      string
+			pruneSnap    bool
+			snapCount    int
+			settingsRv   uint64
 		}
 		return key{
 			open: a.settingsOpen, tab: a.settingsTab,
@@ -179,7 +181,7 @@ func (a *App) settingsSheet() {
 			diag: a.diagNotice, diagOpen: st.diagOpen,
 			updNotice: a.updateNotice, updBusy: a.updateBusy, updInst: a.updateInstalling,
 			hasDiag: a.diagBundle != nil, libCount: len(a.libraries), scanning: a.scanning,
-			editLib: string(st.editLibID), confirmDel: string(st.confirmDelID),
+			editLib: string(st.editLibID), confirmDel: string(st.confirmDelID), confirmPrune: string(st.confirmPruneID),
 			libNotice: st.libNotice, libErr: st.libErr,
 			deviceName: a.machineName(), editDevName: st.editingDeviceName,
 			devNotice: st.deviceNameNotice, devErr: st.deviceNameErr,
@@ -718,10 +720,36 @@ func (a *App) settingsLibrariesBody() {
 			lid := string(l.LibraryID)
 			isEditing := st.editLibID == l.LibraryID
 			isConfirmDel := st.confirmDelID == l.LibraryID
+			isConfirmPrune := st.confirmPruneID == l.LibraryID
+			missCount := a.offlineSummary.MissingByLibrary[l.LibraryID]
+			offRootCount := a.offlineSummary.OfflineRootByLibrary[l.LibraryID]
 			rootsSummary := strings.Join(l.Roots, " · ")
 
 			ui.Column().Key("st-lib-item-" + lid).Style(s.Width(s.Fill)).Children(func() {
 				a.settingsRow(icFolder, "accent", l.Name, rootsSummary, func() {
+					if offRootCount > 0 {
+						statusPill(p, "warn", L.BadgeLibraryOffline())
+					}
+					if missCount > 0 {
+						statusPill(p, "danger", L.LibFilterMissing(missCount))
+						btn(p, btnOpts{
+							key:      "st-lib-prune-" + lid,
+							icon:     icTrash,
+							label:    L.LibPruneMissingBtn(),
+							variant:  btnDefault,
+							small:    true,
+							disabled: a.scanning || a.libraryPruneBusy,
+							onClick: a.act(func() {
+								if st.confirmPruneID == l.LibraryID {
+									st.confirmPruneID = ""
+								} else {
+									st.confirmPruneID = l.LibraryID
+									st.confirmDelID = ""
+									st.editLibID = ""
+								}
+							}),
+						})
+					}
 					isOrg := l.Mode == storage.ModeOrganize
 					segControl(p, "st-lib-mode-"+lid, []segOpt{
 						{key: "st-lib-idx-" + lid, label: L.SetupModeIndex(), active: !isOrg, onClick: func() {
@@ -749,6 +777,7 @@ func (a *App) settingsLibrariesBody() {
 							} else {
 								st.editLibID = l.LibraryID
 								st.confirmDelID = ""
+								st.confirmPruneID = ""
 								st.editLibName.Set(l.Name)
 							}
 						}),
@@ -764,6 +793,7 @@ func (a *App) settingsLibrariesBody() {
 								st.confirmDelID = ""
 							} else {
 								st.confirmDelID = l.LibraryID
+								st.confirmPruneID = ""
 								st.editLibID = ""
 							}
 						}),
@@ -824,6 +854,38 @@ func (a *App) settingsLibrariesBody() {
 								variant: btnDefault,
 								small:   true,
 								onClick: func() { a.pickAndAddLibraryRoot(l.LibraryID) },
+							})
+						})
+					})
+				}
+
+				// Inline missing-file cleanup confirmation.
+				if isConfirmPrune && missCount > 0 {
+					ui.Row().Key("st-lib-prune-box-"+lid).Style(
+						s.Width(s.Fill), s.Padding(10, 14, 14, 58), s.Gap(10), s.Align(s.Center), s.Wrap(true),
+					).Children(func() {
+						ui.Row().Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+							s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
+							s.Align(s.Center), s.Gap(10), s.Wrap(true),
+						).Children(func() {
+							ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.danger), s.NoShrink(true))
+							ui.Text(L.LibPruneMissingConfirmDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1), s.MinWidth(200))
+							btn(p, btnOpts{
+								key:     "st-lib-prune-cancel-" + lid,
+								label:   L.ActionCancel(),
+								variant: btnDefault,
+								small:   true,
+								onClick: a.act(func() { st.confirmPruneID = "" }),
+							})
+							btn(p, btnOpts{
+								key:      "st-lib-prune-confirm-" + lid,
+								icon:     icTrash,
+								label:    L.LibPruneMissingConfirmBtn(missCount),
+								variant:  btnDanger,
+								small:    true,
+								disabled: a.libraryPruneBusy,
+								onClick:  func() { a.runPruneMissingFiles(l.LibraryID, nil, true) },
 							})
 						})
 					})

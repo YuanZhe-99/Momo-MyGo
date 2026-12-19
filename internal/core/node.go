@@ -158,6 +158,7 @@ type CatalogSummary struct {
 	StudioName       string           `json:"studioName"`
 	CoverAsset       string           `json:"coverAsset"`
 	LocalAvailable   bool             `json:"localAvailable"`
+	OfflineReason    string           `json:"offlineReason,omitempty"`
 	OnlinePeerCount  int              `json:"onlinePeerCount"`
 	OfflinePeerCount int              `json:"offlinePeerCount"`
 	EditionCount     int              `json:"editionCount"`
@@ -187,12 +188,13 @@ type EditionDetail struct {
 // WorkDetail is the complete view of one Work with separate Editions, Files,
 // field locks, and user state.
 type WorkDetail struct {
-	Work         identity.Work          `json:"work"`
-	Relations    storage.WorkRelations  `json:"relations"`
-	Editions     []EditionDetail        `json:"editions"`
-	Files        []identity.MediaFile   `json:"files"`
-	LockedFields []string               `json:"lockedFields"`
-	Favorite     storage.FavoriteRecord `json:"favorite"`
+	Work         identity.Work              `json:"work"`
+	Relations    storage.WorkRelations      `json:"relations"`
+	Editions     []EditionDetail            `json:"editions"`
+	Files        []identity.MediaFile       `json:"files"`
+	FileStatuses map[identity.FileID]string `json:"fileStatuses,omitempty"`
+	LockedFields []string                   `json:"lockedFields"`
+	Favorite     storage.FavoriteRecord     `json:"favorite"`
 }
 
 // ErrInvalidCode is returned when a user-supplied catalog code contains
@@ -672,6 +674,7 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 		return CatalogSummaryPage{}, err
 	}
 
+	roots, _ := n.loadLibraryRootMap(ctx)
 	out := make([]CatalogSummary, 0, len(page.Items))
 	var remoteNeedsHydrate []identity.MediaID
 	for _, it := range page.Items {
@@ -735,6 +738,7 @@ func (n *Node) ListCatalogPage(ctx context.Context, q storage.CatalogQuery) (Cat
 			StudioName:       studio,
 			CoverAsset:       w.CoverAsset,
 			LocalAvailable:   it.LocalAvailable,
+			OfflineReason:    classifyCatalogOfflineReason(it.LocalAvailable, it.OnlinePeerCount, it.OfflinePeerCount, localFiles, roots),
 			OnlinePeerCount:  it.OnlinePeerCount,
 			OfflinePeerCount: it.OfflinePeerCount,
 			EditionCount:     edCount,
@@ -798,11 +802,24 @@ func (n *Node) GetWorkDetail(ctx context.Context, mediaID identity.MediaID) (Wor
 	if err != nil {
 		return WorkDetail{}, err
 	}
+	var fileStatuses map[identity.FileID]string
+	if len(files) > 0 {
+		roots, _ := n.loadLibraryRootMap(ctx)
+		for _, f := range files {
+			if st := classifyLocalFileUnavailable(f.Available, f.FileRole, f.LibraryID, f.RootPath, roots); st != "" {
+				if fileStatuses == nil {
+					fileStatuses = map[identity.FileID]string{}
+				}
+				fileStatuses[f.FileID] = st
+			}
+		}
+	}
 	return WorkDetail{
 		Work:         w,
 		Relations:    rel,
 		Editions:     edDetails,
 		Files:        files,
+		FileStatuses: fileStatuses,
 		LockedFields: locks,
 		Favorite:     fav,
 	}, nil
@@ -1139,54 +1156,10 @@ func (n *Node) SearchWorks(ctx context.Context, f storage.WorkFilter) (CatalogSu
 	if err != nil {
 		return CatalogSummaryPage{}, err
 	}
-	works, err := n.store.ListWorksByIDs(ctx, ids)
+	roots, _ := n.loadLibraryRootMap(ctx)
+	out, err := n.hydrateLocalWorkSummaries(ctx, ids, roots)
 	if err != nil {
 		return CatalogSummaryPage{}, err
-	}
-	out := make([]CatalogSummary, 0, len(ids))
-	for _, mid := range ids {
-		w := works[mid]
-		eds, _ := n.store.ListEditions(ctx, mid)
-		fav, _ := n.store.GetFavorite(ctx, mid)
-		rel, _ := n.store.GetWorkRelations(ctx, mid)
-		files, _ := n.store.ListMediaFiles(ctx, mid)
-		localAvail := false
-		var codec string
-		var hasAV1 bool
-		for _, mf := range files {
-			if mf.Available {
-				localAvail = true
-				c := strings.ToLower(strings.TrimSpace(mf.VideoCodec))
-				if codec == "" && c != "" {
-					codec = c
-				}
-				if c == "av1" || c == "av01" {
-					hasAV1 = true
-					codec = "av1"
-				}
-			}
-		}
-		title := w.Title
-		if title == "" {
-			title = w.Code
-		}
-		out = append(out, CatalogSummary{
-			MediaID:          mid,
-			Namespace:        w.Namespace,
-			Code:             w.Code,
-			Title:            title,
-			StudioName:       rel.StudioName,
-			CoverAsset:       w.CoverAsset,
-			LocalAvailable:   localAvail,
-			EditionCount:     len(eds),
-			PartCount:        maxPartCount(eds, files),
-			Favored:          fav.Favored,
-			Rating:           fav.Rating,
-			MetadataRevision: w.MetadataRevision,
-			VideoCodec:       codec,
-			HasAV1:           hasAV1,
-			UpdatedAt:        w.UpdatedAt,
-		})
 	}
 	return CatalogSummaryPage{
 		Items: out,

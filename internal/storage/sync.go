@@ -618,6 +618,33 @@ func (s *Store) GetSyncMediaFileBySyncID(ctx context.Context, libraryID identity
 	return f, true, nil
 }
 
+// ListUnavailableMediaFiles returns all non-offline-cache media_files rows
+// with available = 0 (optionally scoped to libraryID), ordered deterministically
+// by library, media, and file ID.
+func (s *Store) ListUnavailableMediaFiles(ctx context.Context, libraryID identity.LibraryID) ([]SyncMediaFile, error) {
+	query := `SELECT ` + syncMediaFileCols + ` FROM media_files WHERE available = 0 AND file_role != ?`
+	args := []any{identity.FileRoleOfflineCache}
+	if libraryID != "" {
+		query += ` AND library_id = ?`
+		args = append(args, string(libraryID))
+	}
+	query += ` ORDER BY library_id ASC, media_id ASC, file_id ASC`
+	rows, err := s.mediaDB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SyncMediaFile
+	for rows.Next() {
+		f, err := s.scanSyncMediaFile(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 // ListLibrarySyncFiles returns all non-offline-cache media_files rows in
 // libraryID with sync columns, ordered by sync_file_id.
 func (s *Store) ListLibrarySyncFiles(ctx context.Context, libraryID identity.LibraryID) ([]SyncMediaFile, error) {

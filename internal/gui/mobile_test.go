@@ -543,7 +543,21 @@ func TestMobilePlayerHUDTapToggleAutoHideDeviceNameAndPeerAddrs(t *testing.T) {
 	a, _ := newTestApp(t, true)
 	en := L.In("en")
 	ms := a.ensureMobile()
-	ms.hudHideDelay = 40 * time.Millisecond
+	var scheduled []func()
+	cancelledCount := 0
+	ms.hudHideAfter = func(d time.Duration, fn func()) func() {
+		if d != defaultMobileHUDHideDelay {
+			t.Errorf("hudHideAfter delay = %v, want %v", d, defaultMobileHUDHideDelay)
+		}
+		scheduled = append(scheduled, fn)
+		stopped := false
+		return func() {
+			if !stopped {
+				stopped = true
+				cancelledCount++
+			}
+		}
+	}
 	ms.playing = true
 	a.changed()
 
@@ -577,19 +591,28 @@ func TestMobilePlayerHUDTapToggleAutoHideDeviceNameAndPeerAddrs(t *testing.T) {
 		t.Fatal("expected center Play button restored after second tap")
 	}
 
-	// 2. Starting playback schedules auto-hide; pausing cancels it.
+	// 2. Starting playback schedules auto-hide; pausing cancels it (even if a stale callback fires).
 	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: true, PositionMs: 1000, DurationMs: 60_000})
-	time.Sleep(120 * time.Millisecond)
+	if len(scheduled) != 1 {
+		t.Fatalf("expected 1 scheduled HUD hide timer, got %d", len(scheduled))
+	}
+	scheduled[0]()
 	tt.Frame()
 	if !ms.hudHidden {
-		t.Fatal("expected HUD to auto-hide after idle delay during active playback")
+		t.Fatal("expected HUD to auto-hide after scheduled idle callback during active playback")
 	}
 	a.toggleMobilePlayerHUD()
+	if len(scheduled) != 2 {
+		t.Fatalf("expected 2nd scheduled HUD hide timer after showing HUD while playing, got %d", len(scheduled))
+	}
 	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: false, PositionMs: 1200, DurationMs: 60_000})
-	time.Sleep(120 * time.Millisecond)
+	if cancelledCount == 0 {
+		t.Fatal("expected pausing playback to cancel the pending HUD hide timer")
+	}
+	scheduled[1]()
 	tt.Frame()
 	if ms.hudHidden {
-		t.Fatal("expected HUD to stay visible while paused")
+		t.Fatal("expected HUD to stay visible while paused even if stale callback fires")
 	}
 	a.cancelMobileHUDTimer()
 	ms.playing = false

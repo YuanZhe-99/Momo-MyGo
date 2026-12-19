@@ -57,6 +57,7 @@ type WorkFilter struct {
 	TagID         string
 	VideoCodec    string
 	AvailableOnly bool
+	HasFilesOnly  bool
 	Page          int
 	PageSize      int
 }
@@ -447,6 +448,10 @@ func (s *Store) QueryWorksFiltered(ctx context.Context, f WorkFilter) ([]identit
 	}
 	if f.AvailableOnly {
 		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.available = 1)`)
+	}
+	if f.HasFilesOnly {
+		where = append(where, `EXISTS (SELECT 1 FROM media_files mf WHERE mf.media_id = w.media_id AND mf.file_role != ?)`)
+		args = append(args, identity.FileRoleOfflineCache)
 	}
 	if f.StudioID != "" {
 		where = append(where, `w.studio_id = ?`)

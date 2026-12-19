@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -93,6 +94,8 @@ func NewWithToken(node *core.Node, overrideToken string) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/libraries/{libraryID}/fetch-field-priorities", s.handleListLibraryFetchFieldPriorities)
 	mux.HandleFunc("PUT /api/v1/libraries/{libraryID}/fetch-field-priorities/{field}", s.handleSetLibraryFetchFieldPriority)
 	mux.HandleFunc("POST /api/v1/scan", s.handleScanAll)
+	mux.HandleFunc("GET /api/v1/libraries/offline-summary", s.handleOfflineFilesSummary)
+	mux.HandleFunc("POST /api/v1/libraries/prune-missing", s.handlePruneMissingFiles)
 	mux.HandleFunc("POST /api/v1/libraries/{libraryID}/scan", s.handleScanLibrary)
 	mux.HandleFunc("POST /api/v1/libraries/{libraryID}/nfo/export", s.handleExportLibraryNFOs)
 	mux.HandleFunc("GET /api/v1/sources", s.handleListSources)
@@ -421,6 +424,44 @@ func (s *Server) handleScanAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleOfflineFilesSummary(w http.ResponseWriter, r *http.Request) {
+	sum, err := s.node.OfflineFilesSummary(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) handlePruneMissingFiles(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		LibraryID identity.LibraryID `json:"libraryId"`
+		FileIDs   []identity.FileID  `json:"fileIds"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	if body.LibraryID != "" && !identity.ValidID(string(body.LibraryID)) {
+		writeJSONError(w, http.StatusBadRequest, "invalid libraryId")
+		return
+	}
+	for _, fid := range body.FileIDs {
+		if !identity.ValidID(string(fid)) {
+			writeJSONError(w, http.StatusBadRequest, "invalid fileId")
+			return
+		}
+	}
+	res, err := s.node.PruneMissingFiles(r.Context(), body.LibraryID, body.FileIDs)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleScanLibrary(w http.ResponseWriter, r *http.Request) {

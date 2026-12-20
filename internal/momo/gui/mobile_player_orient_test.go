@@ -17,7 +17,14 @@ import (
 type fakeAndroidHost struct {
 	orientations []string
 	immersive    []bool
+	brightness   []int
 }
+
+// SystemBrightness supplies a mid-range start for vertical swipes.
+func (f *fakeAndroidHost) SystemBrightness() int { return 50 }
+
+// SetWindowBrightness records the window override and its reset.
+func (f *fakeAndroidHost) SetWindowBrightness(v int) { f.brightness = append(f.brightness, v) }
 
 func (f *fakeAndroidHost) Info() (androidhost.DeviceInfo, error) {
 	return androidhost.DeviceInfo{SDK: 35}, nil

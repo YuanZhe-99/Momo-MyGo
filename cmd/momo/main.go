@@ -216,16 +216,16 @@ func main() {
 			app.NewTray()
 		}
 		startAutoPair()
-		mygo.Power.OnResume(func() {
-			go node.SyncCycle(ctx)
-		})
+		if runtime.GOOS != "android" {
+			mygo.Power.OnResume(func() { go node.SyncCycle(ctx) })
+			mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
+				if st.Online {
+					go node.SyncCycle(ctx)
+				}
+			})
+		}
 		mygo.Power.OnLockScreen(func() {
 			app.LockNow()
-		})
-		mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
-			if st.Online {
-				go node.SyncCycle(ctx)
-			}
 		})
 		startHidden := runtime.GOOS != "android" && (app.Prefs().StartMinimized || mygo.App.WasOpenedAtLogin())
 		if !forwardDeepLinkArgs(flag.Args()) {

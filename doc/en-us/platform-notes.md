@@ -1,5 +1,17 @@
 # Platform notes
 
+## Android reconnection, library controls and playback gestures
+
+The Windows ARM64 app displayed 7, 5 and 4 columns at small, medium and large sizes in a 1,224-point client area. List view kept the selected year order. The published MediaCore v0.1.2 and UI v0.1.1 modules resolved without replacements. Windows passed the default and CGO-disabled suites. Debian ARM64 passed the CGO-disabled and race suites, plus the two-process playback and restart tests with FFmpeg 7.1.6. The legacy three-database upgrade, interrupted upgrade, rollback and paired download grant checks passed.
+
+Both Android debug channels installed over the test profile. APK signature and 16 KB ZIP checks passed, as did APK and AAB native entry and ELF checks. Local full-channel validation reused the verified engine from v0.2.1 with an identical build script. The release workflow builds the engine from source.
+
+On Windows ARM64 the native tester reproduced zero movement when dragging across a poster or device chip in the previous UI. The repaired phone and split views scrolled on both axes and a subsequent tap opened the work. The desktop and phone tests selected three card widths, switched views and reversed title order. Two paired nodes tested permission-scoped library and studio selection, legacy cached summaries and sorting before pagination.
+
+An Android 16 API 36 ARM64 emulator connected to a Windows ARM64 node over an ADB reverse tunnel using the application's pairing and mTLS. Two granted libraries contained 30 synthetic entries. Cold launch showed entry 31 and returning from Home showed entry 32 without manual sync. With the tunnel disconnected at startup the posters showed offline badges. Restoring it before the early retry cleared the badges automatically. The emulator exercised grid and list scrolling, three card sizes, library and studio filters, year sorting, shuffle, pull-to-refresh and reshuffle.
+
+The 150-second AVC/AAC clip advanced from about 01:06 to 01:58 with a right swipe and returned to 00:41 with a left swipe. With vertical swipes and both memory switches enabled, restarting and opening another video restored a window brightness of 0.82 and 56% player volume (−5 dB in both audio channels). Leaving playback restored the system value of 0.398. Disabling memory cleared both stored levels. A new playback began at system brightness and 0 dB. With seeking disabled a horizontal swipe left playback running normally. These emulator checks do not cover physical phones or roaming between real networks.
+
 ## Downloads and centered pages
 
 The Windows ARM64 native tester exercised the sidebar, rail, top bar, phone dock and tablet rail. English, Japanese, Simplified and Traditional Chinese each covered 320, 360, 375 and 412 point phone navigation and a 920 point desktop. A 640 point increase in available width moved content by 320 points in ten views, including the settings body. Each locale on desktop, phone and tablet rejected an invalid source, retained an edit across a settings visit and queued one synthetic task in its intended library with transfer workers stopped. Other tests covered locking, editing a rate during refresh and returning to the mobile settings list.

@@ -9,6 +9,7 @@ import (
 	"hash/fnv"
 	"io"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +60,7 @@ type mobileState struct {
 	favSubTab         int
 	selectedLst       string
 	listMembers       map[string][]identity.MediaID
-	nodeFilter        string // "" = all, "av1", or NodeID
+	filtersOpen       bool
 	detailOpen        bool
 	pairOpen          bool
 	pairBusy          bool
@@ -82,6 +83,11 @@ type mobileState struct {
 	targetPeer     identity.NodeID
 	peerPerms      map[identity.NodeID]peer.PeerSelfPermissions
 	permRev        uint64
+	permGen        uint64
+	refreshing     *ui.Signal[bool]
+	syncCancel     context.CancelFunc
+	syncGen        uint64
+	background     bool
 	workReqSeq     uint64
 	userPickedEd   bool
 	cacheBytes     int64
@@ -90,6 +96,10 @@ type mobileState struct {
 	exoSub         io.Closer
 	seekSig        *ui.Signal[float64]
 	playState      androidhost.PlaybackUpdate
+	swipe          playerSwipe
+	brightness     int
+	volume         int
+	loadGen        uint64
 	activeCand     *resolver.Candidate
 	activeURL      string
 	playErr        string
@@ -116,7 +126,9 @@ func (a *App) ensureMobile() *mobileState {
 	ms := &mobileState{
 		tab:         mobTabLibrary,
 		streamMode:  "direct",
+		volume:      100,
 		seekSig:     ui.NewSignal(0.0),
+		refreshing:  ui.NewSignal(false),
 		peerPerms:   map[identity.NodeID]peer.PeerSelfPermissions{},
 		listMembers: map[string][]identity.MediaID{},
 		workLists:   map[string]bool{},
@@ -141,7 +153,6 @@ func (a *App) ensureMobile() *mobileState {
 		})
 	}
 	a.mobileRefreshCacheStats()
-	a.mobileRefreshPeerPerms()
 	return ms
 }
 
@@ -219,37 +230,60 @@ func (a *App) mobileRefreshCacheStats() {
 	})
 }
 
+// mobileRefreshPeerPerms refreshes the granted library names and actions independently per PC.
 func (a *App) mobileRefreshPeerPerms() {
 	if a.node == nil || a.mobile == nil {
 		return
 	}
+	ms := a.mobile
+	ms.permGen++
+	gen := ms.permGen
 	a.async(func() {
-		ov, err := a.node.ListPeers(a.ctx)
+		paired, err := a.node.Store().ListPairedPeers(a.ctx)
 		if err != nil {
 			return
 		}
-		pairedSet := make(map[identity.NodeID]bool, len(ov.Paired))
-		fetched := map[identity.NodeID]peer.PeerSelfPermissions{}
-		for _, p := range ov.Paired {
-			pairedSet[p.NodeID] = true
-			if p.Address == "" {
-				continue
+		a.laterQuiet(func() {
+			if gen != ms.permGen || a.ctx.Err() != nil {
+				return
 			}
-			if sp, perr := a.node.FetchPeerSelfPermissions(a.ctx, p.NodeID); perr == nil {
-				fetched[p.NodeID] = sp
-			}
-		}
-		a.later(func() {
-			if a.mobile != nil {
-				for pid := range a.mobile.peerPerms {
-					if !pairedSet[pid] {
-						delete(a.mobile.peerPerms, pid)
+			known := make(map[identity.NodeID]bool, len(paired))
+			for _, p := range paired {
+				known[p.NodeID] = true
+				if p.Address == "" || !p.Online {
+					continue
+				}
+				a.async(func() {
+					sp, err := a.node.FetchPeerSelfPermissions(a.ctx, p.NodeID)
+					if err != nil {
+						return
 					}
+					a.laterQuiet(func() {
+						if gen != ms.permGen || a.ctx.Err() != nil || reflect.DeepEqual(ms.peerPerms[p.NodeID], sp) {
+							return
+						}
+						ms.peerPerms[p.NodeID] = sp
+						ms.permRev++
+						if a.libraryNodeID == p.NodeID && a.libraryFilterID != "" {
+							for _, grant := range sp.Libraries {
+								if grant.LibraryID == a.libraryFilterID && grant.CanBrowse {
+									a.changed()
+									return
+								}
+							}
+							a.selectMobileLibrary(p.NodeID, "", "all")
+							return
+						}
+						a.changed()
+					})
+				})
+			}
+			for pid := range ms.peerPerms {
+				if !known[pid] {
+					delete(ms.peerPerms, pid)
+					ms.permRev++
+					a.changed()
 				}
-				for k, v := range fetched {
-					a.mobile.peerPerms[k] = v
-				}
-				a.mobile.permRev++
 			}
 		})
 	})
@@ -297,7 +331,7 @@ func (a *App) MobileView() {
 	// Predictive Android system Back / Escape handling.
 	ui.Show(func() bool {
 		a.rev.Get()
-		return ms.playing || ms.detailOpen || ms.pairOpen || ms.tab != mobTabLibrary
+		return ms.playing || ms.detailOpen || ms.pairOpen || ms.tab != mobTabLibrary || ms.filtersOpen
 	}, func() {
 		ui.Shortcut(0, ui.KeyBack, a.mobileBack)
 		ui.Shortcut(0, ui.KeyEscape, a.mobileBack)
@@ -373,6 +407,8 @@ func (a *App) mobileBack() {
 	case ms.tab != mobTabLibrary:
 		a.downloadDraft = nil
 		ms.tab = mobTabLibrary
+	case ms.filtersOpen:
+		ms.filtersOpen = false
 	}
 	a.changed()
 }
@@ -754,21 +790,21 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 	ui.Column().Key("mob-lib-root").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		// Pinned search bar outside the reactive list so typing never loses focus.
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 16, 8, 16), s.NoShrink(true)).Children(func() {
-			m3TextField(mc, "mob-search", a.searchInput, icSearch, L.SearchPlaceholder(), true, false, func() {
-				a.libraryPageNum = 1
-				a.Refresh()
-			})
+			m3TextField(mc, "mob-search", a.searchInput, icSearch, L.SearchPlaceholder(), true, false, a.applyMobileFilters)
+			a.mobileLibraryToolbar(mc)
 		})
 
-		a.scrollView("mob-lib-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		a.scrollView("mob-lib-scroll").PullToRefresh(ms.refreshing, a.syncMobileLibrary).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
+				// Keep filter text fields mounted when a cover or the visible page arrives.
+				a.mobileLibrarySelectors(mc)
 				type libKey struct {
-					nodeFilter   string
-					libNodeID    identity.NodeID
-					av1Only      bool
+					grid         bool
+					size         string
+					filtered     bool
 					pairedSig    uint64
 					count        int
 					total        int
@@ -790,20 +826,11 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 					libsSig      uint64
 				}
 				show(a, func() libKey {
-					cols := 2
-					if !split {
-						w := c.Size().Get().Width
-						if w >= 700 {
-							cols = 4
-						} else if w >= 560 {
-							cols = 3
-						}
-					}
+					cols := a.prefs.Library.mobileColumns(c.Size().Get().Width, split)
 					sp := a.scanProgress()
 					return libKey{
-						nodeFilter:   ms.nodeFilter,
-						libNodeID:    a.libraryNodeID,
-						av1Only:      a.libraryAV1Only,
+						grid: a.libraryGrid, size: a.prefs.Library.Size,
+						filtered:     a.mobileHasFilters() || strings.TrimSpace(a.searchInput.Peek()) != "",
 						pairedSig:    a.mobPairedSig(),
 						count:        len(a.catalogPage.Items),
 						total:        a.catalogPage.Total,
@@ -840,44 +867,11 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						})
 					}
 
-					// Wrapping/horizontal filter chips.
-					a.scrollView("mob-chips").Style(
-						s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Gap(8),
-					).Children(func() {
-						m3FilterChip(mc, "ch-all", nil, L.MobAllNodes(), ms.nodeFilter == "", false).OnClick(func() {
-							ms.nodeFilter = ""
-							a.libraryNodeID = ""
-							a.libraryAV1Only = false
-							a.libraryPageNum = 1
-							a.changed()
-							a.Refresh()
-						})
-						for _, p := range a.peerOverview.Paired {
-							peerNode := p
-							m3FilterChip(mc, "ch-"+string(peerNode.NodeID), nil, peerNode.DisplayName, ms.nodeFilter == string(peerNode.NodeID), false).Style(s.MaxWidth(148)).OnClick(func() {
-								ms.nodeFilter = string(peerNode.NodeID)
-								a.libraryNodeID = peerNode.NodeID
-								a.libraryAV1Only = false
-								a.libraryPageNum = 1
-								a.changed()
-								a.Refresh()
-							})
-						}
-						m3FilterChip(mc, "ch-av1", icZap, L.MobAV1Filter(), ms.nodeFilter == "av1", false).OnClick(func() {
-							ms.nodeFilter = "av1"
-							a.libraryNodeID = ""
-							a.libraryAV1Only = true
-							a.libraryPageNum = 1
-							a.changed()
-							a.Refresh()
-						})
-					})
-
 					items := a.catalogPage.Items
 					if len(items) == 0 {
 						if lk.scanActive {
 							m3EmptyState(mc, "mob-lib-scanning", icRefresh, L.ScanFirstRunTitle(a.mobLibraryName(lk.scanLib)), L.ScanFirstRunBody())
-						} else if len(a.peerOverview.Paired) == 0 && ms.nodeFilter == "" && strings.TrimSpace(a.searchInput.Peek()) == "" {
+						} else if len(a.peerOverview.Paired) == 0 && !lk.filtered {
 							a.mobileWelcomeCard(mc)
 						} else {
 							m3EmptyState(mc, "mob-lib-empty", icFilm, "", L.LibraryEmpty())
@@ -885,25 +879,12 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						return
 					}
 
-					cols := max(2, lk.cols)
-					posterH := float32(216)
-					if split {
-						posterH = 186
-					} else if cols >= 3 {
-						posterH = 172
-					}
-					for i := 0; i < len(items); i += cols {
-						rowStart := i
-						ui.Row().Key(fmt.Sprintf("mob-r-%d-%d", cols, rowStart)).Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
-							for j := 0; j < cols; j++ {
-								idx := rowStart + j
-								if idx < len(items) {
-									a.mobPosterCard(items[idx], posterH, split, mc)
-								} else {
-									ui.Box().Style(s.Grow(1), s.Basis(0))
-								}
-							}
-						})
+					if lk.grid {
+						a.mobileLibraryGrid(items, lk.cols, split, mc)
+					} else {
+						for _, it := range items {
+							a.mobileLibraryRow(it, mc)
+						}
 					}
 
 					// Pagination bar when catalog exceeds 24 items.
@@ -1039,7 +1020,8 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 		s.Radius(14), s.Background(cardBg), s.BorderWidth(borderW), s.BorderColor(borderCol),
 		s.Overflow(s.Clip),
 	).OnClick(func() { a.openMobileWork(it.MediaID) })
-	mobile.Ink(card)
+	// Ink captures both axes on tall buttons. Let the list own vertical drags.
+	card.Style(s.Pressed(s.Opacity(mobilePressOpacity)))
 	card.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
 			// Portrait poster surface with overlay badges.
@@ -1109,6 +1091,9 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 						s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 					)
 					ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						if year := libraryYear(it.ReleaseDate); year != "" && !a.prefs.PrivacyBlur {
+							ui.Text(year).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
+						}
 						if it.LocalAvailable {
 							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(mc.Success))
 						}
@@ -1337,7 +1322,7 @@ func (a *App) mobWorkListRow(key string, mid identity.MediaID, code, title, sub,
 		s.BorderWidth(1), s.BorderColor(mc.OutlineVariant.Alpha(0.32)),
 		s.Overflow(s.Clip), m3Morph(18),
 	).OnClick(func() { a.openMobileWork(mid) })
-	mobile.Ink(row)
+	row.Style(s.Pressed(s.Opacity(mobilePressOpacity)))
 	row.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 			a.mobMiniThumb(mid, code, title, coverAsset, mc)
@@ -1406,20 +1391,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									})
 								}
 							})
-							m3TonalBtn(mc, "mob-sync-all", icSync, L.SyncNowBtn(), pk.paired == 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
-								a.async(func() {
-									if a.node != nil {
-										_, _ = a.node.SyncAllPeers(a.ctx)
-										_, _ = a.node.SyncUserdataAllPeers(a.ctx)
-										_, _ = a.node.PushUserdataAllPeers(a.ctx)
-									}
-									a.later(func() {
-										a.clearMissingCovers()
-										a.mobileRefreshPeerPerms()
-										a.Refresh()
-									})
-								})
-							})
+							m3TonalBtn(mc, "mob-sync-all", icSync, L.SyncNowBtn(), pk.paired == 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(a.syncMobileLibrary)
 						})
 
 						if len(a.peerOverview.Paired) == 0 {
@@ -1894,6 +1866,8 @@ func (a *App) mobileSettingsList(mc mobileColors, split bool) {
 						}, L.SettingsAccentSystem(), L.SettingsAccentPeach())
 					})
 				})
+
+				a.mobileGestureSettings(mc)
 
 				// Privacy & App Lock card.
 				m3SectionLabel(mc, L.SettingsPrivacy())
@@ -3164,6 +3138,8 @@ func (a *App) mobCatalogItemsSig() uint64 {
 		mobHashStr(h, it.Code)
 		mobHashStr(h, it.Title)
 		mobHashStr(h, it.StudioName)
+		mobHashStr(h, it.ReleaseDate)
+		mobHashStr(h, it.VideoCodec)
 		mobHashStr(h, it.CoverAsset)
 		mobHashBool(h, it.LocalAvailable)
 		mobHashInt(h, int64(it.OnlinePeerCount))

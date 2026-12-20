@@ -1,6 +1,6 @@
 # 开发指南
 
-Momo 使用 `github.com/YuanZhe-99/MyGo-UI` 和 `github.com/YuanZhe-99/MyGo-MediaCore` 的 `v0.1.1`。新克隆只需下载 Go 模块。跨仓开发可用仓外工作区，验证应用前应将其关闭。早期缓存演练范围见[平台说明](platform-notes.md)。
+Momo 使用 `github.com/YuanZhe-99/MyGo-UI` 的 `v0.1.1` 和 `github.com/YuanZhe-99/MyGo-MediaCore` 的 `v0.1.2`。新克隆只需下载 Go 模块。跨仓开发可用仓外工作区，验证应用前应将其关闭。早期缓存演练范围见[平台说明](platform-notes.md)。
 
 ## 校验已发布模块
 

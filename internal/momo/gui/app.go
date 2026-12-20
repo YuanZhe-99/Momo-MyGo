@@ -69,6 +69,8 @@ const (
 
 // Prefs stores UI-only preferences in gui.json inside the node data dir.
 type Prefs struct {
+	Library               libraryPrefs      `json:"library"`
+	Gestures              gesturePrefs      `json:"gestures"`
 	Theme                 string            `json:"theme"`    // "system", "light", "dark"
 	Language              string            `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
 	Accent                string            `json:"accent"`   // "" (system) or "peach"
@@ -159,6 +161,7 @@ type App struct {
 	libraryPruneBusy    bool
 	offlineSummary      core.OfflineFilesSummary
 	libraryGrid         bool
+	librarySeed         uint64
 	libraryPageNum      int
 	librarySelected     map[identity.MediaID]bool
 	libraryBulkNotice   string
@@ -400,7 +403,8 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		settingsSearch:        ui.NewSignal(""),
 		page:                  pageHome,
 		libraryScope:          "all",
-		libraryGrid:           true,
+		libraryGrid:           !p.Library.List,
+		librarySeed:           uint64(time.Now().UnixNano()),
 		libraryPageNum:        1,
 		librarySelected:       map[identity.MediaID]bool{},
 		searchInput:           ui.NewSignal(""),
@@ -800,6 +804,9 @@ func (a *App) Start() {
 		go a.appUpdateLoop()
 	}
 	a.Refresh()
+	if runtime.GOOS == "android" {
+		a.onMobileForeground()
+	}
 }
 
 func (a *App) syncKeepRunning() {
@@ -951,19 +958,15 @@ func (a *App) Refresh() {
 	}
 	a.refreshSeq++
 	reqSeq := a.refreshSeq
-	scope := a.libraryScope
-	nodeFilterID := a.libraryNodeID
-	libFilterID := a.libraryFilterID
-	av1Only := a.libraryAV1Only
-	playableOnly := a.libraryPlayableOnly
-	missingOnly := a.libraryMissingOnly
 	srcPolicy := a.prefs.effectiveSourcePolicy()
-	query := strings.TrimSpace(a.searchInput.Peek())
-	pageNum := a.libraryPageNum
-	if pageNum < 1 {
-		pageNum = 1
+	libraryQuery := core.LibraryQuery{
+		Scope: a.libraryScope, NodeID: a.libraryNodeID, LibraryID: a.libraryFilterID,
+		Query: strings.TrimSpace(a.searchInput.Peek()), Filter: a.activeFilter,
+		AV1Only: a.libraryAV1Only, PlayableOnly: a.libraryPlayableOnly, MissingOnly: a.libraryMissingOnly,
+		Sort: a.prefs.Library.Sort, Descending: !a.prefs.Library.Ascending, Seed: a.librarySeed,
+		Page: max(1, a.libraryPageNum), PageSize: 24,
 	}
-	filter := a.activeFilter
+	libraryQuery.Filter.TagIDs = append([]string(nil), a.activeFilter.TagIDs...)
 	exploreKind := a.exploreKind
 	if exploreKind == "" {
 		exploreKind = storage.EntityPerformer
@@ -984,55 +987,21 @@ func (a *App) Refresh() {
 		}
 		libs, _ := a.node.ListLibraries(ctx)
 		offSum, _ := a.node.OfflineFilesSummary(ctx)
-		var cat core.CatalogSummaryPage
-		hasFacet := filter.StudioID != "" || filter.PerformerID != "" || filter.SeriesID != "" || filter.TagID != "" || len(filter.TagIDs) > 0
-		usedLocalSearch := false
-		if missingOnly && !hasFacet && query == "" {
-			cat, _ = a.node.ListMissingWorksPageForLibrary(ctx, libFilterID, pageNum, 24)
-		} else if hasFacet || (query != "" && scope != "remote" && nodeFilterID == "") || (av1Only && (scope == "local" || libFilterID != "") && nodeFilterID == "") {
-			f := filter
-			f.Query = query
-			f.HasFilesOnly = true
-			f.Page = pageNum
-			f.PageSize = 24
-			if libFilterID != "" {
-				f.LibraryIDs = []identity.LibraryID{libFilterID}
-			}
-			if av1Only {
-				f.VideoCodec = "av1"
-			}
-			if playableOnly {
-				f.AvailableOnly = true
-			}
-			if hasFacet || scope == "local" || libFilterID != "" {
-				cat, _ = a.node.SearchWorks(ctx, f)
-				usedLocalSearch = true
-			} else {
-				cat, _ = a.node.SearchGlobalWorks(ctx, f)
-			}
-		} else {
-			cat, _ = a.node.ListCatalogPage(ctx, storage.CatalogQuery{
-				Scope:     scope,
-				NodeID:    nodeFilterID,
-				LibraryID: libFilterID,
-				Query:     query,
-				Page:      pageNum,
-				PageSize:  24,
-			})
+		cat, _ := a.node.QueryLibrary(ctx, libraryQuery)
+		if cat.Page > 1 && len(cat.Items) == 0 {
+			libraryQuery.Page = max(1, (cat.Total+libraryQuery.PageSize-1)/libraryQuery.PageSize)
+			cat, _ = a.node.QueryLibrary(ctx, libraryQuery)
 		}
-		if !usedLocalSearch && (av1Only || playableOnly) && len(cat.Items) > 0 {
-			filtered := make([]core.CatalogSummary, 0, len(cat.Items))
-			for _, it := range cat.Items {
-				if av1Only && !it.HasAV1 {
-					continue
+		// The phone must not wait for detail resolution or desktop management pages
+		// before showing a newly connected computer's first catalog page.
+		if runtime.GOOS == "android" {
+			a.laterQuiet(func() {
+				if reqSeq == a.refreshSeq && a.mobile != nil && !a.mobile.background {
+					a.catalogPage = cat
+					a.libraryPageNum = libraryQuery.Page
+					a.changed()
 				}
-				if playableOnly && !it.LocalAvailable && it.OnlinePeerCount == 0 {
-					continue
-				}
-				filtered = append(filtered, it)
-			}
-			cat.Items = filtered
-			cat.Total = len(filtered)
+			})
 		}
 		entItems, entTotal, _ := a.node.ListEntities(ctx, exploreKind, exploreQuery, 48, 0)
 		cw, _ := a.node.Store().ListContinueWatching(ctx, 8)
@@ -1173,7 +1142,7 @@ func (a *App) Refresh() {
 			if a.selectedLibraryID != "" && !libSet[a.selectedLibraryID] {
 				a.selectedLibraryID = ""
 			}
-			if a.libraryFilterID != "" && !libSet[a.libraryFilterID] {
+			if a.libraryNodeID == "" && a.libraryFilterID != "" && !libSet[a.libraryFilterID] {
 				a.libraryFilterID = ""
 			}
 			if pst.favFilter.libraryID != "" && !libSet[pst.favFilter.libraryID] {
@@ -1189,6 +1158,7 @@ func (a *App) Refresh() {
 				a.syncSelectedLibID = ""
 			}
 			a.catalogPage = cat
+			a.libraryPageNum = libraryQuery.Page
 			a.offlineSummary = offSum
 			if offSum.MissingFileCount == 0 {
 				a.libraryPruneConfirm = false
@@ -1247,6 +1217,7 @@ func (a *App) Refresh() {
 			if peerRemoved {
 				a.coverBitmaps = map[string]*ui.Bitmap{}
 				if a.mobile != nil {
+					a.mobile.permGen++
 					for pid := range a.mobile.peerPerms {
 						if !pairedSet[pid] {
 							delete(a.mobile.peerPerms, pid)
@@ -1272,6 +1243,9 @@ func (a *App) Refresh() {
 			}
 			if a.libraryNodeID != "" && !pairedSet[a.libraryNodeID] {
 				a.libraryNodeID = ""
+				a.libraryFilterID = ""
+				a.activeFilter = storage.WorkFilter{}
+				pst.clearFilterLabels()
 			}
 			if pst.favFilter.nodeID != "" && !pairedSet[pst.favFilter.nodeID] {
 				pst.favFilter.nodeID = ""
@@ -1500,6 +1474,13 @@ func (a *App) Focus() {
 			a.window.OnHide(func() {
 				a.onMobileBackground()
 			})
+			mygo.Power.OnSuspend(a.onMobileBackground)
+			mygo.Power.OnResume(a.onMobileForeground)
+			mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
+				if st.Online && a.mobile != nil && !a.mobile.background {
+					a.syncMobileLibrary()
+				}
+			})
 		} else {
 			a.window = mygo.NewWindow(titleBarOptions(mygo.WindowOptions{
 				Title:     L.AppTitle(),
@@ -1566,8 +1547,26 @@ func (a *App) flushDockedPlayer() {
 	}
 }
 
+// onMobileBackground stops foreground-only requests and saves playback before suspension.
 func (a *App) onMobileBackground() {
+	if ms := a.mobile; ms != nil {
+		if ms.background {
+			return
+		}
+		ms.background = true
+		ms.permGen++
+		ms.syncGen++
+		if ms.syncCancel != nil {
+			ms.syncCancel()
+			ms.syncCancel = nil
+		}
+		if ms.refreshing != nil {
+			ms.refreshing.Set(false)
+		}
+	}
 	if a.mobile != nil && a.mobile.playing {
+		a.cancelPlayerSwipe()
+		a.restoreWindowBrightness()
 		a.mobileSaveProgressNow()
 		if a.mobile.exo != nil {
 			a.mobile.exo.Pause()

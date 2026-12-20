@@ -9,6 +9,12 @@ protocol (v2) as a thin client without a separate server product.
 
 ## Adaptive Material 3 Expressive UI
 
+Use the Library toolbar to switch views, adjust card size, sort and filter. Select a local library or a browsable library on a paired computer. Device selection scopes the studio, performer, series and multi-tag pickers to that device. Combine them with search, Playable and AV1. Clear filters restores all devices.
+
+Drag vertically on posters to scroll the Library, tap to open a work or swipe across filters to reveal more devices. Pull down at the top to refresh. On launch, returning to the foreground and network recovery, the client checks paired computers concurrently and updates the catalog as each responds. A failed connection gets one early retry while the app stays visible. The normal maintenance schedule and existing library permissions still apply.
+
+In **Settings → Playback gestures**, horizontal seeking starts enabled. Drag on the video to preview a position and release to seek once. Vertical swipes start disabled. When enabled, swipe up or down on the left to adjust window brightness or on the right to adjust player volume. Each level has its own memory switch, off by default. Leaving playback restores system brightness and the next video starts at normal gain unless a saved value applies. Turning memory off clears the saved level. These preferences stay on the device. Locking the controls blocks swipes.
+
 - **Phone layout:** Edge-to-edge safe-area layout with a floating Material 3 Expressive bottom dock
   (`Library`, `Favorites`, `Downloads`, `Devices`, `Settings`), predictive system back (`KeyBack` / `KeyEscape`),
   a responsive 3–4 column poster grid in phone landscape, and one-tap Privacy Blur / App Lock

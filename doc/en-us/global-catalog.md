@@ -20,6 +20,8 @@ over `/peer/v1/sync/*`, never through `catalog.db`).
 
 ## On-demand full metadata, TTL cache, and distributed search
 
+`Node.QueryLibrary` applies the selected device, library, search text, availability, codec and entity filters before slicing the result. When needed, the authenticated `POST /peer/v1/metadata/browse` returns up to 1,000 matching IDs and the requested name or year per batch, or up to 100 entity choices per search. Each request checks current browse grants. Only the current page receives full summaries. Sort keys stay in memory. The availability index and catalog sync format are unchanged. Use v0.2.2 or newer on the sharing computer for remote filters and metadata ordering. Unavailable sort keys fall back to codes or unknown years.
+
 - **Page-scoped hydration:** `ListCatalogPage` hydrates only the visible page (`<= 24` items) by
   checking `peer_metadata_cache` (`media.db`) against TTL and `metadata_revision`, then batching
   misses to online peers via `POST /peer/v1/metadata/summaries` (capped at 100 IDs).

@@ -847,6 +847,7 @@ func (a *App) libraryPage() {
 		title: L.NavLibrary(),
 		sub:   headSub,
 		actions: func() {
+			a.libraryOrderButtons(p)
 			a.renderViewModeSeg(p)
 			scanLbl := L.ScanButton()
 			if sp.Active {
@@ -1073,7 +1074,7 @@ func (a *App) libraryPage() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 						ui.Box().Key("lib-grid").Style(
 							s.Width(s.Fill),
-							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(154))),
+							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(a.prefs.Library.desktopCardWidth()))),
 							s.Gap(14), s.Align(s.Start),
 						).Children(func() {
 							for i, it := range a.catalogPage.Items {
@@ -1215,10 +1216,7 @@ func (a *App) libraryPage() {
 }
 
 func (a *App) renderViewModeSeg(p *palette) {
-	a.renderViewModeSegFor(p, "lib", a.libraryGrid, func(grid bool) {
-		a.libraryGrid = grid
-		a.changed()
-	})
+	a.renderViewModeSegFor(p, "lib", a.libraryGrid, a.setLibraryGrid)
 }
 
 // renderViewModeSegFor renders the Grid / List icon segmented control shared by
@@ -2406,6 +2404,9 @@ func (a *App) workCard(key string, it core.CatalogSummary, _ int) {
 			if it.StudioName != "" && !a.prefs.PrivacyBlur {
 				sub = it.StudioName + " · " + sub
 			}
+			if year := libraryYear(it.ReleaseDate); year != "" && !a.prefs.PrivacyBlur {
+				sub = year + " · " + sub
+			}
 			ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.faint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			if it.LocalAvailable && a.node != nil && len(a.libraries) > 0 {
 				tip := L.WorkFetchSingle()
@@ -2439,6 +2440,9 @@ func (a *App) workListRow(key string, it core.CatalogSummary) {
 		primary = a.displayTitle(rawCaption)
 	} else {
 		secondary = a.displayTitle(it.Title)
+	}
+	if year := libraryYear(it.ReleaseDate); year != "" && !a.prefs.PrivacyBlur {
+		secondary = strings.TrimSpace(year + "  " + secondary)
 	}
 	offline := !it.LocalAvailable && it.OnlinePeerCount == 0
 

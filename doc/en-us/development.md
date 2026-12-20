@@ -1,6 +1,6 @@
 # Development
 
-Momo uses `github.com/YuanZhe-99/MyGo-UI` and `github.com/YuanZhe-99/MyGo-MediaCore` at `v0.1.1`. A fresh clone needs only the Go modules. For joint development use a workspace outside the repository and switch it off before verifying the application. See [platform notes](platform-notes.md) for the earlier cache rehearsal.
+Momo uses `github.com/YuanZhe-99/MyGo-UI` at `v0.1.1` and `github.com/YuanZhe-99/MyGo-MediaCore` at `v0.1.2`. A fresh clone needs only the Go modules. For joint development use a workspace outside the repository and switch it off before verifying the application. See [platform notes](platform-notes.md) for the earlier cache rehearsal.
 
 ## Checking published modules
 

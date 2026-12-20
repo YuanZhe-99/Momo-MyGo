@@ -14,8 +14,57 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/config"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
+	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
+
+// TestMobileLibraryTouch checks that real finger drags over clickable content reach the two scrollers.
+func TestMobileLibraryTouch(t *testing.T) {
+	for _, size := range [][2]float32{{360, 740}, {900, 720}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			a, _ := newTestApp(t, false)
+			for i := range 16 {
+				a.catalogPage.Items = append(a.catalogPage.Items, core.CatalogSummary{MediaID: identity.NewLocalMediaID(), Code: fmt.Sprintf("SYN-%03d", i+1), LocalAvailable: true})
+			}
+			for i := range 5 {
+				a.peerOverview.Paired = append(a.peerOverview.Paired, storage.PairedPeer{NodeID: identity.NodeID(fmt.Sprint(i)), DisplayName: fmt.Sprintf("Synthetic PC %d", i)})
+			}
+			tt := ui.NewTester(a.MobileView, size[0], size[1])
+			tt.Frame()
+			scrolls := a.getManageState().scrolls
+			drag := func(label string, dx, dy float32) {
+				t.Helper()
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing touch target %s", label)
+				}
+				p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+				tt.FingerDown(p)
+				for i := 0; i < 4 && (dx != 0 || dy != 0); i++ {
+					p.X += dx / 4
+					p.Y += dy / 4
+					tt.FingerMove(p)
+				}
+				tt.Advance(120 * time.Millisecond)
+				tt.FingerUp(p)
+				tt.Frame()
+			}
+			drag("Synthetic PC 0", -100, 0)
+			if x := scrolls["mob-chips"].X(); x < 50 || a.libraryNodeID != "" {
+				t.Errorf("filter drag moved %v, selected %q", x, a.libraryNodeID)
+			}
+			drag("SYN-003", 0, -180)
+			if y := scrolls["mob-lib-scroll"].Y(); y < 100 || a.selectedWork != "" {
+				t.Fatalf("poster drag moved %v, selected %q", y, a.selectedWork)
+			}
+			mid := a.catalogPage.Items[2].MediaID
+			drag("SYN-003", 0, 0)
+			if a.selectedWork != mid {
+				t.Fatal("tap after scrolling did not open the work")
+			}
+		})
+	}
+}
 
 func mustClick(t *testing.T, tt *ui.Tester, k string) {
 	t.Helper()

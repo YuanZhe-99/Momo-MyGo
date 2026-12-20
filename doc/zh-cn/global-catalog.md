@@ -11,6 +11,8 @@
 
 ## 按需完整元数据、TTL 缓存与分布式搜索
 
+`Node.QueryLibrary` 先按设备、媒体库、搜索词、可用性、编码和实体筛选，再对结果分页。经认证的 `POST /peer/v1/metadata/browse` 按需分批返回匹配的标识和指定的名称或年份，每批最多 1,000 条，也可按搜索词返回最多 100 个实体选项。每次请求都检查当前浏览授权。只有当前页需要完整摘要。排序字段仅保留在内存中，可用性索引和目录同步格式不变。远端筛选和元数据排序需要共享电脑升级到 v0.2.2 或更新版本。缺少排序字段时按编号或未知年份处理。
+
 - **分页按需水合：** `ListCatalogPage` 仅水合当前可见页（`<= 24` 条），按 TTL 与 `metadata_revision` 检查 `peer_metadata_cache`（`media.db`），再经 `POST /peer/v1/metadata/summaries`（每次上限 100 个 ID）向在线对端批量补全未命中项。
 - **无磁盘路径的远端详情：** `GET /peer/v1/works/{mediaID}` 返回完整元数据、版本与脱敏远端文件规格（`FileID`、编码、封装、分辨率、时长、体积），`RootPath` 与 `RelPath` 始终为空。
 - **分布式全文搜索：** `SearchGlobalWorks` 结合本地 FTS5 结果与对在线授权对端的受限并发 `GET /peer/v1/search` 扇出，按 `MediaID` 去重并按 `pageNum * pageSize` 确定性分页切片，避免跨页重复或丢失边界条目。

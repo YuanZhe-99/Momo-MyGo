@@ -24,9 +24,14 @@ const (
 	mobileRailW             float32 = 84
 	mobileTopBarH           float32 = 58
 	mobileFoldLeftW         float32 = 340
+	mobilePosterHeight      float32 = 216
+	mobileFoldPosterHeight  float32 = 186
+	mobileWidePosterHeight  float32 = 172
+	mobileMenuRowHeight     float32 = 42
 	mobileCardRadius        float32 = 22
 	mobileBtnRadius         float32 = 25
 	mobileChipRadius        float32 = 16
+	mobilePressOpacity              = 0.78
 	mobileTileRadius        float32 = 16
 	mobilePillRadius        float32 = 999
 )
@@ -367,8 +372,8 @@ func m3FilterChip(mc mobileColors, key string, icon *ui.SVG, label string, activ
 		s.Background(bg), s.BorderWidth(borderW), s.BorderColor(border),
 		s.Disabled(s.Opacity(1)),
 		m3Morph(mobileChipRadius),
+		s.Pressed(s.Opacity(mobilePressOpacity)),
 	)
-	mobile.Ink(b)
 	b.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(5), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(func() {
 			if active && icon == nil {

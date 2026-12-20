@@ -29,6 +29,13 @@
 | Scoped snapshot | 定向快照 | 指定範圍快照 |
 | Read-only module cache | 只读模块缓存 | 唯讀模組快取 |
 | Downloads | 下载中心 | 下載中心 |
+| Playback gestures | 播放手势 | 播放手勢 |
+| Card size | 卡片大小 | 卡片大小 |
+| Shuffle again | 重新打乱 | 重新打亂 |
+| Ascending | 升序 | 遞增 |
+| Descending | 降序 | 遞減 |
+| Player volume | 播放器音量 | 播放器音量 |
+| Window brightness | 窗口亮度 | 視窗亮度 |
 | Allow downloads | 允许下载 | 允許下載 |
 | On-device downloads | 本机下载 | 本機下載 |
 | Save a copy | 归档副本 | 封存副本 |

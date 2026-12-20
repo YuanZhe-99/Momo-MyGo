@@ -42,7 +42,7 @@ func (a *App) cancelMobileHUDTimer() {
 func (a *App) scheduleMobileHUDHide() {
 	a.cancelMobileHUDTimer()
 	ms := a.mobile
-	if ms == nil || !ms.playing || ms.hudHidden || !ms.playState.Playing ||
+	if ms == nil || !ms.playing || ms.hudHidden || ms.swipe.down || !ms.playState.Playing ||
 		ms.modeOpen || ms.tracksOpen || ms.playErr != "" || ms.playState.Error != "" {
 		return
 	}
@@ -146,6 +146,8 @@ func (a *App) restoreMobileDisplay() {
 		return
 	}
 	a.mobile.orientLocked = false
+	a.cancelPlayerSwipe()
+	a.restoreWindowBrightness()
 	if a.mobile.landscape || (a.mobile.lastOrient != "" && a.mobile.lastOrient != "auto") {
 		a.setMobileOrientation("auto", false)
 	}
@@ -345,6 +347,7 @@ func (a *App) closeMobileExo() {
 
 func (a *App) startMobilePlayback(cand resolver.Candidate) {
 	ms := a.ensureMobile()
+	a.beginPlaybackLevels()
 	ms.failedNodes = map[identity.NodeID]bool{}
 	ms.lastFailErr = ""
 	ms.tracksOpen = false
@@ -362,6 +365,9 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 		return
 	}
 	a.playerMediaID = cand.MediaID
+	a.cancelPlayerSwipe()
+	ms.loadGen++
+	gen := ms.loadGen
 	a.playerEdID = cand.EditionID
 	cp := cand
 	ms.activeCand = &cp
@@ -389,6 +395,9 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 			}
 		}
 		a.later(func() {
+			if !ms.playing || ms.loadGen != gen || a.ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				if !a.tryMobileFailover(cand, resumeMs) {
 					ms.playErr = uiErr(err)
@@ -401,7 +410,11 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 			}
 			ms.activeURL = u
 			if exo := a.ensureMobileExo(); exo != nil && u != "" {
+				exo.SetVolume(ms.volume)
 				exo.Load(u, resumeMs)
+				if ms.background || a.locked {
+					exo.Pause()
+				}
 			}
 		})
 	})
@@ -454,6 +467,10 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 	// video, tap catcher, and translucent scrims extend across the entire
 	// physical screen including the display cutout and hidden system bars.
 	rootCtx := ui.Current()
+	if ms.brightness > 0 && ms.host != nil && !ms.background {
+		ms.host.SetWindowBrightness(ms.brightness)
+	}
+	ui.OnCleanup(func() { a.cancelPlayerSwipe(); a.restoreWindowBrightness() })
 	ui.Box().Key("mob-player").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative), s.Background(mobilePlayerBg),
 	).Children(func() {
@@ -555,8 +572,13 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 			// PlayerView swallows taps and the HUD can never be shown again).
 			ui.Box().Key("mob-pl-tap").Label(L.MobPlayerToggleControls()).Style(
 				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			).OnClick(a.act(func() {
-				a.toggleMobilePlayerHUD()
+			).OnPointer(func(ev ui.PointerEvent) {
+				sz := rootCtx.Size().Peek()
+				a.mobilePlayerPointer(ev, sz.Width, sz.Height)
+			}).OnClick(a.act(func() {
+				if !ms.swipe.moved {
+					a.toggleMobilePlayerHUD()
+				}
 			}))
 
 			// Layer 2: Reactive translucent HUD overlays.
@@ -987,6 +1009,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					})
 				})
 			})
+			a.mobileSwipeFeedback(white, scrimBot)
 		})
 	})
 }

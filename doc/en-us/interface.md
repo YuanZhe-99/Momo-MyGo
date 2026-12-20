@@ -1,5 +1,7 @@
 # Interface
 
+Library on Android and desktop offers grid and list views. Grid cards have small, medium (default) and large sizes. Each device remembers its view, card size, sort field and direction. Choose update time, name, year or random order. A shuffle keeps its order through refreshes and pagination until the matching set changes or you shuffle again. Unknown years appear last in both directions. Changing a filter or sort starts at the first page.
+
 MyGo-UI handles window buttons, geometry, per-window reactive state, scroll retention, base colors, split layout and press effects. MediaCore supplies task grouping, progress, redacted log views, sync warnings and encoder names. The application retains its brand, catalog cards, exploration, import and provider screens and four ARB catalogs.
 
 **Downloads** is a primary destination with a download arrow. Import uses the folder icon. The queue has a new download form, counts, state filters, refresh and per-item controls. The settings shortcut opens **Download settings** in the same list as the other device settings. The Android dock and tablet rail include Downloads. On a narrow phone the dock keeps all five icons and their accessibility labels. Back from download settings returns to the page that opened them.

@@ -1,5 +1,15 @@
 # Version history
 
+## 0.2.2 · 2026-12-20
+
+Android now reconnects to paired computers on launch and return to the foreground. Scroll directly over posters and swipe across device filters. Pull down to refresh the Library. Switch between a grid and list, choose a shared library and combine search with availability, codec, studio, performer, series and tag filters.
+
+Desktop and Android offer three card sizes, ascending or descending order by name, year or update time, and a random order that stays stable while paging. Update the sharing computer as well for remote metadata sorting and filters.
+
+Swipe horizontally on the video to preview a time and release to seek. In Settings → Playback gestures, optional vertical swipes adjust brightness on the left and player volume on the right. Both memory switches start off. The system settings stay unchanged.
+
+MyGo-MediaCore moves to v0.1.2. MyGo-UI v0.1.1, Go 1.27.5 and MyGo v1.0.0-beta.14 were checked and remain unchanged. No database migration is required.
+
 ## 0.2.1 · 2026-12-20
 
 Open [Downloads](downloads.md) directly from the desktop sidebar, rail, top bar or command palette, or from the Android dock or tablet rail. Add a transfer above the queue and filter it by state. A failed refresh shows an error and hides stale actions. Ordinary tasks keep their own bulk controls.

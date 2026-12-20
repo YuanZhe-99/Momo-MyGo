@@ -16525,6 +16525,234 @@ func (msgs Messages) MobPlayerToggleControls() string {
 	return Catalog.Format(msgs.locale, "MobPlayerToggleControls", nil)
 }
 
+// MobGestures says "Playback gestures"
+// in the language the app shows.
+func MobGestures() string {
+	return Catalog.Say("MobGestures", nil)
+}
+
+// MobGestures says "Playback gestures"
+// in the language of msgs.
+func (msgs Messages) MobGestures() string {
+	return Catalog.Format(msgs.locale, "MobGestures", nil)
+}
+
+// MobSwipeSeek says "Swipe left or right to seek"
+// in the language the app shows.
+func MobSwipeSeek() string {
+	return Catalog.Say("MobSwipeSeek", nil)
+}
+
+// MobSwipeSeek says "Swipe left or right to seek"
+// in the language of msgs.
+func (msgs Messages) MobSwipeSeek() string {
+	return Catalog.Format(msgs.locale, "MobSwipeSeek", nil)
+}
+
+// MobSwipeLevels says "Swipe up or down for brightness on the left and volume on the right"
+// in the language the app shows.
+func MobSwipeLevels() string {
+	return Catalog.Say("MobSwipeLevels", nil)
+}
+
+// MobSwipeLevels says "Swipe up or down for brightness on the left and volume on the right"
+// in the language of msgs.
+func (msgs Messages) MobSwipeLevels() string {
+	return Catalog.Format(msgs.locale, "MobSwipeLevels", nil)
+}
+
+// MobRememberLight says "Remember brightness"
+// in the language the app shows.
+func MobRememberLight() string {
+	return Catalog.Say("MobRememberLight", nil)
+}
+
+// MobRememberLight says "Remember brightness"
+// in the language of msgs.
+func (msgs Messages) MobRememberLight() string {
+	return Catalog.Format(msgs.locale, "MobRememberLight", nil)
+}
+
+// MobRememberVolume says "Remember player volume"
+// in the language the app shows.
+func MobRememberVolume() string {
+	return Catalog.Say("MobRememberVolume", nil)
+}
+
+// MobRememberVolume says "Remember player volume"
+// in the language of msgs.
+func (msgs Messages) MobRememberVolume() string {
+	return Catalog.Format(msgs.locale, "MobRememberVolume", nil)
+}
+
+// MobBrightness says "Brightness"
+// in the language the app shows.
+func MobBrightness() string {
+	return Catalog.Say("MobBrightness", nil)
+}
+
+// MobBrightness says "Brightness"
+// in the language of msgs.
+func (msgs Messages) MobBrightness() string {
+	return Catalog.Format(msgs.locale, "MobBrightness", nil)
+}
+
+// LibFilters says "Filters"
+// in the language the app shows.
+func LibFilters() string {
+	return Catalog.Say("LibFilters", nil)
+}
+
+// LibFilters says "Filters"
+// in the language of msgs.
+func (msgs Messages) LibFilters() string {
+	return Catalog.Format(msgs.locale, "LibFilters", nil)
+}
+
+// LibOrder says "Sort by"
+// in the language the app shows.
+func LibOrder() string {
+	return Catalog.Say("LibOrder", nil)
+}
+
+// LibOrder says "Sort by"
+// in the language of msgs.
+func (msgs Messages) LibOrder() string {
+	return Catalog.Format(msgs.locale, "LibOrder", nil)
+}
+
+// LibUpdated says "Updated"
+// in the language the app shows.
+func LibUpdated() string {
+	return Catalog.Say("LibUpdated", nil)
+}
+
+// LibUpdated says "Updated"
+// in the language of msgs.
+func (msgs Messages) LibUpdated() string {
+	return Catalog.Format(msgs.locale, "LibUpdated", nil)
+}
+
+// LibName says "Name"
+// in the language the app shows.
+func LibName() string {
+	return Catalog.Say("LibName", nil)
+}
+
+// LibName says "Name"
+// in the language of msgs.
+func (msgs Messages) LibName() string {
+	return Catalog.Format(msgs.locale, "LibName", nil)
+}
+
+// LibRandom says "Random"
+// in the language the app shows.
+func LibRandom() string {
+	return Catalog.Say("LibRandom", nil)
+}
+
+// LibRandom says "Random"
+// in the language of msgs.
+func (msgs Messages) LibRandom() string {
+	return Catalog.Format(msgs.locale, "LibRandom", nil)
+}
+
+// LibShuffle says "Shuffle again"
+// in the language the app shows.
+func LibShuffle() string {
+	return Catalog.Say("LibShuffle", nil)
+}
+
+// LibShuffle says "Shuffle again"
+// in the language of msgs.
+func (msgs Messages) LibShuffle() string {
+	return Catalog.Format(msgs.locale, "LibShuffle", nil)
+}
+
+// LibAscending says "Ascending"
+// in the language the app shows.
+func LibAscending() string {
+	return Catalog.Say("LibAscending", nil)
+}
+
+// LibAscending says "Ascending"
+// in the language of msgs.
+func (msgs Messages) LibAscending() string {
+	return Catalog.Format(msgs.locale, "LibAscending", nil)
+}
+
+// LibDescending says "Descending"
+// in the language the app shows.
+func LibDescending() string {
+	return Catalog.Say("LibDescending", nil)
+}
+
+// LibDescending says "Descending"
+// in the language of msgs.
+func (msgs Messages) LibDescending() string {
+	return Catalog.Format(msgs.locale, "LibDescending", nil)
+}
+
+// LibCardSize says "Card size"
+// in the language the app shows.
+func LibCardSize() string {
+	return Catalog.Say("LibCardSize", nil)
+}
+
+// LibCardSize says "Card size"
+// in the language of msgs.
+func (msgs Messages) LibCardSize() string {
+	return Catalog.Format(msgs.locale, "LibCardSize", nil)
+}
+
+// LibSmall says "Small"
+// in the language the app shows.
+func LibSmall() string {
+	return Catalog.Say("LibSmall", nil)
+}
+
+// LibSmall says "Small"
+// in the language of msgs.
+func (msgs Messages) LibSmall() string {
+	return Catalog.Format(msgs.locale, "LibSmall", nil)
+}
+
+// LibMedium says "Medium"
+// in the language the app shows.
+func LibMedium() string {
+	return Catalog.Say("LibMedium", nil)
+}
+
+// LibMedium says "Medium"
+// in the language of msgs.
+func (msgs Messages) LibMedium() string {
+	return Catalog.Format(msgs.locale, "LibMedium", nil)
+}
+
+// LibLarge says "Large"
+// in the language the app shows.
+func LibLarge() string {
+	return Catalog.Say("LibLarge", nil)
+}
+
+// LibLarge says "Large"
+// in the language of msgs.
+func (msgs Messages) LibLarge() string {
+	return Catalog.Format(msgs.locale, "LibLarge", nil)
+}
+
+// LibBrowseUnavailable says "Check the connection and update the sharing computer to use these filters."
+// in the language the app shows.
+func LibBrowseUnavailable() string {
+	return Catalog.Say("LibBrowseUnavailable", nil)
+}
+
+// LibBrowseUnavailable says "Check the connection and update the sharing computer to use these filters."
+// in the language of msgs.
+func (msgs Messages) LibBrowseUnavailable() string {
+	return Catalog.Format(msgs.locale, "LibBrowseUnavailable", nil)
+}
+
 // BadgeMissing says "Missing"
 // in the language the app shows.
 func BadgeMissing() string {

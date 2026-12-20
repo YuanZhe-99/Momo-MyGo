@@ -8,7 +8,7 @@
 | `internal/momo` | 注册宿主并将导入处理器接入共享服务的鉴权路由 | `NewServer`, `ApplyMigration` |
 | `internal/momo/avidentity` | 注册历史 ID 前缀并解析番号、分段、发行特征和时间轴标记 | `init`, `ParseCode`, `ExtractCutProfile` |
 | `internal/momo/providers` | 注册八类来源、站点策略、凭据别名和探测器 | `defaultProviders`, `register`, `probeSite` |
-| `internal/momo/gui` | 原生 MyGo 1.0 桌面外壳（v0.2 令牌、对齐 Kyokai 的 3D `tourart.go`、WebP/GIF 解码、纯图标播放器 HUD、Retina 托盘模板）与 Material 3 Expressive Android 客户端（基于 `MyGo-UI/mobile` 适配手机/折叠屏/平板）、首次引导、媒体库、探索、详情、历史、命令面板、二维码配对、播放器、管理视图、设置与应用锁 | `New`, `App.Focus`, `App.MobileView`, `App.Start`, `ApplyTheme`, `App.NewTray`, `drawSetupArt` |
+| `internal/momo/gui` | 原生 MyGo 1.0 桌面外壳（v0.2 令牌、对齐 Kyokai 的 3D `tourart.go`、WebP/GIF 解码、纯图标播放器 HUD、Retina 托盘模板）与 Material 3 Expressive Android 客户端（基于 `MyGo-UI/mobile` 适配手机/折叠屏/平板）、首次引导、媒体库、探索、详情、历史、命令面板、二维码配对、前台同步、播放手势、管理视图、设置与应用锁 | `New`, `App.Focus`, `App.MobileView`, `App.Start`, `App.syncMobileLibrary`, `App.mobilePlayerPointer`, `ApplyTheme`, `App.NewTray`, `drawSetupArt` |
 | `internal/momo/migrate` | 只读单 `Peach Data` 文件夹导入器（`DiscoverPeach`、白名单 `config.toml`、WAL 安全快照、`0–100`→`1–5` 评分、`leave_ratio` 进度、实体/分类/片单、`generated/` 图片与 `.img` 头像、3×3 缩略图中心裁切）与 Jellyfin REST 连接器（用户名→UUID、分页、主封面），严格限定 `TargetLibraryID` 磁盘在线匹配、结构化 `ReasonCode` 与进度回调 | `DiscoverPeach`, `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/version` | 产品版本号 | `Version`, `Older` |
 | `locales` | 四语 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`）与生成访问器 | `In`, `AppTitle` |
@@ -17,6 +17,8 @@
 `avidentity/testnfo`、`avidentity/testorganize` 和 `avidentity/testscanner` 在安装宿主解析器后验证通用公开接口。
 
 ## 共享依赖
+
+媒体库从 `App.mobileLibraryToolbar`、`App.mobileLibraryFilters`、`App.libraryOrderMenu` 和 `Node.QueryLibrary` 开始阅读。两种视图共用同一套排序偏好。Android 使用 `Node.LibraryFacets` 加载当前设备和媒体库范围内的筛选项。
 
 [下载中心](../downloads.md)从 `App.StartDownloads`、`App.downloadsPage`、`App.mobileDownloads`、`App.downloadPanel`、`App.changeDownloadGrant` 和 `App.openDownload` 开始阅读。宿主用 `mediagui.DownloadPanel.Transfers` 显示队列，用 `DownloadPanel.Preferences` 显示设备设置。`forms.CenteredColumn` 在桌面各窗格中限制内容宽度并居中。
 

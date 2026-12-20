@@ -2,7 +2,7 @@
   "name": "Momo MyGo",
   "slug": "momo-mygo",
   "identifier": "com.yuanzhe.momomygo",
-  "version": "0.1.13",
+  "version": "0.2.0",
   "license": "AGPL-3.0-only",
   "copyright": "Copyright (C) 2026 YuanZhe",
   "icon": "packaging/icon.png",
@@ -40,6 +40,7 @@
   },
   "android": {
     "minSdk": 26,
+    "extractNativeLibs": true,
     "abis": [
       "arm64"
     ],

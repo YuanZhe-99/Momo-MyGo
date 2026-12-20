@@ -1,6 +1,6 @@
 # AV1 自动优化
 
-Momo MyGo 的永久 AV1 优化器（`internal/optimizer`）与临时实时播放转码（`internal/streaming`）严格分离。实时转码绝不修改原文件；永久 AV1 优化按媒体库默认关闭，且在画质、体积节省率与解码完整性全部校验通过前绝不提交。
+Momo MyGo 的永久 AV1 优化器（`MyGo-MediaCore/optimizer`）与临时实时播放转码（`MyGo-MediaCore/streaming`）严格分离。实时转码绝不修改原文件；永久 AV1 优化按媒体库默认关闭，且在画质、体积节省率与解码完整性全部校验通过前绝不提交。
 
 ## 运行时编码器探测
 
@@ -12,7 +12,7 @@ Momo MyGo 的永久 AV1 优化器（`internal/optimizer`）与临时实时播放
 2. **试编码：** 按所选档位（`visual_first`、`balanced`、`archival`）对代表性片段试编码。
 3. **画质与收益门槛：** `checkTrialGate` 强制校验实测 `MinScore`（`lowMargin` 为 2.0 VMAF / 0.02 SSIM，与 `VerifyFullOutput` 一致）——`libvmaf` 可用时测 VMAF，否则如实记录 `ssim`——并校验最低节省率（默认 `20%`）。未达标文件直接跳过，不触碰原文件。
 4. **正式编码：** 输出至同目录临时文件（`.momo-av1-tmp-*.mkv`），无损保留音轨与字幕轨（`-c:a copy -c:s copy`）。
-5. **校验与安全提交：** 执行完整 FFmpeg 空解码完整性校验（`-v error -f null -`）并计算 SHA-256，按库级 `replace_mode` 提交，同时经 `store.SetMediaFileDerivedLineage` 持久化 AV1 衍生谱系 `(origSHA, origSyncFileID)`（在 `replace`/`archive` 下不再写入自引用的 `DerivedFromFileID = file.FileID`），供 `internal/peersync` 识别替代关系（`#23`）：
+5. **校验与安全提交：** 执行完整 FFmpeg 空解码完整性校验（`-v error -f null -`）并计算 SHA-256，按库级 `replace_mode` 提交，同时经 `store.SetMediaFileDerivedLineage` 持久化 AV1 衍生谱系 `(origSHA, origSyncFileID)`（在 `replace`/`archive` 下不再写入自引用的 `DerivedFromFileID = file.FileID`），供 `MyGo-MediaCore/peersync` 识别替代关系（`#23`）：
    - `replace`：先将原文件移入 `<libraryRoot>/.momo-recovery/` 并在 `optimizer_recovery` 记录 `orig_sha256`，再移入已校验 AV1 文件。
    - `keep_both`：在保留原文件的同时注册已校验 AV1 输出。
    - `archive`：先将原文件移入 `<libraryRoot>/.momo-archive/` 再提交 AV1。若配置 `archive_node_id`，先经 `backup.ArchiveFileToPeer` 上传并在目标节点独立校验实时 SHA-256；仅在 `media.db` 提交后清理本地临时 `.momo-archive/` 副本。

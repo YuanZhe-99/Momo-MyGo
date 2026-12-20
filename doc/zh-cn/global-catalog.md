@@ -1,6 +1,6 @@
 # 分布式全局媒体库与按需元数据
 
-已配对的 Momo MyGo PC 节点组成统一的去重全局媒体库，同时严格保持 `catalog.db` 轻量——即便两台 PC 对某个媒体库开启了完整对称 `Sync` 模式（`internal/peersync` 直接经 `/peer/v1/sync/*` 传输文件、完整元数据、资源与规范化相对路径，绝不经过 `catalog.db`）。
+已配对的 Momo MyGo PC 节点组成统一的去重全局媒体库，同时严格保持 `catalog.db` 轻量——即便两台 PC 对某个媒体库开启了完整对称 `Sync` 模式（`MyGo-MediaCore/peersync` 直接经 `/peer/v1/sync/*` 传输文件、完整元数据、资源与规范化相对路径，绝不经过 `catalog.db`）。
 
 ## 轻量增量索引交换
 

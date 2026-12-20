@@ -1,6 +1,6 @@
 # Peach、Jellyfin 与本地文件联合迁移
 
-Momo MyGo 的迁移引擎（`internal/migrate`）执行严格只读、幂等的导入，将单个 **`Peach Data`** 文件夹、Jellyfin 用户状态与本地已索引媒体文件合并，绝不修改任何源系统。
+Momo MyGo 的迁移引擎（`internal/momo/migrate`）执行严格只读、幂等的导入，将单个 **`Peach Data`** 文件夹、Jellyfin 用户状态与本地已索引媒体文件合并，绝不修改任何源系统。
 
 ## 单 `Peach Data` 文件夹连接器（`#15`、`#16`）
 

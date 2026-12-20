@@ -1,5 +1,9 @@
 # Android 移动客户端
 
+[下载中心](downloads.md)提供独立本机库、Wi-Fi 限制、按需前台服务及向指定 Android 文档目录复制并校验的功能。清理离线缓存会保留该库。
+
+Kotlin 命名空间为 `com.github.yuanzhe_99.mygo_mediacore.androidhost`。宿主保留原应用包名并提供 `momo-mygo-master`、`momo-master.bin` 及本地化扫码提示。窗口隐藏时保存进度并暂停，退出播放时发送一次暂停并复原方向。关闭时释放订阅和原生播放器。
+
 Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并作为轻量客户端复用 PC 双向 TLS 1.3 对等协议（v2），无需独立服务端产品。
 
 ## 自适应 Material 3 Expressive 界面
@@ -9,14 +13,14 @@ Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并作为轻�
 - **动态取色与自适应图标：** 在 Android 12+ 上优先使用 Material You 色调角色（`DynamicPalette`），回退至 Momo Peach Material 3 令牌（浅色 `#FCF8F8`/`#A2385A`，深色 `#161213`/`#FFB0C5`）。`packaging/android/foreground.png`（432×432）将双叶渐变桃子居中置于 `#161213` 背景的 66/108 自适应安全区内。
 - **响应式、禁用态与消除 `"LOCAL"`（`#10`、`#14`）：** `m3Switch` 与 `m3Segmented` 采用带 `ui.Untrack` 保护的 `syncedSignal`，确保外部状态刷新时同步而不触发误回调。`m3FilterChip` 与 `m3ActionTile` 接入真实 `.Disabled(...)`（未配对或未授权时禁用远端/离线操作，缓存为空时禁用清理按钮）。无番号卡片与详情顶栏使用 `displayTitle` 与 `posterToneKey` 替代 `"LOCAL"`。媒体库与设备页展示 `#21` `m3SyncWarningBanner` 与活动 `m3ScanBar` 进度。作品详情优先选择首个可用本地版本，其次远端版本，最后 `Editions[0]`。空闲锁定档位采用本地化 `1 min / 5 min / 15 min / Never`。移动端设置与设备页均提供内联本机设备名称编辑（`Node.SetDisplayName`），设备页亦支持已配对设备多地址编辑（`Node.SetPeerAddresses`）。移动端设置严格保持仅移动项（无侧边栏布局、独立窗口或开机自启）。
 
-## Kotlin 原生桥接（`internal/androidhost`）
+## Kotlin 原生桥接（`MyGo-MediaCore/androidhost`）
 
-`internal/androidhost` 通过 MyGo 的 Kotlin 原生模块机制将 Android 平台 API 桥接至 Go：
+`MyGo-MediaCore/androidhost` 通过 MyGo 的 Kotlin 原生模块机制将 Android 平台 API 桥接至 Go：
 
 - `Info()` 与 `DynamicPalette()` 提供设备元数据与 Android 12+ Material You 配色。
 - `Decoders()` 枚举 `MediaCodecList` 中的 `video/av01`（AV1）、`video/hevc` 与 `video/avc` 软硬解能力及 10-bit 配置。
 - `WatchPosture()` 监听 Jetpack Window `FoldingFeature` 铰链姿态。
-- `MasterKey()` 在 Android Keystore 中封装 32 字节密钥（`AES/GCM/NoPadding`）。
+- `mobileHost.MasterKey()` 在 Android Keystore 中封装 32 字节密钥（`AES/GCM/NoPadding`）。
 - `AuthenticateDevice()` 集成 Android `BiometricPrompt` / 设备凭据解锁，并支持切后台自动锁定（`OnHide`）。
 - `SetOrientation(mode)`（`"landscape"`、`"portrait"`、`"auto"`）与 `SetImmersive(enabled)` 根据视频宽高比自动切换横竖屏（先用候选源元数据立即旋转，再随 ExoPlayer `onVideoSizeChanged` 与 `pixelWidthHeightRatio` 修正，用户手动点击 `mpl-rot` 后锁定当前视频方向直至退出），开启沉浸式隐藏系统栏（`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`）并允许画面延伸至挖孔区域（API 30+ 使用 `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`，API 28–29 使用 `SHORT_EDGES`），在退出播放、锁屏或处理配对 URI 时恢复系统默认方向与状态栏。`mob-player-bleed` 将 `mob-video-stage`、`mob-pl-tap` 与控制栏渐变遮罩向外突破 MyGo 根节点的 `SafeArea()` 内边距，铺满包含挖孔在内的整块物理屏幕，同时保持顶/底控制栏按钮避让挖孔并在播放期间冻结 `mobShellMode.split` 以免旋转销毁重建 ExoPlayer。
 - `ExoPlayerView`（`native.View`）在 `ui.NativeView` 中直接嵌入 AndroidX Media3 ExoPlayer（`PlayerView`），通过回环双向 TLS 1.3 Range/转码票据（`/stream/{ticketID}`）或本地离线下载播放。移动端播放器 HUD 移除内部引擎标签（如 `"MEDIA3 / EXOPLAYER"` 与 `"AV1 HW"`），采用 `icRewind10`/`icForward10` 图标与紧凑可折叠模式/来源菜单，在 `mob-video-stage` 上方常驻全屏透明点击捕获层（`mob-pl-tap`），确保 HUD 隐藏时 Android `SurfaceWindow` 仍将整个播放区域保留在 `NativeView` `covers` 中（避免 `PlayerView` 吞掉触摸事件导致无法再次呼出控制栏），并在持续播放空闲 3 秒后自动隐藏 HUD（暂停、报错或展开画质/音轨面板时取消自动隐藏），挂载 ExoPlayer 后锁定 `stageKey` 避免销毁重建原生视图，经 `resolver.ResolveFailoverWithCaps` 执行故障切换，仅在播放中自动保存进度（20 秒间隔、去重），并将对端用户数据推送节流至 60 秒（外加暂停/关闭/完播时立即刷新）。

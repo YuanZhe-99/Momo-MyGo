@@ -24,6 +24,14 @@
 
 | English | 简体中文 | 繁體中文 |
 |---|---|---|
+| Host application | 宿主应用 | 宿主應用程式 |
+| Media unit | 媒体单元 | 媒體單元 |
+| Scoped snapshot | 定向快照 | 指定範圍快照 |
+| Read-only module cache | 只读模块缓存 | 唯讀模組快取 |
+| Downloads | 下载中心 | 下載中心 |
+| Allow downloads | 允许下载 | 允許下載 |
+| On-device downloads | 本机下载 | 本機下載 |
+| Save a copy | 归档副本 | 封存副本 |
 | node | 节点 | 節點 |
 | Devices | 设备 | 裝置 |
 | this PC / this Mac | 这台电脑 / 这台 Mac | 這台電腦 / 這台 Mac |

@@ -17,6 +17,7 @@ items in `ROADMAP.md`; [implementation-review.md](implementation-review.md) pres
 | [identity-and-storage.md](identity-and-storage.md) | Identity model, code normalization, and three-database storage |
 | [library-and-playback.md](library-and-playback.md) | Local library scanning, NFO, container probing, entities, and native playback |
 | [automation-and-fetch.md](automation-and-fetch.md) | Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, watcher, and Task Center |
+| [downloads.md](downloads.md) | Local and paired downloads, grants, recovery and Android archiving |
 | [migration.md](migration.md) | Read-only Peach, Jellyfin, and local unified migration |
 | [peer-network.md](peer-network.md) | PC peer networking, mutual TLS 1.3 pairing, and per-library authorization |
 | [global-catalog.md](global-catalog.md) | Distributed global catalog, incremental sync, on-demand metadata, and search |

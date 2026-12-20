@@ -1,6 +1,8 @@
 # Interface
 
-Momo MyGo's desktop interface (`internal/gui`) is built directly with native MyGo 1.0
+MyGo-UI handles window buttons, geometry, per-window reactive state, scroll retention, base colors, split layout and press effects. MediaCore supplies task grouping, progress, redacted log views, sync warnings and encoder names. The application retains its brand, catalog cards, exploration, import and provider screens and four ARB catalogs.
+
+Momo MyGo's desktop interface (`internal/momo/gui`) is built directly with native MyGo 1.0
 (`github.com/egoist/mygo/ui`) following the confirmed v0.2 visual drafts in `design/` and the shell
 shared by Kyokai and Nextcloud MyGo.
 
@@ -34,12 +36,12 @@ shared by Kyokai and Nextcloud MyGo.
   **`Sync`** and `Nodes` → **`Devices`** (keeping legacy Go i18n identifiers for compatibility).
 - **Unified brand icons & tray templates (`#6`):** `packaging/icon.png` (1024×1024),
   `packaging/android/foreground.png` (432×432), and in-app `brandMark` / `icMark` share the
-  twin-leaf curved-crease peach mark (`#FFB38A → #F0627E`). `internal/gui/tray.go` embeds
+  twin-leaf curved-crease peach mark (`#FFB38A → #F0627E`). `internal/momo/gui/tray.go` embeds
   8×-supersampled pure-black alpha templates (`tray-darwin.png` 36×36 = 2× Retina at 18 pt;
   `tray.png` 48×48) with `IconIsTemplate: true` so MyGo `v1.0.0-beta.14` adapts dark/light ink
   automatically across macOS, Windows, and Linux (where `org.freedesktop.portal.Settings` is
   available).
-- **First-run setup illustration & language switcher (`#1`):** `internal/gui/tourart.go` renders a
+- **First-run setup illustration & language switcher (`#1`):** `internal/momo/gui/tourart.go` renders a
   Kyokai-aligned 3D axonometric illustration (`boxModel`/`computerModel`, platform-specific Apple,
   Windows, and Linux marks, 5 s `bob` animation gated by `ReduceMotion()`, localized `setupArtLabels`).
   The language segmented control resolves the active pill via `effectiveLanguage(c)` and switches
@@ -85,7 +87,7 @@ shared by Kyokai and Nextcloud MyGo.
   desktop audio/subtitle track-selection APIs, multi-track switching on desktop uses the external
   player handoff.
 - **Desktop management views (`Sync`, `Devices`, `Import`, `Sources`, `Organize`, `AV1 Optimize`,
-  `Review`, `Tasks`):** `internal/gui/sync.go` replaces `backup.go` with a calm 0-peer empty state,
+  `Review`, `Tasks`):** `internal/momo/gui/sync.go` replaces `backup.go` with a calm 0-peer empty state,
   `#21` paused-warning banners (with redacted reasons and explicit manual resume/rebind/unlink),
   per-library × per-device `Off | Stream | Sync` matrix (mobile `Off | On`), `#22`/`#23`
   initial-sync strategy modal, device-local sync options, recovery area, and local snapshot
@@ -109,7 +111,7 @@ shared by Kyokai and Nextcloud MyGo.
   disclosure.
 - **Command Palette, QR Pairing & Settings:** `⌘K`/`Ctrl+K` opens the Command Palette; pairing
   renders a pure-Go ISO/IEC 18004 QR code alongside the 6-digit code; Settings provides live search.
-  `internal/gui/app.go` registers `golang.org/x/image/webp` and `image/gif` decoders alongside PNG
+  `internal/momo/gui/app.go` registers `golang.org/x/image/webp` and `image/gif` decoders alongside PNG
   and JPEG.
 - **Privacy & `Peach` copy boundary:** Main views use calm user-facing copy and never surface raw
   `MediaID`, `FileID`, `NodeID`, hashes, raw FFmpeg stderr, internal namespaces, or `amane` (the

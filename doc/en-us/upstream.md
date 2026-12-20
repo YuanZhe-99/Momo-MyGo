@@ -93,7 +93,7 @@ WANZ_FACTORY.
   APIs (built-in `ui/video`, external player handoff via `mygo.Shell.OpenPath`, fullscreen, PiP,
   and Android Media3 1.5.1 in-app track selection are implemented).
 - Live external Fetch upstream network runs under user-authorized credentials (per-provider Go
-  adapters and deterministic `httptest` contract suites are implemented in `internal/fetch`,
+  adapters and deterministic `httptest` contract suites are implemented in `internal/momo/providers`,
   defaulting to disabled / `unverified` or `waiting_auth`).
 
 ### Open user decisions
@@ -104,7 +104,7 @@ WANZ_FACTORY.
 
 ## Interface family
 
-`design/` and `internal/gui` follow the shell Kyokai, EasyTier MyGo, and Nextcloud MyGo share: no
+`design/` and `internal/momo/gui` follow the shell Kyokai, EasyTier MyGo, and Nextcloud MyGo share: no
 system title bar, navigation on the window's material (Sidebar, Rail, or Top tabs), floating pane
 8 points from the edges whose 44-point header is the title bar, Settings as a sheet over the
 window, MyGo's zinc neutrals with desktop accent or Momo Peach, and Lucide line icons.

@@ -1,6 +1,8 @@
 # 对等同步、备份与用户数据同步
 
-Momo MyGo 提供「媒体库 × 电脑」对称对等同步（`internal/peersync`）、基于逻辑操作日志的用户数据同步（`internal/storage` / `internal/backup`）以及单库本地 `.tar.gz` 元数据快照导入导出，同时保留旧版选择性备份表（`backup_*`）。
+定向导出在发布前暂存并校验选定数据库。重导时如未选择用户数据，仅在成功后移除原隐私库。恢复保留本地字段锁和已审核的非空值。历史与续播分别比较版本，因此重看后迟到的旧会话仅记录一次，不回退当前进度。
+
+Momo MyGo 提供「媒体库 × 电脑」对称对等同步（`MyGo-MediaCore/peersync`）、基于逻辑操作日志的用户数据同步（`MyGo-MediaCore/storage` / `MyGo-MediaCore/backup`）以及单库本地 `.tar.gz` 元数据快照导入导出，同时保留旧版选择性备份表（`backup_*`）。
 
 ## 对称对等同步（`Off | Stream | Sync`）
 
@@ -18,7 +20,7 @@ Momo MyGo 提供「媒体库 × 电脑」对称对等同步（`internal/peersync
 
 ## 整理零重复下载（`#19`）与已有副本去重（`#20`）
 
-- **整理传播（`#19`）：** 文件按 `sync_file_id` 与内容哈希追踪而非相对路径。整理移动与撤销通过 Lamport 时钟递增 `(path_rev, path_node)`（严格按 `(rev, nodeID)` 降序决胜）并发送 `files` 唤醒；已持有该文件的对端通过 `internal/safefs` 执行 **0 字节本地原子移动**。
+- **整理传播（`#19`）：** 文件按 `sync_file_id` 与内容哈希追踪而非相对路径。整理移动与撤销通过 Lamport 时钟递增 `(path_rev, path_node)`（严格按 `(rev, nodeID)` 降序决胜）并发送 `files` 唤醒；已持有该文件的对端通过 `MyGo-MediaCore/safefs` 执行 **0 字节本地原子移动**。
 - **交换环、大小写重命名与跨 OS 路径：** 多文件交换环（如 `a.mkv ↔ b.mkv`）经 `sync_move_journal` 执行并在启动时自动恢复（`RecoverMoveJournal`）。大小写不敏感文件系统上的纯大小写重命名在 `safefs.LinkOrMoveNoOverwrite` 中通过同目录临时文件两步完成。传入的 NFC 正斜杠 `relPath` 经 `safefs.ValidateRelPathForOS` 校验；系统非法路径（如 Windows 保留字符/设备名）及不同文件的同路径撞名绝不覆盖，而是写入本机 `review_items`（`sync_path_conflict`），不阻塞同批其余文件。
 - **已有独立副本去重（`#20`）：** 两台已各自索引相同文件的 PC 先交换 `(size, fast_hash)`（`POST .../fingerprint-index`），仅对候选文件按需请求全量 SHA-256（`POST .../hashes`，每批 `<= 50`）。校验一致的副本按可交换 `min()` 格点统一（`NamespaceLocal` 取 `min((media_id, edition_id))`）并本地重命名，**传输 0 字节**。大小与首尾相同但中间不同的文件会因 SHA-256 不匹配而保持独立。增量拉取若在目标路径遇到已索引且字节完全相同但 `sync_file_id` 不同的文件，同样沿用可交换 `min()` 决胜规则，确保并发同步收敛而非互换 ID。
 

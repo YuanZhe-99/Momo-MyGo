@@ -50,7 +50,7 @@ amane 29 家官方厂商标识为 ATTACKERS、BEFREE、BI、BIBIAN、DAS、EBODY
 - 多台实体 PC 的局域网/虚拟网卡跨节点互联（WSL2 与宿主机实测结果会单独标注虚拟网络差异）。
 - 配备对应独显硬件时的 AV1 硬编（`av1_nvenc`、`av1_qsv`、`av1_amf`）、Windows 平台 `libvmaf` 构建（macOS Apple M1 FFmpeg 9.1 已实测 `libvmaf`，Windows ARM64 FFmpeg 8.1.3 已实测 SSIM 回退）及外部 FFmpeg 可选分发策略。
 - 待上游 `mygo/ui/video` 开放轨道接口后的桌面内置音字幕轨切换（桌面内置 `ui/video`、`mygo.Shell.OpenPath` 外部播放器交接、全屏、画中画及 Android Media3 1.5.1 应用内轨道切换均已实现）。
-- 用户授权凭据下的外部线上 Fetch 上游实网核验（各来源 Go 适配器与确定性 `httptest` 契约测试已在 `internal/fetch` 实现，默认关闭并诚实标记为 `unverified` 或 `waiting_auth`）。
+- 用户授权凭据下的外部线上 Fetch 上游实网核验（各来源 Go 适配器与确定性 `httptest` 契约测试已在 `internal/momo/providers` 实现，默认关闭并诚实标记为 `unverified` 或 `waiting_auth`）。
 
 ### 待用户确认问题
 
@@ -58,4 +58,4 @@ amane 29 家官方厂商标识为 ATTACKERS、BEFREE、BI、BIBIAN、DAS、EBODY
 
 ## 界面家族
 
-`design/` 与 `internal/gui` 沿用 Kyokai、EasyTier MyGo 与 Nextcloud MyGo 共享的外壳规范：无系统标题栏，导航直接位于窗口材质之上（侧边栏、窄图标栏或顶部标签栏），悬浮窗格距边缘 8 点且 44 点顶栏充当标题栏，设置页以浮层显示，采用 MyGo 锌灰中性色搭配系统强调色或 Momo 桃红，以及 Lucide 线性图标。
+`design/` 与 `internal/momo/gui` 沿用 Kyokai、EasyTier MyGo 与 Nextcloud MyGo 共享的外壳规范：无系统标题栏，导航直接位于窗口材质之上（侧边栏、窄图标栏或顶部标签栏），悬浮窗格距边缘 8 点且 44 点顶栏充当标题栏，设置页以浮层显示，采用 MyGo 锌灰中性色搭配系统强调色或 Momo 桃红，以及 Lucide 线性图标。

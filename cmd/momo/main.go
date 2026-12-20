@@ -19,15 +19,15 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/YuanZhe-99/Momo-MyGo/internal/config"
-	"github.com/YuanZhe-99/Momo-MyGo/internal/core"
-	"github.com/YuanZhe-99/Momo-MyGo/internal/gui"
-	"github.com/YuanZhe-99/Momo-MyGo/internal/platform"
-	"github.com/YuanZhe-99/Momo-MyGo/internal/server"
-	"github.com/YuanZhe-99/Momo-MyGo/internal/storage"
-	"github.com/YuanZhe-99/Momo-MyGo/internal/updater"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/gui"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	_ "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/config"
+	"github.com/YuanZhe-99/MyGo-MediaCore/core"
+	"github.com/YuanZhe-99/MyGo-MediaCore/platform"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-MediaCore/updater"
 )
 
 // main launches Momo MyGo as either a headless single-node daemon (--headless)
@@ -109,7 +109,7 @@ func main() {
 
 	// Wire OS credential storage (scoped by profile or custom data dir) only for
 	// real app launches so unit tests never touch host keychains.
-	svc := platform.SecretServiceName
+	svc := platform.SecretServiceName()
 	if *profile != "" || strings.TrimSpace(*dataDir) != "" {
 		svc += "." + filepath.Base(dir)
 	}
@@ -123,7 +123,7 @@ func main() {
 	if *listen != "" {
 		addr = *listen
 	}
-	srv, err := server.NewWithToken(node, os.Getenv("MOMO_API_TOKEN"))
+	srv, err := momo.NewServer(node, os.Getenv("MOMO_API_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -148,6 +148,9 @@ func main() {
 	}
 
 	if *headless {
+		if err := node.Downloads.Start(ctx, "", nil); err != nil {
+			log.Fatal("momo: download service unavailable")
+		}
 		startAutoPair()
 		fmt.Printf("momo %s headless ready addr=%s remoteAccess=%v peerAddr=%s\n",
 			version.Version, srv.Addr(), node.Config().RemoteAccessEnabled, node.PeerListenAddr())
@@ -202,6 +205,7 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		app.OnLocaleChanged()
+		app.StartDownloads()
 		if runtime.GOOS != "android" {
 			mygo.Updater.ConfirmStart()
 			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{

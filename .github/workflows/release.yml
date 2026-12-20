@@ -191,7 +191,7 @@ jobs:
         run: |
           mkdir -p resources/licenses
           cp LICENSE THIRD_PARTY_NOTICES.md resources/licenses/
-      - name: Build APK and AAB
+      - name: Build both APK and AAB channels and corresponding engine sources
         env:
           KEYSTORE_B64: ${{ secrets.MOMO_MYGO_ANDROID_KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD }}
@@ -214,39 +214,15 @@ jobs:
               json.dump(cfg, f, indent=2)
               f.write("\n")
           PY
-            rc=0
-            for attempt in 1 2 3; do
-              if MYGO_ANDROID_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" MYGO_ANDROID_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" \
-                go tool mygo build -platform android/arm64 .; then
-                rc=0
-                break
-              else
-                rc=$?
-              fi
-              [ "$attempt" -eq 3 ] && break
-              sleep $((attempt * 30))
-            done
-            rm -f "$ks"
-            git checkout -- mygo.json
-            [ "$rc" -eq 0 ] || exit "$rc"
+            trap 'rm -f "$ks"; git checkout -- mygo.json' EXIT
+            export MYGO_ANDROID_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+            export MYGO_ANDROID_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           else
             echo "No MOMO_MYGO_ANDROID_KEYSTORE configured; building with debug signature."
-            for attempt in 1 2 3; do
-              if go tool mygo build -platform android/arm64 .; then
-                break
-              fi
-              [ "$attempt" -eq 3 ] && exit 1
-              sleep $((attempt * 30))
-            done
           fi
-          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
-          "$bt/zipalign" -c -P 16 4 "build/android/momo-mygo-$version.apk"
-          "$bt/apksigner" verify "build/android/momo-mygo-$version.apk"
-          cp "build/android/momo-mygo-$version.apk" "dist/Momo-MyGo-$version-android-arm64.apk"
-          if [ -f "build/android/momo-mygo-$version.aab" ]; then
-            cp "build/android/momo-mygo-$version.aab" "dist/Momo-MyGo-$version-android-arm64.aab"
-          fi
+          bash packaging/android/build.sh store
+          bash packaging/android/build.sh full
+          cp build/channels/"Momo-MyGo-$version-android-arm64"* dist/
           ls -lh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

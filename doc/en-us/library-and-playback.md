@@ -1,11 +1,13 @@
 # Local Media Library and Playback
 
+Local and remote live streams share `peer.ServeLiveStream`. A failed response write cancels the encoder and closes its output pipe before waiting for it to exit. Live playback never replaces an original.
+
 Momo MyGo indexes local disks and mounted NAS directories in place without moving, renaming, or
 overwriting source files unless the user explicitly runs an organize plan.
 
 ## Two-pass incremental scanning and root guards
 
-`internal/scanner` (`ScanLibraryWithOptions`; legacy `ScanLibrary` remains compatible with
+`MyGo-MediaCore/scanner` (`ScanLibraryWithOptions`; legacy `ScanLibrary` remains compatible with
 `ComputeFullHash: true`) walks each registered root directory, commits changes in `media.db` first,
 and then updates availability in `catalog.db`:
 
@@ -68,16 +70,16 @@ and then updates availability in `catalog.db`:
 
 ## Container probing, sidecar NFO, organize, and watcher
 
-- **`internal/probe`:** Parses ISO BMFF (`mp4`/`mov`/`m4v`, bounded to 4,096 boxes and context
+- **`MyGo-MediaCore/probe`:** Parses ISO BMFF (`mp4`/`mov`/`m4v`, bounded to 4,096 boxes and context
   timeout) and Matroska/WebM (`mkv`/`webm`) headers in pure Go (`CGO_ENABLED=0`), computes
   `FastHash` and streaming SHA-256, and optionally enriches specs with `ffprobe` under
   `DefaultFFprobeTimeout` (`10 s`, `WaitDelay = 2 s`, `-analyzeduration 5000000 -probesize 5000000`).
-- **`internal/nfo`:** Parses Kodi, Jellyfin, and Peach-compatible `<movie>` XML sidecars (UTF-8
+- **`MyGo-MediaCore/nfo`:** Parses Kodi, Jellyfin, and Peach-compatible `<movie>` XML sidecars (UTF-8
   BOM, nested/flat `<set>`, deduplicated `<genre>` + `<tag>`, deterministic multi-ID resolution:
   explicit `<num>`, then a single unambiguous `<uniqueid default="true">`, else `""` while still
   recording `ConflictingCodes`), and discovers companion posters (including `.webp`) inside the
   library root.
-- **`internal/organize` multi-part & safety (`#19`, `#24`):** Reuses `identity.ParseCode` and
+- **`MyGo-MediaCore/organize` multi-part & safety (`#19`, `#24`):** Reuses `identity.ParseCode` and
   `FormatPart` (per-library `PartFormat`: `cd` default `cd1`/`cd2`, `num` `1`/`2`, `num2` `01`/`02`,
   `part` `part1`/`part2`) plus per-library `UnknownYearLabel` (default `"Unknown Year"`), synced
   via `LibraryPolicyPayload` and `organize_template_rev`. Automatically strips empty optional tags
@@ -107,7 +109,7 @@ and then updates availability in `catalog.db`:
   works and unreferenced by entities or index-only/unconfirmed libraries; subsequent edits, review
   resolutions, Fetch updates, imports, and organize moves auto-write sidecars, and the watcher gates
   `autoOrganizeHighConfidence` behind `lib.SidecarsInLibrary()`.
-- **Recoverable duplicate video cleanup (`internal/core`, `internal/gui`):**
+- **Recoverable duplicate video cleanup (`MyGo-MediaCore/core`, `internal/momo/gui`):**
   `Node.ScanDuplicatesWithPreference` scans one library or all user libraries (excluding the managed
   offline cache library and unavailable files), grouping same-work files by `(CutProfile, PartNumber)`
   so multi-part slots (`#1`, `#2`, …) never collide, lazily checking candidate directories once for
@@ -132,7 +134,7 @@ and then updates availability in `catalog.db`:
   KPI strip, library/category filters, and preset controls with a master-detail per-code comparison
   panel (inline preview, keep/remove toggles, two-click confirmation) and a filtered **Recovery**
   tab for one-click restoration plus two-step permanent **Delete** and scoped **Delete all**.
-- **Cross-library file moves (`internal/core/move.go`, `Store.MoveMediaFileToLibrary`):**
+- **Cross-library file moves (`MyGo-MediaCore/core/move.go`, `Store.MoveMediaFileToLibrary`):**
   `Node.MoveWorkFilesToLibrary` (exposed via `POST /api/v1/works/{mediaID}/move` with
   `{targetLibraryId, editionId?, fileIds?}`) moves an entire work, a single edition, or explicit
   local files into another healthy online user library without overwriting existing files
@@ -148,7 +150,7 @@ and then updates availability in `catalog.db`:
   shared folder-level `poster.*` when another video remains in the source directory), prunes empty
   source directories, writes sidecars into confirmed organized target libraries, notifies peers, and
   triggers `triggerAutoOrganize` on the target library.
-- **`internal/watcher`:** Releases `w.mu` before filesystem walks and `onReady` callbacks (using
+- **`MyGo-MediaCore/watcher`:** Releases `w.mu` before filesystem walks and `onReady` callbacks (using
   generation counters to stay race-free), aborts promptly on `ctx.Err()`, exposes `RecordKnown` and
   `Forget` to suppress sync/organize feedback loops, skips `.`/`@`/`$RECYCLE.BIN`/
   `System Volume Information`, includes `.wmv`, checks `safefs.CheckRootHealth` before reporting
@@ -175,14 +177,14 @@ and then updates availability in `catalog.db`:
 
 ## Multi-source routing, remote Direct Play, and live streaming
 
-- **`internal/resolver`:** Ranks local and online authorized remote sources by `PolicyBestOverall`,
+- **`MyGo-MediaCore/resolver`:** Ranks local and online authorized remote sources by `PolicyBestOverall`,
   `PolicyFastestStart`, or `PolicyHighestQuality` (excluding offline peers and peers lacking
   `can_play = 1`), preferring higher-priority `Candidate.FileRole` on ties. `ResolveFailoverWithCaps`
   (and `NativeMKVClientCaps` for native Matroska players) resumes at the current timestamp only when
   the fallback matches the same `EditionID` or passes `identity.SameTimeline`.
 - **`GET /peer/v1/files/{fileID}/stream`:** Serves root-bounded, symlink-safe HTTP `200`/`206` Range
   streams over mutual TLS 1.3 strictly by `FileID` (never accepting remote paths).
-- **`internal/streaming`:** Issues ephemeral 128-bit loopback tickets (`GET /stream/{ticketID}`) for
+- **`MyGo-MediaCore/streaming`:** Issues ephemeral 128-bit loopback tickets (`GET /stream/{ticketID}`) for
   remote mTLS Direct Play Range proxying, lossless FFmpeg remux (`direct_stream`), and temporary
   on-demand FFmpeg live transcoding (`live_transcode`) — never modifying originals. Tracks per-peer
   active stream contexts so `RevokePeer` cancels in-flight streams immediately, and sets

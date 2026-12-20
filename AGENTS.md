@@ -48,6 +48,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Identity model, code normalization, and three-database storage | `doc/en-us/identity-and-storage.md` |
 | Local library scanning, NFO, container probing, entities, and native playback | `doc/en-us/library-and-playback.md` |
 | Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, stability watcher, and Task Center | `doc/en-us/automation-and-fetch.md` |
+| Download destinations, device grants, mobile archiving and aria2 channels | `doc/en-us/downloads.md` |
 | Read-only Peach, Jellyfin, and local unified migration | `doc/en-us/migration.md` |
 | PC peer networking, mutual TLS 1.3 pairing, LAN discovery, and per-library authorization | `doc/en-us/peer-network.md` |
 | Distributed global catalog, incremental index sync, on-demand metadata cache, and search | `doc/en-us/global-catalog.md` |
@@ -56,11 +57,49 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Security, App Lock, autostart, safe updates, and packaging | `doc/en-us/security-and-packaging.md` |
 | Android mobile client, foldable layout, Kotlin Media3 bridge, and offline cache | `doc/en-us/mobile-client.md` |
 | Native MyGo interface, tokens, and localization | `doc/en-us/interface.md` |
+| Shared UI and media packages | [Working with shared Go modules](#working-with-shared-go-modules), `doc/en-us/development.md`, `doc/en-us/downloads.md` |
 
 New concept docs (architecture, identity and databases, the peer protocol, Fetch and its source
 matrix, organizing, migration, playback and the source resolver, backup and sync, the optimizer,
 security, the interface, packaging, CI) are added with the code they describe; add their rows here
 in the same commit.
+
+## Working with shared Go modules
+
+Read the resolved `github.com/YuanZhe-99/MyGo-UI` and `github.com/YuanZhe-99/MyGo-MediaCore`
+modules' `doc/en-us/architecture.md` and `doc/en-us/functions/INDEX.md` before extending a feature.
+Import their public packages. Preserve the host adapters and keep reusable implementations upstream.
+
+- **MyGo-UI**. Follow `internal/momo/gui/titlebar.go` for `chrome`, `mobile_theme.go` for `mobile`,
+  and `style.go` for `theme` and `reactive`. Keep the palette, catalogs, navigation and window state
+  here. Pass each window's scroll registry and task ID to `mediagui.TaskLog`.
+- **MyGo-MediaCore**. Keep `internal/momo/avidentity/domain.go` and `internal/momo/providers/sites.go`
+  responsible for `domain.Install` and `InstallCatalog` before `core.Open`. Preserve deployed IDs,
+  names, protocol and field locks. Register local routes through `server.NewWithToken`. Use the
+  node's download center with `mediagui.DownloadPanel` and supply host text and actions. Wire
+  credentials and the platform runtime before `Downloads.Start`. Close the node on shutdown.
+- Keep `androidhost` and `download/transferhost` in MediaCore. Use `packaging/android/build.sh`
+  for both `full` and `store`. Resolve the builder with `go list`, write outputs outside the module
+  cache, and check both APK and AAB. Only full includes the verified engine and its source bundle.
+
+Run from the app root. To upgrade, set `GOWORK=off`, clear `GOFLAGS`, run
+`go get github.com/YuanZhe-99/MyGo-MediaCore@vX.Y.Z` or the equivalent for `MyGo-UI` using the
+chosen published tag, then `go mod tidy`. Check the resulting UI version selected by both modules.
+
+```bash
+export GOWORK=off GOFLAGS=
+go mod download
+go mod verify
+go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' github.com/YuanZhe-99/MyGo-UI github.com/YuanZhe-99/MyGo-MediaCore
+go test -mod=readonly -count=1 ./internal/momo ./internal/momo/gui
+python3 -B -m unittest discover -s packaging/android
+```
+
+Use an external `go.work` for local integration. Never edit the module cache or commit a replacement.
+Test shared fixes in their library. With release authorization, publish any changed UI first, then
+MediaCore, verifying both remotes and branch and tag CI at each step. Require `<nil>` replacements
+before recording `go.mod` and `go.sum` here. Run [Verification](#verification), legacy three-database
+and grant checks, and the relevant paired transfer or native channel tests. Preserve MIT and AGPL notices.
 
 ## Required workflow
 

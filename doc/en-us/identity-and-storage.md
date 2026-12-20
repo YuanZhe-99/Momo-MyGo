@@ -1,5 +1,9 @@
 # Identity and storage
 
+`media.db` migration 18 appends an independent download grant and [local transfer tables](downloads.md). It leaves existing identity, edition and file associations intact.
+
+The host supplies `momo:work:v1:` and `momo:root:v1:`. The v1 duplicate API still uses `cutProfile` and `Censor`. An upgrade from schemas 3/16/5 preserves random IDs, relationships, progress, field locks and root markers. The v17 media migration adds `works.domain_meta_json` (default `{}`) and `unit_kind` / `unit_index` (defaults `feature` / `0`) for editions and files. `WorkFilter.HasFilesOnly` remains opt-in. Existing installations require an integrity-checked `VACUUM INTO` snapshot before pending migrations. A failed upgrade restores the previous set. An interrupted one restores it at next open using `db/.schema-upgrading`.
+
 Momo MyGo separates **Work** (`MediaID`), **Edition** (`EditionID`), and **MediaFile** (`FileID`),
 and isolates data across three physical SQLite databases (`modernc.org/sqlite`, pure Go,
 `CGO_ENABLED=0`) plus a local `assets/` directory.
@@ -8,7 +12,7 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
 
 - Every ID (`MediaID`, `EditionID`, `FileID`, `NodeID`, `LibraryID`, `SyncFileID`) is a 32-character
   lowercase hexadecimal string validated at API and peer boundaries (`identity.ValidID`).
-- **`identity.ParseCode` (`#24`):** Folds full-width ASCII characters, uses ASCII non-alphanumeric
+- **`avidentity.ParseCode` (`#24`):** Folds full-width ASCII characters, uses ASCII non-alphanumeric
   boundaries (not `\b`, so `_` separates tokens cleanly), prioritizes separated codes before compact
   codes, masks brackets with fallback to the full folded string, and classifies codes into canonical
   namespaces (`std`, `fc2`, `uncensored`, `local`). Separated standard codes accept **2–8 digits**
@@ -35,13 +39,13 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
 - **Timeline & same-cut alternate-encode matching (`#23`):**
   - `TimelineToleranceMs(aMs, bMs)` returns `clamp(min(aMs, bMs)/200, 5000, 30000)` (0.5% of the
     shorter duration, bounded to `[5 s, 30 s]`).
-  - `ExtractCutProfile` inspects `CutProfile{Censor, Cut, Projection}` (stripping the matched code
+  - `ExtractCutProfile` inspects `CutProfile{Variant, Cut, Projection}` (stripping the matched code
     first while honoring attached suffixes such as `UC`/`UncensoredLeak`/`RM`/`VR` so `VR-001`/
     `DC-001`/`SP-042` never false-trigger; leaving Chinese-subtitle markers like `-C`/`-CH`/`-SUB`
     blank while recognizing compound and CJK markers such as `UncensoredLeak`, `無碼`, `流出`,
     `無修`, `破壞`, `破壊`, `去碼`, `歩兵`, and keeping `uncensored`/
     `decensored`/`reduced_mosaic`/`directors_cut`/`vr`/`3d` strict). `ExtractReleaseTraits` extracts
-    supplementary non-timeline flags (`ReleaseTraits{UncensoredLeak, ChineseSub}`) for edition
+    supplementary non-timeline flags (`ReleaseTraits{Special, ChineseSub}`) for edition
     labeling (`Uncensored Leak`) and UI chips without altering `CutProfile` timeline equality.
     `CutKindForProfile` maps profiles to `CutDirectorsCut`, `CutUncut`, `CutOther`, or `CutStandard`.
   - `NormalizeLocalStem` normalizes codeless `NamespaceLocal` filenames by stripping bracketed tags
@@ -59,12 +63,12 @@ and isolates data across three physical SQLite databases (`modernc.org/sqlite`, 
 ## Three-database isolation
 
 All schema migrations are **additive and zero-wipe** (current versions: `catalog.db` **v3**,
-`media.db` **v16**, `userdata.db` **v5**):
+`media.db` **v18**, `userdata.db` **v5**):
 
 | Database | Current version & contents | Boundary contract |
 |---|---|---|
 | `catalog.db` | **v3:** `catalog_entries` (+`sync_group_id`), `idx_catalog_node_lib`, `idx_catalog_sync_group`, `peer_cursors`, `node_seq`, `catalog_fts` | Identity and availability only; zero title, cover, synopsis, or file path columns (`TestCatalogSchemaBoundary`) |
-| `media.db` | **v16:** `libraries` (+sync/template/fetch/policy cols, `organize_confirmed`, `organize_confirm_changes`, `unknown_year_label`, `missing_code_folder`, `part_format`), `library_roots` (+marker cols), `works` (+`metadata_node`, `sync_seq`, `idx_works_cover_asset`), `work_field_revs`, `field_locks`, `editions`, `review_items`, `studios` (+`logo_asset`), `performers` (+`avatar_rev`, `avatar_node`), `media_files` (+sync cols, `fast_hash`, `missing_streak`, `derived_from_sha256`, `derived_from_sync_file_id`), `sync_file_tombstones`, `media_sidecars`, `sync_seq_counters`, `paired_peers` (+`device_kind`, `addresses_json`), `peer_library_permissions` (+sync cols), `sync_peer_library_state`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards` (no FK to `libraries`), `library_fetch_providers`, `library_fetch_field_priorities`, `optimizer_policies` (+`encode_locally`, `worker_node_ids_json`, `policy_rev`, `policy_node`), preserved legacy `backup_*` / `restore_drills`, `works_fts` | Full local metadata; user-locked fields win over automated Fetch/Import/Sync updates; device-local sync/recovery/journal/guard tables are excluded from metadata exports |
+| `media.db` | **v18** · `libraries` (+sync/template/fetch/policy cols, `organize_confirmed`, `organize_confirm_changes`, `unknown_year_label`, `missing_code_folder`, `part_format`), `library_roots` (+marker cols), `works` (+`metadata_node`, `sync_seq`, `idx_works_cover_asset`, `domain_meta_json`), `work_field_revs`, `field_locks`, `editions`, `review_items`, `studios` (+`logo_asset`), `performers` (+`avatar_rev`, `avatar_node`), `media_files` (+sync cols, `fast_hash`, `missing_streak`, `derived_from_sha256`, `derived_from_sync_file_id`), `sync_file_tombstones`, `media_sidecars`, `sync_seq_counters`, `paired_peers` (+`device_kind`, `addresses_json`), `peer_library_permissions` (+sync cols, `can_download`), `download_tasks`, `download_outbox`, `download_targets`, `download_files`, `sync_peer_library_state`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards` (no FK to `libraries`), `library_fetch_providers`, `library_fetch_field_priorities`, `optimizer_policies` (+`encode_locally`, `worker_node_ids_json`, `policy_rev`, `policy_node`), preserved legacy `backup_*` / `restore_drills`, `works_fts` | User-locked fields take priority over Fetch, import and sync. Scoped metadata exports omit device-local transfers, grants, sync state, recovery records, journals and guards. |
 | `userdata.db` | **v5:** `favorites`, `edition_progress`, `watch_history` (+`deleted`, `logical_rev`, `updated_at`, `idx_watch_history_dev_played`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Private user state; progress keyed strictly by `EditionID`; explicit unfavorite and watch-history delete tombstones |
 
 ## Watch history coalescing and 3-PC replay
@@ -94,7 +98,7 @@ All schema migrations are **additive and zero-wipe** (current versions: `catalog
 | Windows | `%AppData%\Momo-MyGo\db\{catalog.db,media.db,userdata.db}` |
 | macOS | `~/Library/Application Support/Momo-MyGo/db/{catalog.db,media.db,userdata.db}` |
 | Linux | `$XDG_CONFIG_HOME/Momo-MyGo/db/` (default `~/.config/Momo-MyGo/db/`) |
-| Android | `/data/user/0/com.yuanzhe.momomygo/files/.config/Momo-MyGo/db/` |
+| Android | `<filesDir>/Momo-MyGo/db/` under `com.yuanzhe.momomygo`. MyGo sets `XDG_CONFIG_HOME` to the app's `filesDir`. |
 
 Cached covers, performer avatars, and studio logos live under `<dataDir>/assets/` while a library is
 in `index_only` mode or before its first successful organize apply (`organize_confirmed = 0`). Once

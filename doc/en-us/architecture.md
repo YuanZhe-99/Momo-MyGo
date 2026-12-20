@@ -1,26 +1,29 @@
 # Architecture
 
+`internal/momo` loads `avidentity` and `providers` before the first node opens. `domain.Install` and `fetchcore.InstallCatalog` bind immutable conventions once per process. `momo.NewServer` places discovery, connection testing, import preview and import execution under the same bearer guard as the shared API. `core.Node.RunImport` handles cancellation and task progress.
+
 Momo MyGo runs every PC as one complete node: client and server in a single Go + MyGo binary
 (`cmd/momo`). There is no separate server product and no central coordinator.
 
 ## Single-node layers
 
 ```text
-cmd/momo (desktop GUI or --headless)
-  ├── internal/gui       Native MyGo 1.0 interface, tray, and Android UI
-  ├── internal/server    Versioned HTTP + SSE API (/api/v1/...)
-  └── internal/core      Single-node business logic and FileID stream guard
-        ├── internal/config    Node identity and device-local settings (node.json)
-        ├── internal/identity  128-bit hex IDs, code normalization, timeline/re-encode rules
-        ├── internal/peer      Pinned Ed25519 mTLS 1.3 transport (protocol v2)
-        ├── internal/peersync  Symmetric per-library × per-device sync engine
-        └── internal/storage   catalog.db, media.db, userdata.db + assets/
+cmd/momo (desktop / Android / --headless)
+  ├── internal/momo          host routes, import jobs and registration
+  │   ├── avidentity         catalog keys, parts and timeline markers
+  │   ├── providers          authorized adapters and site policies
+  │   └── migrate            read-only connectors and previews
+  ├── internal/momo/gui      branded views, MyGo-UI and MediaCore/mediagui
+  └── MyGo-MediaCore/core    node lifecycle and task orchestration
+      ├── server, peer       loopback bearer API and pinned mutual TLS
+      ├── peersync, backup   file and private operation exchange
+      └── storage            catalog.db, media.db, userdata.db and assets/
 ```
 
 - **Catalog vs. sync boundary:** `catalog.db` always stays a lightweight index of identity and
   availability (zero titles, covers, synopses, or disk paths). In `Stream` mode (including thin
   Android clients), full metadata is fetched on demand and videos stay on their host. In mutually
-  enabled `Sync` mode, `internal/peersync` exchanges files, metadata, assets, and normalized
+  enabled `Sync` mode, `MyGo-MediaCore/peersync` exchanges files, metadata, assets, and normalized
   organize paths directly over `/peer/v1/sync/*` without copying them into `catalog.db` or exposing
   peer `root_path`.
 
@@ -36,8 +39,8 @@ per-library fetch scope/overrides, AV1 library rules & outbound worker list), **
 
 ## Headless parity
 
-Passing `--headless` to `momo` runs the exact same `internal/core`, `internal/storage`, and
-`internal/server` without creating a GUI window. A Linux server, NAS, or Docker run (`Dockerfile`)
+Passing `--headless` to `momo` runs the exact same `MyGo-MediaCore/core`, `MyGo-MediaCore/storage`, and
+`MyGo-MediaCore/server` without creating a GUI window. A Linux server, NAS, or Docker run (`Dockerfile`)
 is the same product: `--data-dir` (or `MOMO_DATA_DIR`) selects a mounted data directory,
 `--remote-access` and `--peer-listen` configure the mutual-TLS 1.3 `/peer/v1` listener on startup,
 `MOMO_AUTOPAIR_URI` pairs automatically on first boot, and an optional in-memory `MOMO_API_TOKEN`
@@ -65,6 +68,6 @@ operator scripts authenticate to `/api/v1/...`.
 | `/api/v1/optimizer/*` | Local encoder probe, online remote workers, per-library policy, device-local settings, jobs, recoveries, run, restore, purge-expired | SHA-256 verified restore & safe commit |
 | `GET /api/v1/diagnostics` & `GET /api/v1/events` | Redacted diagnostics JSON bundle & SSE live change stream | Bearer token required |
 
-When `RemoteAccessEnabled` is `false` (the default), `internal/server` refuses to bind any
+When `RemoteAccessEnabled` is `false` (the default), `MyGo-MediaCore/server` refuses to bind any
 non-loopback address and authenticates every route with a per-process 256-bit bearer token using
 constant-time comparison.

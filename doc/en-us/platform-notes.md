@@ -1,5 +1,27 @@
 # Platform notes
 
+## Read-only module cache · 2026-12-19
+
+After publication the host resolved MyGo-MediaCore and MyGo-UI v0.1.0 without replacements. Both module directories had mode `0555` and zero writable entries on Debian ARM64. With downloads disabled, the host build and 11 host, upgrade, rollback and permission tests passed. Its binary recorded both public checksums. Both Android dependency graphs included the three native bridges and selected the expected channel. Windows ARM64 passed the application tests with the same modules. The next paragraphs describe the earlier rehearsal.
+
+On WSL Debian ARM64, Go 1.27.5 unpacked local snapshots of MyGo-MediaCore and MyGo-UI from a file proxy into an isolated module cache. Both directories were `0555` with zero writable entries. After download, `go mod verify`, `go build ./cmd/momo` and focused tests passed with `GOWORK=off`, `-mod=readonly` and `GOPROXY=off`. `go version -m` showed both module checksums and no replacements in the Linux ARM64 binary. Coverage included host ID vectors, duplicate JSON, multipart links, locked metadata, the synthetic 3/16/5 upgrade, interruption, rollback and independent download grants. The four-language desktop, phone and tablet tests also passed on Windows ARM64 with local replacements.
+
+A separate fixture used the actual SQL migrations from Momo `1134e80` with synthetic rows. Two opens through the current host registration and `storage.Open` retained work, edition, file and sync IDs, catalog sequence, field lock, rating and resume position. The old peer retained browse and play access with downloads disabled. SQLite integrity checks passed for the live 3/18/5 databases and their 3/16/5 backup.
+
+The Android ARM64 dependency graphs selected `full_android.go` and `store_android.go` respectively. A temporary test in a copy of MyGo v1.0.0-beta.14 exercised release binding checks, debug generation and writable Gradle staging of `androidhost`, `transferhost` and `androidstyle` for both channels. Bash read the cached build script with mode `0444`. The source archive contained the notices and all three archives matched the script's digests. The [package checker](security-and-packaging.md) initially accepted another valid ARM64 engine. Regression tests now reject mismatched engine bytes in both APK and AAB. The existing Momo 0.1.13 debug packages passed against their original input, and both APKs passed signature and 16 KB ZIP checks.
+
+Two real aria2 processes in a loopback-only namespace transferred a 4,372,373-byte clip by magnet. A paired node read 4,096 matching bytes via mTLS HTTP 206 during seeding. Direct HTTP import, recovery after engine termination, private installation and independent external RPC also passed. `TestLivePairedDownloads` initially failed with `storage` because its manually staged torrent lacked the required ownership record. After the fixture let the scheduler prepare the directory, the cached test passed in 18.42 s. Range returned 403 before playback permission, then 206 with matching data after permission, during seeding and after stopping and clearing the task. `TestUnownedStage` passed on Windows ARM64.
+
+This rehearsal used local module archives and existing debug packages. Public module retrieval, a complete NDK and Gradle rebuild from the published dependencies, release signing and physical devices remain outside this run. The emulator observations below come from the earlier integration run.
+
+## Module integration · 2026-12-19
+
+The download center passed four languages at desktop, phone and tablet sizes, including form retention and validation. The desktop grant switch changed only the selected device and library. Two paired nodes on one host verified a direct transfer, offline redelivery and remote reads during torrent seeding. The independent external RPC test preserved an unrelated paused job and the server's global limits.
+
+On an Android API 36 ARM64 emulator, the full build launched the native engine and foreground service for a 4,372,373-byte clip. Both stopped after transfer. The library entry opened in Media3, played AVC/AAC and resumed after backgrounding. Clearing the offline cache left the private download and its verified SAF copy intact. Installing the store APK over full retained the task, file and document folder grant. A direct download under a second name and its archive copy matched the first SHA-256. Both debug APKs passed signature and 16 KB ZIP checks. The APK and AAB for each channel passed native entry and ELF alignment checks. Phone radio changes and duty timeouts were simulated in the scheduler.
+
+Windows ARM64 passed the host build, synthetic legacy database upgrade and rollback, and four-language desktop, phone, foldable and tablet renders. WSL Debian ARM64 passed two real headless processes with pinned mutual TLS, restart, Range and backups. FFmpeg 7.1.6 passed live transcoding and two CPU AV1 jobs with `libsvtav1` and SSIM 0.9945 / 0.99. Binding checks and a simulated player covered Go calls. Physical Android lifecycle, Keystore, hardware encoding, VMAF and macOS remain unverified in this pass.
+
 What is implemented and verified on each platform, with the machine and the evidence.
 
 | Platform | Architecture | Workflow scope | Verification evidence |

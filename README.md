@@ -15,15 +15,15 @@ Docker run is the exact same core, and the Android client connects directly to y
 [Interface design](design/README.md) · [Platform notes](doc/en-us/platform-notes.md) ·
 [Roadmap](ROADMAP.md)
 
-> **0.1.0** — First unified release delivering both the PC application (Windows `x64`/`ARM64`,
-> macOS 14+ Apple silicon/Intel, Linux `x64`/`ARM64` desktop GUI, `--headless`, and Docker) and the
-> Android 8.0+ client (`arm64-v8a`, 16 KB page-size aligned for phones, foldables, and tablets). All
-> 16 PC and Android workflows are implemented and pass GitHub Actions CI across Windows
-> (`x64`/`ARM64`), macOS (`arm64`, `-race`), Linux (`x64` `-race`, `ARM64`), and Android
-> (`arm64-v8a`), plus local verification on Windows 11 ARM64, Apple M1 macOS ARM64, Debian WSL2
-> ARM64 (`-race`), and the Android 16 ARM64 emulator. Remaining physical hardware, notarization, and
-> external-network checks are tracked in [platform-notes.md](doc/en-us/platform-notes.md) and
-> [ROADMAP.md](ROADMAP.md) (in Chinese).
+**0.2.0** adds the [download center](doc/en-us/downloads.md). Each paired device needs its own
+download grant for each library. Existing browse and play permissions stay in place. Upgrades keep
+library IDs, field locks and progress, with a verified three-database snapshot before migration.
+
+[Download](https://github.com/YuanZhe-99/Momo-MyGo/releases/latest) for Windows x64 or ARM64,
+macOS 14+ on Apple silicon or Intel, Linux x64 or ARM64, and Android 8.0+ ARM64. Android packages
+without a suffix include the aria2 engine. The `-store` packages support direct and delegated
+downloads without the bundled executable. Use an APK to install on a device. The release also
+provides AABs, corresponding engine sources and `SHA256SUMS.txt`.
 
 ## What it does
 
@@ -203,10 +203,11 @@ go run ./tools/checkdocs
 
 ## Architecture
 
-One unified entry point ([`cmd/momo`](cmd/momo/main.go)) drives `internal/core`, `internal/server`
-(`/api/v1`), `internal/peer` (`/peer/v1` mutual TLS 1.3), `internal/gui` (desktop and Android MyGo
-views), and three isolated pure-Go SQLite databases (`modernc.org/sqlite`, WAL + FTS5 + `VACUUM INTO`
-snapshots):
+[`cmd/momo`](cmd/momo/main.go) uses [MyGo-MediaCore](https://github.com/YuanZhe-99/MyGo-MediaCore)
+for the node, authenticated local API, mutual TLS peers and three isolated SQLite databases.
+`internal/momo` supplies identity rules, metadata sources, import routes and the desktop and Android
+interface built with [MyGo-UI](https://github.com/YuanZhe-99/MyGo-UI). While these modules are
+unreleased, use the [local development setup](doc/en-us/development.md).
 
 | Storage | Role | Isolation rule |
 |---|---|---|

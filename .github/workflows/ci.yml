@@ -37,7 +37,7 @@ jobs:
             if ! echo "$changed" | grep -qvE '^doc/|^design/|\.md$|^\.github/(dependabot\.yml|workflows/release\.yml)$'; then
               code=false
             fi
-            if [ "$code" = false ] || ! echo "$changed" | grep -qE '^(cmd/|go\.(mod|sum)$|mygo\.json$|locales/|packaging/|\.github/workflows/ci\.yml$|internal/(androidhost|gui|core|peer|streaming|resolver|storage|identity|privacy|version)/)'; then
+            if [ "$code" = false ] || ! echo "$changed" | grep -qE '^(cmd/|go\.(mod|sum)$|mygo\.json$|locales/|packaging/|\.github/workflows/ci\.yml$|internal/(momo|version)/)'; then
               android=false
             fi
           fi
@@ -117,6 +117,18 @@ jobs:
         if: matrix.race
         shell: bash
         run: go test -race -count=1 -timeout 15m ./...
+      # The app's ./... no longer traverses the media engine after extraction.
+      - name: Exercise the selected MediaCore with real FFmpeg
+        if: matrix.race
+        shell: bash
+        run: |
+          set -euo pipefail
+          ffmpeg -version
+          ffprobe -version
+          go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
+            github.com/YuanZhe-99/MyGo-MediaCore/optimizer \
+            github.com/YuanZhe-99/MyGo-MediaCore/streaming | tee "$RUNNER_TEMP/media-tests.log"
+          grep -q '^--- PASS: TestRealFFmpegMediaMatrixDirectPlayStreamAndLiveTranscode ' "$RUNNER_TEMP/media-tests.log"
       - name: MyGo vet
         if: matrix.vet_ui
         run: go tool mygo vet .
@@ -126,6 +138,29 @@ jobs:
           out="$RUNNER_TEMP/momo"
           [ "$RUNNER_OS" = Windows ] && out="$RUNNER_TEMP/momo.exe"
           CGO_ENABLED=0 go build -trimpath -o "$out" ./cmd/momo
+      - name: Verify ad hoc macOS packages without release credentials
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p resources/licenses
+          cp LICENSE THIRD_PARTY_NOTICES.md resources/licenses/
+          go tool mygo build -platform darwin/arm64,darwin/amd64 .
+          for arch in arm64 amd64; do
+            image=(build/*/*-"$arch".dmg)
+            test "${#image[@]}" -eq 1 && test -f "${image[0]}" || exit 1
+            hdiutil verify "${image[0]}"
+            (
+              mnt=$(mktemp -d)
+              hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "${image[0]}" >/dev/null
+              trap 'hdiutil detach "$mnt" >/dev/null' EXIT
+              app=("$mnt"/*.app)
+              test "${#app[@]}" -eq 1
+              codesign --verify --deep --strict "${app[0]}"
+              exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app[0]}/Contents/Info.plist")
+              lipo "${app[0]}/Contents/MacOS/$exe" -verify_arch "${arch/amd64/x86_64}"
+            )
+          done
 
   android:
     name: Android (arm64-v8a)
@@ -156,19 +191,12 @@ jobs:
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" >/dev/null
-      - name: Vet & build 16 KB page-aligned APK
+      - name: Vet and verify both 16 KB Android channels
         run: |
           set -euo pipefail
+          python3 -B -m unittest discover -s packaging/android
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          ndk=$(ls -d "$sdk"/ndk/* | sort -V | tail -1)
+          ndk="$sdk/ndk/29.0.14206865"
           CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" go vet ./...
-          version=$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/version/version.go)
-          for attempt in 1 2 3; do
-            if go tool mygo build -debug -platform android/arm64 .; then
-              break
-            fi
-            [ "$attempt" -eq 3 ] && exit 1
-            sleep $((attempt * 30))
-          done
-          bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
-          "$bt/zipalign" -c -P 16 4 "build/android/momo-mygo-$version.apk"
+          bash packaging/android/build.sh full -debug
+          MEDIA_ARIA_JNI="$PWD/build/full/jniLibs" bash packaging/android/build.sh store -debug

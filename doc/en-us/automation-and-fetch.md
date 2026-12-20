@@ -1,12 +1,14 @@
 # Automated Management, Fetch, and Safe Organization
 
+The shared `fetchcore` engine manages limits, challenge pauses, field merging and undo. The application supplies authorized adapters and per-site credential aliases. A return to a known file signature resets the stability counter. A newer `RecordKnown` or `Forget` wins over an in-progress walk.
+
 Momo MyGo provides Peach-compatible metadata Fetch, a Review Queue for conflicts, a Dry Run / Undo
 file organizer, a debounced filesystem stability watcher, and the Task Center — keeping `catalog.db`
 strictly lightweight and credentials out of SQLite, logs, exports, and sync.
 
 ## Peach-compatible Fetch and source matrix
 
-`internal/fetch` registers the 8-category Peach (`945ae9b` / amane `0.30.0`) source capability
+`internal/momo/providers` registers the 8-category Peach (`945ae9b` / amane `0.30.0`) source capability
 matrix plus a configurable `custom` JSON catalog API category (9 default rows) in `media.db`
 (`fetch_providers`):
 
@@ -20,7 +22,7 @@ matrix plus a configurable `custom` JSON catalog API category (9 default rows) i
 8. **Performers & identities (`people`):** Seesaa Wiki (EUC-JP decoding), av_neme, minnano-av, AVWikiDB, Instagram (`RequireHeader`), and Gfriends.
 9. **Custom JSON catalog API (`custom`):** User-configurable HTTP(S) `JSONCatalogProvider` endpoints and optional API keys (plus user-added `custom_*` rows).
 
-Rules and recent hardening enforced by `internal/fetch`:
+Rules and recent hardening enforced by `internal/momo/providers`:
 
 - **Terms, honest error classification & per-site credentials:** No CAPTCHA or access-control
   bypass; no media/resource downloads. Network providers start disabled (`unverified` or
@@ -96,7 +98,7 @@ Rules and recent hardening enforced by `internal/fetch`:
 
 ## Safe file organization, Dry Run, and Undo
 
-`internal/organize` renders cross-platform path templates (`{Year}`, `{Studio}`, `{Series}`,
+`MyGo-MediaCore/organize` renders cross-platform path templates (`{Year}`, `{Studio}`, `{Series}`,
 `{Performer}`, `{Namespace}`, `{Code}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Subtitle}`,
 `{Part}`, `{Ext}`), omitting empty optional tags (`{Edition}` for generic `Original`/`Standard`/
 `Default`, `{Resolution}`, `{Subtitle}`, `{Part}`) together with enclosing empty brackets and
@@ -110,7 +112,7 @@ adjacent dangling separators (`-`, `_`, `.`, spaces), while supporting per-libra
   `ApplyPlan` (delegating to `ApplyPlanWithProgress`) writes `organize_batches` and `organize_ops`
   first, re-checks internal/recovery paths and skips files already moved to recovery, removed, or
   marked unavailable since preview (`skipped_recovery` / `skipped_removed`) without counting them as
-  failures. Same-volume moves use atomic no-overwrite renames (`internal/safefs`); cross-volume
+  failures. Same-volume moves use atomic no-overwrite renames (`MyGo-MediaCore/safefs`); cross-volume
   moves copy to `.momo-part`, verify SHA-256, rename atomically, commit `media.db`, and only then
   delete the source. `ApplyLibraryOrganizePlan` notifies subscribers immediately on task creation,
   emits throttled `ApplyProgress` updates (`0–99%` during moves/sidecar sync, `100%` on completion)
@@ -142,7 +144,7 @@ adjacent dangling separators (`-`, `_`, `.`, spaces), while supporting per-libra
 
 ## Stability watcher and Task Center
 
-- `internal/watcher` polls roots without holding `w.mu` across filesystem walks or `onReady`
+- `MyGo-MediaCore/watcher` polls roots without holding `w.mu` across filesystem walks or `onReady`
   callbacks, waits for `(size, mtime_ns)` stability across quiet ticks, supports
   `RecordKnown`/`Forget` to ignore sync/organize writes, checks `safefs.CheckRootHealth` before
   reporting vanishing files after `quietPolls` absences, and skips `.`/`@`/`$RECYCLE.BIN`/

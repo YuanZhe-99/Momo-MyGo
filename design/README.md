@@ -12,6 +12,8 @@ paths are synthetic placeholders.
 
 ## What changed in the v0.2 redesign
 
+The native application adds **Downloads** as a separate view inside Tasks. The pause-all and clear-finished commands in `Tasks.html` apply to ordinary jobs only. `Nodes.html` gains a separate download switch beside each library's mode. `Mobile.html` gains an expandable Downloads section above General in Settings. Keeping the editor on its own route prevents routine scan refreshes from discarding pasted links. See [the workflow](../doc/en-us/downloads.md).
+
 1. **Four explicit scopes (`App` · `Library` · `Device` · `Library × Device`):**
    - **App** ([Settings.html](Settings.html), [SettingsPrivacy.html](SettingsPrivacy.html)): language,
      appearance, navigation, startup, privacy/lock, and playback defaults.

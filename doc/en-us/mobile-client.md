@@ -1,5 +1,9 @@
 # Android mobile client
 
+[Downloads](downloads.md) gives Android a separate device library, a Wi-Fi gate, an on-demand foreground service and a verified copy to the chosen Android document tree. The offline cache controls leave this library intact.
+
+The Kotlin namespace is `com.github.yuanzhe_99.mygo_mediacore.androidhost`. The app keeps the original package and supplies `momo-mygo-master`, `momo-master.bin` and the localized QR prompt. Hiding the window flushes progress and pauses playback. Leaving playback sends one pause and restores orientation. Shutdown closes the subscription and native player.
+
 Momo MyGo's Android client runs the same Go + MyGo core and reuses the PC mutual-TLS 1.3 peer
 protocol (v2) as a thin client without a separate server product.
 
@@ -31,15 +35,15 @@ protocol (v2) as a thin client without a separate server product.
   editor (`Node.SetPeerAddresses`). Mobile Settings stays mobile-only (no
   sidebar layout, detached window, or login autostart).
 
-## Kotlin native bridge (`internal/androidhost`)
+## Kotlin native bridge (`MyGo-MediaCore/androidhost`)
 
-`internal/androidhost` bridges Android platform APIs to Go via MyGo's Kotlin native module system:
+`MyGo-MediaCore/androidhost` bridges Android platform APIs to Go via MyGo's Kotlin native module system:
 
 - `Info()` and `DynamicPalette()` for device metadata and Android 12+ Material You colors.
 - `Decoders()` enumerating `MediaCodecList` for `video/av01` (AV1), `video/hevc`, and `video/avc`
   hardware/software capabilities and 10-bit profiles.
 - `WatchPosture()` observing Jetpack Window `FoldingFeature` hinge state.
-- `MasterKey()` wrapping a 32-byte key in Android Keystore (`AES/GCM/NoPadding`).
+- `mobileHost.MasterKey()` wrapping a 32-byte key in Android Keystore (`AES/GCM/NoPadding`).
 - `AuthenticateDevice()` integrating Android `BiometricPrompt` / device-credential unlock with
   automatic lock-on-background (`OnHide`).
 - `SetOrientation(mode)` (`"landscape"`, `"portrait"`, `"auto"`) and `SetImmersive(enabled)`

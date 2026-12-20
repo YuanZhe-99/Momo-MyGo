@@ -1,22 +1,25 @@
 # 架构
 
+`internal/momo` 在节点打开前载入 `avidentity` 与 `providers`，通过 `domain.Install` 和 `fetchcore.InstallCatalog` 一次性绑定进程策略。`momo.NewServer` 将来源发现、连接测试、导入预览和执行置于共享 API 的同一令牌校验下。`core.Node.RunImport` 处理取消与任务进度。
+
 Momo MyGo 将每台 PC 作为一个完整节点运行：客户端与服务端合一于单个 Go + MyGo 二进制文件（`cmd/momo`），无独立 Server 产品，也无中心协调节点。
 
 ## 单节点分层
 
 ```text
-cmd/momo (desktop GUI or --headless)
-  ├── internal/gui       Native MyGo 1.0 interface, tray, and Android UI
-  ├── internal/server    Versioned HTTP + SSE API (/api/v1/...)
-  └── internal/core      Single-node business logic and FileID stream guard
-        ├── internal/config    Node identity and device-local settings (node.json)
-        ├── internal/identity  128-bit hex IDs, code normalization, timeline/re-encode rules
-        ├── internal/peer      Pinned Ed25519 mTLS 1.3 transport (protocol v2)
-        ├── internal/peersync  Symmetric per-library × per-device sync engine
-        └── internal/storage   catalog.db, media.db, userdata.db + assets/
+cmd/momo (desktop / Android / --headless)
+  ├── internal/momo          host routes, import jobs and registration
+  │   ├── avidentity         catalog keys, parts and timeline markers
+  │   ├── providers          authorized adapters and site policies
+  │   └── migrate            read-only connectors and previews
+  ├── internal/momo/gui      branded views, MyGo-UI and MediaCore/mediagui
+  └── MyGo-MediaCore/core    node lifecycle and task orchestration
+      ├── server, peer       loopback bearer API and pinned mutual TLS
+      ├── peersync, backup   file and private operation exchange
+      └── storage            catalog.db, media.db, userdata.db and assets/
 ```
 
-- **目录与同步边界：** `catalog.db` 始终保持为仅含身份与可用性的轻量索引（零片名、封面、简介或磁盘路径）。在 `Stream` 模式（含 Android 轻量客户端）下，完整元数据按需获取，视频保留在原主机。在双方开启的 `Sync` 模式下，`internal/peersync` 直接经 `/peer/v1/sync/*` 交换文件、元数据、资源与规范化整理路径，绝不写入 `catalog.db` 或暴露对端 `root_path`。
+- **目录与同步边界：** `catalog.db` 始终保持为仅含身份与可用性的轻量索引（零片名、封面、简介或磁盘路径）。在 `Stream` 模式（含 Android 轻量客户端）下，完整元数据按需获取，视频保留在原主机。在双方开启的 `Sync` 模式下，`MyGo-MediaCore/peersync` 直接经 `/peer/v1/sync/*` 交换文件、元数据、资源与规范化整理路径，绝不写入 `catalog.db` 或暴露对端 `root_path`。
 
 ## 四层作用域模型
 
@@ -24,7 +27,7 @@ cmd/momo (desktop GUI or --headless)
 
 ## 无窗口一致性
 
-向 `momo` 传入 `--headless` 会运行完全相同的 `internal/core`、`internal/storage` 与 `internal/server`，仅不创建 GUI 窗口。Linux 服务器、NAS 或 Docker 运行（`Dockerfile`）属于同一产品：`--data-dir`（或 `MOMO_DATA_DIR`）指定挂载数据目录，`--remote-access` 与 `--peer-listen` 在启动时配置双向 TLS 1.3 `/peer/v1` 监听，`MOMO_AUTOPAIR_URI` 在首次启动时自动配对，可选纯内存 `MOMO_API_TOKEN`（`>= 32` 位可打印非空白 ASCII 字符，绝不落盘或入日志）供本地脚本访问 `/api/v1/...`。
+向 `momo` 传入 `--headless` 会运行完全相同的 `MyGo-MediaCore/core`、`MyGo-MediaCore/storage` 与 `MyGo-MediaCore/server`，仅不创建 GUI 窗口。Linux 服务器、NAS 或 Docker 运行（`Dockerfile`）属于同一产品：`--data-dir`（或 `MOMO_DATA_DIR`）指定挂载数据目录，`--remote-access` 与 `--peer-listen` 在启动时配置双向 TLS 1.3 `/peer/v1` 监听，`MOMO_AUTOPAIR_URI` 在首次启动时自动配对，可选纯内存 `MOMO_API_TOKEN`（`>= 32` 位可打印非空白 ASCII 字符，绝不落盘或入日志）供本地脚本访问 `/api/v1/...`。
 
 ## 本地 API 边界
 
@@ -47,4 +50,4 @@ cmd/momo (desktop GUI or --headless)
 | `/api/v1/optimizer/*` | 本地编码器探测、在线远程工作节点、库级策略、本机设备设置、任务、恢复项、执行、还原、清理过期项 | SHA-256 校验还原与安全提交 |
 | `GET /api/v1/diagnostics` 与 `GET /api/v1/events` | 脱敏诊断 JSON 包与 SSE 实时变更流 | 需 Bearer 令牌 |
 
-当 `RemoteAccessEnabled` 为 `false`（默认）时，`internal/server` 拒绝绑定任何非回环地址，并对每条路由使用进程级 256 位 Bearer 令牌做常量时间校验。
+当 `RemoteAccessEnabled` 为 `false`（默认）时，`MyGo-MediaCore/server` 拒绝绑定任何非回环地址，并对每条路由使用进程级 256 位 Bearer 令牌做常量时间校验。

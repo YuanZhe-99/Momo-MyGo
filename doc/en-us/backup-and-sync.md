@@ -1,7 +1,9 @@
 # Peer sync, backup, and user data sync
 
-Momo MyGo provides symmetric per-library × per-computer peer synchronization (`internal/peersync`),
-logical op-log user-data synchronization (`internal/storage` / `internal/backup`), and single-library
+Scoped exports stage and validate all selected databases before publication. Replacing an export without user data removes the old private database only on success. Restore honors local field locks and reviewed nonempty values. History and resume use independent revisions, so an older session received after a rewatch is recorded once without rewinding the current position.
+
+Momo MyGo provides symmetric per-library × per-computer peer synchronization (`MyGo-MediaCore/peersync`),
+logical op-log user-data synchronization (`MyGo-MediaCore/storage` / `MyGo-MediaCore/backup`), and single-library
 local `.tar.gz` metadata snapshot export/import alongside legacy selective backup tables
 (`backup_*`).
 
@@ -38,7 +40,7 @@ Per the confirmed 2026-12-17 decision (`#12`), sharing is configured per `(libra
 - **Organize propagation (`#19`):** Files are tracked by `sync_file_id` and content hash rather than
   relative path. Organize moves and undos bump `(path_rev, path_node)` via Lamport clock (tie-break
   strictly `(rev, nodeID)` descending) and broadcast `files` wake-ups; peers holding the file perform
-  **0-byte local atomic moves** via `internal/safefs`.
+  **0-byte local atomic moves** via `MyGo-MediaCore/safefs`.
 - **Swap cycles, case-only renames & cross-OS paths:** Multi-file swap cycles (such as `a.mkv ↔ b.mkv`)
   execute through `sync_move_journal` and recover automatically on startup (`RecoverMoveJournal`).
   Case-only renames on case-insensitive filesystems use a two-hop sibling-temp rename in

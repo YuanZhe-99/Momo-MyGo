@@ -1,5 +1,13 @@
 # Version history
 
+## 0.2.0 · 2026-12-19
+
+Added the [download center](downloads.md), per-device library grants, encrypted offline delivery and full/store Android packaging. Existing identities and original files survive migration and cache cleanup. Legacy sharing controls preserve the independent download grant.
+
+The full Android channel includes the separate aria2 executable and a corresponding source archive. The store channel omits that executable. Both support direct HTTP and delegated transfers. Choose the channel that matches your installation.
+
+Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged. The application now consumes MyGo-MediaCore and MyGo-UI v0.1.0 from the module cache.
+
 ## 0.1.13 · 2026-12-19
 
 2026-12-19 Release `v0.1.13` — Fix macOS floating pane top/bottom gap asymmetry and bring Library-style Grid, List, and multi-facet filtering to desktop Favorites and History (`internal/version` and `mygo.json` updated to `0.1.13`; zero database schema migrations):

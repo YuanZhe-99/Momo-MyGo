@@ -1,7 +1,7 @@
 # AV1 Auto-Optimizer
 
-Momo MyGo's permanent AV1 optimizer (`internal/optimizer`) is strictly separate from temporary
-live playback transcoding (`internal/streaming`). Live transcoding never alters original files;
+Momo MyGo's permanent AV1 optimizer (`MyGo-MediaCore/optimizer`) is strictly separate from temporary
+live playback transcoding (`MyGo-MediaCore/streaming`). Live transcoding never alters original files;
 permanent AV1 optimization is disabled by default per library and commits nothing until quality,
 savings, and decode integrity are verified.
 
@@ -32,7 +32,7 @@ never counts as available.
    and computes SHA-256 before committing according to the library's `replace_mode`, persisting AV1
    derivation lineage `(origSHA, origSyncFileID)` via `store.SetMediaFileDerivedLineage` (never
    writing a self-referencing `DerivedFromFileID = file.FileID` on `replace`/`archive`) so
-   `internal/peersync` recognizes superseding AV1 outputs (`#23`):
+   `MyGo-MediaCore/peersync` recognizes superseding AV1 outputs (`#23`):
    - `replace`: moves the original into `<libraryRoot>/.momo-recovery/` first, records its
      `orig_sha256` in `optimizer_recovery`, then moves the verified AV1 file into place.
    - `keep_both`: registers the verified AV1 output alongside the untouched original.

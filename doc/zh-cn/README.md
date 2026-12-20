@@ -10,6 +10,7 @@ Momo MyGo 是本地优先的私有媒体管理器。每台 PC 运行同一个完
 | [identity-and-storage.md](identity-and-storage.md) | 身份模型、番号标准化与三库存储隔离 |
 | [library-and-playback.md](library-and-playback.md) | 本地库扫描、NFO、容器探测、实体与本地播放 |
 | [automation-and-fetch.md](automation-and-fetch.md) | 兼容 Peach 的 Fetch、待审核队列、Dry Run / 撤销整理、监听与任务中心 |
+| [downloads.md](downloads.md) | 本机与节点下载、授权、恢复和 Android 归档 |
 | [migration.md](migration.md) | 只读、幂等的 Peach、Jellyfin 与本地文件联合迁移 |
 | [peer-network.md](peer-network.md) | PC 节点互联、双向 TLS 1.3 配对与按库权限 |
 | [global-catalog.md](global-catalog.md) | 分布式全局媒体库、增量索引同步、按需元数据与搜索 |

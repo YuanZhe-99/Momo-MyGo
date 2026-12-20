@@ -37,6 +37,858 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// DlTitle says "Downloads"
+// in the language the app shows.
+func DlTitle() string {
+	return Catalog.Say("DlTitle", nil)
+}
+
+// DlTitle says "Downloads"
+// in the language of msgs.
+func (msgs Messages) DlTitle() string {
+	return Catalog.Format(msgs.locale, "DlTitle", nil)
+}
+
+// DlTitleHint says "Send to a paired device or download here."
+// in the language the app shows.
+func DlTitleHint() string {
+	return Catalog.Say("DlTitleHint", nil)
+}
+
+// DlTitleHint says "Send to a paired device or download here."
+// in the language of msgs.
+func (msgs Messages) DlTitleHint() string {
+	return Catalog.Format(msgs.locale, "DlTitleHint", nil)
+}
+
+// DlNotify says "A download is in progress."
+// in the language the app shows.
+func DlNotify() string {
+	return Catalog.Say("DlNotify", nil)
+}
+
+// DlNotify says "A download is in progress."
+// in the language of msgs.
+func (msgs Messages) DlNotify() string {
+	return Catalog.Format(msgs.locale, "DlNotify", nil)
+}
+
+// DlDeviceLibrary says "On-device downloads"
+// in the language the app shows.
+func DlDeviceLibrary() string {
+	return Catalog.Say("DlDeviceLibrary", nil)
+}
+
+// DlDeviceLibrary says "On-device downloads"
+// in the language of msgs.
+func (msgs Messages) DlDeviceLibrary() string {
+	return Catalog.Format(msgs.locale, "DlDeviceLibrary", nil)
+}
+
+// DlGrant says "Allow downloads"
+// in the language the app shows.
+func DlGrant() string {
+	return Catalog.Say("DlGrant", nil)
+}
+
+// DlGrant says "Allow downloads"
+// in the language of msgs.
+func (msgs Messages) DlGrant() string {
+	return Catalog.Format(msgs.locale, "DlGrant", nil)
+}
+
+// DlGrantHint says "This device can add downloads to the selected library. Playback needs separate permission."
+// in the language the app shows.
+func DlGrantHint() string {
+	return Catalog.Say("DlGrantHint", nil)
+}
+
+// DlGrantHint says "This device can add downloads to the selected library. Playback needs separate permission."
+// in the language of msgs.
+func (msgs Messages) DlGrantHint() string {
+	return Catalog.Format(msgs.locale, "DlGrantHint", nil)
+}
+
+// DlRefresh says "Refresh"
+// in the language the app shows.
+func DlRefresh() string {
+	return Catalog.Say("DlRefresh", nil)
+}
+
+// DlRefresh says "Refresh"
+// in the language of msgs.
+func (msgs Messages) DlRefresh() string {
+	return Catalog.Format(msgs.locale, "DlRefresh", nil)
+}
+
+// DlSettings says "Options"
+// in the language the app shows.
+func DlSettings() string {
+	return Catalog.Say("DlSettings", nil)
+}
+
+// DlSettings says "Options"
+// in the language of msgs.
+func (msgs Messages) DlSettings() string {
+	return Catalog.Format(msgs.locale, "DlSettings", nil)
+}
+
+// DlDestination says "Save to"
+// in the language the app shows.
+func DlDestination() string {
+	return Catalog.Say("DlDestination", nil)
+}
+
+// DlDestination says "Save to"
+// in the language of msgs.
+func (msgs Messages) DlDestination() string {
+	return Catalog.Format(msgs.locale, "DlDestination", nil)
+}
+
+// DlChoose says "Choose a device and library"
+// in the language the app shows.
+func DlChoose() string {
+	return Catalog.Say("DlChoose", nil)
+}
+
+// DlChoose says "Choose a device and library"
+// in the language of msgs.
+func (msgs Messages) DlChoose() string {
+	return Catalog.Format(msgs.locale, "DlChoose", nil)
+}
+
+// DlNoTarget says "Add a library or ask a paired device to allow downloads."
+// in the language the app shows.
+func DlNoTarget() string {
+	return Catalog.Say("DlNoTarget", nil)
+}
+
+// DlNoTarget says "Add a library or ask a paired device to allow downloads."
+// in the language of msgs.
+func (msgs Messages) DlNoTarget() string {
+	return Catalog.Format(msgs.locale, "DlNoTarget", nil)
+}
+
+// DlLink says "Paste an HTTP, HTTPS or magnet link"
+// in the language the app shows.
+func DlLink() string {
+	return Catalog.Say("DlLink", nil)
+}
+
+// DlLink says "Paste an HTTP, HTTPS or magnet link"
+// in the language of msgs.
+func (msgs Messages) DlLink() string {
+	return Catalog.Format(msgs.locale, "DlLink", nil)
+}
+
+// DlAdd says "Download"
+// in the language the app shows.
+func DlAdd() string {
+	return Catalog.Say("DlAdd", nil)
+}
+
+// DlAdd says "Download"
+// in the language of msgs.
+func (msgs Messages) DlAdd() string {
+	return Catalog.Format(msgs.locale, "DlAdd", nil)
+}
+
+// DlTorrent says "Open torrent"
+// in the language the app shows.
+func DlTorrent() string {
+	return Catalog.Say("DlTorrent", nil)
+}
+
+// DlTorrent says "Open torrent"
+// in the language of msgs.
+func (msgs Messages) DlTorrent() string {
+	return Catalog.Format(msgs.locale, "DlTorrent", nil)
+}
+
+// DlEmpty says "No downloads yet"
+// in the language the app shows.
+func DlEmpty() string {
+	return Catalog.Say("DlEmpty", nil)
+}
+
+// DlEmpty says "No downloads yet"
+// in the language of msgs.
+func (msgs Messages) DlEmpty() string {
+	return Catalog.Format(msgs.locale, "DlEmpty", nil)
+}
+
+// DlLocalDevice says "This device"
+// in the language the app shows.
+func DlLocalDevice() string {
+	return Catalog.Say("DlLocalDevice", nil)
+}
+
+// DlLocalDevice says "This device"
+// in the language of msgs.
+func (msgs Messages) DlLocalDevice() string {
+	return Catalog.Format(msgs.locale, "DlLocalDevice", nil)
+}
+
+// DlOffline says "Offline"
+// in the language the app shows.
+func DlOffline() string {
+	return Catalog.Say("DlOffline", nil)
+}
+
+// DlOffline says "Offline"
+// in the language of msgs.
+func (msgs Messages) DlOffline() string {
+	return Catalog.Format(msgs.locale, "DlOffline", nil)
+}
+
+// DlWorking says "Working…"
+// in the language the app shows.
+func DlWorking() string {
+	return Catalog.Say("DlWorking", nil)
+}
+
+// DlWorking says "Working…"
+// in the language of msgs.
+func (msgs Messages) DlWorking() string {
+	return Catalog.Format(msgs.locale, "DlWorking", nil)
+}
+
+// DlDone says "Done"
+// in the language the app shows.
+func DlDone() string {
+	return Catalog.Say("DlDone", nil)
+}
+
+// DlDone says "Done"
+// in the language of msgs.
+func (msgs Messages) DlDone() string {
+	return Catalog.Format(msgs.locale, "DlDone", nil)
+}
+
+// DlGuarded says "Library paused. Check its storage before resuming."
+// in the language the app shows.
+func DlGuarded() string {
+	return Catalog.Say("DlGuarded", nil)
+}
+
+// DlGuarded says "Library paused. Check its storage before resuming."
+// in the language of msgs.
+func (msgs Messages) DlGuarded() string {
+	return Catalog.Format(msgs.locale, "DlGuarded", nil)
+}
+
+// DlDenied says "Check download access on the destination device."
+// in the language the app shows.
+func DlDenied() string {
+	return Catalog.Say("DlDenied", nil)
+}
+
+// DlDenied says "Check download access on the destination device."
+// in the language of msgs.
+func (msgs Messages) DlDenied() string {
+	return Catalog.Format(msgs.locale, "DlDenied", nil)
+}
+
+// DlInvalid says "Check the source and settings."
+// in the language the app shows.
+func DlInvalid() string {
+	return Catalog.Say("DlInvalid", nil)
+}
+
+// DlInvalid says "Check the source and settings."
+// in the language of msgs.
+func (msgs Messages) DlInvalid() string {
+	return Catalog.Format(msgs.locale, "DlInvalid", nil)
+}
+
+// DlEngine says "Check aria2 or choose another device."
+// in the language the app shows.
+func DlEngine() string {
+	return Catalog.Say("DlEngine", nil)
+}
+
+// DlEngine says "Check aria2 or choose another device."
+// in the language of msgs.
+func (msgs Messages) DlEngine() string {
+	return Catalog.Format(msgs.locale, "DlEngine", nil)
+}
+
+// DlConflict says "Task changed. Refresh and try again."
+// in the language the app shows.
+func DlConflict() string {
+	return Catalog.Say("DlConflict", nil)
+}
+
+// DlConflict says "Task changed. Refresh and try again."
+// in the language of msgs.
+func (msgs Messages) DlConflict() string {
+	return Catalog.Format(msgs.locale, "DlConflict", nil)
+}
+
+// DlFailed says "Failed"
+// in the language the app shows.
+func DlFailed() string {
+	return Catalog.Say("DlFailed", nil)
+}
+
+// DlFailed says "Failed"
+// in the language of msgs.
+func (msgs Messages) DlFailed() string {
+	return Catalog.Format(msgs.locale, "DlFailed", nil)
+}
+
+// DlStorage says "Check available space and folder access."
+// in the language the app shows.
+func DlStorage() string {
+	return Catalog.Say("DlStorage", nil)
+}
+
+// DlStorage says "Check available space and folder access."
+// in the language of msgs.
+func (msgs Messages) DlStorage() string {
+	return Catalog.Format(msgs.locale, "DlStorage", nil)
+}
+
+// DlTransfer says "Check your connection and retry."
+// in the language the app shows.
+func DlTransfer() string {
+	return Catalog.Say("DlTransfer", nil)
+}
+
+// DlTransfer says "Check your connection and retry."
+// in the language of msgs.
+func (msgs Messages) DlTransfer() string {
+	return Catalog.Format(msgs.locale, "DlTransfer", nil)
+}
+
+// DlTimeout says "Android paused the service. Tap Resume to continue."
+// in the language the app shows.
+func DlTimeout() string {
+	return Catalog.Say("DlTimeout", nil)
+}
+
+// DlTimeout says "Android paused the service. Tap Resume to continue."
+// in the language of msgs.
+func (msgs Messages) DlTimeout() string {
+	return Catalog.Format(msgs.locale, "DlTimeout", nil)
+}
+
+// DlWifi says "Waiting for Wi-Fi"
+// in the language the app shows.
+func DlWifi() string {
+	return Catalog.Say("DlWifi", nil)
+}
+
+// DlWifi says "Waiting for Wi-Fi"
+// in the language of msgs.
+func (msgs Messages) DlWifi() string {
+	return Catalog.Format(msgs.locale, "DlWifi", nil)
+}
+
+// DlQueued says "Queued"
+// in the language the app shows.
+func DlQueued() string {
+	return Catalog.Say("DlQueued", nil)
+}
+
+// DlQueued says "Queued"
+// in the language of msgs.
+func (msgs Messages) DlQueued() string {
+	return Catalog.Format(msgs.locale, "DlQueued", nil)
+}
+
+// DlRunning says "Downloading"
+// in the language the app shows.
+func DlRunning() string {
+	return Catalog.Say("DlRunning", nil)
+}
+
+// DlRunning says "Downloading"
+// in the language of msgs.
+func (msgs Messages) DlRunning() string {
+	return Catalog.Format(msgs.locale, "DlRunning", nil)
+}
+
+// DlPaused says "Paused"
+// in the language the app shows.
+func DlPaused() string {
+	return Catalog.Say("DlPaused", nil)
+}
+
+// DlPaused says "Paused"
+// in the language of msgs.
+func (msgs Messages) DlPaused() string {
+	return Catalog.Format(msgs.locale, "DlPaused", nil)
+}
+
+// DlCancelled says "Cancelled"
+// in the language the app shows.
+func DlCancelled() string {
+	return Catalog.Say("DlCancelled", nil)
+}
+
+// DlCancelled says "Cancelled"
+// in the language of msgs.
+func (msgs Messages) DlCancelled() string {
+	return Catalog.Format(msgs.locale, "DlCancelled", nil)
+}
+
+// DlCompleted says "Completed"
+// in the language the app shows.
+func DlCompleted() string {
+	return Catalog.Say("DlCompleted", nil)
+}
+
+// DlCompleted says "Completed"
+// in the language of msgs.
+func (msgs Messages) DlCompleted() string {
+	return Catalog.Format(msgs.locale, "DlCompleted", nil)
+}
+
+// DlSeeding says "Seeding"
+// in the language the app shows.
+func DlSeeding() string {
+	return Catalog.Say("DlSeeding", nil)
+}
+
+// DlSeeding says "Seeding"
+// in the language of msgs.
+func (msgs Messages) DlSeeding() string {
+	return Catalog.Format(msgs.locale, "DlSeeding", nil)
+}
+
+// DlPublishing says "Adding to library"
+// in the language the app shows.
+func DlPublishing() string {
+	return Catalog.Say("DlPublishing", nil)
+}
+
+// DlPublishing says "Adding to library"
+// in the language of msgs.
+func (msgs Messages) DlPublishing() string {
+	return Catalog.Format(msgs.locale, "DlPublishing", nil)
+}
+
+// DlImportFailed says "Download saved. Retry adding it to the library."
+// in the language the app shows.
+func DlImportFailed() string {
+	return Catalog.Say("DlImportFailed", nil)
+}
+
+// DlImportFailed says "Download saved. Retry adding it to the library."
+// in the language of msgs.
+func (msgs Messages) DlImportFailed() string {
+	return Catalog.Format(msgs.locale, "DlImportFailed", nil)
+}
+
+// DlQueuedForPeer says "Will send when the device comes online"
+// in the language the app shows.
+func DlQueuedForPeer() string {
+	return Catalog.Say("DlQueuedForPeer", nil)
+}
+
+// DlQueuedForPeer says "Will send when the device comes online"
+// in the language of msgs.
+func (msgs Messages) DlQueuedForPeer() string {
+	return Catalog.Format(msgs.locale, "DlQueuedForPeer", nil)
+}
+
+// DlConfirming says "Waiting for the device to confirm"
+// in the language the app shows.
+func DlConfirming() string {
+	return Catalog.Say("DlConfirming", nil)
+}
+
+// DlConfirming says "Waiting for the device to confirm"
+// in the language of msgs.
+func (msgs Messages) DlConfirming() string {
+	return Catalog.Format(msgs.locale, "DlConfirming", nil)
+}
+
+// DlWaitingWifi says "Waiting for Wi-Fi"
+// in the language the app shows.
+func DlWaitingWifi() string {
+	return Catalog.Say("DlWaitingWifi", nil)
+}
+
+// DlWaitingWifi says "Waiting for Wi-Fi"
+// in the language of msgs.
+func (msgs Messages) DlWaitingWifi() string {
+	return Catalog.Format(msgs.locale, "DlWaitingWifi", nil)
+}
+
+// DlLocal says "Download here instead"
+// in the language the app shows.
+func DlLocal() string {
+	return Catalog.Say("DlLocal", nil)
+}
+
+// DlLocal says "Download here instead"
+// in the language of msgs.
+func (msgs Messages) DlLocal() string {
+	return Catalog.Format(msgs.locale, "DlLocal", nil)
+}
+
+// DlChooseLocal says "Select a library on this device first."
+// in the language the app shows.
+func DlChooseLocal() string {
+	return Catalog.Say("DlChooseLocal", nil)
+}
+
+// DlChooseLocal says "Select a library on this device first."
+// in the language of msgs.
+func (msgs Messages) DlChooseLocal() string {
+	return Catalog.Format(msgs.locale, "DlChooseLocal", nil)
+}
+
+// DlRetry says "Retry"
+// in the language the app shows.
+func DlRetry() string {
+	return Catalog.Say("DlRetry", nil)
+}
+
+// DlRetry says "Retry"
+// in the language of msgs.
+func (msgs Messages) DlRetry() string {
+	return Catalog.Format(msgs.locale, "DlRetry", nil)
+}
+
+// DlCancel says "Cancel"
+// in the language the app shows.
+func DlCancel() string {
+	return Catalog.Say("DlCancel", nil)
+}
+
+// DlCancel says "Cancel"
+// in the language of msgs.
+func (msgs Messages) DlCancel() string {
+	return Catalog.Format(msgs.locale, "DlCancel", nil)
+}
+
+// DlPause says "Pause"
+// in the language the app shows.
+func DlPause() string {
+	return Catalog.Say("DlPause", nil)
+}
+
+// DlPause says "Pause"
+// in the language of msgs.
+func (msgs Messages) DlPause() string {
+	return Catalog.Format(msgs.locale, "DlPause", nil)
+}
+
+// DlResume says "Resume"
+// in the language the app shows.
+func DlResume() string {
+	return Catalog.Say("DlResume", nil)
+}
+
+// DlResume says "Resume"
+// in the language of msgs.
+func (msgs Messages) DlResume() string {
+	return Catalog.Format(msgs.locale, "DlResume", nil)
+}
+
+// DlDelete says "Clear record"
+// in the language the app shows.
+func DlDelete() string {
+	return Catalog.Say("DlDelete", nil)
+}
+
+// DlDelete says "Clear record"
+// in the language of msgs.
+func (msgs Messages) DlDelete() string {
+	return Catalog.Format(msgs.locale, "DlDelete", nil)
+}
+
+// DlStopSeed says "Stop seeding"
+// in the language the app shows.
+func DlStopSeed() string {
+	return Catalog.Say("DlStopSeed", nil)
+}
+
+// DlStopSeed says "Stop seeding"
+// in the language of msgs.
+func (msgs Messages) DlStopSeed() string {
+	return Catalog.Format(msgs.locale, "DlStopSeed", nil)
+}
+
+// DlOpen says "View in library"
+// in the language the app shows.
+func DlOpen() string {
+	return Catalog.Say("DlOpen", nil)
+}
+
+// DlOpen says "View in library"
+// in the language of msgs.
+func (msgs Messages) DlOpen() string {
+	return Catalog.Format(msgs.locale, "DlOpen", nil)
+}
+
+// DlWifiOnly says "Download only over Wi-Fi"
+// in the language the app shows.
+func DlWifiOnly() string {
+	return Catalog.Say("DlWifiOnly", nil)
+}
+
+// DlWifiOnly says "Download only over Wi-Fi"
+// in the language of msgs.
+func (msgs Messages) DlWifiOnly() string {
+	return Catalog.Format(msgs.locale, "DlWifiOnly", nil)
+}
+
+// DlArchive says "Choose archive folder"
+// in the language the app shows.
+func DlArchive() string {
+	return Catalog.Say("DlArchive", nil)
+}
+
+// DlArchive says "Choose archive folder"
+// in the language of msgs.
+func (msgs Messages) DlArchive() string {
+	return Catalog.Format(msgs.locale, "DlArchive", nil)
+}
+
+// DlExport says "Save a copy"
+// in the language the app shows.
+func DlExport() string {
+	return Catalog.Say("DlExport", nil)
+}
+
+// DlExport says "Save a copy"
+// in the language of msgs.
+func (msgs Messages) DlExport() string {
+	return Catalog.Format(msgs.locale, "DlExport", nil)
+}
+
+// DlArchiveHint says "Choose an archive folder in Options. Your original stays in the library."
+// in the language the app shows.
+func DlArchiveHint() string {
+	return Catalog.Say("DlArchiveHint", nil)
+}
+
+// DlArchiveHint says "Choose an archive folder in Options. Your original stays in the library."
+// in the language of msgs.
+func (msgs Messages) DlArchiveHint() string {
+	return Catalog.Format(msgs.locale, "DlArchiveHint", nil)
+}
+
+// DlDirectOnly says "This build supports direct links here. Choose a paired device for torrents or magnets."
+// in the language the app shows.
+func DlDirectOnly() string {
+	return Catalog.Say("DlDirectOnly", nil)
+}
+
+// DlDirectOnly says "This build supports direct links here. Choose a paired device for torrents or magnets."
+// in the language of msgs.
+func (msgs Messages) DlDirectOnly() string {
+	return Catalog.Format(msgs.locale, "DlDirectOnly", nil)
+}
+
+// DlInstall says "Install private aria2"
+// in the language the app shows.
+func DlInstall() string {
+	return Catalog.Say("DlInstall", nil)
+}
+
+// DlInstall says "Install private aria2"
+// in the language of msgs.
+func (msgs Messages) DlInstall() string {
+	return Catalog.Format(msgs.locale, "DlInstall", nil)
+}
+
+// DlRemove says "Remove private aria2"
+// in the language the app shows.
+func DlRemove() string {
+	return Catalog.Say("DlRemove", nil)
+}
+
+// DlRemove says "Remove private aria2"
+// in the language of msgs.
+func (msgs Messages) DlRemove() string {
+	return Catalog.Format(msgs.locale, "DlRemove", nil)
+}
+
+// DlCustom says "Custom aria2 path (optional)"
+// in the language the app shows.
+func DlCustom() string {
+	return Catalog.Say("DlCustom", nil)
+}
+
+// DlCustom says "Custom aria2 path (optional)"
+// in the language of msgs.
+func (msgs Messages) DlCustom() string {
+	return Catalog.Format(msgs.locale, "DlCustom", nil)
+}
+
+// DlRpc says "External RPC URL (optional)"
+// in the language the app shows.
+func DlRpc() string {
+	return Catalog.Say("DlRpc", nil)
+}
+
+// DlRpc says "External RPC URL (optional)"
+// in the language of msgs.
+func (msgs Messages) DlRpc() string {
+	return Catalog.Format(msgs.locale, "DlRpc", nil)
+}
+
+// DlRemoteHint says "With an external server, local requests are saved on that server. Leave the address blank to use this library."
+// in the language the app shows.
+func DlRemoteHint() string {
+	return Catalog.Say("DlRemoteHint", nil)
+}
+
+// DlRemoteHint says "With an external server, local requests are saved on that server. Leave the address blank to use this library."
+// in the language of msgs.
+func (msgs Messages) DlRemoteHint() string {
+	return Catalog.Format(msgs.locale, "DlRemoteHint", nil)
+}
+
+// DlSecret says "RPC secret (blank keeps current)"
+// in the language the app shows.
+func DlSecret() string {
+	return Catalog.Say("DlSecret", nil)
+}
+
+// DlSecret says "RPC secret (blank keeps current)"
+// in the language of msgs.
+func (msgs Messages) DlSecret() string {
+	return Catalog.Format(msgs.locale, "DlSecret", nil)
+}
+
+// DlConcurrency says "Simultaneous downloads"
+// in the language the app shows.
+func DlConcurrency() string {
+	return Catalog.Say("DlConcurrency", nil)
+}
+
+// DlConcurrency says "Simultaneous downloads"
+// in the language of msgs.
+func (msgs Messages) DlConcurrency() string {
+	return Catalog.Format(msgs.locale, "DlConcurrency", nil)
+}
+
+// DlDownloadLimit says "Download limit in bytes/s (0 for unlimited)"
+// in the language the app shows.
+func DlDownloadLimit() string {
+	return Catalog.Say("DlDownloadLimit", nil)
+}
+
+// DlDownloadLimit says "Download limit in bytes/s (0 for unlimited)"
+// in the language of msgs.
+func (msgs Messages) DlDownloadLimit() string {
+	return Catalog.Format(msgs.locale, "DlDownloadLimit", nil)
+}
+
+// DlUploadLimit says "Upload limit in bytes/s (0 for unlimited)"
+// in the language the app shows.
+func DlUploadLimit() string {
+	return Catalog.Say("DlUploadLimit", nil)
+}
+
+// DlUploadLimit says "Upload limit in bytes/s (0 for unlimited)"
+// in the language of msgs.
+func (msgs Messages) DlUploadLimit() string {
+	return Catalog.Format(msgs.locale, "DlUploadLimit", nil)
+}
+
+// DlMaxPeers says "Peers per torrent (10–200)"
+// in the language the app shows.
+func DlMaxPeers() string {
+	return Catalog.Say("DlMaxPeers", nil)
+}
+
+// DlMaxPeers says "Peers per torrent (10–200)"
+// in the language of msgs.
+func (msgs Messages) DlMaxPeers() string {
+	return Catalog.Format(msgs.locale, "DlMaxPeers", nil)
+}
+
+// DlSeed says "Stop seeding at the first limit"
+// in the language the app shows.
+func DlSeed() string {
+	return Catalog.Say("DlSeed", nil)
+}
+
+// DlSeed says "Stop seeding at the first limit"
+// in the language of msgs.
+func (msgs Messages) DlSeed() string {
+	return Catalog.Format(msgs.locale, "DlSeed", nil)
+}
+
+// DlSeed0 says "No seeding"
+// in the language the app shows.
+func DlSeed0() string {
+	return Catalog.Say("DlSeed0", nil)
+}
+
+// DlSeed0 says "No seeding"
+// in the language of msgs.
+func (msgs Messages) DlSeed0() string {
+	return Catalog.Format(msgs.locale, "DlSeed0", nil)
+}
+
+// DlSeed1 says "15 min or 0.5×"
+// in the language the app shows.
+func DlSeed1() string {
+	return Catalog.Say("DlSeed1", nil)
+}
+
+// DlSeed1 says "15 min or 0.5×"
+// in the language of msgs.
+func (msgs Messages) DlSeed1() string {
+	return Catalog.Format(msgs.locale, "DlSeed1", nil)
+}
+
+// DlSeed2 says "1 hour or 1×"
+// in the language the app shows.
+func DlSeed2() string {
+	return Catalog.Say("DlSeed2", nil)
+}
+
+// DlSeed2 says "1 hour or 1×"
+// in the language of msgs.
+func (msgs Messages) DlSeed2() string {
+	return Catalog.Format(msgs.locale, "DlSeed2", nil)
+}
+
+// DlSeed3 says "3 hours or 2×"
+// in the language the app shows.
+func DlSeed3() string {
+	return Catalog.Say("DlSeed3", nil)
+}
+
+// DlSeed3 says "3 hours or 2×"
+// in the language of msgs.
+func (msgs Messages) DlSeed3() string {
+	return Catalog.Format(msgs.locale, "DlSeed3", nil)
+}
+
+// DlUpdateTrackers says "Update trackers"
+// in the language the app shows.
+func DlUpdateTrackers() string {
+	return Catalog.Say("DlUpdateTrackers", nil)
+}
+
+// DlUpdateTrackers says "Update trackers"
+// in the language of msgs.
+func (msgs Messages) DlUpdateTrackers() string {
+	return Catalog.Format(msgs.locale, "DlUpdateTrackers", nil)
+}
+
+// DlSave says "Save"
+// in the language the app shows.
+func DlSave() string {
+	return Catalog.Say("DlSave", nil)
+}
+
+// DlSave says "Save"
+// in the language of msgs.
+func (msgs Messages) DlSave() string {
+	return Catalog.Format(msgs.locale, "DlSave", nil)
+}
+
 // AppTitle says "Momo MyGo"
 // in the language the app shows.
 func AppTitle() string {

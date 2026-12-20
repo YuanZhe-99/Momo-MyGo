@@ -1,6 +1,6 @@
 # Peach, Jellyfin, and Local Unified Migration
 
-Momo MyGo's migration engine (`internal/migrate`) performs strictly read-only, idempotent imports
+Momo MyGo's migration engine (`internal/momo/migrate`) performs strictly read-only, idempotent imports
 that merge a single **`Peach Data`** folder, Jellyfin user state, and locally indexed media files
 without modifying any source system.
 

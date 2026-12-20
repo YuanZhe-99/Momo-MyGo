@@ -2,7 +2,7 @@
 
 Paired Momo MyGo PC nodes form one deduplicated global media library while strictly keeping
 `catalog.db` lightweight — even when two PCs enable full symmetric `Sync` mode for a library
-(`internal/peersync` transfers files, full metadata, assets, and normalized relative paths directly
+(`MyGo-MediaCore/peersync` transfers files, full metadata, assets, and normalized relative paths directly
 over `/peer/v1/sync/*`, never through `catalog.db`).
 
 ## Lightweight incremental index exchange

@@ -1,5 +1,7 @@
 # PC Peer Networking, Pairing, and Authorization
 
+The [download grant](downloads.md) starts disabled for each peer and library. The authenticated node manages its own requests over `/peer/v1/downloads/`. No aria2 control port is advertised to peers.
+
 Every Momo MyGo PC node acts as an authenticated, encrypted peer that can pair with other PCs and
 Android clients while preserving the local-first default.
 
@@ -7,7 +9,7 @@ Android clients while preserving the local-first default.
 
 - Every new node boots with `RemoteAccessEnabled = false`. While off, no peer listener binds any
   network interface and UDP LAN discovery stays completely silent.
-- Enabling remote access starts the node's mutual-TLS 1.3 `/peer/v1` HTTPS server (`internal/peer`)
+- Enabling remote access starts the node's mutual-TLS 1.3 `/peer/v1` HTTPS server (`MyGo-MediaCore/peer`)
   and opt-in UDP LAN discovery (`DefaultDiscoveryPort = 42890`). Toggling remote access off closes
   both immediately.
 

@@ -5,30 +5,21 @@
 | 包 | 职责 | 入口声明 |
 |---|---|---|
 | `cmd/momo` | 统一 PC 节点入口（桌面图形界面与 `--headless` 无窗口模式）、启动时 `SecretStore.IsAvailable()` 门控、`OnLocaleChanged` 与脱敏回滚错误日志 | `main` |
-| `internal/androidhost` | Android Kotlin 原生模块：Material You 调色板、MediaCodec AV1/HEVC 探测、Jetpack Window 折叠态、Keystore、生物识别、ZXing 二维码扫描、横竖屏锁定与支持音字幕轨切换的 Media3 ExoPlayer 原生视图 | `NewHost`, `NewExoPlayerView` |
-| `internal/backup` | 旧版跨节点选择性备份（5 种模式、`metadata_only` 导出/恢复、可选 `.momo-trash/`、`ArchiveFileToPeer`、恢复演练）、单库本地 `.tar.gz` 快照导入导出（可选 `MOMOENC1` AES-256-GCM 加密）以及带回声抑制的分页双向 `userdata_oplog` 同步 | `RunRule`, `ExportMetadataBundle`, `ImportMetadataBundle`, `ArchiveFileToPeer`, `RunRestoreDrill`, `RestoreBackupCopy`, `PushUserdataToPeer`, `SyncUserdataFromPeer`, `RegisterPeerRoutes` |
-| `internal/config` | 节点数据目录与 `node.json` 本机设备配置原子读写（含 `AV1*` 与 `Sync*` 本机选项及恢复天数归一化） | `DefaultDataDir`, `LoadOrCreate`, `Save`, `NormalizeSyncDeleteRecoveryDays` |
-| `internal/core` | 单节点核心、扫描/Fetch/审核/整理/文件监听/任务/同步编排、任务取消、目录重协调、收藏与历史筛选分页查询与 `FileID` 串流路径边界校验 | `Open`, `Node.Status`, `Node.ScanAllLibraries`, `Node.RunFetchMissing`, `Node.PlanLibraryOrganize`, `Node.QueryFavoritesPage`, `Node.QueryHistoryPage`, `Node.ResolveLocalStreamFile`, `Node.CancelTask` |
-| `internal/fetch` | 兼容 Peach 的 8 类 Fetch 引擎及 `custom` 自定义 JSON 目录 API（9 条默认行、29/29 amane 前缀含 `T28`/`MEYD2`、5 位 CID）、跳过异常健康状态源、Gfriends 32 MiB 索引、`VerifyCodeMatch`、按库覆盖（`FetchOptions.LibraryID`）、封面/头像下载、字段优先级、字段锁合并器与支持 `ClearFields` 的 `UndoBatch` | `NewEngine`, `DefaultProviders`, `Engine.FetchWork`, `Engine.FetchWorkWithOptions`, `DownloadImageAsset`, `Engine.UndoBatch` |
-| `internal/gui` | 原生 MyGo 1.0 桌面外壳（v0.2 令牌、对齐 Kyokai 的 3D `tourart.go`、WebP/GIF 解码、纯图标播放器 HUD、Retina 托盘模板）与 Material 3 Expressive Android 客户端（基于 `ui/mobile` 适配手机/折叠屏/平板）、首次引导、媒体库、探索、详情、历史、命令面板、二维码配对、播放器、管理视图、设置与应用锁 | `New`, `App.Focus`, `App.MobileView`, `App.Start`, `ApplyTheme`, `App.NewTray`, `drawSetupArt` |
-| `internal/identity` | 128 位十六进制标识、番号标准化（2–8 位标准番号、重复分隔符与裸数字多段后缀 `#24`）、带 AV1 谱系字段的作品/版本/文件分离类型及同剪辑重编码匹配（`#23`） | `ValidID`, `ParseCode`, `FormatPartTag`, `MediaIDForCode`, `SameTimeline`, `SameReencode`, `TimelineToleranceMs`, `ExtractCutProfile`, `NormalizeLocalStem` |
-| `internal/migrate` | 只读单 `Peach Data` 文件夹导入器（`DiscoverPeach`、白名单 `config.toml`、WAL 安全快照、`0–100`→`1–5` 评分、`leave_ratio` 进度、实体/分类/片单、`generated/` 图片与 `.img` 头像、3×3 缩略图中心裁切）与 Jellyfin REST 连接器（用户名→UUID、分页、主封面），严格限定 `TargetLibraryID` 磁盘在线匹配、结构化 `ReasonCode` 与进度回调 | `DiscoverPeach`, `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
-| `internal/nfo` | 兼容 Kodi/Jellyfin/Peach 的 `<movie>` XML 读写（确定性多 ID 解析）、防静默覆盖原子写入与伴随封面发现（含 `.webp`） | `Parse`, `WriteFileAtomic`, `FindCompanionNFO`, `FindCompanionCover` |
-| `internal/optimizer` | 运行时 AV1 编码器探测（`EncoderBitDepth10`）、五阶段校验流水线（跳过 `av1`/`av01`、试编码 `MinScore`、AV1 衍生谱系）、孤立任务与临时文件清理 `RecoverInterrupted`、`PurgeExpiredRecoveries` 及带可续租约与 `MaxThreads` 的分布式双向 TLS `can_av1` 工作节点 | `ProbeEncoders`, `OptimizeFile`, `OptimizeFileWithOptions`, `RestoreOriginal`, `RecoverInterrupted`, `PurgeExpiredRecoveries`, `MountWorkerRoutesWithOptions`, `RemoteRunner` |
-| `internal/organize` | 跨平台安全路径模板（`SaveTemplate`）、Dry Run 预览、确定性多段（`#24`）与同 `MediaID` 消歧、逐段伴随文件、两步纯大小写重命名、同名冲突保护、日志化移动与一键撤销 | `RenderTemplate`, `SaveTemplate`, `PlanLibrary`, `ApplyPlan`, `UndoBatch` |
-| `internal/peer` | Ed25519 双向 TLS 1.3 节点身份、协议 v2（`deviceKind` / `preferredAv1Encoder` 协商）、一次性 6 位配对码、固定证书流式 HTTP 客户端（`Timeout = 0`、`ResponseHeaderTimeout`）、`SyncClient`、目录同步、源节点 FFmpeg 实时转码、作用域远程管理与可选局域网发现 | `LoadOrCreateIdentity`, `NewServer`, `NewPinnedStreamingHTTPClient`, `NewSyncClient`, `PairWithPeer`, `PingPeerInfo`, `NewDiscovery` |
-| `internal/peersync` | 「媒体库 × 电脑」对称拉取式对等同步引擎（`Off \| Stream \| Sync`、13 条 `/peer/v1/sync/*` 双向 TLS 路由）：`#19` 0 字节整理移动与 `sync_move_journal` 交换环、`#20` 快速哈希/SHA-256 去重、`#21` `paused_warning` / `423 Locked` 保护与手动恢复/解绑/重绑、`#22` `PlanInitialSync` / `StartInitialSync`（`409 plan_stale`）、`#23` 四层异编码与 AV1 谱系匹配器、恢复区（`Off/7/14/30d`）与 8 MiB 分块 `Range` 续传 | `NewEngine`, `Engine.RegisterPeerRoutes`, `Engine.Startup`, `Engine.SyncCycle`, `Engine.SetPeerLibraryMode`, `Engine.PlanInitialSync`, `Engine.StartInitialSync`, `Engine.TripLibraryGuard`, `Engine.ResumeLibrarySync`, `Engine.ResolveRemovedLibrary` |
-| `internal/platform` | 纯用户态登录自启动描述（Windows `CREATE_NO_WINDOW` `reg.exe`、XDG `.desktop`、带 `--mygo-opened-at-login` 的 LaunchAgent `.plist`）、内核托管数据目录单实例锁与带实时 `IsAvailable()` 探测的系统凭据存储封装 | `LockDataDir`, `BuildAutostartSpec`, `ApplyAutostart`, `ApplyFileAutostart`, `NewSecretStore`, `SecretStore.IsAvailable` |
-| `internal/privacy` | 加盐 HMAC-SHA256 PIN 应用锁（持久化 `FailedAttempts`/`CooldownUntil`）、空闲锁定与规范化脱敏通知 | `LockState.SetPIN`, `LockState.VerifyPIN`, `NormalizeNotificationKind`, `FormatRedactedNotificationWithLabel` |
-| `internal/probe` | 受限纯 Go ISO BMFF/MKV 容器头解析、64 KiB 首尾 `FastHash`（`fh1:`）、流式 SHA-256 与带超时约束的 `ffprobe` 补充 | `File`, `Analyze`, `FastHash`, `HashFile` |
-| `internal/resolver` | 多来源播放评分（`best`/`fastest`/`quality`，含 `Candidate.FileRole` 平局决胜）、客户端解码能力匹配（`NativeMKVClientCaps`）与时间轴安全故障切换 | `ResolveCandidates`, `ResolveCandidatesWithCaps`, `ResolveFailover`, `ResolveFailoverWithCaps`, `NativeMKVClientCaps` |
-| `internal/safefs` | 防静默覆盖文件系统原语（原子不覆盖重命名、两步纯大小写重命名、`O_CREATE\|O_EXCL` 回退、符号链接根目录校验、SHA-256 暂存复制）、跨 OS 相对路径校验与共享根健康 / `.momo-root-id` / 批量删除保护 | `PathWithinRoot`, `LinkOrMoveNoOverwrite`, `MoveNoOverwrite`, `CheckRootHealth`, `EnsureRootMarker`, `ShouldTripMassDeleteGuard`, `ValidateRelPathForOS` |
-| `internal/scanner` | 两阶段增量媒体库遍历（节流进度与取消）、根健康与批量删除保护、`missing_streak >= 2`、NFC/大小写对账、快速哈希重关联、父目录番号回退与 `SameReencode` 统一 | `ScanLibrary`, `ScanLibraryWithOptions`, `ScanReport`, `ScanOptions` |
-| `internal/server` | 版本化回环 HTTP + SSE API（`/api/v1/...`）与会话或内存运维令牌鉴权 | `New`, `NewWithToken`, `Server.Start`, `Server.Shutdown`, `Server.Token` |
-| `internal/storage` | 三库隔离 SQLite 存储（`catalog.db` v3、`media.db` v16、`userdata.db` v5；增量零清空迁移与修复后的迁移前 `VACUUM INTO`）、RFC 3986 只读 DSN 构造、同步/保护 CRUD、30 分钟观看历史合并与 3-PC 传递重放、`UserdataOpsSinceExcluding`、`RedactLog`、`ResolveAssetPath` 与单库作用域元数据导出/导入 | `Open`, `ReadOnlySQLiteDSN`, `Store.QueryGlobalCatalog`, `Store.QueryGlobalCatalogByIDs`, `Store.FilterMediaIDs`, `Store.ListAllFavorites`, `Store.ListAllWatchHistory`, `Store.ListEditionProgressByIDs`, `Store.RecordEditionProgressWithOpts`, `Store.UserdataOpsSinceExcluding`, `Store.DeleteLibraryWithGuard`, `Store.SetMediaFileDerivedLineage`, `Store.RedactLog`, `Store.SnapshotAll` |
-| `internal/streaming` | 临时 128 位回环串流票据（按对端复用固定证书双向 TLS 连接池，`Timeout = 0`、`ResponseHeaderTimeout`）、`RevokePeer` 活动串流取消、远程 Range 代理与临时 FFmpeg 换封装/实时转码 | `NewManager`, `CanLiveTranscode`, `Manager.Issue`, `Manager.RevokePeer`, `Manager.ServeHTTP`, `Manager.Close` |
-| `internal/updater` | Ed25519 签名发布清单校验、升级前 `VACUUM INTO` 三库快照及暂存 `PRAGMA integrity_check` 校验回滚 | `VerifyManifest`, `VerifyArtifactSHA256`, `PrepareSafeUpgrade`, `RollbackUpgrade` |
+| `internal/momo` | 注册宿主并将导入处理器接入共享服务的鉴权路由 | `NewServer`, `ApplyMigration` |
+| `internal/momo/avidentity` | 注册历史 ID 前缀并解析番号、分段、发行特征和时间轴标记 | `init`, `ParseCode`, `ExtractCutProfile` |
+| `internal/momo/providers` | 注册八类来源、站点策略、凭据别名和探测器 | `defaultProviders`, `register`, `probeSite` |
+| `internal/momo/gui` | 原生 MyGo 1.0 桌面外壳（v0.2 令牌、对齐 Kyokai 的 3D `tourart.go`、WebP/GIF 解码、纯图标播放器 HUD、Retina 托盘模板）与 Material 3 Expressive Android 客户端（基于 `MyGo-UI/mobile` 适配手机/折叠屏/平板）、首次引导、媒体库、探索、详情、历史、命令面板、二维码配对、播放器、管理视图、设置与应用锁 | `New`, `App.Focus`, `App.MobileView`, `App.Start`, `ApplyTheme`, `App.NewTray`, `drawSetupArt` |
+| `internal/momo/migrate` | 只读单 `Peach Data` 文件夹导入器（`DiscoverPeach`、白名单 `config.toml`、WAL 安全快照、`0–100`→`1–5` 评分、`leave_ratio` 进度、实体/分类/片单、`generated/` 图片与 `.img` 头像、3×3 缩略图中心裁切）与 Jellyfin REST 连接器（用户名→UUID、分页、主封面），严格限定 `TargetLibraryID` 磁盘在线匹配、结构化 `ReasonCode` 与进度回调 | `DiscoverPeach`, `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
 | `internal/version` | 产品版本号 | `Version`, `Older` |
-| `internal/watcher` | 无锁回调的防抖文件稳定监听器（`RecordKnown`/`Forget` 抑制反馈环、根健康检查与消失文件检测） | `New`, `Watcher.Run`, `Watcher.Poll`, `Watcher.RecordKnown`, `Watcher.Forget` |
-| `locales` | 四语言 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`；1,265 条消息）与生成访问器 | `In`, `AppTitle` |
+| `locales` | 四语 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`）与生成访问器 | `In`, `AppTitle` |
 | `tools/checkdocs` | 文档镜像检查工具 | `main` |
+
+`avidentity/testnfo`、`avidentity/testorganize` 和 `avidentity/testscanner` 在安装宿主解析器后验证通用公开接口。
+
+## 共享依赖
+
+[下载中心](../downloads.md)从 `App.StartDownloads`、`App.downloadPanel`、`App.changeDownloadGrant` 和 `App.openDownload` 开始阅读。桌面和 Android 宿主都使用 `core.DownloadService`、`download.Center` 和 `mediagui.DownloadPanel`。
+
+[Android 打包](../development.md)由 `packaging/android/build.sh` 选择渠道，`sources.sh` 收集引擎对应源码，`verify.py` 按渠道和构建输入检查原生文件。`test_verify.py` 覆盖输入过期和两种渠道错配。
+
+节点、存储、媒体与 Android 接口位于 `github.com/YuanZhe-99/MyGo-MediaCore`，参见[公开包索引](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/main/doc/zh-cn/functions/INDEX.md)。`github.com/YuanZhe-99/MyGo-UI` 提供 `chrome`、`reactive`、`theme` 和 `mobile`。

@@ -1,11 +1,13 @@
 # PC 节点互联、配对与授权
 
+每个节点和媒体库的[下载授权](downloads.md)初始关闭。已认证的节点通过 `/peer/v1/downloads/` 管理自己的请求。不会向节点公布 aria2 控制端口。
+
 每台 Momo MyGo PC 节点都是经过认证与加密的对等端，可与其他 PC 和 Android 客户端配对，同时保持本地优先默认行为。
 
 ## 远程访问默认关闭
 
 - 每个新节点启动时 `RemoteAccessEnabled = false`。关闭期间不监听任何网络接口，UDP 局域网发现保持静默。
-- 开启远程访问后启动双向 TLS 1.3 `/peer/v1` HTTPS 服务（`internal/peer`）与可选 UDP 局域网发现（`DefaultDiscoveryPort = 42890`）。关闭后立即停止两者。
+- 开启远程访问后启动双向 TLS 1.3 `/peer/v1` HTTPS 服务（`MyGo-MediaCore/peer`）与可选 UDP 局域网发现（`DefaultDiscoveryPort = 42890`）。关闭后立即停止两者。
 
 ## 协议 v2、双向 TLS 1.3 与证书固定
 

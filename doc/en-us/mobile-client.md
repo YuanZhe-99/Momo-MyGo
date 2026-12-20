@@ -10,7 +10,7 @@ protocol (v2) as a thin client without a separate server product.
 ## Adaptive Material 3 Expressive UI
 
 - **Phone layout:** Edge-to-edge safe-area layout with a floating Material 3 Expressive bottom dock
-  (`Library`, `Favorites`, `Devices`, `Settings`), predictive system back (`KeyBack` / `KeyEscape`),
+  (`Library`, `Favorites`, `Downloads`, `Devices`, `Settings`), predictive system back (`KeyBack` / `KeyEscape`),
   a responsive 3–4 column poster grid in phone landscape, and one-tap Privacy Blur / App Lock
   controls in the top bar. User-visible labels align with desktop v0.2 (`Nodes` → `Devices`,
   `Backup` → `Sync`).

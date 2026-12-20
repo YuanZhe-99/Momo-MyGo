@@ -1,6 +1,8 @@
 # Downloads
 
-Open **Tasks → Downloads** on a desktop or **Settings → Downloads** on Android. Select a destination library and paste a direct HTTP(S) or magnet link, or choose a torrent file. Use only sources you have permission to download. Metadata providers never search for or supply these links.
+Open **Downloads** directly from the desktop sidebar, compact rail, top bar or command palette. On Android use the download icon in the bottom dock or tablet rail. Select a destination library and paste a direct HTTP(S) or magnet link, or choose a torrent file. Use only sources you have permission to download. Metadata providers never search for or supply these links.
+
+The queue has filters for all, active, attention and finished items. Paused and failed transfers appear under **Needs attention**. **Download settings** opens the same device preferences available in **Settings**. Returning keeps the unfinished link and destination. Locking the application discards the draft. The ordinary task center has its own queue and bulk commands.
 
 ## Download on another device
 
@@ -10,7 +12,7 @@ Previously authorized destinations remain visible when offline. An unsent reques
 
 ## Download here
 
-Direct links work without aria2. For torrents, open **Options** and install the private, checksum-verified desktop program or supply an absolute path. The private installation is removable when idle. A configured external RPC server saves locally submitted jobs to its own storage. The OS credential store holds the secret. Clear the server address for local library imports. External servers must enforce their own network and storage policies.
+Direct links work without aria2. For torrents, open **Settings → Download settings** and install the private, checksum-verified desktop program or supply an absolute path. The private installation is removable when idle. A configured external RPC server saves locally submitted jobs to its own storage. The OS credential store holds the secret. Clear the server address for local library imports. External servers must enforce their own network and storage policies.
 
 The managed engine uses a private loopback port and a temporary credential. Files are staged in `.momo-staging/downloads` on the destination volume. A completed file enters the library through a hard link or a verified copy. **View in library** opens the indexed edition. If indexing fails, retry adding the existing files. Stopping seeding or clearing a finished record preserves the imported files. The original Task Center bulk buttons still apply to ordinary jobs only.
 
@@ -18,7 +20,7 @@ The managed engine uses a private loopback port and a temporary credential. File
 
 A store build can move a pending direct link to the device. A pending torrent or magnet remains queued for the paired destination when a local transfer is unavailable. A stored folder grant survives an app update unless revoked in system settings.
 
-The full build includes `libaria2c.so`. The store build can download direct links locally and send torrent and magnet jobs to an authorized device. Wi-Fi only is initially on. A foreground notification appears during local transfer. Android may pause a long transfer. Use **Resume** to continue. Clearing offline playback cache preserves **On-device downloads**. Choose an archive folder under **Options** and then **Save a copy** on a completed task. The app verifies the copy and keeps the private original.
+The full build includes `libaria2c.so`. The store build can download direct links locally and send torrent and magnet jobs to an authorized device. Wi-Fi only is initially on. A foreground notification appears during local transfer. Android may pause a long transfer. Use **Resume** to continue. Clearing offline playback cache preserves **On-device downloads**. Choose an archive folder under **Settings → Download settings** and then **Save a copy** on a completed task. The app verifies the copy and keeps the private original.
 
 ## Storage and APIs
 

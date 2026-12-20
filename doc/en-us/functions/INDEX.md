@@ -20,7 +20,7 @@ The `avidentity/testnfo`, `avidentity/testorganize` and `avidentity/testscanner`
 
 ## Shared dependencies
 
-For [downloads](../downloads.md), start with `App.StartDownloads`, `App.downloadPanel`, `App.changeDownloadGrant` and `App.openDownload`. The host uses `core.DownloadService`, `download.Center` and `mediagui.DownloadPanel` for both desktop and Android.
+For [downloads](../downloads.md), start with `App.StartDownloads`, `App.downloadsPage`, `App.mobileDownloads`, `App.downloadPanel`, `App.changeDownloadGrant` and `App.openDownload`. The host uses `mediagui.DownloadPanel.Transfers` for the queue and `DownloadPanel.Preferences` for device settings. `forms.CenteredColumn` bounds content inside each desktop pane.
 
 For [Android packaging](../development.md), `packaging/android/build.sh` selects the channel, `sources.sh` gathers the corresponding engine sources and `verify.py` checks native files against the channel and build input. `test_verify.py` covers stale input and both channel directions.
 

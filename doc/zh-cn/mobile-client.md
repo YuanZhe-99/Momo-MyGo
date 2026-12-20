@@ -8,7 +8,7 @@ Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并作为轻�
 
 ## 自适应 Material 3 Expressive 界面
 
-- **手机布局：** 全面屏安全区布局配合 Material 3 Expressive 悬浮底栏（`Library`、`Favorites`、`Devices`、`Settings`）、预测性返回（`KeyBack` / `KeyEscape`）、横屏响应式 3–4 列海报网格，以及顶栏一键隐私模糊 / 应用锁控制。用户可见标签与桌面 v0.2 一致（`Nodes` → `Devices`、`Backup` → `Sync`）。
+- **手机布局**采用全面屏安全区、Material 3 Expressive 悬浮底栏（`Library`、`Favorites`、`Downloads`、`Devices`、`Settings`）、预测性返回（`KeyBack` / `KeyEscape`）、横屏响应式 3–4 列海报网格，以及顶栏一键隐私模糊和应用锁控制。用户可见标签与桌面 v0.2 一致（`Nodes` → `Devices`、`Backup` → `Sync`）。
 - **折叠屏与平板布局：** 当 `width >= 600 dp`、`height >= 480 dp` 且 `width / height >= 0.82`（或 Jetpack Window 报告竖向半开 `FoldingFeature`）时，自动切换为左侧导航栏与双栏主从分屏。折叠屏导航栏使用响应式 `SafeArea().Get()`（在输入法弹出时钳制底部留白）与适配窄折叠屏的左栏宽度。
 - **动态取色与自适应图标：** 在 Android 12+ 上优先使用 Material You 色调角色（`DynamicPalette`），回退至 Momo Peach Material 3 令牌（浅色 `#FCF8F8`/`#A2385A`，深色 `#161213`/`#FFB0C5`）。`packaging/android/foreground.png`（432×432）将双叶渐变桃子居中置于 `#161213` 背景的 66/108 自适应安全区内。
 - **响应式、禁用态与消除 `"LOCAL"`（`#10`、`#14`）：** `m3Switch` 与 `m3Segmented` 采用带 `ui.Untrack` 保护的 `syncedSignal`，确保外部状态刷新时同步而不触发误回调。`m3FilterChip` 与 `m3ActionTile` 接入真实 `.Disabled(...)`（未配对或未授权时禁用远端/离线操作，缓存为空时禁用清理按钮）。无番号卡片与详情顶栏使用 `displayTitle` 与 `posterToneKey` 替代 `"LOCAL"`。媒体库与设备页展示 `#21` `m3SyncWarningBanner` 与活动 `m3ScanBar` 进度。作品详情优先选择首个可用本地版本，其次远端版本，最后 `Editions[0]`。空闲锁定档位采用本地化 `1 min / 5 min / 15 min / Never`。移动端设置与设备页均提供内联本机设备名称编辑（`Node.SetDisplayName`），设备页亦支持已配对设备多地址编辑（`Node.SetPeerAddresses`）。移动端设置严格保持仅移动项（无侧边栏布局、独立窗口或开机自启）。

@@ -8,6 +8,34 @@ func downloadText(key string) string {
 	switch key {
 	case "title":
 		return L.DlTitle()
+	case "new":
+		return L.DlNew()
+	case "source":
+		return L.DlSource()
+	case "queue":
+		return L.DlQueue()
+	case "all":
+		return L.TasksFilterAll()
+	case "active":
+		return L.DlActive()
+	case "attention":
+		return L.DlAttention()
+	case "finished":
+		return L.DlFinished()
+	case "noMatches":
+		return L.DlNoMatches()
+	case "emptyHint":
+		return L.DlEmptyHint()
+	case "limits":
+		return L.DlLimits()
+	case "storageSettings":
+		return L.DlStorageSettings()
+	case "engineSettings":
+		return L.DlEngineSettings()
+	case "rpcSettings":
+		return L.DlRpcSettings()
+	case "peerSettings":
+		return L.DlPeerSettings()
 	case "refresh":
 		return L.DlRefresh()
 	case "settings":

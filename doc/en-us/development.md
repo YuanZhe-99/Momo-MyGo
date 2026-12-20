@@ -1,6 +1,6 @@
 # Development
 
-Momo uses `github.com/YuanZhe-99/MyGo-UI` and `github.com/YuanZhe-99/MyGo-MediaCore` at `v0.1.0`. A fresh clone needs only the Go modules. For joint development use a workspace outside the repository and switch it off before verifying the application. See [platform notes](platform-notes.md) for the earlier cache rehearsal.
+Momo uses `github.com/YuanZhe-99/MyGo-UI` and `github.com/YuanZhe-99/MyGo-MediaCore` at `v0.1.1`. A fresh clone needs only the Go modules. For joint development use a workspace outside the repository and switch it off before verifying the application. See [platform notes](platform-notes.md) for the earlier cache rehearsal.
 
 ## Checking published modules
 
@@ -11,7 +11,7 @@ export GOWORK=off GOFLAGS=-mod=readonly
 go mod download
 go mod verify
 go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' github.com/YuanZhe-99/MyGo-MediaCore github.com/YuanZhe-99/MyGo-UI
-GOPROXY=off go test -count=1 ./internal/momo ./internal/momo/gui -run '^Test(LegacyIdentityVectors|LegacyDuplicateJSON|DownloadGrantSwitch|DownloadEntrypoints|MobileBackgroundAndBackFlushOnce)$'
+GOPROXY=off go test -count=1 ./internal/momo ./internal/momo/gui -run '^Test(LegacyIdentityVectors|LegacyDuplicateJSON|Download.*|CenteredDesktopPages|MobileBackgroundAndBackFlushOnce)$'
 GOPROXY=off GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 GOPROXY=off GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -tags=store -deps ./cmd/momo
 ```

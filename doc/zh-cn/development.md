@@ -1,6 +1,6 @@
 # 开发指南
 
-Momo 使用 `github.com/YuanZhe-99/MyGo-UI` 和 `github.com/YuanZhe-99/MyGo-MediaCore` 的 `v0.1.0`。新克隆只需下载 Go 模块。跨仓开发可用仓外工作区，验证应用前应将其关闭。早期缓存演练范围见[平台说明](platform-notes.md)。
+Momo 使用 `github.com/YuanZhe-99/MyGo-UI` 和 `github.com/YuanZhe-99/MyGo-MediaCore` 的 `v0.1.1`。新克隆只需下载 Go 模块。跨仓开发可用仓外工作区，验证应用前应将其关闭。早期缓存演练范围见[平台说明](platform-notes.md)。
 
 ## 校验已发布模块
 
@@ -11,7 +11,7 @@ export GOWORK=off GOFLAGS=-mod=readonly
 go mod download
 go mod verify
 go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' github.com/YuanZhe-99/MyGo-MediaCore github.com/YuanZhe-99/MyGo-UI
-GOPROXY=off go test -count=1 ./internal/momo ./internal/momo/gui -run '^Test(LegacyIdentityVectors|LegacyDuplicateJSON|DownloadGrantSwitch|DownloadEntrypoints|MobileBackgroundAndBackFlushOnce)$'
+GOPROXY=off go test -count=1 ./internal/momo ./internal/momo/gui -run '^Test(LegacyIdentityVectors|LegacyDuplicateJSON|Download.*|CenteredDesktopPages|MobileBackgroundAndBackFlushOnce)$'
 GOPROXY=off GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 GOPROXY=off GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -tags=store -deps ./cmd/momo
 ```

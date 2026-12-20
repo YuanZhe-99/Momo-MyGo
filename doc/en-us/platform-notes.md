@@ -1,5 +1,13 @@
 # Platform notes
 
+## Downloads and centered pages
+
+The Windows ARM64 native tester exercised the sidebar, rail, top bar, phone dock and tablet rail. English, Japanese, Simplified and Traditional Chinese each covered 320, 360, 375 and 412 point phone navigation and a 920 point desktop. A 640 point increase in available width moved content by 320 points in ten views, including the settings body. Each locale on desktop, phone and tablet rejected an invalid source, retained an edit across a settings visit and queued one synthetic task in its intended library with transfer workers stopped. Other tests covered locking, editing a rate during refresh and returning to the mobile settings list.
+
+In an isolated Debian ARM64 network, two authenticated nodes using MediaCore v0.1.1 transferred and indexed 4,372,373 bytes with aria2. A remote read returned 403 without playback permission. After granting playback, while seeding, and after clearing the task, each read returned 206 with the expected 4,096 bytes. These checks used a disposable source server and temporary libraries on one machine.
+
+The public v0.1.1 modules passed both Windows ARM64 test runs and Debian ARM64 race and CGO-disabled runs. Two Linux processes exercised streaming, transcoding and restart with FFmpeg 7.1.6. Desktop builds covered ARM64 and x64 for Windows, Linux and macOS. Both Android channels produced debug APKs and AABs with the unchanged version stamp. ZIP alignment, ELF segments and the negative channel checks passed. The full APK reused the verified aria2 binary from the previous release. These checks did not exercise installation on a physical phone or production signing.
+
 ## Read-only module cache · 2026-12-19
 
 After publication the host resolved MyGo-MediaCore and MyGo-UI v0.1.0 without replacements. Both module directories had mode `0555` and zero writable entries on Debian ARM64. With downloads disabled, the host build and 11 host, upgrade, rollback and permission tests passed. Its binary recorded both public checksums. Both Android dependency graphs included the three native bridges and selected the expected channel. Windows ARM64 passed the application tests with the same modules. The next paragraphs describe the earlier rehearsal.

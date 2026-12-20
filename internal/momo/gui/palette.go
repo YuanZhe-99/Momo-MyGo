@@ -143,6 +143,10 @@ func (a *App) commandPaletteOverlay() {
 								a.paletteOpen = false
 								a.triggerScanAll()
 							})
+							a.paletteActionRow("pal-act-downloads", icDownload, L.DlTitle(), "", func() {
+								a.paletteOpen = false
+								a.navigateTo(pageDownloads)
+							})
 							a.paletteActionRow("pal-act-org", icFolderTree, L.NavOrganize(), "", func() {
 								a.paletteOpen = false
 								a.navigateTo(pageOrganize)

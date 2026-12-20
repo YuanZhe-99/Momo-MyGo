@@ -250,6 +250,7 @@ type App struct {
 	pairJoinCode        *ui.Signal[string]
 	pairErr             string
 	downloadStartFailed bool
+	downloadDraft       *mediagui.DownloadDraft
 	downloadGrantError  identity.LibraryID
 
 	backupRules        []storage.BackupRule
@@ -925,6 +926,8 @@ func (a *App) routeDeepLink(uri string) {
 			ms.playing = false
 		}
 		ms.detailOpen = false
+		ms.downloadSettings, ms.returnToDownloads = false, false
+		a.downloadDraft = nil
 		ms.tab = mobTabNodes
 		ms.pairOpen = true
 		a.pairErr = ""
@@ -1621,6 +1624,9 @@ func (a *App) toggleTheme() {
 // Side effects: updates a.page, saves edition progress and closes the inline
 // video player if leaving pagePlayer while docked, and triggers a view update.
 func (a *App) navigateTo(target page) {
+	if a.page == pageDownloads && target != pageDownloads {
+		a.downloadDraft = nil
+	}
 	if a.page == pagePlayer && target != pagePlayer && !a.playerPopped {
 		if a.isPlayerFullscreen() {
 			a.setPlayerFullscreen(false, false)

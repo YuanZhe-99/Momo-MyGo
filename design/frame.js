@@ -187,12 +187,13 @@
     { id: 'catalog', label: 'Explore', href: 'Catalog.html', ic: 'compass' },
     { id: 'favorites', label: 'Favorites', href: 'Favorites.html', ic: 'heart', n: '128' },
     { id: 'history', label: 'History', href: 'History.html', ic: 'history' },
+    { id: 'downloads', label: 'Downloads', href: 'Downloads.html', ic: 'download' },
   ];
   const manage = [
     { id: 'review', label: 'Review', href: 'Review.html', ic: 'inbox', badge: '4' },
     { id: 'organize', label: 'Organize', href: 'Organize.html', ic: 'folder-tree' },
     { id: 'fetch', label: 'Sources', href: 'Fetch.html', ic: 'globe' },
-    { id: 'import', label: 'Import', href: 'Import.html', ic: 'download' },
+    { id: 'import', label: 'Import', href: 'Import.html', ic: 'folder' },
     { id: 'sync', label: 'Sync', href: 'Sync.html', ic: 'refresh' },
     { id: 'optimizer', label: 'AV1 Optimize', href: 'Optimizer.html', ic: 'zap', n: '1' },
   ];
@@ -295,6 +296,7 @@
       ${pills}
       <span class="drag"></span>
       <a class="icon-btn" title="Search" href="${withQuery('Search.html')}">${icon('search')}</a>
+      <a class="icon-btn${page === 'downloads' ? ' on' : ''}" title="Downloads" href="${withQuery('Downloads.html')}">${icon('download')}</a>
       <a class="icon-btn${page === 'tasks' ? ' on' : ''}" title="Tasks" href="${withQuery('Tasks.html')}">${icon('activity')}<span class="count accent">3</span></a>
       <a class="icon-btn${privacy ? ' on' : ''}" title="Privacy blur" href="${withQuery(here, { privacy: nextPrivacy })}">${icon(privacy ? 'eye-off' : 'eye')}</a>
       <a class="icon-btn" title="Appearance" href="${withQuery(here, { theme: nextTheme })}">${icon(themeIcon)}</a>
@@ -533,6 +535,8 @@
       ['Sync.html', '14 · Sync'],
       ['Optimizer.html', '15 · AV1 Optimize'],
       ['Tasks.html', '16 · Tasks'],
+      ['Downloads.html', 'Downloads'],
+      ['SettingsDownloads.html', 'Settings · Downloads'],
     ]],
     ['Devices & settings', [
       ['Nodes.html', '17 · Devices'],

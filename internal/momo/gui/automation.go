@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 	"github.com/YuanZhe-99/MyGo-UI/reactive"
 	"net/url"
 	"runtime"
@@ -1605,7 +1606,7 @@ func (a *App) organizePage() {
 	})
 
 	a.scrollView("org-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
+		forms.CenteredColumn("organize-content", 880).Style(s.Padding(20), s.Gap(18)).Children(func() {
 			// Prominent library scope bar (always visible, never silently defaulting).
 			scopeBar(p, L.ScopeLibrary(), func() {
 				var curID identity.LibraryID
@@ -2870,7 +2871,7 @@ func (a *App) sourcesPage() {
 	}
 
 	a.scrollView("src-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
+		forms.CenteredColumn("sources-content", 880).Style(s.Padding(20), s.Gap(18)).Children(func() {
 			// Library scope bar + Auto-fetch toggle.
 			scopeBar(p, L.ScopeLibrary(), func() {
 				var curID identity.LibraryID
@@ -4065,7 +4066,6 @@ func (a *App) tasksPage() {
 			}
 		},
 		actions: func() {
-			btn(p, btnOpts{key: "tasks-downloads", icon: icDownload, label: L.DlTitle(), variant: btnDefault, small: true, disabled: a.node == nil, onClick: func() { a.navigateTo(pageDownloads) }})
 			btn(p, btnOpts{
 				key:      "tasks-pause-all",
 				icon:     icPause,
@@ -4115,7 +4115,7 @@ func (a *App) tasksPage() {
 	}
 
 	a.scrollViewScoped("tasks-scroll", a.taskFilter).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(880), s.Padding(20), s.Gap(18)).Children(func() {
+		forms.CenteredColumn("tasks-content", 880).Style(s.Padding(20), s.Gap(18)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 				segControl(p, "task-filter-seg", []segOpt{
 					{key: "tf-all", label: L.TasksFilterAll(), count: strconv.Itoa(len(a.tasks)), active: a.taskFilter == "", onClick: a.act(func() { a.taskFilter = "" })},

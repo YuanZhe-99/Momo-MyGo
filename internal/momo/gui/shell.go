@@ -428,6 +428,7 @@ func (a *App) sidebar() {
 				a.sbItem("nav-explore", pageExplore, icCompass, false, L.NavExplore(), "")
 				a.sbItem("nav-fav", pageFavorites, icHeart, false, L.NavFavorites(), countBadge(a.favoriteCount()))
 				a.sbItem("nav-hist", pageHistory, icHistory, false, L.NavHistory(), "")
+				a.sbItem("nav-downloads", pageDownloads, icDownload, false, L.DlTitle(), "")
 
 				a.sbSection(L.NavSectionManage(), "")
 				// Manage entries shown directly in the sidebar.
@@ -435,7 +436,7 @@ func (a *App) sidebar() {
 				a.sbItem("nav-organize", pageOrganize, icFolderTree, false, L.NavOrganize(), "")
 				a.sbItem("nav-dup", pageDuplicates, icCopy, false, L.NavDuplicates(), countBadge(a.countDuplicateExtra()))
 				a.sbItem("nav-sources", pageSources, icGlobe, false, L.NavSources(), "")
-				a.sbItem("nav-import", pageImport, icDownload, false, L.NavImport(), "")
+				a.sbItem("nav-import", pageImport, icFolderInput, false, L.NavImport(), "")
 				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), "")
 				a.sbItem("nav-opt", pageOptimizer, icZap, false, L.NavOptimizer(), countBadge(runningOpt))
 
@@ -602,12 +603,13 @@ func (a *App) rail() {
 		a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.page == pageExplore, func() { a.navigateTo(pageExplore) })
 		a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.page == pageFavorites, func() { a.navigateTo(pageFavorites) })
 		a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.page == pageHistory, func() { a.navigateTo(pageHistory) })
+		a.iconBtn("rl-downloads", icDownload, L.DlTitle(), a.page == pageDownloads, func() { a.navigateTo(pageDownloads) })
 		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.border))
 		a.iconBtn("rl-rev", icInbox, L.NavReview(), a.page == pageReview, func() { a.navigateTo(pageReview) })
 		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, func() { a.navigateTo(pageOrganize) })
 		a.iconBtn("rl-dup", icCopy, L.NavDuplicates(), a.page == pageDuplicates, func() { a.navigateTo(pageDuplicates) })
 		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
-		a.iconBtn("rl-imp", icDownload, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
+		a.iconBtn("rl-imp", icFolderInput, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
 		a.iconBtn("rl-bak", icRefresh, L.NavSync(), a.page == pageBackup, func() { a.navigateTo(pageBackup) })
 		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, func() { a.navigateTo(pageOptimizer) })
 		a.iconBtn("rl-nodes", icServer, L.NavDevices(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
@@ -665,6 +667,7 @@ func (a *App) topBar() {
 		tab("tb-nodes", pageNodes, L.NavDevices())
 		tab("tb-opt", pageOptimizer, L.NavOptimizer())
 		ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+		a.iconBtn("tb-downloads", icDownload, L.DlTitle(), a.page == pageDownloads, func() { a.navigateTo(pageDownloads) })
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
 			privIcon = icEyeOff

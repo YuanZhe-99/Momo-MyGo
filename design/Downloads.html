@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Downloads — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+<style>
+  .pane-body { scrollbar-gutter:stable both-edges }
+  .pane-body > .inner { max-width:840px; padding-top:14px }
+  .transfer-list { display:grid; gap:10px }
+  .transfer-list [hidden] { display:none }
+  .filters button { border-radius:24px }
+  .transfer-list .row { flex-wrap:wrap }
+  .card label { display:grid; gap:6px; font-weight:600 }
+  .card .field { width:100%; font-weight:400 }
+</style>
+</head>
+<body data-page="downloads">
+<div class="window">
+  <main class="pane">
+    <header class="pane-header">
+      <i data-icon="download" class="ph-icon"></i><span class="ph-title">Downloads</span>
+      <span class="small muted grow">Send to a paired device or download here.</span>
+      <a class="btn sm" href="SettingsDownloads.html"><i data-icon="gear"></i>Download settings</a>
+    </header>
+    <div class="pane-body"><div class="inner">
+      <section class="card">
+        <strong>New download</strong>
+        <label>Save to<select class="field"><option>This device · Main Library</option><option>Studio Mac · Travel</option></select></label>
+        <label>Link<input class="field" placeholder="Paste an HTTP, HTTPS or magnet link" autocomplete="off"></label>
+        <div class="row"><button class="btn primary" disabled>Download</button><button class="btn" disabled>Open torrent</button></div>
+      </section>
+      <section class="transfer-list" aria-label="Download queue">
+        <div class="row"><strong class="grow">Download queue</strong><button class="btn sm" disabled>Refresh</button></div>
+        <div class="toolbar filters" role="group" aria-label="Filter downloads">
+          <button class="btn sm primary" aria-pressed="true" data-filter="all">All 3</button>
+          <button class="btn sm" aria-pressed="false" data-filter="active">Active 1</button>
+          <button class="btn sm" aria-pressed="false" data-filter="attention">Needs attention 1</button>
+          <button class="btn sm" aria-pressed="false" data-filter="finished">Finished 1</button>
+        </div>
+        <article class="card flat" data-group="active">
+          <div class="row"><b class="grow">This device · Main Library</b><span class="pill sync"><span class="dot"></span>Downloading</span></div>
+          <div class="meter"><i style="width:62.5%"></i></div><span class="small muted num">62.5% · 480.0 / 768.0 MiB</span>
+          <div class="row"><button class="btn sm" disabled>Pause</button><button class="btn sm" disabled>Cancel</button></div>
+        </article>
+        <article class="card flat" data-group="attention">
+          <div class="row"><b class="grow">Studio Mac · Travel</b><span class="pill warn"><span class="dot"></span>Paused</span></div>
+          <div class="row"><button class="btn sm" disabled>Resume</button><button class="btn sm" disabled>Cancel</button></div>
+        </article>
+        <article class="card flat" data-group="finished">
+          <div class="row"><b class="grow">This device · Main Library</b><span class="pill"><span class="dot"></span>Completed</span></div>
+          <div class="row"><button class="btn sm" disabled>View in library</button><button class="btn sm" disabled>Clear record</button></div>
+        </article>
+      </section>
+    </div></div>
+  </main>
+</div>
+<script src="frame.js"></script>
+<script>
+// Filter example transfers locally without submitting a link.
+for (const button of document.querySelectorAll('[data-filter]')) {
+  button.addEventListener('click', () => {
+    for (const item of document.querySelectorAll('[data-filter]')) {
+      item.classList.toggle('primary', item === button);
+      item.setAttribute('aria-pressed', String(item === button));
+    }
+    for (const row of document.querySelectorAll('[data-group]')) {
+      row.hidden = button.dataset.filter !== 'all' && row.dataset.group !== button.dataset.filter;
+    }
+  });
+}
+</script>
+</body>
+</html>

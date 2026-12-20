@@ -2,6 +2,10 @@
 
 MyGo-UI handles window buttons, geometry, per-window reactive state, scroll retention, base colors, split layout and press effects. MediaCore supplies task grouping, progress, redacted log views, sync warnings and encoder names. The application retains its brand, catalog cards, exploration, import and provider screens and four ARB catalogs.
 
+**Downloads** is a primary destination with a download arrow. Import uses the folder icon. The queue has a new download form, counts, state filters, refresh and per-item controls. The settings shortcut opens **Download settings** in the same list as the other device settings. The Android dock and tablet rail include Downloads. On a narrow phone the dock keeps all five icons and their accessibility labels. Back from download settings returns to the page that opened them.
+
+`forms.CenteredColumn` divides surplus space equally inside the current pane, after navigation. Download, Task, Organize and Sources pages keep their 880 point limit, Sync 920, Import and Devices 1040, AV1 1160 and the settings body 760. The catalog pages retain their centered 1080 point grid. Headers, split views and video surfaces keep their own sizing. [Download workflow](downloads.md).
+
 Momo MyGo's desktop interface (`internal/momo/gui`) is built directly with native MyGo 1.0
 (`github.com/egoist/mygo/ui`) following the confirmed v0.2 visual drafts in `design/` and the shell
 shared by Kyokai and Nextcloud MyGo.

@@ -18,6 +18,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
 
 // optStageMeta maps an OptimizerJob.Stage token to a semantic statusPill tone
@@ -138,7 +139,7 @@ func (a *App) optimizerPage() {
 	})
 
 	a.scrollView("opt-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1160), s.Padding(20), s.Gap(18)).Children(func() {
+		forms.CenteredColumn("optimizer-content", 1160).Style(s.Padding(20), s.Gap(18)).Children(func() {
 			// Library scope bar.
 			scopeBar(p, L.ScopeLibrary(), func() {
 				a.libraryScopePicker(p, "opt-lib-sel", false, curLibID, func() identity.LibraryID {

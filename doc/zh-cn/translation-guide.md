@@ -70,3 +70,6 @@
 | archive original | 归档原文件 | 封存原始檔 |
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
+| Download queue | 下载队列 | 下載佇列 |
+| Download settings | 下载设置 | 下載設定 |
+| New download | 新建下载 | 新增下載 |

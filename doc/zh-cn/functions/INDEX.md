@@ -18,7 +18,7 @@
 
 ## 共享依赖
 
-[下载中心](../downloads.md)从 `App.StartDownloads`、`App.downloadPanel`、`App.changeDownloadGrant` 和 `App.openDownload` 开始阅读。桌面和 Android 宿主都使用 `core.DownloadService`、`download.Center` 和 `mediagui.DownloadPanel`。
+[下载中心](../downloads.md)从 `App.StartDownloads`、`App.downloadsPage`、`App.mobileDownloads`、`App.downloadPanel`、`App.changeDownloadGrant` 和 `App.openDownload` 开始阅读。宿主用 `mediagui.DownloadPanel.Transfers` 显示队列，用 `DownloadPanel.Preferences` 显示设备设置。`forms.CenteredColumn` 在桌面各窗格中限制内容宽度并居中。
 
 [Android 打包](../development.md)由 `packaging/android/build.sh` 选择渠道，`sources.sh` 收集引擎对应源码，`verify.py` 按渠道和构建输入检查原生文件。`test_verify.py` 覆盖输入过期和两种渠道错配。
 

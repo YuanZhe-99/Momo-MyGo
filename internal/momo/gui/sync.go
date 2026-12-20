@@ -23,6 +23,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/peersync"
 	"github.com/YuanZhe-99/MyGo-MediaCore/safefs"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
 
 const (
@@ -406,7 +407,7 @@ func (a *App) syncPage() {
 			})
 
 			a.scrollView("sync-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(920), s.Padding(20, 24), s.Gap(18)).Children(func() {
+				forms.CenteredColumn("sync-content", 920).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
 					if a.backupNotice != "" {
 						ui.Row().Key("sync-notice").Style(
 							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),

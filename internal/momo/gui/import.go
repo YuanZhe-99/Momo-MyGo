@@ -18,6 +18,7 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
 
 // importReasonMeta maps a structured migrate.Reason* code (or legacy Decision
@@ -371,7 +372,7 @@ func (a *App) importPage() {
 	})
 
 	a.scrollViewScoped("imp-scroll", strconv.Itoa(step)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1040), s.Padding(20), s.Gap(18)).Children(func() {
+		forms.CenteredColumn("import-content", 1040).Style(s.Padding(20), s.Gap(18)).Children(func() {
 			// Active scanBar while PreviewMigration or ApplyMigration is executing.
 			if activeTask != nil || st.importApplying || st.importBusy {
 				title := L.ImportTitle()

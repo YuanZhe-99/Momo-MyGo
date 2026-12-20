@@ -14,6 +14,7 @@ import (
 // lockWall renders the full-window App Lock PIN overlay matching
 // design/AppLock.html while keeping background sync and scheduled backups active.
 func (a *App) lockWall() {
+	a.downloadDraft = nil
 	c := ui.Current()
 	a.region(func() any {
 		type lk struct {

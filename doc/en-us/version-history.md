@@ -1,5 +1,13 @@
 # Version history
 
+## 0.2.1 · 2026-12-20
+
+Open [Downloads](downloads.md) directly from the desktop sidebar, rail, top bar or command palette, or from the Android dock or tablet rail. Add a transfer above the queue and filter it by state. A failed refresh shows an error and hides stale actions. Ordinary tasks keep their own bulk controls.
+
+Download settings are now part of Settings. Visiting them preserves the link and destination you were editing. Locking the app clears the draft. On wide windows, bounded desktop pages center within the available pane.
+
+MyGo-UI and MyGo-MediaCore both move to v0.1.1. Existing queue records, library grants, credentials and data formats stay in place. Go 1.27.5 and MyGo v1.0.0-beta.14 were checked and remain unchanged.
+
 ## 0.2.0 · 2026-12-19
 
 Added the [download center](downloads.md), per-device library grants, encrypted offline delivery and full/store Android packaging. Existing identities and original files survive migration and cache cleanup. Legacy sharing controls preserve the independent download grant.

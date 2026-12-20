@@ -33,6 +33,7 @@ const (
 	mobTabFavorites
 	mobTabNodes
 	mobTabSettings
+	mobTabDownloads
 )
 
 const (
@@ -52,29 +53,31 @@ type mobileState struct {
 	posture    androidhost.Posture
 	postureSub io.Closer
 
-	tab           int
-	favSubTab     int
-	selectedLst   string
-	listMembers   map[string][]identity.MediaID
-	nodeFilter    string // "" = all, "av1", or NodeID
-	detailOpen    bool
-	pairOpen      bool
-	pairBusy      bool
-	playing       bool
-	hudHidden     bool
-	hudHideCancel func()
-	hudHideGen    uint64
-	hudHideAfter  func(time.Duration, func()) func()
-	landscape     bool
-	orientLocked  bool
-	lastOrient    string
-	immersive     bool
-	streamMode    string // "direct", "720p", "480p"
-	modeOpen      bool
-	lockControl   bool
-	tracksOpen    bool
-	tracks        []androidhost.TrackInfo
-	notice        string
+	tab               int
+	downloadSettings  bool
+	returnToDownloads bool
+	favSubTab         int
+	selectedLst       string
+	listMembers       map[string][]identity.MediaID
+	nodeFilter        string // "" = all, "av1", or NodeID
+	detailOpen        bool
+	pairOpen          bool
+	pairBusy          bool
+	playing           bool
+	hudHidden         bool
+	hudHideCancel     func()
+	hudHideGen        uint64
+	hudHideAfter      func(time.Duration, func()) func()
+	landscape         bool
+	orientLocked      bool
+	lastOrient        string
+	immersive         bool
+	streamMode        string // "direct", "720p", "480p"
+	modeOpen          bool
+	lockControl       bool
+	tracksOpen        bool
+	tracks            []androidhost.TrackInfo
+	notice            string
 
 	targetPeer     identity.NodeID
 	peerPerms      map[identity.NodeID]peer.PeerSelfPermissions
@@ -362,7 +365,13 @@ func (a *App) mobileBack() {
 		ms.detailOpen = false
 	case ms.pairOpen:
 		ms.pairOpen = false
+	case ms.tab == mobTabSettings && ms.downloadSettings:
+		if ms.returnToDownloads {
+			ms.tab = mobTabDownloads
+		}
+		ms.downloadSettings, ms.returnToDownloads = false, false
 	case ms.tab != mobTabLibrary:
+		a.downloadDraft = nil
 		ms.tab = mobTabLibrary
 	}
 	a.changed()
@@ -371,6 +380,10 @@ func (a *App) mobileBack() {
 func (a *App) selectMobileTab(tab int) {
 	ms := a.ensureMobile()
 	a.touchActivity()
+	if tab != mobTabDownloads && tab != mobTabSettings {
+		a.downloadDraft = nil
+	}
+	ms.downloadSettings, ms.returnToDownloads = false, false
 	ms.tab = tab
 	ms.detailOpen = false
 	if tab == mobTabNodes || tab == mobTabSettings {
@@ -451,6 +464,8 @@ func (a *App) mobilePhoneShell(mc mobileColors) {
 						a.mobileNodesTab(mc, false)
 					case mobTabSettings:
 						a.mobileSettingsTab(mc, false)
+					case mobTabDownloads:
+						a.mobileDownloads(mc, false, false)
 					default:
 						a.mobileLibraryTab(mc, false)
 					}
@@ -473,6 +488,8 @@ func (a *App) mobileTopBar(mc mobileColors, tab int) {
 		title = L.NavDevices()
 	case mobTabSettings:
 		title = L.NavSettings()
+	case mobTabDownloads:
+		title = L.DlTitle()
 	}
 	ui.Row().Key("mob-top").Style(
 		s.Width(s.Fill), s.Height(mobileTopBarH), s.NoShrink(true),
@@ -520,6 +537,7 @@ func mobileNavDests() []mobNavDest {
 	return []mobNavDest{
 		{mobTabLibrary, icFilm, L.NavLibrary()},
 		{mobTabFavorites, icHeart, L.NavFavorites()},
+		{mobTabDownloads, icDownload, L.DlTitle()},
 		{mobTabNodes, icServer, L.NavDevices()},
 		{mobTabSettings, icGear, L.NavSettings()},
 	}
@@ -555,11 +573,12 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 						a.rev.Get()
 						return ms.tab == dest.tab
 					}
+					// Five touch targets fit even when the active language has a long label.
 					pad := ui.AnimateTo(func() float32 {
 						if onFn() {
-							return 18
+							return 13
 						}
-						return 14
+						return 11
 					}, animOpts)
 					tint := ui.AnimateTo(func() float32 {
 						if onFn() {
@@ -592,7 +611,7 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 					mobile.Ink(item)
 					item.Children(func() {
 						ui.Icon(dest.icon).Style(s.Width(22), s.Height(22), s.TextColor(fgFn))
-						ui.Show(onFn, func() {
+						ui.Show(func() bool { return onFn() && c.Size().Get().Width >= 374 }, func() {
 							ui.Text(dest.label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSecondaryContainer), s.NoWrap(true))
 						})
 					})
@@ -666,7 +685,7 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 							return 600
 						}
 						return 500
-					}), s.TextColor(fgFn), s.NoWrap(true))
+					}), s.TextColor(fgFn), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(mobileRailW-16))
 				})
 			}
 			ui.Box().Style(s.Grow(1))
@@ -717,7 +736,9 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 				return
 			}
 			ui.Column().Key("mob-wide-body").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-				if tab == mobTabNodes {
+				if tab == mobTabDownloads {
+					a.mobileDownloads(mc, true, false)
+				} else if tab == mobTabNodes {
 					a.mobileNodesTab(mc, true)
 				} else {
 					a.mobileSettingsTab(mc, true)
@@ -1786,7 +1807,20 @@ func (a *App) mobileClearCache() {
 	})
 }
 
+// mobileSettingsTab keeps the device editor on its own route with native Back behavior.
 func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
+	ms := a.ensureMobile()
+	show(a, func() bool { return ms.downloadSettings }, func(edit bool) {
+		if edit {
+			a.mobileDownloads(mc, split, true)
+			return
+		}
+		a.mobileSettingsList(mc, split)
+	})
+}
+
+// mobileSettingsList shows device preferences and the link to the download editor.
+func (a *App) mobileSettingsList(mc mobileColors, split bool) {
 	ms := a.ensureMobile()
 	a.scrollView("mob-set-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
@@ -1794,18 +1828,21 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
-				if a.node != nil && a.node.Downloads != nil {
-					expanded := ui.NewSignal(false)
-					m3OutlinedBtn(mc, "mob-downloads", icDownload, L.DlTitle(), mc.Primary).Style(s.Width(s.Fill), s.Height(44)).OnClick(func() { a.touchActivity(); expanded.Set(!expanded.Peek()) })
-					ui.Dynamic(func() {
-						if expanded.Get() {
-							a.downloadPanel(true)
-						}
-					})
-				}
 				// Appearance & device name cards (mobile-only: no desktop sidebar/detached-window/autostart).
 				m3SectionLabel(mc, L.SettingsGeneral())
 				a.mobileDeviceNameCard(mc, "mob-set-dev")
+				if a.node != nil && a.node.Downloads != nil {
+					m3Card(mc, "mob-download-settings").Role(ui.RoleButton).Label(L.DlSettings()).OnClick(a.act(func() {
+						ms.downloadSettings = true
+						ms.returnToDownloads = false
+					})).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+							ui.Icon(icDownload).Style(s.Width(20), s.Height(20), s.TextColor(mc.Primary))
+							ui.Text(L.DlSettings()).Style(s.FontSize(14.5), s.FontWeight(600), s.Grow(1), s.TextColor(mc.OnSurface))
+							ui.Icon(icChevronR).Style(s.Width(18), s.Height(18), s.TextColor(mc.OnSurfaceVariant))
+						})
+					})
+				}
 				a.region(func() any { return [3]string{a.prefs.Language, a.prefs.Theme, a.prefs.Accent} }, func() {
 					m3Card(mc, "mob-set-appear").Children(func() {
 						ui.Text(L.SettingsLanguage()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))

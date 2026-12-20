@@ -15,7 +15,8 @@ Docker run is the exact same core, and the Android client connects directly to y
 [Interface design](design/README.md) · [Platform notes](doc/en-us/platform-notes.md) ·
 [Roadmap](ROADMAP.md)
 
-**0.2.0** adds the [download center](doc/en-us/downloads.md). Each paired device needs its own
+**0.2.1** puts [Downloads](doc/en-us/downloads.md) in the main navigation on desktop and Android.
+Use **Settings → Download settings** for this device's preferences. Each paired device needs its own
 download grant for each library. Existing browse and play permissions stay in place. Upgrades keep
 library IDs, field locks and progress, with a verified three-database snapshot before migration.
 

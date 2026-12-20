@@ -16,6 +16,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
 
 // openPairDialog displays the Connect a Device modal, precomputing the QR
@@ -112,7 +113,7 @@ func (a *App) nodesPage() {
 	})
 
 	a.scrollView("nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(1040), s.Padding(20, 24), s.Gap(18)).Children(func() {
+		forms.CenteredColumn("devices-content", 1040).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
 			// This device card with Allow connections switch matching design/Nodes.html.
 			localIcon := icMonitor
 			if runtime.GOOS == "darwin" {

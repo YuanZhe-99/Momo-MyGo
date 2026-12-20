@@ -23,6 +23,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/YuanZhe-99/MyGo-MediaCore/updater"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
 
 const (
@@ -32,6 +33,7 @@ const (
 	settingsTabPlayback      = 3
 	settingsTabNotifications = 4
 	settingsTabUpdates       = 5
+	settingsTabDownloads     = 6
 )
 
 // settingsViewState stores transient per-App Settings sheet UI state (inline
@@ -165,6 +167,11 @@ func (a *App) settingsSheet() {
 			snapCount    int
 			settingsRv   uint64
 		}
+		// A scan or playback tick must not remount the device editor and lose a draft.
+		if a.settingsOpen && a.settingsTab == settingsTabDownloads && strings.TrimSpace(a.settingsSearch.Get()) == "" {
+			return key{open: true, tab: settingsTabDownloads, accent: a.prefs.Accent, theme: a.prefs.Theme,
+				effLang: a.effectiveLanguage(c), deviceName: a.machineName(), nav: a.prefs.NavLayout}
+		}
 		return key{
 			open: a.settingsOpen, tab: a.settingsTab,
 			search: strings.TrimSpace(a.settingsSearch.Get()),
@@ -244,6 +251,9 @@ func (a *App) settingsSheet() {
 								a.settingsTabBtn("st-notif", settingsTabNotifications, icBell, L.SettingsNavNotifications())
 
 								a.settingsNavGroup(a.machineName())
+								if a.node != nil && a.node.Downloads != nil {
+									a.settingsTabBtn("st-downloads", settingsTabDownloads, icDownload, L.DlSettings())
+								}
 								a.settingsPageLink("st-node", icServer, L.SettingsNavNodeNetwork(), pageNodes)
 								a.settingsPageLink("st-av1", icZap, L.SettingsNavAV1Hardware(), pageOptimizer)
 
@@ -269,12 +279,14 @@ func (a *App) settingsSheet() {
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
 						a.scrollViewScoped("set-scroll", strconv.Itoa(a.settingsTab)+"\x00"+query).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(20, 24), s.Gap(18)).Children(func() {
+							forms.CenteredColumn("settings-content", 760).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
 								if query != "" {
 									a.settingsSearchResults(query)
 									return
 								}
 								switch a.settingsTab {
+								case settingsTabDownloads:
+									a.downloadPanel(false, true)
 								case settingsTabLibraries:
 									a.settingsLibrariesBody()
 								case settingsTabPlayback:
@@ -302,6 +314,8 @@ func (a *App) settingsTabTitle(query string) string {
 		return L.SettingsSearchPlaceholder()
 	}
 	switch a.settingsTab {
+	case settingsTabDownloads:
+		return L.DlSettings()
 	case settingsTabLibraries:
 		return L.SettingsNavLibraries()
 	case settingsTabPlayback:
@@ -322,6 +336,8 @@ func (a *App) settingsTabScope(query string) string {
 		return ""
 	}
 	switch a.settingsTab {
+	case settingsTabDownloads:
+		return L.ScopeThisDevice()
 	case settingsTabLibraries:
 		return L.ScopeLibrary()
 	case settingsTabUpdates:
@@ -1335,6 +1351,9 @@ func (a *App) settingsSearchResults(query string) {
 	}
 	if match(L.SettingsNavNotifications(), L.SettingsNotifDesktop(), L.SettingsNotifRedacted()) {
 		a.settingsNotificationsBody()
+	}
+	if a.node != nil && a.node.Downloads != nil && match(L.DlSettings(), L.DlTitle(), L.DlConcurrency(), L.DlLimits(), L.DlDownloadLimit(), L.DlUploadLimit(), L.DlSeed(), L.DlPeerSettings(), L.DlRpc(), L.DlCustom(), L.DlUpdateTrackers()) {
+		a.settingsTabBtn("st-result-downloads", settingsTabDownloads, icDownload, L.DlSettings())
 	}
 	if match(L.SettingsPrivacy(), L.SettingsAppLock(), L.SettingsPrivacyBlur(), L.SettingsHideHistory(), L.LockIdleMinutes(), L.SettingsTelemetryTitle(), L.SettingsCredTitle(), L.SettingsNotifRedacted()) {
 		a.settingsPrivacyCoreGroups()

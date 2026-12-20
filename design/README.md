@@ -12,7 +12,7 @@ paths are synthetic placeholders.
 
 ## What changed in the v0.2 redesign
 
-The native application adds **Downloads** as a separate view inside Tasks. The pause-all and clear-finished commands in `Tasks.html` apply to ordinary jobs only. `Nodes.html` gains a separate download switch beside each library's mode. `Mobile.html` gains an expandable Downloads section above General in Settings. Keeping the editor on its own route prevents routine scan refreshes from discarding pasted links. See [the workflow](../doc/en-us/downloads.md).
+The native application places [Downloads](Downloads.html) in the desktop sidebar, rail, top bar and command palette and in the Android dock and rail. Its new download form sits above a filterable queue. The settings shortcut opens [Download settings](SettingsDownloads.html) in the device settings list. The mobile settings list opens the same preferences independently of the queue. The pause-all and clear-finished commands in `Tasks.html` apply to ordinary jobs only. `Nodes.html` retains a separate download switch beside each library's mode. Bounded desktop pages center inside the available pane, excluding navigation. The reference page filters synthetic records. Transfer and configuration actions run only in the native app. See [the workflow](../doc/en-us/downloads.md).
 
 1. **Four explicit scopes (`App` · `Library` · `Device` · `Library × Device`):**
    - **App** ([Settings.html](Settings.html), [SettingsPrivacy.html](SettingsPrivacy.html)): language,

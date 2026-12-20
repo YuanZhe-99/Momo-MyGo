@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Download settings — Momo MyGo</title>
+<link rel="stylesheet" href="momo.css">
+<style>
+  .sheet-page { scrollbar-gutter:stable both-edges }
+  .sheet-page > .inner { max-width:712px; display:grid; gap:14px }
+  .card label { display:grid; gap:5px; min-width:0 }
+  .card .field { width:100% }
+  .limits { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px }
+</style>
+</head>
+<body data-page="settings">
+<div class="window">
+  <main class="pane"><header class="pane-header"><i data-icon="download"></i><b>Downloads</b></header></main>
+  <div class="scrim"></div>
+  <div class="sheet">
+    <div class="sheet-head"><span class="t">Settings</span><a class="icon-btn" href="Downloads.html" title="Close"><i data-icon="x"></i></a></div>
+    <div class="sheet-main">
+      <nav class="sheet-nav">
+        <div class="grp">App</div>
+        <a class="nv" href="Settings.html"><i data-icon="gear"></i>General</a>
+        <span class="nv"><i data-icon="folder"></i>Libraries</span>
+        <span class="nv"><i data-icon="play"></i>Playback</span>
+        <a class="nv" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; lock</a>
+        <div class="grp" data-mac="This Mac">This PC</div>
+        <a class="nv on" href="SettingsDownloads.html"><i data-icon="download"></i>Download settings</a>
+        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Devices &amp; network</a>
+        <a class="nv" href="Optimizer.html"><i data-icon="zap"></i>AV1 &amp; hardware</a>
+        <div class="grp">About</div>
+        <a class="nv" href="SettingsPrivacy.html"><i data-icon="info"></i>Updates &amp; diagnostics</a>
+      </nav>
+      <main class="sheet-page"><div class="inner">
+        <div class="row"><h1>Download settings</h1><span class="scope-tag">This device</span></div>
+        <section class="card">
+          <strong>Transfer limits</strong>
+          <div class="row"><span class="grow">Simultaneous downloads</span><span class="field num">3</span></div>
+          <div class="limits">
+            <label>Download limit in bytes/s (0 for unlimited)<input class="field" type="number" value="0" min="0"></label>
+            <label>Upload limit in bytes/s (0 for unlimited)<input class="field" type="number" value="0" min="0"></label>
+          </div>
+        </section>
+        <section class="card">
+          <strong>Local download engine</strong>
+          <div class="toolbar"><button class="btn sm" disabled>Install private aria2</button><button class="btn sm" disabled>Remove private aria2</button></div>
+          <label>Custom aria2 path (optional)<input class="field" autocomplete="off"></label>
+        </section>
+        <section class="card">
+          <strong>External server</strong>
+          <label>External RPC URL (optional)<input class="field" autocomplete="off"></label>
+          <span class="small muted">With an external server, local requests are saved on that server. Leave the address blank for local imports.</span>
+          <div class="field"><span class="ph">RPC secret (blank keeps current)</span></div>
+        </section>
+        <section class="card">
+          <strong>BitTorrent and seeding</strong>
+          <label>Peers per torrent (10–200)<input class="field" type="number" value="55" min="10" max="200"></label>
+          <span class="field">Seeding off</span><div><button class="btn sm" disabled>Update trackers</button></div>
+        </section>
+        <div><button class="btn primary" disabled>Save</button></div>
+      </div></main>
+    </div>
+  </div>
+</div>
+<script src="frame.js"></script>
+</body>
+</html>

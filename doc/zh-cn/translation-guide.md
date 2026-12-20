@@ -1,45 +1,45 @@
 # 翻译指南
 
-## 1. 范围
+## 1. 适用范围
 
-`doc/en-us/` 为权威文本。`doc/zh-cn/` 镜像它；界面字符串在 ARB 目录中（en、zh-Hans、zh-Hant、ja）。
-`PLAN.md` 与 `ROADMAP.md` 以中文撰写，不做镜像。
+`doc/en-us/` 为权威英文文档目录，`doc/zh-cn/` 为其完整对应的简体中文镜像。图形界面多语言文案独立维护在 `locales/*.json` 的四份 ARB 目录中（`en`、`zh-Hans`、`zh-Hant`、`ja`）。仓库根目录下的开发规划文件（`PLAN.md` 与 `ROADMAP.md`，在计划存续期间）直接以中文编写，不在 `doc/` 下做双语镜像。
 
-## 2. 结构一致
+## 2. 结构一致性
 
-两棵目录树包含相同的文件，标题、表格行与代码块数量相同；代码块逐字节一致。`go run ./tools/checkdocs`
-负责检查。
+`doc/` 下的每个语言目录必须包含完全相同的 Markdown 文件集合，且每个对应文件的标题数量、表格行数完全相等，围栏代码块（` ``` `）逐字节完全一致。CI 与本地提交前验证均通过 `go run ./tools/checkdocs` 自动强制检查。
 
-## 3. 不翻译的内容
+## 3. 保持原样不翻译的内容
 
-代码、命令、路径、配置键、标识符（MediaID、EditionID、FileID、NodeID）、版本号、产品与公司名称
-（Momo MyGo、MyGo、Peach、Jellyfin、Kyokai、FFmpeg）、编码与格式名称（AV1、HEVC、H.264、NFO、VMAF）
-及协议名称（HTTP Range、HLS、WebSocket）。
+源代码、命令行参数与命令、文件路径、JSON/TOML 配置键名、Go 包名与函数 / 类型标识符、核心 ID 类型名（`MediaID`、`EditionID`、`FileID`、`NodeID`、`SyncFileID`）、版本号、产品与项目名称（`Momo MyGo`、`MyGo`、`MyGo-MediaCore`、`MyGo-UI`、`Peach`、`Jellyfin`、`Kyokai`、`FFmpeg`、`aria2`）、编码与格式名称（`AV1`、`HEVC`、`H.264`、`NFO`、`VMAF`、`SSIM`）以及协议枚举值（`HTTP Range`、`mTLS`、`index_only`、`stream`、`sync`、`paused_warning`）一律保留英文原样。
 
-## 4. 风格
+## 4. 行文风格
 
-简短、平实的句子。中文使用全角标点，只在有助于阅读时在中文与拉丁字母之间加空格。
+面向一般用户与外部开发者编写清晰、自然、地道的中文说明，避免生硬的逐字直译或内部工作汇报口吻。中文正文使用标准全角标点，在中文与行内拉丁字母或数字之间按有助于阅读的原则留出适当空格。
 
-## 5. 术语表
+## 5. 术语对照表
 
 | English | 简体中文 | 繁體中文 |
 |---|---|---|
+| user guide | 用户指南 | 使用指南 |
 | Host application | 宿主应用 | 宿主應用程式 |
 | Media unit | 媒体单元 | 媒體單元 |
 | Scoped snapshot | 定向快照 | 指定範圍快照 |
 | Read-only module cache | 只读模块缓存 | 唯讀模組快取 |
 | Downloads | 下载中心 | 下載中心 |
+| Download queue | 下载队列 | 下載佇列 |
+| Download settings | 下载设置 | 下載設定 |
+| New download | 新建下载 | 新增下載 |
+| Allow downloads | 允许下载 | 允許下載 |
+| On-device downloads | 本机下载 | 本機下載 |
+| Save a copy | 归档副本 | 封存副本 |
 | Playback gestures | 播放手势 | 播放手勢 |
 | Keep the screen on | 保持屏幕常亮 | 保持螢幕常亮 |
+| Player volume | 播放器音量 | 播放器音量 |
+| Window brightness | 窗口亮度 | 視窗亮度 |
 | Card size | 卡片大小 | 卡片大小 |
 | Shuffle again | 重新打乱 | 重新打亂 |
 | Ascending | 升序 | 遞增 |
 | Descending | 降序 | 遞減 |
-| Player volume | 播放器音量 | 播放器音量 |
-| Window brightness | 窗口亮度 | 視窗亮度 |
-| Allow downloads | 允许下载 | 允許下載 |
-| On-device downloads | 本机下载 | 本機下載 |
-| Save a copy | 归档副本 | 封存副本 |
 | node | 节点 | 節點 |
 | Devices | 设备 | 裝置 |
 | this PC / this Mac | 这台电脑 / 这台 Mac | 這台電腦 / 這台 Mac |
@@ -78,6 +78,9 @@
 | archive original | 归档原文件 | 封存原始檔 |
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
-| Download queue | 下载队列 | 下載佇列 |
-| Download settings | 下载设置 | 下載設定 |
-| New download | 新建下载 | 新增下載 |
+
+## 6. 自检清单
+
+- `go run ./tools/checkdocs` 检查通过（文件列表、标题数量、表格行数与代码块完全一致）。
+- 术语对照表中的译名在全文保持一致，中文表达自然流畅。
+- `doc/zh-cn/` 内部的相对文档链接均指向 `doc/zh-cn/` 下对应的中文文档。

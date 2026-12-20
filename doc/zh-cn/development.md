@@ -1,27 +1,20 @@
 # 开发指南
 
-Momo 使用 `github.com/YuanZhe-99/MyGo-UI` 的 `v0.1.1` 和 `github.com/YuanZhe-99/MyGo-MediaCore` 的 `v0.1.2`。新克隆只需下载 Go 模块。跨仓开发可用仓外工作区，验证应用前应将其关闭。早期缓存演练范围见[平台说明](platform-notes.md)。
-
-## 校验已发布模块
-
-在 Linux 的干净检出目录执行下列命令。两个模块的路径都应位于 `GOMODCACHE` 下，且均无替换。`go mod verify` 检查已下载的文件。最后三条命令关闭模块下载，验证缓存中的包。
-
-```bash
-export GOWORK=off GOFLAGS=-mod=readonly
-go mod download
-go mod verify
-go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' github.com/YuanZhe-99/MyGo-MediaCore github.com/YuanZhe-99/MyGo-UI
-GOPROXY=off go test -count=1 ./internal/momo ./internal/momo/gui -run '^Test(LegacyIdentityVectors|LegacyDuplicateJSON|Download.*|CenteredDesktopPages|MobileBackgroundAndBackFlushOnce)$'
-GOPROXY=off GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
-GOPROXY=off GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -tags=store -deps ./cmd/momo
-```
+Momo MyGo 支持在 **Windows**、**macOS** 与 **Linux**（`x64` 与 `ARM64`）开发机上原生编译运行，支持在 Linux 服务器 / NAS / Docker 上无界面构建部署（`CGO_ENABLED=0`），并支持交叉编译 **Android（`arm64-v8a`）** 客户端。
 
 ## 环境要求
 
-- `go.mod` 中指定的最新 Go 稳定版（`1.27.5`）。MyGo 以 Go tool 依赖形式管理（`go tool mygo …`），保持最新标签（`v1.0.0-beta.14`）。
-- 任意现代浏览器，用于查看 `design/` 静态界面稿（支持 `file://` 直接打开）。
+- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.14`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
+- **桌面图形界面构建依赖**：
+  - **Windows**（`x64` / `ARM64`）：标准 `CGO_ENABLED=0` 编译与单测无需 C 编译器；仅在打包独立 `.exe` 安装程序时需安装 NSIS（`makensis`）。
+  - **macOS**（Apple silicon / Intel，macOS 14+）：Xcode Command Line Tools（`xcode-select --install`）。
+  - **Linux**（`x64` / `ARM64`）：GTK 3 开发头文件与用于系统托盘的 `libayatana-appindicator3-1`（无需 WebKitGTK）。
+- **Android 构建依赖**（`arm64-v8a`）：JDK 17、Android SDK（Platform 36、Build Tools `36.0.0`）、Android NDK `29.0.14206865`（配置 `ANDROID_HOME` 与 `ANDROID_NDK_HOME`）、Bash 与 Python 3。
+- **可选运行时媒体工具**：在 `PATH` 中安装 `ffmpeg` 与 `ffprobe`，用于运行实时转码、无损重封装与永久 AV1 编码实测用例。
 
-## 常用命令
+## 验证命令
+
+提交改动前，请在仓库根目录完整执行以下本地验证门禁：
 
 ```bash
 gofmt -l cmd internal tools locales
@@ -31,31 +24,63 @@ CGO_ENABLED=0 go test ./...
 go tool mygo generate
 go tool mygo vet .
 go tool mygo i18n check -generated
-go run ./tools/checkdocs           # doc/en-us and doc/zh-cn mirror each other
+go run ./tools/checkdocs
+python3 -B -m unittest discover -s packaging/android
 ```
 
-## 运行与打包节点
+当本机已安装 `ffmpeg` 与 `ffprobe` 时，还可直接运行已解析 `MyGo-MediaCore` 模块中的真实 FFmpeg 串流与 AV1 测试套件：
 
 ```bash
-# Desktop GUI (isolated development profile)
+go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
+  github.com/YuanZhe-99/MyGo-MediaCore/optimizer \
+  github.com/YuanZhe-99/MyGo-MediaCore/streaming
+```
+
+## 共享模块协作与校验
+
+Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.1.2`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.1.1`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
+
+```bash
+export GOWORK=off GOFLAGS=-mod=readonly
+go mod download
+go mod verify
+go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
+  github.com/YuanZhe-99/MyGo-MediaCore \
+  github.com/YuanZhe-99/MyGo-UI
+GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
+GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -tags=store -deps ./cmd/momo
+```
+
+提交 `go.mod` 与 `go.sum` 前，两个模块的 `Replace` 字段输出均必须为 `<nil>`。
+
+## 本地运行与打包
+
+```bash
+# Desktop GUI against an isolated development profile (Momo-MyGo-dev)
 MOMO_MYGO_PROFILE=dev go run ./cmd/momo
 
-# Headless single-node daemon (same Go Core and loopback /api/v1 server)
+# Headless daemon on an ephemeral loopback API port
 MOMO_MYGO_PROFILE=dev go run ./cmd/momo --headless --listen 127.0.0.1:0
 
-# Production package for the host platform or Android ARM64
+# Package for the current desktop OS and architecture
 go tool mygo build .
+
+# Build and verify Android ARM64 packages (append -debug for local debug signing)
 bash packaging/android/build.sh full
 bash packaging/android/build.sh store
 
-# Headless Linux / NAS Docker image (same PC Core, CGO_ENABLED=0)
+# Build the headless Linux / NAS Docker image
 docker build -t momo-mygo:local .
 ```
 
-在 Linux 上设置 `ANDROID_HOME` 和 `ANDROID_NDK_HOME`。CI 安装 SDK 36、Build Tools 36.0.0 和 NDK 29.0.14206865。开发构建在命令末尾追加 `-debug`。MyGo 从 Android 依赖图发现 `androidhost`、`download/transferhost` 和 `mobile/androidstyle`。发布的模块必须带有与接口一致的 Go 和 Kotlin 生成绑定。MyGo 将缓存中的 Kotlin 工程复制到可写的 Gradle 目录。
+`packaging/android/build.sh` 负责构建并校验 Android 两个发行渠道：
+- **`full`**：通过 `go list` 定位只读缓存中的 `MyGo-MediaCore/download`，将 `libaria2c.so` 编译至可写的 `build/full/jniLibs`（`MEDIA_ARIA_JNI`），通过 `packaging/android/sources.sh` 打包对应的开源源码归档，调用 `go tool mygo build -platform android/arm64`，再由 `packaging/android/verify.py` 逐字节核对 `libaria2c.so`、检查全部 ARM64 `.so` 的 16 KB ELF 段对齐，并执行 `zipalign -c -P 16 4` 与 `apksigner verify`。
+- **`store`**：附加 `-tags=store` 编译，确保即便本地残留上一次 `full` 构建目录也绝不混入 `libaria2c.so`，并在通过 16 KB 对齐与签名校验后输出 `-store.{apk,aab}` 至 `build/channels/`。
 
-默认 `full` 渠道通过 `go list` 定位 MediaCore，再用 Bash 调用其只读构建脚本。应用提供可写的 `build/aria-sources` 和 `build/full/jniLibs` 目录。`MEDIA_ARIA_JNI` 让 Gradle 和包校验程序使用同一个原生程序输入。设置此变量后，校验程序逐字节比对两个包中的 `libaria2c.so`。`store` 设置 `-tags=store`，即使已有 full 构建也会排除该程序。两渠道均检查原生条目、ELF 对齐、APK ZIP 对齐和 APK 签名，再将包复制到 `build/channels`。full 还生成对应的源码包。无需 SDK 即可运行 `python3 -B -m unittest discover -s packaging/android` 测试包校验程序。
+## 界面设计稿与测试原则
 
-## 界面设计稿
-
-在浏览器中打开 `design/index.html`。每个页面均为共享 `design/momo.css` 与 `design/frame.js` 的独立 HTML，底部预览栏可切换页面、系统样式、深浅色、导航布局、强调色与隐私模糊。设计稿仅作视觉、布局、措辞与状态参考，而非正式代码。
+- **HTML 界面参考稿（`design/`）**：直接在任意浏览器打开 `design/index.html`（支持 `file://` 本地协议）。各页面为共享 `design/momo.css` 与 `design/frame.js` 的独立 HTML，底部预览栏可实时切换页面、操作系统外壳、深浅色主题、侧边栏 / 图标栏 / 顶部选项卡布局、强调色与模糊封面状态。
+- **测试编写原则**：
+  - 优先采用表驱动测试覆盖产品核心契约、安全边界、番号标准化、时间轴与版本匹配、路径模板渲染、目录 / 文件 / 用户数据多机同步收敛、异常熔断保护以及数据库迁移与回退。
+  - 每个缺陷修复均须附带复现该问题的回归测试；涉及时间的逻辑使用可控时钟；测试夹具仅允许使用合成或拥有合法许可的样本（绝不包含真实商业影片标题、封面或个人路径）。
+  - 不编写耦合具体界面文案或私有内部字段的脆弱测试（四语种文案完整性由 `go tool mygo i18n check -generated` 统一把关）。

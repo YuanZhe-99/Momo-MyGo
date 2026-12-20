@@ -1,61 +1,54 @@
-# 上游与参考项目
+# 上游与参考项目契约
 
-记录 Momo MyGo 从各参考项目吸取的能力边界与核验结果。开工核验按**已实际运行验证**、**已通过源码确认**、**尚待真机或后续工作流验证**与**待用户确认问题**四类清晰区分。
+本文档记录 Momo MyGo 所集成或保持兼容的参考项目、外部接口协议、数据库结构以及运行时媒体引擎契约。
 
-## 参考项目
+## 参考项目概览
 
-| 项目 | 作用 | 核验状态 |
+| 项目 | 在 Momo MyGo 中的角色 | 契约与许可证边界 |
 |---|---|---|
-| Peach（`peach-mitao/peach`） | 元数据与迁移参考 | 固定于 `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0` `b8cd4ff27a7a56c6c2ac88358a091d57b2f684d3`）。全部 61 份迁移（`0000`–`0060`）已在合成数据上运行通过，完整来源矩阵已确认 |
-| Jellyfin（`jellyfin/jellyfin`） | 只读导入 | 已在隔离的 `12.4.0` 回环临时实例实测通过：管理员/非管理员鉴权、跨用户 `403` 拒绝、分页、`Path`/`MediaSources`、`UserData` 与幂等 ID 重查 |
-| Kyokai（`YuanZhe-99/Kyokai`） | MyGo 界面、平台工程、托盘、更新、权限与移动适配 | 边界已确认（`385088d`）：采用 Go/MyGo 1.0 外壳与托盘模式（`AGPL-3.0-only`）；不引入 Rust `kyokai-core`/EasyTier FFI 与提权辅助程序 |
-| MyAnime（`YuanZhe-99/MyAnime`） | 多来源匹配、元数据合并、进度合并与折叠屏断点 | 已源码确认（`1faf478`，Dart，`GPL-3.0`，仅参考行为）；不含通用本地磁盘扫描器或路径整理模板引擎 |
-| MyVidComp（计划写作 `MyVideoComp`） | 转码、编码器检测、参数映射与 VMAF 流程 | 已源码审阅归档 Rust `0.5.0`（`98bfc37`）；决定采用原生 Go 净室实现（不复制任何 Rust 源码） |
+| **MyGo** (`egoist/mygo`) | 跨平台原生 UI 框架、窗口外壳、视频播放器、多语言生成、自动更新与打包工具链 | 直接依赖（`MIT`，跟随 `go.mod` 最新标签） |
+| **MyGo-MediaCore** (`YuanZhe-99/MyGo-MediaCore`) | 共享节点核心、三库 SQLite 存储、双向 TLS 节点网络、双向同步、下载引擎、串流、AV1 优化器与 Android 桥接层 | 直接模块依赖（`AGPL-3.0-only`，使用 `go.mod` 已发布标签） |
+| **MyGo-UI** (`YuanZhe-99/MyGo-UI`) | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 直接模块依赖（`MIT`，使用 `go.mod` 已发布标签） |
+| **Peach** (`peach-mitao/peach`) 与 **amane** | 元数据来源能力矩阵、`<movie>` NFO 字段约定及只读 `Peach Data` 导入表结构参考 | 固定参考基线 `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0` `b8cd4ff27a7a56c6c2ac88358a091d57b2f684d3`）；仅作数据格式与路由参考，未复制源码 |
+| **Jellyfin** (`jellyfin/jellyfin`) | 只读 REST 用户观看状态与主封面导入契约 | 对照 Jellyfin `12.4.0` 实测 REST 接口；仅作协议参考，未复制源码 |
+| **Kyokai** 与 **Nextcloud MyGo** (`YuanZhe-99/Kyokai`) | 桌面窗口外观、3D 首次引导投影辅助函数（`tourart.go`）、Retina 托盘模板与发布签名约定 | 同作者 `AGPL-3.0-only` Go/UI 代码与设计模式（不含 Rust 组网核心与系统特权助手） |
+| **MyAnime** (`YuanZhe-99/MyAnime`) | 多来源字段合并优先级、播放进度水位合并与折叠屏双栏断点参考 | 仅作行为参考（`GPL-3.0`，Dart；未复制源码） |
+| **MyVidComp** | 多片段感知画质评估与试编码门槛流程参考 | 在 `MyGo-MediaCore/optimizer` 中以纯 Go 独立实现（未复制任何 Rust 源码） |
 
-## 核验结果 · 2026-12-16
+## Peach 表结构与元数据来源矩阵
 
-### 已实际运行验证
+### `Peach Data` 存储契约（`0000`–`0060`）
+- **SQLite 账本库（`database/ledger.db`）**：跨越 `0000_legacy_schema.sql` 至 `0060_asset_content_translation.sql` 共 61 个迁移（58 张表），活跃本地视频满足 `medium = 'video' AND disposal IS NULL AND location != 'online'`。同一番号的不同剪辑版本在 `asset` 表中可作为时长（`duration`）不同的独立行并存（含 `catalog_title`、`original_title`、`name`、`play_count`、`watch_ratio`、`leave_ratio`、`0–100` 制 `rating`、`field_owners`、`mutation_revision`）。配置档收藏保存在 `asset_preference`（默认配置档 `local-default`），带时间戳的播放进度事件保存在 `activity_event`（`position_seconds`、`duration_seconds`、`occurred_at`）。
+- **配置文件与生成资源**：`config.toml` 在 `[directories]`、`[media.library_catalog.*]`、`[media.storage_roots.*]` 及旧版 `[media.locations]` / `[media.mounts]` / `[media.libraries]` 中声明存储根路径（而 `[tunnel].token` 与 `secrets/` 存放敏感凭据，Momo MyGo 一律跳过不读）。生成图片位于 `generated/covers/`、`generated/covers/front/`、`generated/cover-thumbs/`、`generated/posters/`、`generated/snapshots/`（3×3 九宫格截图）、`generated/avatars/performer-<id>.img`（按文件魔数识别真实位图格式）与 `generated/logos/`。
 
-- **SQLite（`modernc.org/sqlite v1.64.0`）：** Windows 11 ARM64、`CGO_ENABLED=0`、WAL 模式、FTS5、50,000 条合成记录插入（918 毫秒，快照 4,886,528 字节，JSON 5,488,894 字节），以及未提交删除事务期间并发 `VACUUM INTO` 快照通过 `integrity_check`。已在工作流 01 正式落地为三库隔离（`catalog.db`、`media.db`、`userdata.db`）。
-- **Peach 完整数据库迁移（`0000`–`0060`）：** 全部 61 份 SQL（`0000_legacy_schema.sql` 至 `0060_asset_content_translation.sql`，共 58 张表）在开启 `foreign_keys = ON` 下执行通过且 `integrity_check = ok`。验证了默认种子档案 `('local-default', 'local', 'Default', 1)`、同番号 `SORA-042` 下不同路径与时长（7200 秒与 8040 秒）的双 `asset` 行（含 `catalog_title`、`original_title`、`name`、`play_count`、`watch_ratio`、`rating`、`field_owners`、`mutation_revision`）、按档案存储的 `asset_preference` 喜爱记录及 `activity_event`（`position_seconds`、`duration_seconds`）。
-- **Jellyfin `12.4.0` 隔离临时实例：** 仅绑定 `127.0.0.1` 的 Windows ARM64 便携实例成功扫描 3 条合成视频与 NFO（`Summer Harbor Walk` 与两版 `SORA-042`）。实测确定性分页（`StartIndex=0&Limit=2` 返回 2 条、`StartIndex=2&Limit=2` 返回 1 条、`TotalRecordCount=3`）、普通用户（`IsAdministrator=false`）查询自身条目时 `Path` 与 `MediaSources[0].Path` 均可见且正确返回 `UserData`（`IsFavorite=true`、`Played=true`、`PlayCount=2`、`PlaybackPositionTicks=12500000`）、普通用户跨用户查询返回 `HTTP 403`，以及按稳定 `Id` 幂等重查。验证结束后临时进程与目录已彻底清除。
-- **FFmpeg / AV1 实测：**
-  - Windows 11 ARM64（`jellyfin-ffmpeg 7.1.4-3` 临时实测）：`libsvtav1`（SVT-AV1 v3.1.2，ARM64 NEON）编码 `128×128` 合成帧通过（`exit=0`）；`av1_amf` 虽列于 `-encoders` 但运行报错（`DLL amfrt32.dll failed to open`）；不含 `libvmaf`（仅有 `vmafmotion`）。
-  - Debian WSL2 ARM64（`FFmpeg 7.1.6`）：`libaom-av1` 与 `libsvtav1` 合成编码通过；`av1_nvenc` 因缺少 `libcuda.so.1` 失败；不含 QSV、AMF 与 `libvmaf`。
-  - macOS Apple M1 ARM64（2026-12-17，Homebrew `ffmpeg 9.1_1`）：`libsvtav1`（`4.3.0`，10-bit）通过真实多轨道编码与三点 `libvmaf`（`3.2.1`，99.09 分，体积 -78.5%）及 `ssim` 验证；VideoToolbox H.264/HEVC 硬件编解码已验证并严格限定于实时转码（`HasH264HWEncode=true`、`HasHEVCHWEncode=true`）；Apple M1 不支持 AV1 硬解与硬编（`HasAV1HWDecode=false`，无 `av1_videotoolbox`），不与 AV1 编码器混淆。
-  - 结论：编码器可用性必须以实际合成编码测试为准。
-- **MyGo `v1.0.0-beta.13` `ui/video`：** Windows 11 ARM64 上游 `TestPlays` 与 `TestSeek` 通过；`TestReaderFrames` 连续 4 次失败（第 0 帧返回 233.3333 毫秒处的第 4 帧）。核查 `ui/video/reader_windows.go` 确认系 Windows on Arm 的 `IMFSourceReader` 忽略 MPEG-4 编辑列表及 H.264 B 帧重排延迟所致，精确零帧读取不可单独依赖 `ui/video.NewReader`。2026-12-17 核查 MyGo `v1.0.0-beta.14` 源码确认，`ui/video` 仍未提供桌面端音轨或字幕轨切换接口。
+### 元数据路由矩阵
+`internal/momo/providers` 实现了与 Peach 及 amane `0.30.0` 对齐的八大类内置来源分组（外加用户可配置的 `custom` JSON 目录接口）：
 
-### 已通过源码确认
-
-对照 Peach `docs/guide/SOURCES.md`、`src/peach/sources/*.py`、`metadata_amane.py`、`gfriends.py`、`minnano_av.py`、`avwikidb.py`、`western_catalog.py`、`western_tpdb.py` 与 `library_nfo.py` 确认以下上游来源路由（当前尚未对在线来源发起实时请求或验收）：
-
-| 路由 | 来源 | 源码位置与范围 |
+| 路由分组 | 覆盖来源 | 契约说明 |
 |---|---|---|
-| 官方厂商 | amane 29 家厂商、Prestige、FALENO、DAHLIA | `metadata_amane.py`、amane `official.py`；前缀、演员、厂牌与封面 |
-| 综合元数据 | r18.dev、DMM/FANZA、AVBase、JavBus、JavDB | `sources/{r18dev,dmm,avbase,javbus,javdb}.py`；JavBus 需 Cookie，JavDB 支持可选登录 |
-| 素人与别名 | MGStage、Seesaa Wiki、av_neme | `sources/seesaa.py`、`metadata_routes.py`；作品信息与别名解析分离 |
-| 无码 | 1pondo、AVBase、JavBus、JavDB、AVSOX | `sources/onepondo.py`、`metadata_amane.py`；1pondo 需本地线索触发 |
-| FC2 | JavDB、FC2、FC2CMADB、FC2PPV-DB、JAVten、JavArchive | `sources/{fc2,fc2cmadb,fc2ppvdb,javten,javarchive}.py`；FC2PPV-DB 无封面 |
-| amane 可选来源 | FC2Club、FreeJavBT、AIRAV | 位于 amane `0.30.0`，Peach 默认来源链未启用 |
-| 欧美目录 | Vixen Media Group、StashDB、ThePornDB | `western_{catalog,artwork,profiles,tpdb}.py`；后两者需 API 密钥 |
-| 人物与头像 | minnano-av、AVWikiDB、Instagram、Gfriends | `minnano_av.py`、`avwikidb.py`、`gfriends.py`（`Filetree.json` 索引）；Instagram 需 Cookie |
+| **本地（`local`）** | 伴随 `<movie>` `.nfo` 与本地海报 | 离线 XML 解析及媒体库根目录边界内的海报识别 |
+| **官方（`official`）** | 29 个 amane 官方厂家站点、Prestige、FALENO、DAHLIA | 番号前缀路由、内嵌数字前缀映射、5 位 CID 零填充 |
+| **综合（`general`）** | r18.dev、DMM/FANZA、AVBase、JavBus、JavDB | JSON / `__NEXT_DATA__` / JSON-LD / HTML 提取；可选独立站点 Cookie；JavDB 强制校验候选番号 |
+| **分类（`category`）** | MGStage、1pondo、AVSOX | 按规范命名空间路由的分类与无码目录 |
+| **FC2（`fc2`）** | FC2 商品页、FC2CMADB、FC2PPV-DB、JAVten、JavArchive | 纯数字 `FC2-PPV-*` 路由（其中 FC2PPV-DB 仅提供文本元数据，无封面） |
+| **附加（`amane_opt`）** | FC2Club、FreeJavBT、AIRAV | 默认关闭 |
+| **海外（`western`）** | Vixen Media Group、StashDB、ThePornDB | 默认关闭；StashDB 与 ThePornDB 需配置各站点独立 API Key |
+| **人物（`people`）** | Seesaa Wiki、av_neme、minnano-av、AVWikiDB、Instagram、Gfriends | 人物别名解析（Seesaa Wiki 为 EUC-JP 编码）及 Gfriends `Filetree.json` 头像索引 |
 
-amane 29 家官方厂商标识为 ATTACKERS、BEFREE、BI、BIBIAN、DAS、EBODY、FITCH、HAJIME_KIKAKU、HONNAKA、HUNTER、IDEA_POCKET、KAWAII、KIRAKIRA、MADONNA、MIMAN、MKO_LABO、MOODYZ、MUKU、MVG、NANPA_JAPAN、OPPAI、OPERA、PREMIUM_BEAUTY、ROOKIE、S1、TAMEIKEGORO、TOSATSU、V 与 WANZ_FACTORY。
+amane 的 29 个官方厂家标识依次为：`ATTACKERS`、`BEFREE`、`BI`、`BIBIAN`、`DAS`、`EBODY`、`FITCH`、`HAJIME_KIKAKU`、`HONNAKA`、`HUNTER`、`IDEA_POCKET`、`KAWAII`、`KIRAKIRA`、`MADONNA`、`MIMAN`、`MKO_LABO`、`MOODYZ`、`MUKU`、`MVG`、`NANPA_JAPAN`、`OPPAI`、`OPERA`、`PREMIUM_BEAUTY`、`ROOKIE`、`S1`、`TAMEIKEGORO`、`TOSATSU`、`V` 与 `WANZ_FACTORY`。
 
-### 尚待真机或后续工作流验证
+## Jellyfin REST 接口契约
 
-- macOS `x64`（Intel）真机运行；macOS `arm64`（Apple M1）原生界面、AVFoundation 播放、`.app` 打包、LaunchAgent 与 FFmpeg 9.1/VideoToolbox 已于 2026-12-17 完成实测（Touch ID / Keychain 交互授权保持按需启用）。
-- Windows 与 Linux `x64` 真机运行（已完成 `CGO_ENABLED=0` 交叉编译；ARM64 Windows 与 WSL2 Debian ARM64 已实测运行）。
-- 多台实体 PC 的局域网/虚拟网卡跨节点互联（WSL2 与宿主机实测结果会单独标注虚拟网络差异）。
-- 配备对应独显硬件时的 AV1 硬编（`av1_nvenc`、`av1_qsv`、`av1_amf`）、Windows 平台 `libvmaf` 构建（macOS Apple M1 FFmpeg 9.1 已实测 `libvmaf`，Windows ARM64 FFmpeg 8.1.3 已实测 SSIM 回退）及外部 FFmpeg 可选分发策略。
-- 待上游 `mygo/ui/video` 开放轨道接口后的桌面内置音字幕轨切换（桌面内置 `ui/video`、`mygo.Shell.OpenPath` 外部播放器交接、全屏、画中画及 Android Media3 1.5.1 应用内轨道切换均已实现）。
-- 用户授权凭据下的外部线上 Fetch 上游实网核验（各来源 Go 适配器与确定性 `httptest` 契约测试已在 `internal/momo/providers` 实现，默认关闭并诚实标记为 `unverified` 或 `waiting_auth`）。
+- **认证方式**：所有请求携带 `Authorization: MediaBrowser Client="Momo MyGo", Device="Momo MyGo", DeviceId="momo-mygo-import", Version="..."`（已认证时附带 `Token` / `X-Emby-Token`）。标准账号密码模式调用 `POST /Users/AuthenticateByName`（直接返回 `AccessToken` 与 `User.Id`，普通非管理员账号及隐藏账号均可使用）；API Key 模式依次通过 `GET /Users`、`GET /Users/Me` 与 `GET /Users/Public` 解析非 UUID 用户名。
+- **确定性分页与用户状态读取**：调用 `GET /Users/{userId}/Items` 并传入 `Recursive=true`、`IncludeItemTypes=Movie,Video`、`Fields=Path,MediaSources,ProviderIds,Overview,Genres,Tags,People,Studios,ProductionYear,PremiereDate`、`EnableUserData=true`、`SortBy=SortName`、`SortOrder=Ascending`、`StartIndex` 与 `Limit`，稳定返回 `Path` / `MediaSources[].Path`、`UserData`（`IsFavorite`、`Played`、`PlayCount`、以 100 纳秒为单位的 `PlaybackPositionTicks`、`LastPlayedDate`）及 `ImageTags["Primary"]`（`GET /Items/{id}/Images/Primary`）。非管理员跨用户读取会按预期收到 `HTTP 403`。
 
-### 待用户确认问题
+## 媒体引擎与运行时契约
 
-- 当前无阻塞工作流 01–09 的待决问题：三项界面决策均已确认（见 `design/README.md`），`MyVidComp` 采用纯 Go 净室实现无需复制 Rust 源码，Peach 与 Jellyfin 的表结构及 API 疑问已通过合成实验全部核清，暂无需提供真实 `PeachData`。
+- **纯 Go SQLite（`modernc.org/sqlite v1.64.0`）**：在 `CGO_ENABLED=0` 下启用 WAL 日志、`NORMAL` 同步级别、`foreign_keys = ON`、`busy_timeout = 5000`、`_txlock = immediate` 及 FTS5 全文索引，分别承载 `catalog.db`、`media.db` 与 `userdata.db`。所有在线快照与定向单库导出均使用 `VACUUM INTO` 并紧接 `PRAGMA integrity_check`，确保并发写入期间导出的快照始终完整一致。
+- **FFmpeg 与 AV1 编码器实时探测**：`ffmpeg -encoders` 静态列出的硬件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）在缺少驱动动态库或显卡硬件单元时会在运行期失败，不同 FFmpeg 发行版对 `libvmaf`（缺失时需回退 `ssim`）及 10-bit 像素格式的支持也各不相同。因此 `MyGo-MediaCore/optimizer` 必须通过一次真实合成编码与滤镜实跑确认可用性，并将用于播放实时转码的 H.264/HEVC 硬件编码（如 macOS VideoToolbox）与永久 AV1 编码器严格隔离。
+- **桌面 `ui/video` 与 Android Media3**：MyGo `ui/video`（`v1.0.0-beta.14`）提供各桌面系统的原生硬解播放（`Media Foundation`、`AVFoundation`、`GStreamer`）与窗口级防息屏联动，当前未暴露桌面多音轨 / 字幕轨切换接口，且 Windows `IMFSourceReader` 对带编辑列表的 H.264 MP4 不作零帧精确定位保证。Android 端由 `MyGo-MediaCore/androidhost` 嵌入 AndroidX Media3 / ExoPlayer（`1.5.1`），提供完整的应用内音轨与字幕轨选择、`MediaCodec` 能力探测、窗口级亮度与播放器独立音量调节，以及 `FLAG_KEEP_SCREEN_ON` 屏幕常亮控制。
+- **下载传输引擎（`aria2`）**：全程仅通过带单次启动随机密钥的本地回环 JSON-RPC 控制，在隔离的 `.momo-staging/downloads` 目录中暂存数据并通过硬链接或 SHA-256 校验复制入库。Android Full 完整版内置 `aria2 1.37.0`（`libaria2c.so`），桌面端支持按需一键安装 Motrix `1.37.0-motrix.28` 构建或接入外部 RPC 服务。
 
-## 界面家族
+## 界面家族规范
 
-`design/` 与 `internal/momo/gui` 沿用 Kyokai、EasyTier MyGo 与 Nextcloud MyGo 共享的外壳规范：无系统标题栏，导航直接位于窗口材质之上（侧边栏、窄图标栏或顶部标签栏），悬浮窗格距边缘 8 点且 44 点顶栏充当标题栏，设置页以浮层显示，采用 MyGo 锌灰中性色搭配系统强调色或 Momo 桃红，以及 Lucide 线性图标。
+`design/` 与 `internal/momo/gui` 遵循 Kyokai、EasyTier MyGo 与 Nextcloud MyGo 共用的 MyApps 原生界面体系：无系统标题栏外壳、位于窗口材质层上的侧边栏 / 图标栏 / 顶部选项卡导航、四周留出 `8 pt` 边距且以 `48 pt` 顶栏承载标题与操作的浮动内容面板、模态抽屉式设置页、锌灰中性色搭配系统强调色或 **Momo Peach** 蜜桃色、Lucide 线性图标，以及 Android 端自适应手机、折叠屏与平板的 Material 3 Expressive 布局。

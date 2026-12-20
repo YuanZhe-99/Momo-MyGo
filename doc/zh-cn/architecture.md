@@ -1,53 +1,65 @@
-# 架构
+# 架构设计
 
-`internal/momo` 在节点打开前载入 `avidentity` 与 `providers`，通过 `domain.Install` 和 `fetchcore.InstallCatalog` 一次性绑定进程策略。`momo.NewServer` 将来源发现、连接测试、导入预览和执行置于共享 API 的同一令牌校验下。`core.Node.RunImport` 处理取消与任务进度。
+Momo MyGo 将每台电脑运行为同一个完整节点：单个 Go + MyGo 可执行文件（`cmd/momo`）同时承担客户端与服务端，不存在独立服务端产品，也没有中心协调服务器。在打开节点前，`internal/momo` 会在进程内一次性注册不可变的应用域规范（通过 `internal/momo/avidentity` 调用 `domain.Install`）与元数据来源目录（通过 `internal/momo/providers` 调用 `fetchcore.InstallCatalog`），并将宿主专属的数据迁移路由挂载在共享 `MyGo-MediaCore` 服务的同一套回环 Bearer 鉴权之下。
 
-Momo MyGo 将每台 PC 作为一个完整节点运行：客户端与服务端合一于单个 Go + MyGo 二进制文件（`cmd/momo`），无独立 Server 产品，也无中心协调节点。
-
-## 单节点分层
+## 单节点分层结构
 
 ```text
 cmd/momo (desktop / Android / --headless)
-  ├── internal/momo          host routes, import jobs and registration
-  │   ├── avidentity         catalog keys, parts and timeline markers
-  │   ├── providers          authorized adapters and site policies
-  │   └── migrate            read-only connectors and previews
-  ├── internal/momo/gui      branded views, MyGo-UI and MediaCore/mediagui
-  └── MyGo-MediaCore/core    node lifecycle and task orchestration
-      ├── server, peer       loopback bearer API and pinned mutual TLS
-      ├── peersync, backup   file and private operation exchange
-      └── storage            catalog.db, media.db, userdata.db and assets/
+  ├── internal/momo          host route extensions and import task wiring
+  │   ├── avidentity         domain identifiers, catalog codes, parts, and cut profiles
+  │   ├── providers          authorized metadata adapters, site policies, and probes
+  │   └── migrate            read-only Peach Data and Jellyfin connectors
+  ├── internal/momo/gui      desktop and Android views (MyGo-UI + MediaCore/mediagui)
+  └── MyGo-MediaCore/core    node lifecycle, library queries, and task orchestration
+      ├── server, peer       loopback bearer API and pinned Ed25519 mutual-TLS 1.3 peers
+      ├── download           local HTTP(S)/aria2 queue and paired-device download outbox
+      ├── peersync, backup   symmetric library sync, snapshots, and private op-log sync
+      ├── scanner, organize  incremental scanning, root guards, Dry Run / Undo moves
+      ├── resolver, streaming, optimizer  source ranking, Range/transcode tickets, AV1 pipeline
+      └── storage            catalog.db, media.db, userdata.db, and assets/
 ```
 
-- **目录与同步边界：** `catalog.db` 始终保持为仅含身份与可用性的轻量索引（零片名、封面、简介或磁盘路径）。在 `Stream` 模式（含 Android 轻量客户端）下，完整元数据按需获取，视频保留在原主机。在双方开启的 `Sync` 模式下，`MyGo-MediaCore/peersync` 直接经 `/peer/v1/sync/*` 交换文件、元数据、资源与规范化整理路径，绝不写入 `catalog.db` 或暴露对端 `root_path`。
+- **轻量索引与对等同步边界**：`catalog.db` 始终只保存轻量的作品身份与可用性索引（不含任何标题、封面、简介、下载链接或磁盘路径）。在 `Stream` 串流模式下（含 Android 轻量客户端），完整元数据、分面筛选项与排序键均按需请求，视频原文件留在源电脑；在双方互开的 `Sync` 同步模式下，`MyGo-MediaCore/peersync` 直接通过 `/peer/v1/sync/*` 交换文件、元数据、图片资源与标准化相对整理路径，绝不污染 `catalog.db`，也绝不暴露对端 `root_path`。
+- **启动互斥锁与安全升级**：桌面启动时优先获取 `mygo.App.RequestSingleInstanceLock()`（将 `momo://` 深链接转发给已运行窗口），随后图形模式与 `--headless` 模式均会在打开 SQLite 前对 `<dataDir>/momo.instance.lock` 加系统内核独占锁（`platform.LockDataDir`）。执行数据库结构迁移前必须先通过 `VACUUM INTO` 生成经完整性校验的快照；若更新器发生版本回退，启动时也会在打开数据库前自动恢复对应的 `upgrade-backup-<version>` 快照。
 
-## 四层作用域模型
+## 四层配置作用域模型
 
-设置遵循四层显式作用域（`#13`）：**全局应用（App）**（`gui.json`：主题、语言、强调色、布局、播放器位置、隐私、自启动、应用锁）、**媒体库（Library）**（`media.db`：整理模板/模式、库级 Fetch 范围/覆盖、AV1 库级规则与出站工作节点列表）、**本机设备（Device）**（`node.json`——绝不同步：`NodeID`、`DisplayName`、远程访问/监听地址、`AV1MaxThreads`、`AV1OnlyOnAC`、`AV1OnlyWhenIdle`、`AV1MinFreeGB`、`SyncDeleteRecoveryDays`、`SyncPauseWhilePlaying`、`SyncRateLimitBps`，以及系统凭据库与 `library_roots`）、**媒体库 × 设备（Library × Device）**（`peer_library_permissions`：`off | stream | sync`、`remote_library_id`、`sync_group_id`、`can_av1`）。
+所有配置严格划分为四个作用域，确保硬件限额、本机私有路径与共享媒体库规则互不串扰：
 
-## 无窗口一致性
+- **应用层 App（`gui.json`）**：主题外观、界面语言、强调色、导航布局、视图模式、卡片大小、排序方式、播放器位置、播放手势偏好、模糊封面、登录自启动与应用锁状态。
+- **媒体库层 Library（`media.db`）**：整理模式（`index_only` 或 `organize`）、路径模板、分段编号格式、未知年份与无番号归档目录名、移动确认开关、按库 Fetch 来源覆盖策略，以及 AV1 画质档位 / 替换模式与允许协作的远端工作节点列表。
+- **本机设备层 Device（`node.json`、`downloads.json` 与系统钥匙串——永不同步）**：`NodeID`、`DisplayName`、远程访问开关及监听 / 通告地址、`library_roots` 本机挂载路径、Fetch 后台开关与限速档位、AV1 线程 / 电源 / 空闲 / 剩余磁盘限制、同步删除恢复保留天数（`SyncDeleteRecoveryDays`）、播放让路与带宽上限、本机下载偏好与 `aria2` 配置，以及保存在系统钥匙串中的站点凭据。
+- **媒体库 × 设备层 Library × Device（`media.db` 中的 `peer_library_permissions`）**：按配对设备、按媒体库独立配置的共享模式（`off | stream | sync`）、`remote_library_id`、`sync_group_id`、细粒度操作权限（`can_browse`、`can_play`、`can_edit`、`can_backup`、`can_av1`）以及完全独立的 `can_download` 允许下载授权。
 
-向 `momo` 传入 `--headless` 会运行完全相同的 `MyGo-MediaCore/core`、`MyGo-MediaCore/storage` 与 `MyGo-MediaCore/server`，仅不创建 GUI 窗口。Linux 服务器、NAS 或 Docker 运行（`Dockerfile`）属于同一产品：`--data-dir`（或 `MOMO_DATA_DIR`）指定挂载数据目录，`--remote-access` 与 `--peer-listen` 在启动时配置双向 TLS 1.3 `/peer/v1` 监听，`MOMO_AUTOPAIR_URI` 在首次启动时自动配对，可选纯内存 `MOMO_API_TOKEN`（`>= 32` 位可打印非空白 ASCII 字符，绝不落盘或入日志）供本地脚本访问 `/api/v1/...`。
+## 无窗口模式一致性
 
-## 本地 API 边界
+向 `momo` 传入 `--headless` 会运行完全相同的 `MyGo-MediaCore/core`、`storage`、`download`、`peer` 与 `server` 组件，仅省去图形窗口创建。Linux 服务器、NAS 或 Docker 容器（`Dockerfile`）运行的是同一款产品二进制：
 
-| 接口 | 用途 | 安全规则 |
+- `--data-dir`（或 `MOMO_DATA_DIR`）指定持久化数据目录，`--profile`（或 `MOMO_MYGO_PROFILE`）隔离多套配置档。
+- `--remote-access` 与 `--peer-listen` 在启动时开启并绑定双向 TLS 1.3 `/peer/v1` 监听器，`MOMO_AUTOPAIR_URI` 支持首次启动自动配对并触发同步。
+- `MOMO_API_TOKEN`（不少于 32 位非空白可见 ASCII 字符，仅驻留内存，从不写入磁盘或日志）供本机运维脚本向 `/api/v1/*` 发起鉴权请求。
+
+## 本地 API 接口边界
+
+| 接口路由 | 用途 | 安全规则 |
 |---|---|---|
-| `GET /api/v1/status` | 节点状态、协议版本、同步警告与计数 | 需 Bearer 令牌 |
-| `PUT /api/v1/device/name` | 修改本台设备名称（写入 `node.json` 并同步至对等服务端与发现） | 1–64 个可见字符；已配对节点经 mTLS ping 刷新 |
-| `GET / POST /api/v1/libraries` | 列出或注册本地媒体库（含 `DELETE`/`PATCH`、根目录、Fetch 来源覆盖） | 默认 `index_only`；删库零同步墓碑 |
-| `GET /api/v1/catalog` | 分页去重全局目录 | 仅加载当前请求页 |
-| `GET / PATCH /api/v1/works/{mediaID}` | 作品详情（含独立版本与文件）及手动元数据/番号编辑 | 校验 32 位十六进制 `MediaID`；改番号无损迁移 `MediaID` |
-| `POST /api/v1/works/{mediaID}/locks` | 锁定或解锁元数据字段 | 优先于 Fetch/导入/同步 |
-| `POST /api/v1/works/{mediaID}/favorite` | 更新收藏、评分与备注 | 存入 `userdata.db` |
-| `POST /api/v1/editions/{editionID}/progress` | 保存单个版本的播放进度 | 按 `EditionID` 隔离；按设备合并 |
-| `GET /api/v1/files/{fileID}/stream` | 本地文件 HTTP Range 串流 | 仅 `FileID`；符号链接/根目录守卫 |
-| `POST /api/v1/libraries/{libraryID}/nfo/export` | 批量导出伴随 `.nfo` 文件 | 默认不覆盖 |
-| `/api/v1/sources/*` 与 `/api/v1/fetch/*` | 来源矩阵、凭据、接口、自定义增删改查、字段优先级、批量/单条 Fetch、撤销 | 凭据不入 SQLite/日志/同步；内置行不可删除 |
-| `/api/v1/review/*`、`/organize/*`、`/tasks/*`、`/import/*`、`/migrate/*` | 冲突审核、Dry Run / 应用 / 撤销整理、任务暂停/继续/取消、`Peach Data` 发现与只读导入 | 默认不覆盖；日志脱敏 |
-| `/api/v1/peers/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对、按库 `off\|stream\|sync`、首次同步计划/启动（`409 plan_stale`）、保护恢复/解绑（`423`）、恢复区还原、撤权 | 默认关闭远程访问；固定证书双向 TLS 1.3；保护仅手动恢复 |
-| `/api/v1/backup/*` | 旧版选择性备份规则、单库 `.tar.gz` 元数据归档导入导出、三库快照列出/导出/暂存恢复/删除/清理、恢复演练、副本还原 | 不覆盖；确认镜像删除移入 `.momo-trash/`；严格校验 `upgrade-backup-*` 边界 |
-| `/api/v1/optimizer/*` | 本地编码器探测、在线远程工作节点、库级策略、本机设备设置、任务、恢复项、执行、还原、清理过期项 | SHA-256 校验还原与安全提交 |
-| `GET /api/v1/diagnostics` 与 `GET /api/v1/events` | 脱敏诊断 JSON 包与 SSE 实时变更流 | 需 Bearer 令牌 |
+| `GET /api/v1/status` | 节点状态、协议版本、当前同步警告与统计计数 | 必须携带 Bearer 令牌 |
+| `PUT /api/v1/device/name` | 修改本机 `DisplayName` 并向可达配对节点推送更新 | 1–64 个可见字符；仅经双向 TLS 校验后生效 |
+| `GET / POST / PATCH / DELETE /api/v1/libraries/*` | 管理本地媒体库、根目录、Fetch 覆盖规则、离线统计与缺失记录清理 | 默认 `index_only`；删库不发出任何同步删除墓碑 |
+| `GET /api/v1/catalog` | 支持设备、媒体库、编码、全文、分面筛选与排序的分页去重全局目录 | 仅对当前请求页加载完整摘要 |
+| `GET / PATCH /api/v1/works/{mediaID}` 与 `/move` | 获取作品详情（版本 / 文件分离）、手动编辑元数据或番号及跨库迁移文件 | 校验 32 位十六进制 `MediaID`；零覆盖原子移动或校验复制 |
+| `POST /api/v1/works/{mediaID}/locks` | 锁定或解锁指定元数据字段 | 锁定字段优先于 Fetch、导入与同步 |
+| `POST /api/v1/works/{mediaID}/favorite` | 更新收藏状态、星级评分与个人备注 | 独立存储于 `userdata.db` |
+| `POST /api/v1/editions/{editionID}/progress` | 保存指定版本的播放进度与完播状态 | 严格绑定 `EditionID`；按设备时间窗合并 |
+| `GET /api/v1/files/{fileID}/stream` | 按字节范围（HTTP Range）串流本地媒体文件 | 仅接受 `FileID`；严格校验根目录边界与符号链接 |
+| `POST /api/v1/libraries/{libraryID}/nfo/export` | 批量导出伴随 `<movie>` `.nfo` 文件 | 默认绝不覆盖已有文件 |
+| `/api/v1/sources/*` 与 `/api/v1/fetch/*` | 来源健康检查、凭据配置、自定义 JSON API、限速档位、人机验证处理、执行 Fetch 与撤销 | 凭据仅存系统钥匙串或内存，不落库不入日志 |
+| `/api/v1/downloads/*` | 本机 HTTP(S) / 种子 / 磁力队列、跨设备委托下载、下载设置与引擎状态 | 必须携带 Bearer 令牌；下载链接不进入 `catalog.db` |
+| `/api/v1/review/*`、`/organize/*`、`/tasks/*`、`/import/*`、`/migrate/*` | 冲突待审核、整理预演 / 应用 / 撤销、任务中心控制及只读 Peach / Jellyfin 导入 | 默认禁止覆盖；任务日志落盘前自动脱敏 |
+| `/api/v1/peers/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对、多地址管理、`off\|stream\|sync` 矩阵、允许下载授权、首次同步计划、异常熔断与恢复区管理 | 远程访问默认关闭；固定指纹双向 TLS 1.3；熔断需手动恢复 |
+| `/api/v1/backup/*` | 选择性备份规则、`.tar.gz` 加密单库元数据归档、三库快照导出与恢复、恢复演练 | 默认不覆盖；严格限制 `upgrade-backup-*` 目录边界 |
+| `/api/v1/optimizer/*` | 编码器实时探测、远端工作节点、媒体库规则、本机资源限制、任务与原文件 SHA-256 校验恢复 | 必须通过完整解码与画质 / 空间门槛后才提交 |
+| `GET /api/v1/diagnostics` 与 `GET /api/v1/events` | 脱敏 JSON 诊断包导出与 SSE 实时事件流 | 必须携带 Bearer 令牌；自动剥离令牌、路径与标题 |
 
-当 `RemoteAccessEnabled` 为 `false`（默认）时，`MyGo-MediaCore/server` 拒绝绑定任何非回环地址，并对每条路由使用进程级 256 位 Bearer 令牌做常量时间校验。
+本地 HTTP 服务默认严格绑定回环地址（默认 `127.0.0.1:0`，可通过 `--listen` 指定回环端口），并使用常量时间比较校验每个 `/api/v1/*` 请求的进程级 256 位随机 Bearer 令牌。

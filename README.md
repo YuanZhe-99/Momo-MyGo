@@ -1,244 +1,141 @@
 # Momo MyGo
 
-**A local-first private media manager whose PCs share one deduplicated library.**
+**Momo MyGo** is a local-first private media manager for **Windows, macOS, Linux, headless NAS / Docker, and Android**, built in Go with [MyGo](https://github.com/egoist/mygo).
 
-Momo MyGo manages media you own or are licensed to use across local disks, external drives, and
-mounted NAS paths: titles, catalog codes, studios, performers, tags, series, favorites, ratings,
-watch history, companion NFOs, automatic metadata (**Fetch**), and safe file organization. Every PC
-runs the same complete node — client and server in one pure-Go + [MyGo](https://github.com/egoist/mygo)
-application (`momo`) — so paired computers browse and play each other's libraries as one global
-library, back up selected libraries to each other, and optionally optimize storage with verified AV1
-encoding. There is no central coordinator and no separate server product; a headless Linux, NAS, or
-Docker run is the exact same core, and the Android client connects directly to your paired PCs.
+It indexes media you own or are licensed to use across local disks, external drives, and mounted NAS paths, fetches structured metadata, organizes files safely with Dry Run and Undo, and lets paired computers and phones browse, stream, synchronize, download, and optionally optimize libraries into verified AV1 — all with one unified node binary (`momo`) and zero central servers.
 
-[Documentation](doc/en-us/README.md) · [中文文档](doc/zh-cn/README.md) ·
-[Interface design](design/README.md) · [Platform notes](doc/en-us/platform-notes.md) ·
-[Roadmap](ROADMAP.md)
+**[English Documentation](doc/en-us/README.md)** · **[中文文档](doc/zh-cn/README.md)** · **[User Guide](doc/en-us/user-guide.md)** · **[用户指南](doc/zh-cn/user-guide.md)** · **[Interface Design](design/README.md)** · **[Changelog](doc/en-us/version-history.md)**
 
-**0.2.1** puts [Downloads](doc/en-us/downloads.md) in the main navigation on desktop and Android.
-Use **Settings → Download settings** for this device's preferences. Each paired device needs its own
-download grant for each library. Existing browse and play permissions stay in place. Upgrades keep
-library IDs, field locks and progress, with a verified three-database snapshot before migration.
+---
 
-[Download](https://github.com/YuanZhe-99/Momo-MyGo/releases/latest) for Windows x64 or ARM64,
-macOS 14+ on Apple silicon or Intel, Linux x64 or ARM64, and Android 8.0+ ARM64. Android packages
-without a suffix include the aria2 engine. The `-store` packages support direct and delegated
-downloads without the bundled executable. Use an APK to install on a device. The release also
-provides AABs, corresponding engine sources and `SHA256SUMS.txt`.
+## Supported Platforms
 
-## What it does
+| Platform | Architectures | Package Formats | Notes |
+|---|---|---|---|
+| **Windows** | x64, ARM64 | Per-user NSIS installer (`.exe`), portable `.zip` | Windows 11 Mica shell, Media Foundation player, NTFS atomic no-overwrite moves, Windows Credential Manager |
+| **macOS** | Apple silicon (`arm64`), Intel (`x64`) | `.dmg` (`Momo MyGo.app`, macOS 14+) | Sidebar vibrancy, AVFoundation player, VideoToolbox live transcoding, Keychain & LaunchAgent integration |
+| **Linux** | x64, ARM64 | `.deb`, `.tar.gz` (`install.sh`) | GTK 3 native UI (no WebKitGTK dependency), GStreamer player, StatusNotifier tray, Secret Service keychain |
+| **Headless / Docker** | x64, ARM64 | `momo --headless`, multi-stage `Dockerfile` | Exact same node core, local bearer API, mutual-TLS 1.3 peer listener, and download service without a GUI window |
+| **Android** | ARM64 (Android 8.0+) | `.apk`, `.aab` (Full & `-store` channels) | Material 3 Expressive phone, foldable & tablet UI, AndroidX Media3 player, camera QR pairing, biometric lock |
 
-### Local libraries and three-tier identity
+Android releases ship in two channels: the standard **Full** package bundles a verified 16 KB page-aligned `aria2` engine (`libaria2c.so`) for on-device BitTorrent/magnet and HTTP(S) downloads, while the **`-store`** package omits the bundled executable and supports direct HTTP(S) downloads locally plus delegated torrent/magnet downloads on a paired computer.
 
-- Libraries index folders across local disks, removable drives, and mounted SMB/NFS paths in
-  **Index-only** mode by default (never moving or renaming files) or opt-in **Organizing** mode.
-- **Work** (`MediaID`), **Edition** (`EditionID`), and **MediaFile** (`FileID`) stay strictly
-  separate: files sharing a normalized catalog code whose durations or cuts diverge get independent
-  editions so playback progress never bleeds across timelines.
-- Fast incremental scans skip unchanged `(size, mtime_ns)` files, relink moved files by streaming
-  SHA-256 hash without losing `FileID` or bookmarks, and retain unmounted external drives or NAS
-  volumes as browsable offline entries instead of deleting them.
-- Pure-Go ISO BMFF (`mp4`/`mov`/`m4v`) and Matroska/WebM (`mkv`/`webm`) container probing with
-  optional `ffprobe` enrichment, non-overwriting Kodi/Jellyfin/Peach `<movie>` `.nfo` sidecar
-  import/export, and alias-preserving performer, studio, series, and tag merging in **Explore**.
+## Key Features
 
-### Peach-compatible Fetch and safe file organization
+### Local Libraries & Three-Tier Media Identity
+- **Index-only by default**: Indexes folders on local disks, removable drives, and SMB/NFS mounts without renaming or moving files unless you explicitly apply an organization plan.
+- **Work, Edition, and MediaFile separation**: Distinct cuts or timelines sharing a catalog code receive independent editions so playback progress never bleeds across different durations.
+- **Resilient scanning**: Incremental two-pass scans skip unchanged files, relink moved files by fast fingerprint and SHA-256 without losing bookmarks, distinguish missing files on mounted folders from unmounted offline drives, and guard against empty mountpoints or accidental mass deletions.
+- **Container probing, sidecars & duplicate cleanup**: Pure-Go MP4/MOV and MKV/WebM probing (with optional `ffprobe` enrichment), Kodi/Jellyfin/Peach `<movie>` `.nfo` import and export, alias-aware performer/studio/series/tag merging, cross-library file moves, and recoverable duplicate video cleanup.
 
-- Implements the 8-category Peach (`945ae9b` / amane `0.30.0`) metadata source capability matrix
-  plus user-configurable `custom` HTTP(S) JSON catalog APIs, including all 29 amane official studio
-  domains and prefixes, FC2 numeric routing, Next.js/JSON-LD/DOM extraction, EUC-JP decoding,
-  Gfriends avatar indexing, and cover/headshot persistence.
-- Network sources start disabled by default, respect per-host rate limits and terms (never bypassing
-  access controls or CAPTCHAs), keep API keys and cookies in the OS credential store (or memory
-  only), support targeted single-field / single-provider refreshes and per-field provider priorities,
-  honor user-locked fields and reviewed works, route disagreements to the **Review** queue, and
-  record undoable provenance snapshots.
-- Path-template organizer (`{Studio}/{Code}/{Code}.{Ext}`, `{Year}`, `{Series}`, `{Title}`,
-  `{Edition}`, `{Resolution}`, `{Part}`) previews every video and companion sidecar move via **Dry
-  Run**, journals operations before moving bytes, verifies streaming SHA-256 before deleting
-  cross-volume sources, refuses to overwrite existing files, and offers one-click **Undo**, paired
-  with a debounced filesystem stability watcher for active NAS copies.
+### Automatic Metadata (Fetch) & Safe File Organization
+- **Structured metadata Fetch**: Eight built-in catalog and performer source categories plus user-configurable HTTP(S) JSON catalog APIs. Network providers start disabled by default, respect per-host rate limits and site terms, support per-field priorities and single-work or single-field refreshes, and pause cleanly for user-assisted browser verification when a site presents a challenge.
+- **User locks & side-by-side Review**: Manually edited or locked fields and reviewed works always win over Fetch, imports, and sync; conflicting metadata candidates route to the **Review** queue for side-by-side field comparison and one-click undo.
+- **Reversible file organization**: Cross-platform path templates (`{Studio}/{Code}/{Code}.{Ext}`, `{Year}`, `{Series}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Subtitle}`, `{Part}`) preview every video and companion sidecar move via **Dry Run**, journal moves before touching disk, verify SHA-256 across volumes, never overwrite existing files, and support one-click **Undo**.
 
-### Read-only Peach and Jellyfin migration
+### Peer-to-Peer Global Library, Sync & Playback
+- **Decentralized global catalog**: Paired computers exchange only a lightweight identity and availability index (`catalog.db` — zero titles, covers, synopses, or filesystem paths) over pinned mutual TLS 1.3, hydrating visible page metadata, facet filters, covers, and full-text searches on demand.
+- **Per-library × per-device sharing (`Off | Stream | Sync`)**: Share individual libraries with specific paired devices in **Stream** mode (on-demand metadata and remote playback, supported on desktop and Android) or mutually enabled **Sync** mode between computers (pull-based synchronization of files, metadata, covers, sidecars, and path-template moves with 0-byte local deduplication and a default 14-day deletion recovery area).
+- **Multi-source playback**: Ranks local and authorized remote files by availability, codec support, measured latency, and resolution — choosing **Direct Play** (HTTP `206` Range), lossless **Direct Stream** remuxing, or temporary on-demand **Live Transcode** (`720p` / `480p`, never modifying originals) with timeline-checked failover.
+- **Bilateral user-data sync & snapshots**: Synchronizes favorites, ratings, custom lists, watch history, and per-edition resume positions across authorized devices via an incremental operation log (`userdata_oplog`), alongside encrypted `.tar.gz` library metadata archives and integrity-checked three-database SQLite snapshots.
 
-- Unified, idempotent migration wizard joins read-only Peach SQLite databases (`0000`–`0060` and
-  legacy schemas opened with `mode=ro` and `query_only=1`), paginated read-only Jellyfin REST user
-  data (`IsFavorite`, `Played`, `PlayCount`, `PlaybackPositionTicks`), and indexed local files.
-- Four-stage matching (`external_identities` -> normalized code -> longest-prefix `RootMappings`
-  path match -> review) preserves locked fields, guards local playback progress with monotonic
-  watermarks, and holds back mismatched edition durations for user review instead of applying wrong
-  timestamps.
+### Downloads, Read-Only Migration & AV1 Optimization
+- **Integrated Downloads center**: Queue direct HTTP(S) links, magnet URIs, or `.torrent` files into a local library or dispatch them to an authorized paired computer (`Allow downloads` per device and library, independent of browse/play and sync permissions), using an optional managed `aria2` engine or external RPC server.
+- **Read-only Peach & Jellyfin migration**: Idempotent import wizard reads a **`Peach Data`** folder (WAL-safe read-only snapshot, artwork, avatars, ratings, playlists, and progress) and/or a **Jellyfin** server via REST without altering either source system.
+- **Verified permanent AV1 optimization**: Opt-in five-stage pipeline (**Analyze & Lock → Trial Encode → Quality & Savings Gate → Full Encode → Verify & Safe Commit**) probes hardware and software encoders (`av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1`, `libaom-av1`) with live synthetic encodes, enforces VMAF/SSIM quality and space-savings thresholds (default `20%`), verifies full decode integrity, preserves audio/subtitles/chapters, retains originals in a SHA-256-verified recovery area, and supports distributed encoding on authorized peer workers.
 
-### Peer-to-peer global library and multi-source playback
+### Native Desktop & Mobile Experience
+- **Desktop shell**: Frameless native interface with Sidebar, compact Rail, or Top tabs navigation, Grid and List views with three card sizes, stable random shuffle, `Ctrl+K` / `⌘K` Command Palette, docked or detached video player with edge-to-edge fullscreen (keeping the display awake during active playback), external MPV/VLC handoff, and system tray background operation.
+- **Android client**: Adaptive Material 3 Expressive layout (floating bottom dock on phones, Navigation Rail + two-pane master-detail on foldables and tablets) with Android 12+ dynamic colors, embedded Media3 / ExoPlayer playback with horizontal seek preview and optional brightness/volume swipe gestures, camera QR pairing, remote PC task triggers, offline playback cache, and SAF **Save a copy** archiving.
+- **Four languages**: English, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), and Japanese (日本語).
 
-- Paired PCs form one deduplicated global catalog without a central server: `catalog.db` exchanges
-  only lightweight identity and availability (`MediaID`, namespace, code, node, availability,
-  revision), hydrating visible page summaries, covers, and full details on demand over mutual TLS 1.3
-  and fanning out deterministic paginated FTS5 searches across online authorized nodes.
-- **Source Resolver** ranks local and authorized (`can_play`) online remote files by availability,
-  codec/container compatibility, measured RTT, resolution, and user policy (`Automatic`, `Best
-  quality`, `Fastest start`), preferring **Direct Play** (HTTP `206` Range), then lossless **Direct
-  Stream** remuxing, and finally on-demand source-node **Live Transcode** (`720p` / `480p`) —
-  strictly temporary, never modifying original media — with timeline-checked automatic failover.
+## Installation & Quick Start
 
-### Selective backup and bilateral user-data sync
+Download the latest release for your platform from [GitHub Releases](https://github.com/YuanZhe-99/Momo-MyGo/releases):
 
-- Five per-library backup modes to paired nodes: `Index Only`, allow-listed single-library
-  `Metadata Only` (portable `root://N` paths and referenced assets, zero unselected-library leak),
-  `Favorites`, `Full`, and `Rule-based / Manual`, with optional periodic schedules, bandwidth caps,
-  quotas, resumable mTLS staging, mandatory receiver SHA-256 verification, origin tracking against
-  backup loops, and non-destructive **Restore Drills**.
-- **Backup is not mirroring:** source deletions never remove backup copies unless `mirror_delete` is
-  explicitly enabled on a rule, previewed while the source volume is mounted, and confirmed — moving
-  target copies into recoverable `.momo-trash/` rather than hard-deleting.
-- Local `.tar.gz` library metadata archive export/import with optional chunked streaming AES-256-GCM
-  passphrase encryption (`MOMOENC1`, PBKDF2-HMAC-SHA256 210,000 iterations), plus lock-safe
-  three-database `VACUUM INTO` snapshot export and staged pre-open restore.
-- Symmetric, library-scoped `userdata_oplog` synchronization replicates favorites (with explicit
-  unfavorite tombstones), star ratings, custom lists, watch history, and rewatch-epoch-aware
-  per-edition playback progress across PCs and Android only when both peers authorize user-data sync.
+- **Windows**: Run `momo-mygo-setup-<version>-<arch>.exe` (per-user install, no administrator rights required), or extract `Momo-MyGo-<version>-windows-<arch>.zip`.
+- **macOS**: Open `momo-mygo-<version>-<arch>.dmg` and drag **Momo MyGo** to `Applications`. Because builds are signed with an Apple Development certificate rather than Apple-notarized, clear the quarantine attribute on first download if Gatekeeper blocks launch:
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"
+  ```
+- **Linux**: Install the `.deb` package (`sudo apt install ./momo-mygo_<version>_<arch>.deb`), or extract the `.tar.gz` archive and run `./install.sh` for a rootless per-user install under `~/.local` (`libayatana-appindicator3-1` is recommended for the system tray icon).
+- **Android**: Install `Momo-MyGo-<version>-android-arm64.apk` (includes bundled `aria2` for local torrents/magnets) or `Momo-MyGo-<version>-android-arm64-store.apk` (direct HTTP(S) locally + delegated torrents on paired PCs) on an ARM64 device running Android 8.0 or newer.
 
-### Permanent AV1 optimization
+On first launch, add a media folder in **Index-only** mode to scan your collection without moving any files. Install `ffmpeg` and `ffprobe` on `PATH` if you plan to use live playback transcoding or AV1 optimization. For complete walkthroughs, see the **[User Guide](doc/en-us/user-guide.md)** ([中文用户指南](doc/zh-cn/user-guide.md)).
 
-- Disabled by default per library and strictly isolated from live playback transcoding; probes
-  candidate encoders (`av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1`, `libaom-av1`) and `libvmaf` /
-  `ssim` filters by running actual synthetic test encodes at runtime.
-- Five-stage verified pipeline (**Analyze & Lock -> Trial Encode -> Quality & Savings Gate -> Full
-  Encode -> Verify & Safe Commit**) preserves audio, subtitles, chapters, and metadata losslessly,
-  runs a full `-xerror` null-decode check plus stream/duration/A/V-sync and multi-segment VMAF/SSIM
-  verification, enforces the minimum space-savings gate (default `20%`), and commits via durable
-  recovery journals (`Replace` with recovery area and bidirectional SHA-256 one-click restore,
-  `Keep Both`, or verified local/cross-node `Archive Original`).
-- Defers background runs during active playback, battery use, user activity, or low disk space, and
-  supports optional distributed encoding across online `can_av1`-authorized peer workers with
-  lease reaping and end-to-end SHA-256 verification.
+### Headless Server & CLI Quick Reference (`momo`)
 
-### Desktop shell and Android client
-
-- **Desktop (Windows, macOS, Linux):** native MyGo 1.0 frameless interface with Windows 11 Mica and
-  macOS sidebar vibrancy, switchable **Sidebar** / **Rail** / **Top tabs**, system accent or **Momo
-  Peach**, `Ctrl+K` / `⌘K` Command Palette, pure-Go ISO/IEC 18004 QR pairing modal, docked or
-  pop-out native `ui/video` player (`Media Foundation`, `AVFoundation`, `GStreamer`) with external
-  MPV/VLC handoff, system tray / menu bar background mode, user-space login autostart, Ed25519
-  signed updates with automatic pre-upgrade database rollback, and English, Simplified Chinese,
-  Traditional Chinese, and Japanese catalogs (645 messages).
-- **Android (`com.yuanzhe.momomygo`, Android 8.0+, `arm64-v8a`):** adaptive Material 3 Expressive
-  client with Android 12+ Material You dynamic colors, floating phone bottom dock, automatic
-  left-rail + two-pane master-detail split on unfolded foldables and tablets, embedded AndroidX
-  Media3 / ExoPlayer view with in-app audio/subtitle track selection and live transcode switching,
-  ZXing camera QR pairing, permission-gated remote PC task triggers, biometric unlock, and SHA-256
-  verified container-preserving offline downloads.
-
-## Security and privacy
-
-- **Remote access is off until turned on.** New nodes bind `/api/v1` strictly to loopback
-  (`127.0.0.1`) behind a constant-time 256-bit bearer token, open zero peer sockets, and send zero
-  LAN discovery packets until remote access is enabled.
-- **Pinned mutual TLS 1.3 and scoped grants.** Devices pair via single-use 6-digit codes (5-minute
-  TTL, 5-attempt invalidation, leaf-certificate HMAC binding). Permissions (`Browse`, `Play`,
-  `Edit`, `Backup`, `AV1`, `Files`) are deny-by-default per `(node, library)`, and revoking a peer
-  immediately rejects its certificate and purges its catalog entries, cached metadata, stream
-  tickets, covers, and offline files.
-- **No path exposure and zero silent overwrites.** Peers address remote media strictly by 128-bit
-  `FileID` (never filesystem paths), checked against registered library roots and symlinks. File
-  commits use atomic non-overwriting OS primitives (`RENAME_EXCL`, `RENAME_NOREPLACE`,
-  `MoveFileExW`, or `O_CREATE|O_EXCL`).
-- **Private by default.** Zero telemetry; 100,000-round salted HMAC-SHA256 PIN App Lock with
-  cooldown and idle/screen-lock auto-lock; instant `Ctrl+Shift+B` / `Cmd+Shift+B` Privacy Blur; OS
-  keychain credential storage; and automatic token/path/title redaction across logs, UI notices,
-  desktop notifications, and exported diagnostics.
-
-## Packages and deployment
-
-Release artifacts are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) with
-`SHA256SUMS.txt` checksums:
-
-| Platform | Packages |
-|---|---|
-| Windows (`x64`, `ARM64`) | Per-user NSIS installer (`momo-mygo-setup-<version>-<arch>.exe`, no admin rights) and portable `.zip` (`Momo-MyGo-<version>-windows-<arch>.zip`) |
-| macOS 14+ (`arm64`, `amd64`) | Signed `.dmg` disk image (`momo-mygo-<version>-<arch>.dmg`) containing `Momo MyGo.app` |
-| Linux (`x64`, `ARM64`) | `.deb` package, `.tar.gz` archive with user-space `~/.local` `install.sh`, and signed update bundles |
-| Headless Linux / NAS / Docker | Same `momo --headless` binary (`CGO_ENABLED=0`) or unprivileged multi-stage [`Dockerfile`](Dockerfile) (`debian:bookworm-slim` + `ffmpeg`, `VOLUME /data`, port `42891/tcp`) |
-| Android 8.0+ (`arm64-v8a`) | 16 KB page-size aligned `Momo-MyGo-<version>-android-arm64.apk` and `.aab` (`com.yuanzhe.momomygo`) |
-
-Running a headless node on a Linux server, NAS, or Docker container:
+Every desktop binary supports `--headless` to run the exact same node core, local API, download queue, and mutual-TLS peer service on a Linux server, NAS, or container:
 
 ```bash
-# Direct headless binary with persistent data directory and mTLS peer listener
+# Run a headless node with a fixed loopback API port, data folder, and mTLS peer listener
 MOMO_API_TOKEN="<at-least-32-char-random-token>" \
-  momo --headless --data-dir /srv/momo-data --remote-access --peer-listen 0.0.0.0:42891
+  momo --headless --data-dir /srv/momo-data --listen 127.0.0.1:18080 --remote-access --peer-listen 0.0.0.0:42891
 
-# Multi-stage Docker container (mounts /data and media volumes read-only or read-write)
-docker build -t momo-mygo:local .
+# Run in Docker (mounts /data for state and /media read-only or read-write)
 docker run -d --name momo \
   -p 42891:42891/tcp \
+  -e MOMO_API_TOKEN="<at-least-32-char-random-token>" \
   -v /srv/momo-data:/data \
   -v /mnt/nas/media:/media:ro \
-  momo-mygo:local --remote-access --peer-listen 0.0.0.0:42891
+  momo-mygo:local --listen 127.0.0.1:18080 --remote-access --peer-listen 0.0.0.0:42891
+
+# Query node status over the authenticated loopback API
+curl -sH "Authorization: Bearer $MOMO_API_TOKEN" http://127.0.0.1:18080/api/v1/status
 ```
 
-## Build from source
+## Build from Source
 
-Requires the latest Go release named in [`go.mod`](go.mod) (`1.27.5`); the MyGo CLI (`v1.0.0-beta.14`)
-runs directly via `go tool mygo`. Desktop and core builds require zero `cgo` (`CGO_ENABLED=0`);
-Android builds require Java 17, Android SDK (Platform 36), and Android NDK 29. Optional runtime
-`ffmpeg` / `ffprobe` on `PATH` enables live transcoding and permanent AV1 optimization.
+### Prerequisites
+
+- **Go 1.27.5+** (`mygo` runs automatically via `go tool mygo`; desktop and headless builds work with `CGO_ENABLED=0`).
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`).
+- **Linux GUI**: GTK 3 development headers and `libayatana-appindicator3-1`.
+- **Android**: JDK 17, Android SDK (Platform 36, Build Tools `36.0.0`), and Android NDK `29.0.14206865` (`ANDROID_HOME` and `ANDROID_NDK_HOME`).
+- **Optional runtime media tools**: `ffmpeg` and `ffprobe` on `PATH` for extended stream probing, live playback transcoding, and permanent AV1 encoding.
+
+### Build Commands
 
 ```bash
-# Run in development with an isolated data profile
+# Launch in development with an isolated data profile
 MOMO_MYGO_PROFILE=dev go run ./cmd/momo
 
-# Package for the current desktop OS or Android arm64-v8a
+# Package for the current desktop OS and architecture
 go tool mygo build .
-go tool mygo build -platform android/arm64 .
 
-# Verification gate
-gofmt -l cmd internal tools locales
-go vet ./...
-go test ./...
-CGO_ENABLED=0 go test ./...
-go tool mygo vet .
-go tool mygo i18n check -generated
-go run ./tools/checkdocs
+# Build and verify Android ARM64 packages (Full or Store channel)
+bash packaging/android/build.sh full
+bash packaging/android/build.sh store
+
+# Build the headless Linux / NAS Docker image
+docker build -t momo-mygo:local .
 ```
 
-## Architecture
+Desktop build outputs are written under `build/`, and verified Android channel artifacts are written to `build/channels/`. For shared-module workflows and verification commands, see [doc/en-us/development.md](doc/en-us/development.md).
 
-[`cmd/momo`](cmd/momo/main.go) uses [MyGo-MediaCore](https://github.com/YuanZhe-99/MyGo-MediaCore)
-for the node, authenticated local API, mutual TLS peers and three isolated SQLite databases.
-`internal/momo` supplies identity rules, metadata sources, import routes and the desktop and Android
-interface built with [MyGo-UI](https://github.com/YuanZhe-99/MyGo-UI). While these modules are
-unreleased, use the [local development setup](doc/en-us/development.md).
+## Network Access & Privacy
 
-| Storage | Role | Isolation rule |
-|---|---|---|
-| `catalog.db` | Global lightweight index and sync cursors | Identity and availability only; never stores titles, covers, synopses, or paths |
-| `media.db` | Local libraries, works, editions, files, entities, locks, tasks, backup & AV1 state | Full metadata and local file bindings; locked and reviewed fields win over automation |
-| `userdata.db` | Favorites, ratings, notes, per-edition progress, watch history, custom lists, op-log | Private user state; synced separately only with explicit bilateral authorization |
-| `assets/` & media roots | Cached covers/avatars and actual video files on local disks or NAS | Referenced by content hash and `FileID`; never embedded in SQLite |
+Momo MyGo is private and offline-capable by default, making network connections only when you explicitly enable a feature:
+- **Zero telemetry**: Never sends analytics, crash reports, library contents, or media titles anywhere.
+- **Peer networking (off by default)**: New installations bind `/api/v1` strictly to `127.0.0.1` behind a 256-bit bearer token, open zero external ports, and send zero LAN discovery packets. Turning on **Remote access** enables UDP LAN discovery (`42890/udp`) and pinned Ed25519 mutual-TLS 1.3 connections (`42891/tcp`) solely with devices you explicitly pair via single-use 6-digit codes.
+- **Metadata sources (off by default)**: Built-in online metadata providers and custom JSON catalog endpoints remain disabled until enabled in **Sources**; API keys and session cookies are stored in the OS credential store (or memory only when no keychain is available) and never enter SQLite databases, logs, or peer sync.
+- **Updates & optional tools**: Desktop builds contact **GitHub** (`api.github.com`, `github.com`) only when checking for Ed25519-signed app updates or when you explicitly install the managed desktop `aria2` binary in **Download settings**.
+- **Local privacy controls**: Includes salted 100,000-round HMAC-SHA256 PIN App Lock (plus Android biometric unlock), instant `Ctrl+Shift+B` / `⌘⇧B` Privacy Blur, and automatic redaction of tokens, cookies, file paths, and titles across logs, notifications, and diagnostic exports.
 
-Full architectural and per-package documentation: [architecture.md](doc/en-us/architecture.md),
-[identity-and-storage.md](doc/en-us/identity-and-storage.md), and
-[functions/INDEX.md](doc/en-us/functions/INDEX.md).
+## Documentation
+
+- **For Users**: [User Guide](doc/en-us/user-guide.md) · [Downloads](doc/en-us/downloads.md) · [Migration (Peach & Jellyfin)](doc/en-us/migration.md) · [Backup & Sync](doc/en-us/backup-and-sync.md) · [AV1 Optimizer](doc/en-us/optimizer.md) · [Android Client](doc/en-us/mobile-client.md)
+- **For Developers**: [Architecture](doc/en-us/architecture.md) · [Package & Function Index](doc/en-us/functions/INDEX.md) · [Identity & Storage](doc/en-us/identity-and-storage.md) · [Library & Playback](doc/en-us/library-and-playback.md) · [Automation & Fetch](doc/en-us/automation-and-fetch.md) · [Peer Network](doc/en-us/peer-network.md) · [Global Catalog](doc/en-us/global-catalog.md) · [Interface Design](doc/en-us/interface.md) · [Security & Packaging](doc/en-us/security-and-packaging.md) · [Platform Notes](doc/en-us/platform-notes.md) · [Development](doc/en-us/development.md)
+- **Reference & Licensing**: [Upstream & Reference Contracts](doc/en-us/upstream.md) · [Third-Party Notices](doc/en-us/third-party.md) · [Translation Guide](doc/en-us/translation-guide.md) · [Version History](doc/en-us/version-history.md)
+- **中文文档**: [文档首页](doc/zh-cn/README.md) · [用户指南](doc/zh-cn/user-guide.md) · [架构设计](doc/zh-cn/architecture.md) · [开发指南](doc/zh-cn/development.md)
 
 ## Acknowledgements
 
-- **[MyGo](https://github.com/egoist/mygo)** — cross-platform native desktop and mobile application
-  framework, UI toolkit, localization generator, updater, and packaging toolchain.
-- **[Kyokai](https://github.com/YuanZhe-99/Kyokai)** and **[MyAnime](https://github.com/YuanZhe-99/MyAnime)**
-  — window chrome, platform integration, release signing patterns, multi-source metadata merging,
-  and adaptive foldable layout conventions within the MyApps family.
-- **[Peach](https://github.com/peach-mitao/peach)** (and **amane**) and
-  **[Jellyfin](https://github.com/jellyfin/jellyfin)** — reference for metadata source compatibility,
-  NFO conventions, and read-only library/user-state migration.
-- **[modernc.org/sqlite](https://gitlab.com/cznic/sqlite)**, **[Lucide](https://lucide.dev)**,
-  **[AndroidX Media3](https://developer.android.com/media/media3)**,
-  **[AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window)**, and
-  **[ZXing](https://github.com/zxing/zxing)** /
-  **[zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded)**.
+- **[MyGo](https://github.com/egoist/mygo)**, **[MyGo-MediaCore](https://github.com/YuanZhe-99/MyGo-MediaCore)**, and **[MyGo-UI](https://github.com/YuanZhe-99/MyGo-UI)** — Native cross-platform UI framework, shared media node engine, reactive desktop/mobile components, and packaging toolchain.
+- **[Kyokai](https://github.com/YuanZhe-99/Kyokai)** and **[MyAnime](https://github.com/YuanZhe-99/MyAnime)** — Window chrome, setup tour illustration helpers, release signing conventions, metadata merge semantics, and foldable layout patterns.
+- **[Peach](https://github.com/peach-mitao/peach)** (and **amane**) and **[Jellyfin](https://github.com/jellyfin/jellyfin)** — Metadata source capability reference, `<movie>` NFO conventions, and read-only migration compatibility.
+- **[aria2](https://github.com/aria2/aria2)**, **[FFmpeg](https://ffmpeg.org)**, **[modernc.org/sqlite](https://gitlab.com/cznic/sqlite)**, **[Lucide](https://lucide.dev)**, **[AndroidX Media3](https://developer.android.com/media/media3)**, **[AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window)**, and **[ZXing](https://github.com/zxing/zxing)** / **[zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded)**.
 
 ## License
 
-Momo MyGo is licensed under [AGPL-3.0-only](LICENSE). Third-party components and their license
-obligations are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
-[doc/en-us/third-party.md](doc/en-us/third-party.md).
+Momo MyGo is licensed under [AGPL-3.0-only](LICENSE). Third-party components, bundled Android Full channel engine sources (`aria2`, OpenSSL, zlib), and license obligations are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [doc/en-us/third-party.md](doc/en-us/third-party.md).

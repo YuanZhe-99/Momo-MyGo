@@ -1,42 +1,39 @@
-# PC 节点互联、配对与授权
+# PC 节点互联、配对与按库授权
 
-每个节点和媒体库的[下载授权](downloads.md)初始关闭。已认证的节点通过 `/peer/v1/downloads/` 管理自己的请求。不会向节点公布 aria2 控制端口。
-
-每台 Momo MyGo PC 节点都是经过认证与加密的对等端，可与其他 PC 和 Android 客户端配对，同时保持本地优先默认行为。
+每台运行 Momo MyGo 的电脑在保持“本地优先、默认单机”的前提下，均可作为双向认证与加密的对等节点，与其他电脑及 Android 客户端安全互联。
 
 ## 远程访问默认关闭
 
-- 每个新节点启动时 `RemoteAccessEnabled = false`。关闭期间不监听任何网络接口，UDP 局域网发现保持静默。
-- 开启远程访问后启动双向 TLS 1.3 `/peer/v1` HTTPS 服务（`MyGo-MediaCore/peer`）与可选 UDP 局域网发现（`DefaultDiscoveryPort = 42890`）。关闭后立即停止两者。
+- 新安装的节点默认 `RemoteAccessEnabled = false`：此时不绑定任何 `/peer/v1` 网络监听端口，局域网 UDP 发现（`42890/udp`）也完全静默。
+- 手动开启**远程访问**后，节点才会启动固定指纹双向 TLS 1.3 `/peer/v1` 服务（`MyGo-MediaCore/peer`，默认 `:42891`）及可选局域网 UDP 发现；关闭开关则立即停止两项监听。
 
-## 协议 v2、双向 TLS 1.3 与证书固定
+## 协议 v2、双向 TLS 1.3 与证书指纹绑定
 
-- **Ed25519 证书固定：** 每个节点在 SQLite 外部生成持久 Ed25519 密钥对与自签名 X.509 v3 证书（`peer_key.pem` 权限 `0600` + `peer_cert.pem`），确保数据库快照绝不携带私钥。`paired_peers` 仅保存对端 SHA-256 证书指纹（`cert_sha256`）与 `device_kind`（`desktop` / `mobile`，对 `android%`/`ios%` 按 `platform` 回填）。
-- **协议版本 2（`PeerProtocolVersion = 2`）：** `/pair` 与 `/ping`（`PingPeerInfo`）协商 `deviceKind` 与 `preferredAv1Encoder`。与 v1 节点通信时，`EffectiveSyncModeForProtocol` 自动将 `sync` 限制为 `stream`。`PeerSelfPermissions` 返回 `protocolVersion` 与 `libraryNames`，绝不暴露 `root_path`。
-- **一次性多地址配对与故障切换：** `CreatePairingInvite` 生成 6 位一次性配对码（5 分钟 TTL）与 `momo://pair?addr=...&addrs=...&node=...&fp=...&code=...` URI，最多内嵌 6 个通告地址（优先用户经 `Node.SetPeerAdvertiseAddrs` / `PUT /api/v1/peers/advertise-addrs` 配置的 `NodeConfig.PeerAdvertiseAddrs`，其次在绑定 `0.0.0.0`/`::` 时自动识别所有已启用 IPv4 接口，覆盖 RFC 1918 局域网、EasyTier、Tailscale `100.64.0.0/10` 与公网 IP）。连续 5 次失败自动作废。`POST /peer/v1/pair` 通过 HMAC-SHA256（`clientCertDER || serverCertDER`）将配对码绑定至双方 TLS 叶子证书并交换 `peerAddrs`。`PairWithPeer` / `PairWithPeerAddrs` 与 `PingPeerInfo` 并行探测候选地址（省略端口默认补 `42891`），将连通的 `address` 与合并后的全部地址持久化至 `paired_peers.addresses_json`（`media.db` **v14**；桌面与移动端均可通过 `Node.SetPeerAddresses` / `PUT /api/v1/peers/{nodeID}/addresses` 编辑）。`TouchPeerSeen` 以合并而非覆盖的方式保留已存地址；`ProbePeer`、`SyncPeer` 与 `ResolvePlaybackSourcesWithCaps` 在主地址不可达时自动切换并提升可用的备用地址。
-- **流式 HTTP 客户端超时：** `NewPinnedStreamingHTTPClient` 创建 `http.Client.Timeout = 0` 的固定证书双向 TLS 客户端（避免 `NewPinnedHTTPClient` 默认 10 秒整请求超时中断长视频播放或多 GB 下载），仅限制 `TLSHandshakeTimeout`（10 秒）与 `ResponseHeaderTimeout`（默认 30 秒）。`SyncClient.DownloadSyncFileRange` 为每个分块额外施加 60 秒 `context.WithTimeout` 并在关闭响应体时取消。
-- **双向设备名称同步：** 已鉴权的 `/peer/v1` 中间件（`requirePeer`）双向读写经 URL 查询转义的 UTF-8 请求/响应头 `X-Momo-Display-Name`（由 `peer.ValidateDisplayName` 校验：1–64 个字符且不含控制字符），同时新增 `POST /peer/v1/device/name`（`peer.AnnounceDisplayName`，旧版对端返回 HTTP 404 时映射为 `ErrEndpointUnsupported`），使节点（包括不开启监听端口的移动端瘦客户端）在改名后可立即向所有可达对端推送新名称并在同一响应中获知对端当前名称。`Node.SetDisplayName` 与 `Node.Open` 会触发受跟踪的后台通告；`CatalogManifestResponse`（`FetchCatalogManifestWithName`）与 `PingPeerInfoWithName`（`ProbePeer`、`SyncPeer`、播放故障切换）均双向交换名称，确保离线期间的改名在下次连上时自动收敛；`RefreshPeerAddresses` 在匹配证书指纹的局域网发现广播显示名称变化时，会调度一次经双向 TLS 认证的 `ProbePeer`（绝不盲信未认证的原始 UDP 载荷）。
-- **撤销授权：** `RevokePeer` 删除 `paired_peers` 与 `peer_library_permissions`，取消活动串流/传输，清理 `catalog_entries`、`peer_cursors`、`peer_metadata_cache`、同步游标与 `peer-<nodeID>-*` 封面缓存，并立即以 `HTTP 403` 拒绝后续握手。
+- **Ed25519 证书指纹绑定**：每个节点在 SQLite 数据库之外独立生成持久化的 Ed25519 私钥（`peer_key.pem`，权限 `0600`）与自签名 X.509 v3 终端证书（`peer_cert.pem`），确保数据库快照绝不包含私钥。`paired_peers` 表仅保存对端证书的 SHA-256 指纹（`cert_sha256`）、设备类型（`desktop` 或 `mobile`）及已知可达地址。
+- **单次多地址配对与自动故障切换**：`CreatePairingInvite` 生成 5 分钟有效、最多允许 5 次失败尝试的单次 6 位配对码，以及最多内嵌 6 个可达地址的 `momo://pair?addr=...&addrs=...&node=...&fp=...&code=...` 配对链接（优先使用用户自定义的 `PeerAdvertiseAddrs`，其次在监听 `0.0.0.0`/`::` 时自动收集局域网 RFC 1918、EasyTier / Tailscale `100.64.0.0/10` 虚拟网及公网 IPv4 地址）。`POST /peer/v1/pair` 通过 HMAC-SHA256（`clientCertDER || serverCertDER`）将配对码与双方 TLS 证书严格绑定并互换地址列表。配对、在线探测、目录同步与播放选源均会并发探测候选地址并在主地址不可达时自动切换至可用备选地址（保存在 `paired_peers.addresses_json`，桌面与移动端均可通过 `PUT /api/v1/peers/{nodeID}/addresses` 编辑）。
+- **协议版本协商与长流超时控制**：`/pair` 与 `/ping` 协商 `PeerProtocolVersion = 2`、`deviceKind` 与首选 AV1 编码器（遇到旧版 v1 节点时自动将同步模式上限收敛为 `stream`）。媒体串流与分块文件拉取统一使用 `NewPinnedStreamingHTTPClient`（`http.Client.Timeout = 0`，仅限制 `TLSHandshakeTimeout` 与 `ResponseHeaderTimeout`，并对分块下载叠加单块上下文超时），避免长视频播放或大文件传输中途断流。
+- **设备显示名称双向同步**：已鉴权的 `/peer/v1` 请求通过 `X-Momo-Display-Name` 请求头、`/ping`、目录清单以及 `POST /peer/v1/device/name` 双向同步经校验的 UTF-8 设备名称（1–64 个字符、无控制字符，使无监听端口的 Android 客户端也能在改名后即时推送给配对电脑）。未鉴权的局域网 UDP 广播包绝不会直接覆盖本地存储的设备名，仅在检测到名称变化时触发一次经双向 TLS 认证的 `ProbePeer` 复核。
+- **撤销配对**：`RevokePeer` 删除信任记录与按库授权、立即中断在途串流与传输、彻底清空该节点的远端索引、元数据缓存、封面缓存、待发送下载目标与离线缓存文件，并对后续连接直接返回 `HTTP 403`。
 
-## 按库授权与 `/peer/v1/sync/*` 路由
+## 按库权限隔离与 `/peer/v1` 路由
 
-- `peer_library_permissions` 按 `(node_id, library_id)` 实施默认拒绝授权，覆盖 `Browse`、`Play`、`Edit`、`Backup`、`AV1`、`Files` 以及 `sync_mode`（`off | stream | sync`）、`remote_library_id`、`sync_group_id` 与 `can_sync`。`media.db` v10 迁移仅在 `can_browse = 1 OR can_play = 1` 时回填 `stream`，绝不自动开启 `sync`。
-- **零 `root_path` 暴露：** 任何 `/peer/v1` 路由均不返回对端 `root_path`。`Stream` 接口既不暴露 `root_path` 也不暴露 `rel_path`；`Sync` 接口仅携带相对于绑定库根目录的规范化 NFC 正斜杠 `relPath`，文件字节始终按 `FileID` 或 `SidecarPathHash` 传输。
-- **`423 Locked` 暂停保护：** 当媒体库存在活动的 `sync_library_guards` 暂停标记（`#21`）时，所有 `/peer/v1/sync/*` 库与下载路由对已授权或快照内对端返回带 `GuardPayload` 的 `HTTP 423 Locked`（陌生节点返回 `403`）。
-- **`peersync.Engine.RegisterPeerRoutes` 挂载 13 条双向 TLS 路由：**
+- **默认拒绝的独立按库授权**：`peer_library_permissions` 按 `(node_id, library_id)` 逐对实行默认拒绝授权，涵盖 `sync_mode`（`off | stream | sync`）、`can_browse`、`can_play`、`can_edit`、`can_backup`、`can_av1`，以及完全独立的 `can_download` 允许下载权限（通过 `/peer/v1/downloads/*` 通信，从不向对端暴露任何 `aria2` 控制端口）。
+- **零 `root_path` 暴露**：任何 `/peer/v1` 接口均不返回宿主机的 `root_path`。`Stream` 串流类接口（`catalog/changes`、`metadata/browse`、`metadata/summaries`、`works/{mediaID}`、`search`、`files/{fileID}/stream`）既不返回 `root_path` 也不返回 `rel_path`；`Sync` 同步类接口仅传递相对于绑定媒体库根目录的 NFC 正斜杠相对路径 `relPath`，且文件字节始终仅凭 `FileID` 或 `SidecarPathHash` 传输。
+- **熔断暂停状态返回**：当某个同步媒体库处于异常或删库保护暂停状态时，所有 `/peer/v1/sync/*` 路由对已授权或曾绑定节点返回携带脱敏 `GuardPayload` 的 `HTTP 423 Locked`（对未授权调用方仍返回 `HTTP 403`）。
+- **对称同步路由表（`peersync.Engine.RegisterPeerRoutes`）**：
 
-| 路由 | 鉴权门槛 | 用途 |
+| 路由 | 权限要求 | 用途 |
 |---|---|---|
-| `GET /peer/v1/sync/libraries` | 已配对 | 列出已授权媒体库、`deleteRecoveryDays`，以及面向 `peer_bindings_json` 调用方的 `library_removed` 保护项 |
-| `POST /peer/v1/sync/libraries/{libraryID}/bind` | `sync` | 绑定 `sync_group_id` / `remoteLibraryId`（接收 `callerEmpty` 以支持空库自动合并） |
-| `GET /peer/v1/sync/libraries/{libraryID}/policy` | `sync` | 无凭据的库级 Fetch 覆盖与纯库级优化器策略 |
-| `POST /peer/v1/sync/libraries/{libraryID}/fingerprint-index` | `sync` | 分页 `(size, fast_hash)` + AV1 谱系清单（`<= 1000`）与 `manifestHash` |
-| `POST /peer/v1/sync/libraries/{libraryID}/hashes` | `sync` | 批量懒计算全量 SHA-256 查询（`<= 50`） |
-| `GET /peer/v1/sync/libraries/{libraryID}/files/changes` | `sync` | 合并的文件、墓碑与伴随文件变更（`<= 500`，NFC 正斜杠 `relPath`） |
-| `GET /peer/v1/sync/files/{fileID}/download` | `sync` | `Range` / `http.ServeContent`，附带 `X-Momo-SHA256`、`X-Momo-Size`、`X-Momo-Sync-File-ID` |
-| `GET /peer/v1/sync/libraries/{libraryID}/sidecars/{sidecarHash}` | `sync` | 按 `SidecarPathHash` 下载伴随文件并经 `PathWithinRoot` 校验 |
-| `GET /peer/v1/sync/libraries/{libraryID}/metadata/changes` | `sync` | 作品（`<= 200`）、按名称与别名表示的实体、`fieldRevs`、`fieldLocks`、`editions` 与 `reviewItems`（排除 `sync_path_conflict`） |
-| `GET /peer/v1/sync/assets/{assetName}?libraryId={lid}` | `stream` 或 `sync` | 封面/头像下载（拒绝 `peer-*`，要求在 `libraryId` 中被引用） |
-| `POST /peer/v1/sync/notify` | 已配对 | 触发拉取周期的唤醒通知 |
-| `POST /peer/v1/sync/guard` | 已配对 | 推送 `paused` / `resumed` / `unlinked` 保护状态（`#21`） |
-| `POST /peer/v1/sync/libraries/{libraryID}/initial-sync/apply` | `sync` | 应用规范化 `{initialMode, baselineNodeId, encodeDiffPolicy, encodeWinnerNodeId}` 计划（漂移返回 `409 plan_stale`，暂停返回 `423`） |
+| `GET /peer/v1/sync/libraries` | 已配对 | 列出当前节点已获授权的媒体库、`deleteRecoveryDays` 及关联的 `library_removed` 保护状态 |
+| `POST /peer/v1/sync/libraries/{libraryID}/bind` | `sync` | 绑定 `sync_group_id` 与 `remoteLibraryId`（支持空库一侧自动进入合并） |
+| `GET /peer/v1/sync/libraries/{libraryID}/policy` | `sync` | 获取剔除凭据后的按库 Fetch 覆盖规则、整理模板设置与媒体库级 AV1 策略 |
+| `POST /peer/v1/sync/libraries/{libraryID}/fingerprint-index` | `sync` | 分页交换 `(size, fast_hash)` 与 AV1 衍生谱系清单（每页 `<= 1000`）及 `manifestHash` |
+| `POST /peer/v1/sync/libraries/{libraryID}/hashes` | `sync` | 对候选匹配文件按需批量查询完整 SHA-256（每批 `<= 50`） |
+| `GET /peer/v1/sync/libraries/{libraryID}/files/changes` | `sync` | 增量拉取文件、删除墓碑与伴随文件变更流（每页 `<= 500`，NFC 正斜杠 `relPath`） |
+| `GET /peer/v1/sync/files/{fileID}/download` | `sync` | 支持断点续传的 `Range` 文件下载（附带 `X-Momo-SHA256`、`X-Momo-Size`、`X-Momo-Sync-File-ID`） |
+| `GET /peer/v1/sync/libraries/{libraryID}/sidecars/{sidecarHash}` | `sync` | 按 `SidecarPathHash` 下载受根目录边界保护的伴随文件 |
+| `GET /peer/v1/sync/libraries/{libraryID}/metadata/changes` | `sync` | 增量拉取作品（`<= 200`）、实体与别名、字段修订号、字段锁、版本及共享待审核项 |
+| `GET /peer/v1/sync/assets/{assetName}?libraryId={lid}` | `stream` 或 `sync` | 下载指定媒体库引用的封面、人物头像与厂家标志（拒绝 `peer-*` 二次缓存文件） |
+| `POST /peer/v1/sync/notify` | 已配对 | 发送轻量唤醒通知以触发对端执行一次增量拉取 |
+| `POST /peer/v1/sync/guard` | 已配对 | 主动推送媒体库的 `paused`、`resumed` 或 `unlinked` 保护状态变更 |
+| `POST /peer/v1/sync/libraries/{libraryID}/initial-sync/apply` | `sync` | 校验 `planHash`（漂移返回 `409 plan_stale`，熔断中返回 `423`）并应用选定的首次同步策略 |

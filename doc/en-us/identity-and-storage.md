@@ -1,146 +1,52 @@
 # Identity and storage
 
-`media.db` migration 18 appends an independent download grant and [local transfer tables](downloads.md). It leaves existing identity, edition and file associations intact.
-
-The host supplies `momo:work:v1:` and `momo:root:v1:`. The v1 duplicate API still uses `cutProfile` and `Censor`. An upgrade from schemas 3/16/5 preserves random IDs, relationships, progress, field locks and root markers. The v17 media migration adds `works.domain_meta_json` (default `{}`) and `unit_kind` / `unit_index` (defaults `feature` / `0`) for editions and files. `WorkFilter.HasFilesOnly` remains opt-in. Existing installations require an integrity-checked `VACUUM INTO` snapshot before pending migrations. A failed upgrade restores the previous set. An interrupted one restores it at next open using `db/.schema-upgrading`.
-
-Momo MyGo separates **Work** (`MediaID`), **Edition** (`EditionID`), and **MediaFile** (`FileID`),
-and isolates data across three physical SQLite databases (`modernc.org/sqlite`, pure Go,
-`CGO_ENABLED=0`) plus a local `assets/` directory.
+Momo MyGo separates **Work** (`MediaID`), **Edition** (`EditionID`), and **MediaFile** (`FileID`), and isolates persistent state across three physical SQLite databases (`modernc.org/sqlite`, pure Go, `CGO_ENABLED=0`) plus a local `assets/` directory. At process start, `internal/momo/avidentity` installs the domain prefixes (`momo:work:v1:`, `momo:root:v1:`, `momo-pair-v1:`, `MOMOENC1`) so every identifier and archive remains compatible across upgrades and paired devices.
 
 ## Identifiers, code normalization, and re-encode matching
 
-- Every ID (`MediaID`, `EditionID`, `FileID`, `NodeID`, `LibraryID`, `SyncFileID`) is a 32-character
-  lowercase hexadecimal string validated at API and peer boundaries (`identity.ValidID`).
-- **`avidentity.ParseCode` (`#24`):** Folds full-width ASCII characters, uses ASCII non-alphanumeric
-  boundaries (not `\b`, so `_` separates tokens cleanly), prioritizes separated codes before compact
-  codes, masks brackets with fallback to the full folded string, and classifies codes into canonical
-  namespaces (`std`, `fc2`, `uncensored`, `local`). Separated standard codes accept **2–8 digits**
-  (for example `XX-1234565`, plus uncensored/multi-segment forms such as `XXX-AV-12345`, `MKBD-S123`,
-  `H4610-KI1234` (up to 10 letters), `SKY-HD-123` (`SKYHD-123`), `HEYZO_HD_1234`, `S-CUTE-123`,
-  and `KIN8TENGOKU-1234`); Unicode dash variants (`‐`, `‑`, `‒`, `―`, `−`) fold to `-`; compact codes stay 3–6 digits (skipping
-  `VR180`/`VR360`/`MKX200`). `WWW`/`HTTP`/`HTTPS` are denied unconditionally, and dot-preceded
-  domain TLD labels (`COM`, `NET`, `ORG`, `XYZ`, `TOP`, `VIP`, `INFO`, `CC`, `CN`, `JP`, `ME`,
-  `IO`, `GG`, `LA`, `CO`, such as `site.com-01` or `site.org-01`) are skipped so site prefixes
-  never hijack parsing while standalone studio prefixes such as `ORG-101` remain valid.
-  Multi-letter attached trailing suffixes directly after digits (such as `UC`, `CU`, `CH`, `RM`,
-  `VR`, `FHD`, `UHD`, `SUB`, `ENG`, `JPN`, `HEVC`, `AVC`, `RAW`, `CD1..9`, `PT1..9`, `PART1..9`,
-  `Uncensored`, `UncensoredLeak`, `Leak`, `Leaked`, `Decensored`, `Uncut`) are
-  recognized alongside single-letter suffixes, `ParseCodeFromRelPath` walks ancestor folders up to
-  the library root when the basename has no code, and `isMediaExt` covers `.flv`, `.rmvb`, `.vob`,
-  `.mpg`, `.mpeg`, and `.3gp`. After matching a canonical code, `ParseCode` extracts trailing multi-part numbers across repeated
-  separators (`-`, `--`, `_`, `__`, `_-`, `.`, whitespace): explicit `(?:cd|disc|part|pt)` and bare
-  numeric suffixes `1..99` or `(2)` (including around trailing tags such as `_C`/`-C`/`_UC`/`_4K`),
-  without misreading date-code second segments (`010123-001`), years (`-2024`), resolutions, frame
-  rates, codecs, or subtitle/censor tags. `FormatPartTag` emits canonical `cd1`, `cd2`, … tags.
-- Works with a recognized `(namespace, normalizedCode)` derive a deterministic `MediaID`
-  (`identity.MediaIDForCode`) so independent nodes deduplicate without a central server. Unmatched
-  local files receive random `MediaID`s (`identity.NewLocalMediaID`).
-- **Timeline & same-cut alternate-encode matching (`#23`):**
-  - `TimelineToleranceMs(aMs, bMs)` returns `clamp(min(aMs, bMs)/200, 5000, 30000)` (0.5% of the
-    shorter duration, bounded to `[5 s, 30 s]`).
-  - `ExtractCutProfile` inspects `CutProfile{Variant, Cut, Projection}` (stripping the matched code
-    first while honoring attached suffixes such as `UC`/`UncensoredLeak`/`RM`/`VR` so `VR-001`/
-    `DC-001`/`SP-042` never false-trigger; leaving Chinese-subtitle markers like `-C`/`-CH`/`-SUB`
-    blank while recognizing compound and CJK markers such as `UncensoredLeak`, `無碼`, `流出`,
-    `無修`, `破壞`, `破壊`, `去碼`, `歩兵`, and keeping `uncensored`/
-    `decensored`/`reduced_mosaic`/`directors_cut`/`vr`/`3d` strict). `ExtractReleaseTraits` extracts
-    supplementary non-timeline flags (`ReleaseTraits{Special, ChineseSub}`) for edition
-    labeling (`Uncensored Leak`) and UI chips without altering `CutProfile` timeline equality.
-    `CutKindForProfile` maps profiles to `CutDirectorsCut`, `CutUncut`, `CutOther`, or `CutStandard`.
-  - `NormalizeLocalStem` normalizes codeless `NamespaceLocal` filenames by stripping bracketed tags
-    and delimited codec/resolution/audio/subtitle/container tokens, rejecting stems shorter than 3
-    runes or generic names (`video`, `movie`, `clip`, `sample`, etc.).
-  - `SameReencode(a, b FileIdentity)` requires both durations `> 0`, matching `PartNumber` and
-    normalized `PartCount`, compatible `CutKind`, strict `ExtractCutProfile` equality, matching work
-    (`MediaID` or non-empty `NormalizeLocalStem`), and duration delta within `TimelineToleranceMs`.
-  - `SameTimeline(a, b Edition)` uses `TimelineToleranceMs` and compares `ExtractCutProfile` when
-    both edition labels are non-empty.
-- **AV1 derivation lineage:** `identity.MediaFile` and `media_files` record `derived_from_sha256`
-  and `derived_from_sync_file_id` (plus partial index `idx_media_files_derived_sha`) across
-  `replace`/`archive`/`keep_both`, cleared on `RestoreOriginal` and rollback.
+- **Fixed-width hexadecimal IDs**: Every primary identifier (`MediaID`, `EditionID`, `FileID`, `NodeID`, `LibraryID`, `SyncFileID`) is a 32-character lowercase hexadecimal string validated at all local API and peer boundaries (`identity.ValidID`).
+- **Catalog code normalization (`avidentity.ParseCode`)**: Folds full-width ASCII characters and Unicode dashes (`‐`, `‑`, `‒`, `―`, `−` → `-`), splits tokens on ASCII non-alphanumeric boundaries (so `_` cleanly separates segments), prioritizes separated codes over compact codes, and masks bracketed tags with fallback to the full folded string. Recognized codes classify into canonical namespaces (`std`, `fc2`, `uncensored`, `local`):
+  - Separated standard and multi-segment codes accept **2–8 digits** and studio prefixes up to 10 letters (including compound forms such as `XXX-AV-12345`, `MKBD-S123`, `H4610-KI1234`, `SKY-HD-123` → `SKYHD-123`, `HEYZO_HD_1234`, `S-CUTE-123`, and `KIN8TENGOKU-1234`); compact codes accept 3–6 digits while skipping camera/format tokens (`VR180`, `VR360`, `MKX200`).
+  - `WWW`, `HTTP`, and `HTTPS` are rejected unconditionally, and dot-preceded domain TLD labels (`COM`, `NET`, `ORG`, `XYZ`, `TOP`, `VIP`, `INFO`, `CC`, `CN`, `JP`, `ME`, `IO`, `GG`, `LA`, `CO`, such as `site.com-01`) are skipped so website prefixes never hijack code parsing while standalone studio prefixes (such as `ORG-101`) remain valid.
+  - Single-letter and multi-letter attached suffixes after digits (`UC`, `CU`, `CH`, `RM`, `VR`, `FHD`, `UHD`, `SUB`, `ENG`, `JPN`, `HEVC`, `AVC`, `RAW`, `CD1..9`, `PT1..9`, `PART1..9`, `Uncensored`, `UncensoredLeak`, `Leak`, `Decensored`, `Uncut`) are stripped cleanly before deriving the canonical code, and trailing multi-part numbers (`cd1`, `part2`, `(2)`, bare `1..99` across `-`, `_`, `.`, or spaces) normalize to `PartNumber` without misreading date codes, years, resolutions, frame rates, or codec tags. `ParseCodeFromRelPath` walks ancestor folders up to the library root when a filename carries only a part index or generic stem.
+- **Deterministic vs. local `MediaID`**: Works with a recognized `(namespace, normalizedCode)` derive a deterministic `MediaID` (`identity.MediaIDForCode`) so independent nodes deduplicate works without a central server. Unmatched `local` works receive random `MediaID`s (`identity.NewLocalMediaID`), while `NormalizeLocalStem` strips bracketed tags and technical tokens (rejecting generic stems under 3 runes such as `video`, `movie`, `clip`, `sample`) for local re-encode pairing.
+- **Timeline, cut-profile, and alternate-encode matching**:
+  - `TimelineToleranceMs(aMs, bMs)` computes `clamp(min(aMs, bMs)/200, 5000, 30000)` (`0.5%` of the shorter duration, bounded to `5–30 s`).
+  - `ExtractCutProfile` inspects `CutProfile{Variant, Cut, Projection}` after stripping the matched catalog code (so prefixes like `VR-001`, `DC-001`, or `SP-042` never false-trigger), recognizing attached and CJK variant markers (`uncensored`, `decensored`, `reduced_mosaic`, `directors_cut`, `vr`, `3d`) while keeping non-timeline traits (`ReleaseTraits{Special, ChineseSub}` from `ExtractReleaseTraits`) separate for edition badges and `{Subtitle}` organization.
+  - `SameReencode(a, b FileIdentity)` requires positive durations within `TimelineToleranceMs`, matching `PartNumber` and normalized `PartCount`, compatible `CutKind` and strict `CutProfile` equality, and the same work (`MediaID` or non-empty `NormalizeLocalStem`). `SameTimeline(a, b Edition)` gates cross-source playback failover and progress inheritance.
+- **AV1 derivation lineage**: `media_files` tracks `derived_from_sha256` and `derived_from_sync_file_id` across `replace`, `archive`, and `keep_both` commits (cleared on `RestoreOriginal` or external byte replacement) so peer sync recognizes superseding AV1 encodes without blind overwrites.
 
 ## Three-database isolation
 
-All schema migrations are **additive and zero-wipe** (current versions: `catalog.db` **v3**,
-`media.db` **v18**, `userdata.db` **v5**):
+Schema migrations across all three databases are strictly additive and non-destructive (current schema versions: `catalog.db` **v3**, `media.db` **v18**, `userdata.db` **v5**):
 
-| Database | Current version & contents | Boundary contract |
+| Database | Current schema & core tables | Boundary contract |
 |---|---|---|
-| `catalog.db` | **v3:** `catalog_entries` (+`sync_group_id`), `idx_catalog_node_lib`, `idx_catalog_sync_group`, `peer_cursors`, `node_seq`, `catalog_fts` | Identity and availability only; zero title, cover, synopsis, or file path columns (`TestCatalogSchemaBoundary`) |
-| `media.db` | **v18** · `libraries` (+sync/template/fetch/policy cols, `organize_confirmed`, `organize_confirm_changes`, `unknown_year_label`, `missing_code_folder`, `part_format`), `library_roots` (+marker cols), `works` (+`metadata_node`, `sync_seq`, `idx_works_cover_asset`, `domain_meta_json`), `work_field_revs`, `field_locks`, `editions`, `review_items`, `studios` (+`logo_asset`), `performers` (+`avatar_rev`, `avatar_node`), `media_files` (+sync cols, `fast_hash`, `missing_streak`, `derived_from_sha256`, `derived_from_sync_file_id`), `sync_file_tombstones`, `media_sidecars`, `sync_seq_counters`, `paired_peers` (+`device_kind`, `addresses_json`), `peer_library_permissions` (+sync cols, `can_download`), `download_tasks`, `download_outbox`, `download_targets`, `download_files`, `sync_peer_library_state`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards` (no FK to `libraries`), `library_fetch_providers`, `library_fetch_field_priorities`, `optimizer_policies` (+`encode_locally`, `worker_node_ids_json`, `policy_rev`, `policy_node`), preserved legacy `backup_*` / `restore_drills`, `works_fts` | User-locked fields take priority over Fetch, import and sync. Scoped metadata exports omit device-local transfers, grants, sync state, recovery records, journals and guards. |
-| `userdata.db` | **v5:** `favorites`, `edition_progress`, `watch_history` (+`deleted`, `logical_rev`, `updated_at`, `idx_watch_history_dev_played`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Private user state; progress keyed strictly by `EditionID`; explicit unfavorite and watch-history delete tombstones |
+| `catalog.db` | **v3**: `catalog_entries` (including `sync_group_id`), `peer_cursors`, `node_seq`, `catalog_fts` | Lightweight identity and availability index only; zero title, cover, synopsis, download-link, or file-path columns |
+| `media.db` | **v18**: `libraries`, `library_roots`, `works` (including `domain_meta_json`), `work_field_revs`, `field_locks`, `editions` (`unit_kind`, `unit_index`), `media_files` (`unit_kind`, `unit_index`, `fast_hash`, `missing_streak`, AV1 lineage, sync columns), `media_sidecars`, `studios`, `performers`, `series`, `tags`, `entity_aliases`, `review_items`, `paired_peers`, `peer_library_permissions` (including independent `can_download`), `download_tasks`, `download_outbox`, `download_targets`, `download_files`, `sync_peer_library_state`, `sync_file_tombstones`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards`, `fetch_providers`, `library_fetch_providers`, `library_fetch_field_priorities`, `fetch_provenance`, `organize_batches`, `organize_ops`, `import_batches`, `external_identities`, `optimizer_policies`, `optimizer_jobs`, `optimizer_recovery`, `backup_*`, `restore_drills`, `tasks`, `works_fts` | Authoritative local metadata, file bindings, and task state. User-locked and reviewed fields take precedence over Fetch, imports, and sync; scoped metadata exports omit device-local transfer queues, peer grants, sync state, recovery journals, and guards |
+| `userdata.db` | **v5**: `favorites`, `edition_progress`, `watch_history` (`deleted`, `logical_rev`, `updated_at`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Private user state; playback progress is keyed strictly by `EditionID`, with explicit tombstones for unfavorites and deleted watch-history rows |
 
 ## Watch history coalescing and 3-PC replay
 
-- The `userdata.db` v5 migration collapses consecutive pre-existing `watch_history` rows within 30
-  minutes per device (excluding `imp:%` imports) via `LEAD` and adds `deleted`, `logical_rev`, and
-  `updated_at`.
-- `RecordEditionProgress` delegates to `RecordEditionProgressWithOpts`: skips unchanged writes
-  unless `ForceFlush`, coalesces into the latest active `watch_history` row for the same
-  `(device_id, media_id, edition_id)` within 1,800 s (excluding `imp:%`, bumping `logical_rev`),
-  guards `rewatch_epoch`/`play_count` against rapid same-session scrubbing, and throttles
-  `userdata_oplog` emission to first record, completion/rewatch/`play_count` change, new session,
-  `ForceFlush`, `|delta| >= 15 s`, or `dt >= 30 s`.
-- `ListWatchHistory` filters `deleted = 0`; `DeleteWatchHistoryEntry` and `ClearWatchHistory` write
-  tombstones and `watch_history` oplog entries. `ApplyPeerUserdataOps` guards updates with
-  `(logical_rev, device_id)` (never resurrecting `deleted = 1` rows on `edition_progress` ticks) and
-  re-appends winning remote ops with original `device_id`/`logical_rev`/`created_at` for 3-PC
-  transitive replay; `UserdataOpsSinceExcluding` suppresses outbound echoes.
+- `RecordEditionProgress` skips unchanged writes unless `ForceFlush` is requested, coalesces active playback updates for the same `(device_id, media_id, edition_id)` within a 30-minute (`1,800 s`) window into a single `watch_history` row (excluding `imp:%` imported rows and incrementing `logical_rev`), guards `rewatch_epoch` and `play_count` against rapid same-session scrubbing, and throttles `userdata_oplog` emission (`>= 15 s` position jump, `>= 30 s` elapsed time, session start, completion/rewatch change, or `ForceFlush`).
+- `DeleteWatchHistoryEntry` and `ClearWatchHistory` write soft-delete tombstones (`deleted = 1`) and emit `watch_history` oplog entries. `ApplyPeerUserdataOps` orders resume points by rewatch epoch, `(logical_rev, device_id)` watermarks, and independent event IDs (so late historical sessions never rewind a newer resume position and progress ticks never resurrect deleted history rows), and re-appends winning remote operations with their original `device_id`, `logical_rev`, and `created_at` so multi-hop topologies (`A ↔ B ↔ C`) converge without echo loops (`UserdataOpsSinceExcluding`).
 
 ## Default storage locations
 
-`config.DefaultDataDir(profile)` resolves the node data directory via `os.UserConfigDir()`
-(with `--profile <name>` or `MOMO_MYGO_PROFILE=<name>`, the folder becomes `Momo-MyGo-<profile>`):
+`config.DefaultDataDir(profile)` resolves the node data directory under `os.UserConfigDir()` (appending `-<profile>` when `--profile` or `MOMO_MYGO_PROFILE` is set, or using `--data-dir` / `MOMO_DATA_DIR` directly):
 
-| Platform | Default `<dataDir>/db/` path |
+| Platform | Default `<dataDir>/db/` location |
 |---|---|
 | Windows | `%AppData%\Momo-MyGo\db\{catalog.db,media.db,userdata.db}` |
 | macOS | `~/Library/Application Support/Momo-MyGo/db/{catalog.db,media.db,userdata.db}` |
 | Linux | `$XDG_CONFIG_HOME/Momo-MyGo/db/` (default `~/.config/Momo-MyGo/db/`) |
-| Android | `<filesDir>/Momo-MyGo/db/` under `com.yuanzhe.momomygo`. MyGo sets `XDG_CONFIG_HOME` to the app's `filesDir`. |
+| Android | `<filesDir>/Momo-MyGo/db/` inside `com.yuanzhe.momomygo` |
 
-Cached covers, performer avatars, and studio logos live under `<dataDir>/assets/` while a library is
-in `index_only` mode or before its first successful organize apply (`organize_confirmed = 0`). Once
-the user formally enters Organize mode via `ApplyLibraryOrganizePlan` (`SidecarsInLibrary()`),
-per-work `<stem>.nfo` and `<stem>-poster.<ext>` sidecars are written beside each work's primary
-video file and the `<dataDir>/assets/` cover copy is deleted after SHA-256 verification (only when
-no performer/studio, index-only/unconfirmed library, or unmigrated work still references it).
-`Store.ResolveAssetPath` (used by `Node.CoverAssetPath` and metadata bundle export) transparently
-falls back from `<dataDir>/assets/` to the root-bounded companion cover without storing host paths
-in `works.cover_asset`.
+Covers, performer avatars, and studio logos reside in `<dataDir>/assets/` while a library is in `index_only` mode or before its first confirmed organize apply (`organize_confirmed = 0`). Once a library formally enters Organize mode via `ApplyLibraryOrganizePlan` (`SidecarsInLibrary()`), `<stem>.nfo` and `<stem>-poster.<ext>` sidecars live beside each primary video file and unreferenced `<dataDir>/assets/` cover copies are cleaned up after SHA-256 verification; `Store.ResolveAssetPath` transparently resolves either location without storing host-specific paths in `works.cover_asset`.
 
 ## Snapshots, reconciliation, and revocation
 
-- `Store.SnapshotAll` creates consistent backups of all three databases with `VACUUM INTO` and
-  checks `PRAGMA integrity_check` on each output file; live `.db` files are never copied directly.
-  Before running pending schema migrations, `storage.Open` runs `backupExistingBeforeMigrate` into
-  `<dataDir>/upgrade-backup-pre-migrate/` opening source databases via a single non-`query_only`
-  connection (`sqliteDSN(p, false)`, zero writes to source) so SQLite `VACUUM INTO` succeeds cleanly.
-- **Local export & staged restore:** `Node.ExportLocalDBSnapshot` (`POST /api/v1/backup/snapshots/export`)
-  exports all three databases via `VACUUM INTO`. `Node.StageLocalDBRestore`
-  (`POST /api/v1/backup/snapshots/restore`) validates with `storage.ValidateSnapshotDir`, saves a
-  safety backup to `<dataDir>/upgrade-backup-pre-restore/`, and stages files into
-  `<dataDir>/.pending-db-restore/` so `core.Open` applies them via `ApplyPendingDBRestore` before
-  opening SQLite handles. `Node.DeleteLocalDBSnapshot` (`DELETE /api/v1/backup/snapshots/{name}`)
-  and `Node.PruneLocalDBSnapshots` (`POST /api/v1/backup/snapshots/prune`) remove strictly validated
-  single-segment `upgrade-backup-*` directories under `<dataDir>` (rejecting symlinks and path
-  traversal).
-- On startup, `Store.ReidentifyUncodedWorks` performs a fast DB-only pass over uncoded works
-  (excluding `pending` review items and works with `"code"` locked) and migrates works whose
-  `media_files.rel_path` entries agree on a single canonical `(namespace, code)` via
-  `Store.ReassignWorkIdentity` (updating `editions` and `media_files` before `external_identities`
-  so `trg_ext_id_edition_upd` succeeds for Peach/Jellyfin-imported rows with non-empty `edition_id`,
-  preserving metadata, covers, relations, locks, editions, `file_id`, sync tombstones/recoveries,
-  and user data via `PRAGMA defer_foreign_keys = ON` and `RemapUserdataIDs`). `UpsertWork` honors
-  the `"code"` field lock for non-user sources. `Store.CanonicalizeCodedWorks` merges any drifted
-  coded works whose `media_id` differs from `identity.MediaIDForCode` (including legacy
-  `namespace = "local"` rows and cross-namespace duplicates), `Store.ConsolidateAllMultiPartWorks`
-  and `Store.ConsolidateMultiPartEditions` backfill missing `part_number` values and merge
-  compatible single-profile multi-part editions into one `CutSegmented` edition, and
-  `Store.MergeWorks` provides explicit lossless manual merging. `Store.ReconcileCatalog` then repairs `media.db` <-> `catalog.db` drift via an O(N) bulk
-  diff (marking local catalog rows with 0 `media_files` deleted and syncing `sync_group_id`),
-  `DeleteMediaFile` calls `MarkLocalCatalogDeleted` when the last file is removed,
-  `CleanupStaleRunningTasks` clears orphaned running tasks, and `UpdateTask` preserves
-  `progress_pct` when passed `< 0`. `Store.RevokePeer` purges a revoked node's catalog entries,
-  cursors, metadata cache, and offline cache records cleanly.
+- **Safe migrations and crash recovery**: `Store.SnapshotAll` exports consistent backups of all three databases via SQLite `VACUUM INTO` and verifies `PRAGMA integrity_check` on each snapshot (never copying live `.db`/WAL files directly). Before applying any pending schema migration, `storage.Open` writes a verified pre-migration snapshot to `<dataDir>/upgrade-backup-pre-migrate/` and sets `db/.schema-upgrading`; if a migration fails or is interrupted mid-flight, the current or next open automatically restores the verified snapshot set before retrying.
+- **Local snapshot export, restore, and pruning**: `Node.ExportLocalDBSnapshot` exports on-demand three-database snapshots, `Node.StageLocalDBRestore` validates the target snapshot, backs up current state to `upgrade-backup-pre-restore/`, and stages `.pending-db-restore/` for pre-open replacement on next launch, and `DeleteLocalDBSnapshot` / `PruneLocalDBSnapshots` clean up validated single-segment `upgrade-backup-*` folders inside `<dataDir>`.
+- **Startup identity and catalog reconciliation**: On startup, `core.Open` runs `ReidentifyUncodedWorks` (losslessly reassigning uncoded works whose file paths resolve to an unambiguous canonical code, excluding `"code"`-locked or pending-review items), `CanonicalizeCodedWorks`, `ConsolidateAllMultiPartWorks`, `ReconcileCatalog` (an `O(N)` diff repairing `media.db` ↔ `catalog.db` availability and `sync_group_id`), and `CleanupStaleRunningTasks`.
+- **Revocation purge**: `Store.RevokePeer` immediately deletes a revoked device's trust row, permissions, catalog entries, cursors, cached metadata, cover files, and offline cache records while leaving local library files untouched.

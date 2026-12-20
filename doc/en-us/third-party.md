@@ -1,42 +1,32 @@
 # Third-party code and dependencies
 
-Android full includes a standalone aria2 1.37.0 executable (GPL-2.0-or-later with source-specific OpenSSL exceptions) built with OpenSSL 3.5.10 (Apache-2.0) and zlib 1.3.1 (zlib). Distribute the matching source package, scripts and notices with that build. The store channel excludes the executable. The desktop installer downloads the Motrix build `1.37.0-motrix.28` on request. [Notices](../../THIRD_PARTY_NOTICES.md) link to each upstream.
+Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependency, bundled engine, and embedded icon or artwork asset is recorded here with its license and distribution obligations; [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) carries the packaged license notices shipped with release builds.
 
-Momo MyGo is licensed under AGPL-3.0-only, matching Kyokai, whose platform and interface patterns
-it follows. Every component is recorded here, with its license and obligations, in the change that
-adds it; `THIRD_PARTY_NOTICES.md` lists the same components for packages.
+## Direct dependencies and bundled components
 
-## In use
-
-| Component | License | Use | Obligations |
+| Component | License | Role | Obligations |
 |---|---|---|---|
-| MyGo-MediaCore | AGPL-3.0-only | Node services, persistence, media views and Android bindings | Preserve notices and provide corresponding source under the license |
-| MyGo-UI | MIT | Desktop and mobile controls, signals and theme | Retain copyright and permission notice |
-| MyGo (`v1.0.0-beta.14`) | MIT | Application framework, native UI, i18n, and build tool | Keep the copyright and license notice |
-| `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | Pure-Go SQLite + FTS5 storage (`CGO_ENABLED=0`) | Retain notices, terms, and disclaimer; avoid endorsement |
-| `golang.org/x/image` (`v0.46.0`, direct dependency) | BSD-3-Clause | WebP image decoding (`golang.org/x/image/webp`) in `internal/momo/gui/app.go` | Retain copyright notice, conditions, and disclaimer |
-| Lucide icons (incl. `smartphone` / `icArtPhone`) | ISC | Line icons in `design/` and `internal/momo/gui` (incl. `internal/momo/gui/tourart.go`) | Keep the copyright and license notice |
-| Kyokai & Nextcloud MyGo setup tour helpers | AGPL-3.0-only | 3D computer model & helpers (`boxModel`, `computerModel`, `projectedBox`, `affineParts`, `scaleColor`, `poly`, `draw`, `flow`, `peer`, `chip`, `bob`) ported from Kyokai (`internal/gui/tourart.go`) and Nextcloud MyGo (`internal/gui/setupart.go`) into `internal/momo/gui/tourart.go` (same author) | Retain license and notices under AGPL-3.0-only |
-| Simple Icons — Apple mark (`icons/apple.svg`) | CC0 1.0 | `appleLogo` in `internal/momo/gui/tourart.go` | Trademark of Apple; nominative use only (not part of AGPL-3.0 source; remove on owner request) |
-| Simple Icons — Linux Tux mark (`icons/linux.svg`, `16.36.0`) | CC0 1.0 | `linuxLogo` in `internal/momo/gui/tourart.go` | Trademark of Linus Torvalds; nominative use only (not part of AGPL-3.0 source; remove on owner request) |
-| Wikimedia Commons — Windows 4-pane logo (`Windows logo - 2021.svg`) | Public domain | `windowsLogo` in `internal/momo/gui/tourart.go` (simple-geometry logo) | Trademark of Microsoft; nominative use only |
-| `androidx.media3` (`1.5.1`) | Apache-2.0 | Android Media3 / ExoPlayer native video playback and track selection (`MyGo-MediaCore/androidhost`) | Retain license, copyright, and NOTICE |
-| `androidx.window` (`1.4.0`) | Apache-2.0 | Android foldable hinge posture detection (`MyGo-MediaCore/androidhost`) | Retain license, copyright, and NOTICE |
-| `com.journeyapps:zxing-android-embedded` (`4.3.0`) | Apache-2.0 | Android camera QR-code pairing activity with zero Google Play Services dependency | Retain license, copyright, and NOTICE |
-| `com.google.zxing:core` (`3.5.3`) | Apache-2.0 | QR-code decoding engine used by `zxing-android-embedded` | Retain license, copyright, and NOTICE |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.2`) | AGPL-3.0-only | Shared node core, three-database storage, mTLS peer networking, sync, downloads, streaming, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
+| `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | Shared frameless desktop shell, reactive signals, centered forms, setup tour primitives, tray helpers, and mobile navigation | Retain copyright and MIT permission notice |
+| `github.com/egoist/mygo` (`v1.0.0-beta.14`) | MIT | Native cross-platform application framework, UI toolkit, video player, localization generator, updater, and build tool | Retain copyright and MIT permission notice |
+| `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | Pure-Go SQLite + FTS5 database engine (`CGO_ENABLED=0`) | Retain copyright notice, conditions, and disclaimer |
+| `golang.org/x/image` (`v0.49.0`), `golang.org/x/text` (`v0.45.0`), `golang.org/x/sys` (`v0.51.0`) | BSD-3-Clause | WebP image decoding (`internal/momo/gui/app.go`), Unicode/text normalization, and OS integration | Retain copyright notice, conditions, and disclaimer |
+| `aria2` (`1.37.0` / `1.37.0-motrix.28`) | GPL-2.0-or-later with OpenSSL exception | Bundled `libaria2c.so` in the Android **Full** channel (omitted from the `-store` channel); optional on-demand Motrix desktop binary download | Distribute matching engine source archive (`-sources.tar`), build scripts, and GPL/exception notices alongside Android Full releases |
+| OpenSSL (`3.5.10`) & zlib (`1.3.1`) | Apache-2.0 / zlib | Linked into the standalone `aria2` executable in the Android **Full** channel | Include license notices and corresponding sources in the Android Full `-sources.tar` archive |
+| `androidx.media3` (`1.5.1`) & `androidx.window` (`1.4.0`) | Apache-2.0 | Android Media3 / ExoPlayer video playback, track selection, and foldable hinge posture detection (`MyGo-MediaCore/androidhost`) | Retain copyright, Apache-2.0 license, and NOTICE |
+| `com.journeyapps:zxing-android-embedded` (`4.3.0`) & `com.google.zxing:core` (`3.5.3`) | Apache-2.0 | Offline Android camera QR-code pairing without Google Play Services | Retain copyright, Apache-2.0 license, and NOTICE |
+| Lucide icons | ISC | Vector interface icons in `design/` and `internal/momo/gui` | Retain copyright and ISC permission notice |
+| Kyokai & Nextcloud MyGo setup tour helpers | AGPL-3.0-only | 3D projected computer/device geometry helpers in `internal/momo/gui/tourart.go` (same author) | Retain license and notices under AGPL-3.0-only |
+| Simple Icons (Apple, Linux Tux) & Wikimedia Commons (Windows 4-pane mark) | CC0 1.0 / Public domain | Platform emblems in the first-run setup illustration (`internal/momo/gui/tourart.go`) | Trademarks of their respective owners; nominative platform identification only (removed promptly on owner request) |
 
-Note: `artPeachMark` in `internal/momo/gui/tourart.go` (and the matching app/tray assets) uses the
-project-owned twin-leaf curved-crease peach mark from `design/frame.js`.
+Note: The twin-leaf peach emblem (`packaging/icon.png`, `packaging/android/foreground.png`, tray templates, and `artPeachMark`) is original project artwork. `ffmpeg` and `ffprobe` are discovered from the user's `PATH` at runtime on desktop/headless hosts (and installed via Debian packages in the optional `Dockerfile`); desktop and Android application installers do not bundle FFmpeg binaries.
 
-## Reference and future workflow boundaries
+## Reference-only boundaries
 
-| Project | What may be reused | License |
+| Project | Scope of use | Upstream license |
 |---|---|---|
-| Kyokai | Go/MyGo shell patterns, tray, updates, permissions, mobile adaptation, setup tour helpers | AGPL-3.0-only (same author); Rust `kyokai-core` and privileged helper excluded |
-| Nextcloud MyGo | Go/MyGo shell and setup tour helpers | AGPL-3.0-only (same author) |
-| MyAnime | Dart behavior reference only | GPL v3 license text |
-| MyVidComp (plan label: `MyVideoComp`) | Behavior reference only (clean-room Go implementation; no Rust source copied) | Archived README states GPL for bundled packages; no standalone LICENSE file |
-| Peach | Source and format reference only | AGPL-3.0-or-later |
-| amane | Manufacturer routing reference only | GPL v3 license text |
-| Jellyfin | API reference only | GPL v2 license text |
-| FFmpeg, encoders, VMAF | Media analysis, transcoding, quality measurement (Workflows 02, 07, 09) | Depends on the build chosen |
+| Kyokai & Nextcloud MyGo | Go/MyGo UI shell conventions, tray templates, release signing patterns, and `tourart.go` helpers | AGPL-3.0-only (same author; Rust `kyokai-core` and privileged helper excluded) |
+| MyAnime | Field/progress merge behavior and foldable layout breakpoint reference only (zero Dart code copied) | GPL-3.0 |
+| MyVidComp | Perceptual quality gate workflow reference only (clean-room Go implementation; zero Rust code copied) | GPL (archived repository) |
+| Peach & amane | Metadata source matrix, NFO tags, and read-only SQLite/TOML schema reference only (zero Python/SQL code copied) | AGPL-3.0-or-later / GPL-3.0 |
+| Jellyfin | Read-only REST API contract reference only (zero C# code copied) | GPL-2.0 |

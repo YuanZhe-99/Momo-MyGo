@@ -1,0 +1,187 @@
+# User Guide
+
+This guide walks through installing Momo MyGo, indexing local and NAS media folders, fetching metadata and organizing files safely, pairing computers and Android devices into one global library, managing downloads and migrations, playing media, and running headless nodes.
+
+## 1. Installation
+
+Download the package for your platform from [GitHub Releases](https://github.com/YuanZhe-99/Momo-MyGo/releases):
+
+| Platform | Package | Installation |
+|---|---|---|
+| **Windows** (x64, ARM64) | `momo-mygo-setup-<version>-<arch>.exe` or `.zip` | Run the setup installer for a standard per-user installation (no administrator prompt), or extract the portable `.zip` into any writable folder. |
+| **macOS** (Apple silicon, Intel, 14+) | `momo-mygo-<version>-<arch>.dmg` | Open the `.dmg` disk image and drag **Momo MyGo** into `/Applications`. |
+| **Linux** (x64, ARM64) | `.deb` or `.tar.gz` | Run `sudo apt install ./momo-mygo_<version>_<arch>.deb`, or unpack the `.tar.gz` archive and run `./install.sh` to install under `~/.local` without root. Install `libayatana-appindicator3-1` if your desktop uses StatusNotifier tray icons. |
+| **Android** (ARM64, Android 8.0+) | `Momo-MyGo-<version>-android-arm64.apk` or `-store.apk` | Open the APK on your phone, foldable, or tablet and allow installation. |
+| **Headless Linux / NAS / Docker** | `momo --headless` or `Dockerfile` | Run the Linux binary with `--headless`, or deploy the container image (see [Section 7](#7-headless-deployment-and-cli-reference-momo)). |
+
+### macOS Gatekeeper & Windows SmartScreen Notes
+
+macOS releases are signed with an Apple Development certificate (preserving Keychain and local-network permissions across updates) rather than notarized through Apple's App Store pipeline. If Gatekeeper blocks first launch after downloading from a browser, clear the quarantine attribute once in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"
+```
+
+Windows installers are not Authenticode-signed; if SmartScreen prompts on first run, click **More info → Run anyway** after verifying the file against `SHA256SUMS.txt`.
+
+### Choosing an Android Package (Full vs. Store)
+
+- **Full (`Momo-MyGo-<version>-android-arm64.apk`)**: Includes a bundled, 16 KB page-aligned `aria2` executable (`libaria2c.so`) so the phone or tablet can download BitTorrent, magnet, and direct HTTP(S) links directly onto the device.
+- **Store (`Momo-MyGo-<version>-android-arm64-store.apk`)**: Excludes the bundled executable for app-store policies. It downloads direct HTTP(S) links locally on the device and sends torrent or magnet jobs to any paired computer where **Allow downloads** is enabled.
+
+### Optional FFmpeg Installation
+
+Momo MyGo scans libraries, parses MP4/MOV and MKV/WebM headers, fetches metadata, organizes files, synchronizes peers, and plays natively supported formats without external tools. Installing `ffmpeg` and `ffprobe` on your system `PATH` unlocks three optional capabilities on desktop and headless nodes:
+- Extended container and stream probing (`ffprobe`) for uncommon formats.
+- Temporary on-demand **Live Transcode** (`720p` / `480p`) and lossless **Direct Stream** remuxing for remote devices.
+- Permanent **AV1 Optimize** encoding and VMAF/SSIM quality verification.
+
+## 2. First Run and Adding Media Libraries
+
+### Index-Only vs. Organize Mode
+
+When you launch Momo MyGo for the first time, the setup wizard lets you pick your display language and register your first media folder (a local folder, external USB drive, or mounted SMB/NFS network share). You can manage libraries anytime under **Settings → Libraries**:
+
+| Library Mode | Modifies Disk Files? | Cover & NFO Storage | Best For |
+|---|---|---|---|
+| **Index-only** *(default)* | Never | Stored inside Momo MyGo's local `assets/` data folder | Read-only NAS shares, active download folders, or collections whose folder layout you manage yourself |
+| **Organize** | Only when an organize plan is applied | Writes `<stem>.nfo` and `<stem>-poster.<ext>` beside each primary video after your first confirmed **Apply** | Dedicated collections you want structured consistently by studio, year, series, or catalog code |
+
+### Browsing, Filtering, and Sorting
+
+- **Views & card sizes**: Switch between **Grid** and **List** views in **Library**, **Favorites**, and **History**, and pick **Small**, **Medium**, or **Large** poster cards.
+- **Sorting & stable shuffle**: Order items ascending or descending by **Updated**, **Name**, or **Year** (unknown years always group at the end), or choose **Random** — the shuffled order stays stable across page navigation and refreshes until the filter set changes or you click **Shuffle again**.
+- **Facet filters**: Combine instant text search with scope pills (**All / Local / Remote** or a specific paired device), **Playable**, **AV1**, and searchable **Library**, **Studio**, **Performers**, **Series**, and multi-select **Tags** filters.
+- **Editions & multi-part works**: Files sharing a catalog code with identical cut and duration group into one **Edition** (such as multiple parts `cd1`/`cd2` or alternate resolutions/codecs), whereas distinct cuts (such as Director's Cut vs. Standard, or diverging durations) stay separate so resume positions never mix. You can reorder or assign multi-part numbers (`1..99`) directly in **Work Detail** or **Duplicates**, or relocate a work/edition/file to another library via **Move to library**.
+
+### Offline Drives vs. Missing Files
+
+Momo MyGo distinguishes an unmounted drive from a deleted file:
+- **Library offline**: When an external drive or NAS mount is unplugged, its works remain browsable with a **Library offline** badge and are never deleted or synced as removals.
+- **Missing**: If a library folder is mounted and healthy, but specific files were deleted outside Momo MyGo, they appear under the **Missing** filter. Use **Remove** in **Work Detail** or the two-step **Clean up missing files** action in **Settings → Libraries** to prune stale database records without deleting any remaining metadata or favorites.
+
+## 3. Automatic Metadata (Fetch), Review, and File Organization
+
+### Configuring Metadata Sources (`Sources`)
+
+All online metadata providers start disabled so Momo MyGo never sends unsolicited network traffic:
+
+1. Open **Sources** in the sidebar (or via `Ctrl+K` / `⌘K`).
+2. Enable only the source groups you want to use, adjust their priority order, and click **Configure** on keyed sites (such as StashDB, ThePornDB, or optional cookie-authenticated sites) to save credentials in your OS keychain. You can also add custom HTTP(S) JSON catalog endpoints.
+3. Click **Check sources** to verify connectivity and latency.
+4. Under **This device**, toggle **Background auto-fetch** and choose a rate-limit profile (**Gentle**, **Balanced**, or **Fast**). Per-library source overrides can also be configured when a library needs different providers from the global default.
+5. If a site presents an interactive browser verification page, Momo MyGo never attempts to bypass it; the task pauses cleanly with a **Verify** banner so you can open the site in your browser, optionally save a session cookie to your keychain, or click **Skip** to continue with other sources.
+
+You can trigger metadata updates for an entire library, click **Fetch info** on any card or **Work Detail** header, or open **Targeted fetch** in **Work Detail** to refresh specific fields from a chosen source.
+
+### Resolving Conflicts and Locking Fields (`Review`)
+
+- Whenever you manually edit a field (title, catalog code, studio, release date, performers, tags, synopsis) with field locking enabled, a lock icon protects that field from future Fetch runs, imports, and peer sync.
+- When two sources disagree on an unlocked field, or an imported watch position does not match a local edition's duration, Momo MyGo creates an item in **Review**. Open **Review** to compare current and candidate values side by side, pick individual fields (or **Combine** performers and tags), or batch-resolve items with **Keep current** / **Accept best**. Recent Fetch batches can also be reverted via **Undo**.
+
+### Organizing Files (`Organize`) and Cleaning Duplicates (`Duplicates`)
+
+1. Open **Organize**, select a library, switch its mode to **Organize**, and choose or customize a path template (using `{Year}`, `{Studio}`, `{Series}`, `{Performer}`, `{Namespace}`, `{Code}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Subtitle}`, `{Part}`, `{Ext}`).
+2. Optional per-library settings let you customize the **Unknown year** folder name, **Part numbering** style (`cd1`, `1`, `01`, `part1`), an **Uncoded files folder** (keeping original filenames for items without a catalog code), and **Confirm before moving** (to preview every batch manually rather than auto-organizing new changes).
+3. Review the **Dry Run** preview — companion `.nfo`, poster, and subtitle sidecars move automatically with their video, and any path collision is flagged safely without overwriting.
+4. Click **Apply** to execute the journaled move, or **Undo** to restore the last batch to its original paths.
+
+Open **Duplicates** to scan across one or all libraries for byte-identical copies, same-cut quality alternatives (with **Keep subtitle**, **Best quality**, or **Smallest size** presets), and suspected unnumbered multi-part files (**Mark as parts**). Removed duplicates move into the library's `.momo-recovery/sync/` recovery tab for easy restoration before permanent deletion.
+
+## 4. Pairing Devices, Global Library, and Sync
+
+### Enabling Remote Access and Pairing (`Devices`)
+
+1. On your computer, open **Devices** and turn on **Remote access**. Momo MyGo starts its mutual-TLS 1.3 peer listener (`42891/tcp`) and optional local-network discovery (`42890/udp`). If you connect across virtual networks (such as EasyTier or Tailscale) or custom ports, you can list advertised addresses in the pairing dialog or edit a paired device's saved addresses later.
+2. Click **Pair device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes).
+3. On your second computer or Android device, open **Devices → Pair device**, scan the QR code (or paste the `momo://pair?...` link / `host:port` + 6-digit code), and confirm.
+
+### Sharing Modes (`Off`, `Stream`, and `Sync`)
+
+Open **Sync** (or **Devices**) to set permissions independently for each **(Library × Paired Device)** pair:
+
+| Mode | Supported Peers | What Travels |
+|---|---|---|
+| **Off** *(default)* | Computers & Android | Nothing — the library remains completely private to this computer. |
+| **Stream** (`On` on Android) | Computers & Android | Lightweight availability index, on-demand metadata/covers/search, remote video streaming, and optional bilateral user-data sync (favorites, ratings, lists, history, progress). Video files stay on the host computer. |
+| **Sync** | Computer ↔ Computer (requires both PCs to select **Sync**) | Full two-way synchronization of video files, companion sidecars, metadata, covers, field locks, organize templates, and user data over mutual TLS 1.3. |
+
+### Initial Sync Strategies and Recovery Area
+
+- **Zero-retransfer intelligence**: If both computers already hold identical video files, Momo MyGo matches them by fast fingerprint and SHA-256 and aligns organized folder moves locally with **0 bytes** re-downloaded.
+- **Initial sync preview**: When linking two non-empty PC libraries in **Sync** mode for the first time, Momo MyGo pauses for you to preview and confirm **Merge** (default — keeps unique files from both sides) or **Use one side as baseline** (moves extra files on the other side into its local recovery area), plus how to handle same-cut alternate encodes (such as keeping each local encode or preferring AV1).
+- **Deletion recovery & outage protection**: Remote deletions move files into `<libraryRoot>/.momo-recovery/sync/` for **14 days** by default (configurable per device: `Off / 7 / 14 / 30 days`). If a drive unplugs, mounts empty, encounters an I/O error, or trips the mass-delete threshold, sync automatically enters a **Paused warning** state emitting **zero** deletion tombstones until you check the drive and click **Resume**.
+
+## 5. Downloads and Importing Existing Libraries
+
+### Local and Paired-Device Downloads (`Downloads`)
+
+Open **Downloads** from the desktop navigation bar (or `Ctrl+K` / `⌘K`) or the Android dock. Only download content you own or have permission to download — metadata sources never search for or provide download links:
+
+1. Pick a destination: a local library on **This device**, or a library on a paired computer where **Devices → Allow downloads** has been turned on for this device.
+2. Paste an HTTP(S) URL or `magnet:` link, or select a `.torrent` file, and submit.
+3. Direct HTTP(S) transfers work out of the box everywhere. For BitTorrent/magnet downloads on desktop, open **Settings → Download settings** to install the checksum-verified managed `aria2` binary in one click, point to a local `aria2c` path, or connect an external `aria2` JSON-RPC server. On Android, the **Full** APK runs `aria2` locally (defaulting to **Wi-Fi only**), and completed on-device downloads can be exported to any public folder via **Save a copy** after choosing an archive directory in **Download settings**.
+
+### Importing from Peach and Jellyfin (`Import`)
+
+Open **Import** to run a strictly read-only, repeatable migration into a chosen local library:
+- **`Peach Data` folder**: Point to your `Peach Data` directory (or `ledger.db`). Momo MyGo snapshots the SQLite database safely in read-only mode (ignoring sensitive tunnel tokens and secret folders), matches online files in your target library, and imports titles, studios, performers (with aliases and `.img` avatars), studio logos, covers, tags, playlists, `0–100` → `1–5` star ratings, and watch progress.
+- **Jellyfin server**: Sign in with your Jellyfin URL and username + password (or API key) to test the connection and import favorites, play counts, watch positions, and missing primary covers. You can combine Peach metadata with Jellyfin watch state in one previewed run; mismatched edition durations are held safely in **Review** instead of overwriting timestamps.
+
+## 6. Video Playback and AV1 Optimization
+
+### Multi-Source Playback and Mobile Gestures
+
+- **Desktop player**: Plays inside the main pane, pops out into a separate window, or expands to edge-to-edge fullscreen (`F` / double-click / `Esc`), automatically keeping the display awake while video is playing and releasing the lock on pause, end, or close. Use the unified source popover in the player HUD to switch editions, local/remote files, or **Direct Play / Direct Stream / 720p / 480p**, or click **Open externally** to hand off multi-track audio/subtitle files to MPV, VLC, or your system player.
+- **Android player**: Embeds AndroidX Media3 / ExoPlayer with automatic aspect-ratio rotation, in-app audio and subtitle track selection, and automatic screen-awake management. Drag horizontally on the video to preview and seek; in **Settings → Playback gestures**, you can also enable vertical left-side window brightness and right-side player volume swipes (with optional per-device level memory) or lock controls during viewing. Works can also be cached via **Save offline** in **Work Detail** (separate from **On-device downloads**).
+
+### Verified AV1 Optimization (`AV1 Optimize`)
+
+When `ffmpeg` is installed, open **AV1 Optimize** to reclaim disk space without risking originals:
+1. Click **Probe encoders** to test which hardware (`NVENC`, `QSV`, `AMF`) and CPU (`SVT-AV1`, `libaom-av1`) encoders and quality filters (`VMAF` / `SSIM`) pass a live encode on your machine.
+2. Under **Library rules**, enable optimization for a library, choose a quality preset (**Visual first**, **Balanced**, or **Archival**), a minimum space-savings threshold (default `20%`), and how to handle originals (**Replace** via recovery area, **Keep both**, or **Archive original** locally or to a paired backup computer). You can also offload jobs to online paired computers granted `AV1` worker permission.
+3. Under **This device**, configure CPU thread limits, **Only on AC power**, **Only when idle**, and minimum free disk space; background encoding pauses automatically during active video playback. Originals replaced by AV1 can be restored byte-for-byte from the recovery list at any time before retention expiry.
+
+## 7. Headless Deployment and CLI Reference (`momo`)
+
+The `momo` executable accepts the following startup flags and environment variables:
+
+| Flag | Environment Variable | Purpose |
+|---|---|---|
+| `--headless` | — | Run the full node core, local API, downloads, and peer server without opening a GUI window. |
+| `--data-dir PATH` | `MOMO_DATA_DIR` | Override the node data directory (for example `/data` in Docker or `/srv/momo` on a server). |
+| `--profile NAME` | `MOMO_MYGO_PROFILE` | Run an isolated profile (`Momo-MyGo-<NAME>`) with its own databases, keychain scope, and lock. |
+| `--listen ADDR` | — | Override the loopback HTTP API bind address (default `127.0.0.1:0` ephemeral port; pass e.g. `127.0.0.1:18080` for local scripting). |
+| `--remote-access` | — | Enable the mutual-TLS 1.3 peer listener and UDP LAN discovery (`42890/udp`) on startup. |
+| `--peer-listen ADDR` | — | Override the mutual-TLS 1.3 peer listen address (default `0.0.0.0:42891`). |
+| — | `MOMO_API_TOKEN` | Set an in-memory bearer token (`>= 32` printable non-whitespace ASCII characters, never written to disk) for `/api/v1/*` automation scripts. |
+| — | `MOMO_AUTOPAIR_URI` | Automatically pair with a `momo://pair?...` invite URI and sync on first startup. |
+
+Example headless administration calls against `/api/v1` (started with `--listen 127.0.0.1:18080`):
+
+```bash
+export API="http://127.0.0.1:18080/api/v1"
+export AUTH="Authorization: Bearer $MOMO_API_TOKEN"
+
+# Check node status, libraries, and active warnings
+curl -sH "$AUTH" "$API/status"
+
+# Register a library in Index-only mode and trigger a scan
+curl -sX POST -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"name":"NAS Movies","roots":["/media/movies"],"mode":"index_only"}' "$API/libraries"
+
+# Create a 5-minute pairing invite URI for your desktop or phone
+curl -sX POST -H "$AUTH" "$API/peers/invite"
+
+# Allow or revoke delegated downloads from a paired device into a specific library
+curl -sX PUT -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"allowed":true}' "$API/peers/<NODE_ID>/downloads/<LIBRARY_ID>"
+```
+
+Note: Because GUI and `--headless` runs share an OS kernel lock on `<dataDir>/momo.instance.lock`, stop the GUI app (or pass a separate `--profile` / `--data-dir`) before starting a headless instance on the same machine.
+
+## 8. Privacy, Backups, and Troubleshooting
+
+- **Privacy Blur & App Lock**: Press `Ctrl+Shift+B` (`⌘⇧B` on macOS) or click the eye icon in the navigation footer to blur covers and hide titles immediately. Enable **App Lock** in **Settings → Privacy & security** to protect the app with a PIN (plus Touch ID / Windows / Android biometric unlock where supported) and automatic lock on idle or screen lock.
+- **Database snapshots & library archives**: Open **Sync** or **Settings → Updates & diagnostics** to export an integrity-checked three-database SQLite snapshot (or stage a one-click pre-open restore), or export a single library's portable `.tar.gz` metadata + cover archive with optional passphrase encryption (`AES-256-GCM`).
+- **Diagnostics export**: Open **Settings → Updates & diagnostics → Export diagnostics** (or `GET /api/v1/diagnostics`) to save a JSON health bundle with all bearer tokens, cookies, API keys, titles, and local filesystem paths automatically redacted.

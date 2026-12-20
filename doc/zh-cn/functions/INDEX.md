@@ -1,27 +1,18 @@
 # 函数索引
 
-每个 Go 包占一行，列出职责与优先阅读的声明。各声明均在文档注释中包含函数说明层（首句说明用途；非平凡声明补充输入、返回、副作用与注意事项）。
+本表按本仓库的 Go 代码包逐包列出唯一一行：说明该包职责以及阅读代码时应先查看的核心类型与入口函数。所有导出声明及关键内部实现均在源码注释中附带函数说明层（首句概括用途，必要时补充 `Inputs:`、`Returns:`、`Side effects:` 与 `Notes:`）。共享节点核心、三库存储、对等网络、下载引擎与 Android 原生桥接包位于 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/main/doc/en-us/functions/INDEX.md)，共享窗口外观、响应式信号、表单布局、引导页、托盘与移动端导航原语位于 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI/blob/main/doc/en-us/functions/INDEX.md)。
 
 | 包 | 职责 | 入口声明 |
 |---|---|---|
-| `cmd/momo` | 统一 PC 节点入口（桌面图形界面与 `--headless` 无窗口模式）、启动时 `SecretStore.IsAvailable()` 门控、`OnLocaleChanged` 与脱敏回滚错误日志 | `main` |
-| `internal/momo` | 注册宿主并将导入处理器接入共享服务的鉴权路由 | `NewServer`, `ApplyMigration` |
-| `internal/momo/avidentity` | 注册历史 ID 前缀并解析番号、分段、发行特征和时间轴标记 | `init`, `ParseCode`, `ExtractCutProfile` |
-| `internal/momo/providers` | 注册八类来源、站点策略、凭据别名和探测器 | `defaultProviders`, `register`, `probeSite` |
-| `internal/momo/gui` | 原生 MyGo 1.0 桌面外壳（v0.2 令牌、对齐 Kyokai 的 3D `tourart.go`、WebP/GIF 解码、纯图标播放器 HUD、Retina 托盘模板）与 Material 3 Expressive Android 客户端（基于 `MyGo-UI/mobile` 适配手机/折叠屏/平板）、首次引导、媒体库、探索、详情、历史、命令面板、二维码配对、前台同步、播放手势与屏幕常亮、管理视图、设置与应用锁 | `New`, `App.Focus`, `App.MobileView`, `App.Start`, `App.syncMobileLibrary`, `App.mobilePlayerPointer`, `App.setPlaybackAwake`, `App.watchPlaybackDisplay`, `ApplyTheme`, `App.NewTray`, `drawSetupArt` |
-| `internal/momo/migrate` | 只读单 `Peach Data` 文件夹导入器（`DiscoverPeach`、白名单 `config.toml`、WAL 安全快照、`0–100`→`1–5` 评分、`leave_ratio` 进度、实体/分类/片单、`generated/` 图片与 `.img` 头像、3×3 缩略图中心裁切）与 Jellyfin REST 连接器（用户名→UUID、分页、主封面），严格限定 `TargetLibraryID` 磁盘在线匹配、结构化 `ReasonCode` 与进度回调 | `DiscoverPeach`, `ReadPeachSQLite`, `ReadJellyfinItems`, `Preview`, `Apply` |
-| `internal/version` | 产品版本号 | `Version`, `Older` |
-| `locales` | 四语 ARB 目录（`en`、`zh-Hans`、`zh-Hant`、`ja`）与生成访问器 | `In`, `AppTitle` |
-| `tools/checkdocs` | 文档镜像检查工具 | `main` |
-
-`avidentity/testnfo`、`avidentity/testorganize` 和 `avidentity/testscanner` 在安装宿主解析器后验证通用公开接口。
-
-## 共享依赖
-
-媒体库从 `App.mobileLibraryToolbar`、`App.mobileLibraryFilters`、`App.libraryOrderMenu` 和 `Node.QueryLibrary` 开始阅读。两种视图共用同一套排序偏好。Android 使用 `Node.LibraryFacets` 加载当前设备和媒体库范围内的筛选项。
-
-[下载中心](../downloads.md)从 `App.StartDownloads`、`App.downloadsPage`、`App.mobileDownloads`、`App.downloadPanel`、`App.changeDownloadGrant` 和 `App.openDownload` 开始阅读。宿主用 `mediagui.DownloadPanel.Transfers` 显示队列，用 `DownloadPanel.Preferences` 显示设备设置。`forms.CenteredColumn` 在桌面各窗格中限制内容宽度并居中。
-
-[Android 打包](../development.md)由 `packaging/android/build.sh` 选择渠道，`sources.sh` 收集引擎对应源码，`verify.py` 按渠道和构建输入检查原生文件。`test_verify.py` 覆盖输入过期和两种渠道错配。
-
-节点、存储、媒体与 Android 接口位于 `github.com/YuanZhe-99/MyGo-MediaCore`，参见[公开包索引](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/main/doc/zh-cn/functions/INDEX.md)。`github.com/YuanZhe-99/MyGo-UI` 提供 `chrome`、`reactive`、`theme` 和 `mobile`。
+| `cmd/momo` | 桌面、Android 与 `--headless` 统一节点入口，负责单实例锁与数据目录锁、更新回退恢复、系统钥匙串挂载及生命周期挂钩 | `main` |
+| `internal/momo` | 宿主初始化及挂载在共享本地 Bearer 鉴权下的 Peach 发现、Jellyfin 连通性测试与联合导入 HTTP 路由 | `NewServer`, `ApplyMigration` |
+| `internal/momo/avidentity` | 进程域策略注册（`domain.Install`）、番号标准化、多分段解析、剪辑特征提取与无番号主干名归一化 | `ParseCode`, `ParseCodeFromRelPath`, `ExtractCutProfile`, `ExtractReleaseTraits`, `CutKindForProfile`, `NormalizeLocalStem` |
+| `internal/momo/avidentity/testnfo` | 安装宿主解析规则后对 `MyGo-MediaCore/nfo` 伴随 `<movie>` NFO 读写与冲突保护的契约测试 | `TestNFORoundTripAndConflictGuard` |
+| `internal/momo/avidentity/testorganize` | 安装宿主解析规则后对路径模板整理、预演（Dry Run）、伴随文件绑定与撤销的契约测试 | `TestOrganizePlanApplyAndUndo` |
+| `internal/momo/avidentity/testscanner` | 安装宿主解析规则后对增量扫描、根目录健康保护与作品身份无损重识别的契约测试 | `TestScannerIncrementalAndRootGuards` |
+| `internal/momo/providers` | 八大类内置元数据来源适配器、站点策略、独立凭据别名、人机验证挑战识别与健康探测 | `defaultProviders`, `register`, `probeSite`, `AmaneOfficialProvider`, `StructuredHTMLProvider`, `GfriendsProvider` |
+| `internal/momo/migrate` | 只读 `Peach Data` 目录快照读取器、白名单 `config.toml` 解析器、封面 / 头像提取器、Jellyfin REST 连接器及预览与执行匹配引擎 | `DiscoverPeach`, `ReadPeachSQLite`, `TestJellyfin`, `ReadJellyfinItems`, `Preview`, `Apply` |
+| `internal/momo/gui` | 原生 MyGo 桌面外壳与 Material 3 Expressive Android 界面：首次引导、媒体库 / 收藏 / 历史筛选排序控件、下载中心、探索、作品详情、播放器与屏幕常亮管理、移动端播放手势、扫码配对、管理视图、设置与应用锁 | `New`, `App.Focus`, `App.MobileView`, `App.Start`, `App.StartDownloads`, `App.watchPlaybackDisplay`, `App.mobilePlayerPointer`, `ApplyTheme`, `App.NewTray`, `drawSetupArt` |
+| `internal/version` | 与 `mygo.json` 同步校验的单一产品版本常量及语义化版本比较工具 | `Version`, `Older` |
+| `locales` | 四语种 ARB 本地化目录（`en`、`zh-Hans`、`zh-Hant`、`ja`）与自动生成的类型安全文案访问器 | `In`, `AppTitle` |
+| `tools/checkdocs` | 校验 `doc/en-us` 与 `doc/zh-cn` 结构一致性的工具（文件列表、标题数、表格行数与代码块） | `main` |

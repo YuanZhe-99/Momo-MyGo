@@ -345,7 +345,7 @@ desktop cross-builds. Shipped in `0.0.15` after Windows/Android re-verification.
 
 ## 0.0.14 · 2026-12-16
 
-2026-12-16 Comprehensive remediation of the [0.0.13 review](implementation-review.md) plus full
+2026-12-16 Comprehensive remediation of the 0.0.13 review plus full
 Android and desktop visual/UX polish (aligned plan, interface drafts and platform matrix with the
 combined PC and Android scope of `v0.1.0`; `v0.1.0` stays pending final acceptance). Hardened file
 safety (`internal/safefs`, atomic zero-overwrite moves, sibling collision guard, durable recovery

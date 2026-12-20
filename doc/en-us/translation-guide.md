@@ -2,46 +2,44 @@
 
 ## 1. Scope
 
-`doc/en-us/` is authoritative. `doc/zh-cn/` mirrors it; interface strings live in the ARB
-catalogs (en, zh-Hans, zh-Hant, ja). `PLAN.md` and `ROADMAP.md` are written in Chinese and are not
-mirrored.
+`doc/en-us/` is the authoritative English documentation tree and `doc/zh-cn/` is its complete Simplified Chinese mirror. User-interface strings live separately in the ARB localization catalogs (`locales/*.json`: `en`, `zh-Hans`, `zh-Hant`, and `ja`). Active repository planning files (`PLAN.md` and `ROADMAP.md`, when present) are written in Chinese and are not mirrored under `doc/`.
 
 ## 2. Structural parity
 
-Both trees contain the same files with the same number of headings, table rows and code blocks;
-code blocks are byte-identical. `go run ./tools/checkdocs` enforces this.
+Every language directory under `doc/` must contain the exact same Markdown files, with identical heading counts, table row counts, and byte-identical fenced code blocks. `go run ./tools/checkdocs` enforces this automatically in CI and local pre-commit verification.
 
 ## 3. Never translated
 
-Code, commands, paths, config keys, identifiers (MediaID, EditionID, FileID, NodeID), version
-numbers, product and company names (Momo MyGo, MyGo, Peach, Jellyfin, Kyokai, FFmpeg), codec and
-format names (AV1, HEVC, H.264, NFO, VMAF) and protocol names (HTTP Range, HLS, WebSocket).
+Source code, CLI flags and commands, file paths, JSON/TOML configuration keys, Go package and declaration identifiers, primary ID types (`MediaID`, `EditionID`, `FileID`, `NodeID`, `SyncFileID`), version numbers, product and project names (`Momo MyGo`, `MyGo`, `MyGo-MediaCore`, `MyGo-UI`, `Peach`, `Jellyfin`, `Kyokai`, `FFmpeg`, `aria2`), codec and format names (`AV1`, `HEVC`, `H.264`, `NFO`, `VMAF`, `SSIM`), and protocol/wire values (`HTTP Range`, `mTLS`, `index_only`, `stream`, `sync`, `paused_warning`) always remain in their original form.
 
 ## 4. Style
 
-Plain, short sentences. Chinese text uses full-width punctuation, with a space between Chinese
-and Latin words only where it helps readability.
+Write clear, natural, idiomatic prose aimed at users and external developers rather than word-for-word literal translations or internal status notes. Chinese prose uses standard full-width punctuation, adding spaces around inline Latin words or numbers where it improves readability.
 
 ## 5. Glossary
 
 | English | 简体中文 | 繁體中文 |
 |---|---|---|
+| user guide | 用户指南 | 使用指南 |
 | Host application | 宿主应用 | 宿主應用程式 |
 | Media unit | 媒体单元 | 媒體單元 |
 | Scoped snapshot | 定向快照 | 指定範圍快照 |
 | Read-only module cache | 只读模块缓存 | 唯讀模組快取 |
 | Downloads | 下载中心 | 下載中心 |
+| Download queue | 下载队列 | 下載佇列 |
+| Download settings | 下载设置 | 下載設定 |
+| New download | 新建下载 | 新增下載 |
+| Allow downloads | 允许下载 | 允許下載 |
+| On-device downloads | 本机下载 | 本機下載 |
+| Save a copy | 归档副本 | 封存副本 |
 | Playback gestures | 播放手势 | 播放手勢 |
 | Keep the screen on | 保持屏幕常亮 | 保持螢幕常亮 |
+| Player volume | 播放器音量 | 播放器音量 |
+| Window brightness | 窗口亮度 | 視窗亮度 |
 | Card size | 卡片大小 | 卡片大小 |
 | Shuffle again | 重新打乱 | 重新打亂 |
 | Ascending | 升序 | 遞增 |
 | Descending | 降序 | 遞減 |
-| Player volume | 播放器音量 | 播放器音量 |
-| Window brightness | 窗口亮度 | 視窗亮度 |
-| Allow downloads | 允许下载 | 允許下載 |
-| On-device downloads | 本机下载 | 本機下載 |
-| Save a copy | 归档副本 | 封存副本 |
 | node | 节点 | 節點 |
 | Devices | 设备 | 裝置 |
 | this PC / this Mac | 这台电脑 / 这台 Mac | 這台電腦 / 這台 Mac |
@@ -80,6 +78,9 @@ and Latin words only where it helps readability.
 | archive original | 归档原文件 | 封存原始檔 |
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
-| Download queue | 下载队列 | 下載佇列 |
-| Download settings | 下载设置 | 下載設定 |
-| New download | 新建下载 | 新增下載 |
+
+## 6. Review checklist
+
+- `go run ./tools/checkdocs` passes (identical file list, heading counts, table row counts, and fenced code blocks).
+- Glossary terms are applied consistently and read naturally in Chinese.
+- Internal document links inside `doc/zh-cn/` resolve to their `doc/zh-cn/` counterparts.

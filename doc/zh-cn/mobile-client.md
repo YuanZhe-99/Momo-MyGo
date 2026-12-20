@@ -4,6 +4,8 @@
 
 Kotlin 命名空间为 `com.github.yuanzhe_99.mygo_mediacore.androidhost`。宿主保留原应用包名并提供 `momo-mygo-master`、`momo-master.bin` 及本地化扫码提示。窗口隐藏时保存进度并暂停，退出播放时发送一次暂停并复原方向。关闭时释放订阅和原生播放器。
 
+播放器可见且 Media3 报告正在播放时，MyGo 通过 Android 的 `FLAG_KEEP_SCREEN_ON` 保持屏幕常亮。暂停、播完、出错、应用锁生效、切到后台或退出播放器时取消常亮。返回仍暂停的视频时，系统继续按原定时间自动息屏。仅隐藏或锁定播放控件不影响常亮。无需额外权限，也不修改系统设置。
+
 Momo MyGo 的 Android 客户端运行同一套 Go + MyGo 核心，并作为轻量客户端复用 PC 双向 TLS 1.3 对等协议（v2），无需独立服务端产品。
 
 ## 自适应 Material 3 Expressive 界面

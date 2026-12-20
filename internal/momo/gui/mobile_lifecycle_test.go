@@ -2,6 +2,7 @@ package gui
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -153,5 +154,128 @@ func TestMobileBackgroundAndBackFlushOnce(t *testing.T) {
 	a.closeMobileExo()
 	if player.closes != 1 {
 		t.Fatalf("released the native view %d times", player.closes)
+	}
+}
+
+// TestPlaybackStateAwakeTransitions checks the display request across Media3 events and app lifecycle changes.
+func TestPlaybackStateAwakeTransitions(t *testing.T) {
+	a, _ := newTestApp(t, false)
+	awake, releases := 0, 0
+	a.keepAwakeFn = func(reason string, display bool) func() {
+		if reason == "" || !display {
+			t.Fatalf("invalid display request reason=%q display=%t", reason, display)
+		}
+		awake++
+		return func() { releases++ }
+	}
+	ms := a.ensureMobile()
+	ms.playing, ms.hudHidden = true, true
+	ms.exo = &lifecyclePlayer{}
+	play := androidhost.PlaybackUpdate{Playing: true, PositionMs: 1000, DurationMs: 10000}
+	a.handleMobilePlaybackUpdate(play)
+	a.handleMobilePlaybackUpdate(play)
+	if awake != 1 || releases != 0 {
+		t.Fatalf("play acquired awake=%d releases=%d", awake, releases)
+	}
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: false, PositionMs: 2000, DurationMs: 10000})
+	if releases != 1 {
+		t.Fatalf("pause releases=%d", releases)
+	}
+	a.handleMobilePlaybackUpdate(play)
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: false, PositionMs: 10000, DurationMs: 10000})
+	if awake != 2 || releases != 2 {
+		t.Fatalf("completion awake=%d releases=%d", awake, releases)
+	}
+	a.handleMobilePlaybackUpdate(play)
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: true, Error: "decoder failed"})
+	if awake != 3 || releases != 3 {
+		t.Fatalf("error awake=%d releases=%d", awake, releases)
+	}
+	ms.hudHidden = true
+	a.handleMobilePlaybackUpdate(play)
+	a.onMobileBackground()
+	a.handleMobilePlaybackUpdate(play)
+	if awake != 4 || releases != 4 {
+		t.Fatalf("late background tick awake=%d releases=%d", awake, releases)
+	}
+	ms.background = false
+	a.handleMobilePlaybackUpdate(play)
+	a.mobileBack()
+	a.handleMobilePlaybackUpdate(play)
+	if awake != 5 || releases != 5 {
+		t.Fatalf("late tick after Back awake=%d releases=%d", awake, releases)
+	}
+}
+
+// TestDesktopPlaybackAwakeFollowsVisiblePlayer checks the desktop player and window visibility path.
+func TestDesktopPlaybackAwakeFollowsVisiblePlayer(t *testing.T) {
+	a, _ := newTestApp(t, false)
+	a.prefs.SkippedSetup = true
+	awake, releases := 0, 0
+	a.keepAwakeFn = func(string, bool) func() { awake++; return func() { releases++ } }
+	vp, err := ui.NewVideoPlayer(&stubVideoDecoder{dur: 120 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vp.Close()
+	a.page = pagePlayer
+	a.playerMediaID = identity.NewLocalMediaID()
+	a.playerEdID = identity.NewEditionID()
+	a.videoPlayer = vp
+	tt := ui.NewTester(a.view, 1000, 700)
+	defer tt.Close()
+	tt.Frame()
+	vp.Play()
+	tt.Frame()
+	if awake != 1 || releases != 0 {
+		t.Fatalf("desktop play awake=%d releases=%d", awake, releases)
+	}
+	vp.Pause()
+	tt.Frame()
+	if releases != 1 {
+		t.Fatalf("desktop pause releases=%d", releases)
+	}
+	vp.Play()
+	tt.Frame()
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	if releases != 2 {
+		t.Fatalf("hidden desktop window releases=%d", releases)
+	}
+	tt.SetWindowHidden(false)
+	tt.Frame()
+	if awake != 3 {
+		t.Fatalf("visible desktop window reacquire awake=%d", awake)
+	}
+	a.playerPopped = true
+	a.changed()
+	pop := ui.NewTester(a.detachedPlayerView, 960, 600)
+	defer pop.Close()
+	pop.Frame()
+	tt.SetWindowHidden(true)
+	if awake != 3 || releases != 2 {
+		t.Fatalf("main window affected detached playback: %d/%d", awake, releases)
+	}
+	pop.SetWindowHidden(true)
+	if releases != 3 {
+		t.Fatalf("hidden detached window releases=%d", releases)
+	}
+	pop.SetWindowHidden(false)
+	a.locked = true
+	a.changed()
+	if awake != 4 || releases != 4 {
+		t.Fatalf("App Lock awake=%d releases=%d", awake, releases)
+	}
+	a.locked = false
+	a.changed()
+	vp.Seek(vp.Duration())
+	if !vp.Ended() || awake != 5 || releases != 5 {
+		t.Fatalf("end of video awake=%d releases=%d", awake, releases)
+	}
+	vp.Play()
+	pop.Frame()
+	a.closeVideoPlayer()
+	if awake != 6 || releases != 6 {
+		t.Fatalf("desktop close awake=%d releases=%d", awake, releases)
 	}
 }

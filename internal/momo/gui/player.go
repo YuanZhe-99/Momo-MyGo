@@ -274,6 +274,7 @@ func (a *App) tryDesktopFailover(failed resolver.Candidate, posMs int64) bool {
 // closeVideoPlayer releases the active native VideoPlayer on the main thread
 // and cancels any pending debounced progress-save timer.
 func (a *App) closeVideoPlayer() {
+	a.setPlaybackAwake(false)
 	st := a.getPlayerState()
 	st.mu.Lock()
 	if st.debounceTimer != nil {
@@ -716,6 +717,7 @@ func (a *App) playerPage() {
 // locale, and theme updates propagate cleanly.
 func (a *App) detachedPlayerView() {
 	c := ui.Current()
+	a.watchPlaybackDisplay(true)
 	ui.Watch(func() string {
 		a.rev.Get()
 		return a.prefs.Accent
@@ -1387,6 +1389,26 @@ func (a *App) playerSurface(detached bool) {
 
 		if !detached {
 			ui.Text(L.PlayerShortcutsHint()).Style(s.FontSize(11), s.TextColor(p.faint), s.Padding(0, 4))
+		}
+	})
+}
+
+// watchPlaybackDisplay follows the desktop player from its window root, independent
+// of HUD visibility. Only the window currently hosting playback controls the request.
+func (a *App) watchPlaybackDisplay(detached bool) {
+	hidden := ui.Current().WindowHidden()
+	ui.Effect(func() {
+		a.rev.Get()
+		if a.playerPopped != detached {
+			return
+		}
+		vp := a.videoPlayer
+		visible := detached || (a.page == pagePlayer && !a.showSetup())
+		a.setPlaybackAwake(visible && !hidden.Get() && vp != nil && vp.Ready() && vp.IsPlaying() && vp.Err() == nil)
+	})
+	ui.OnCleanup(func() {
+		if a.playerPopped == detached {
+			a.setPlaybackAwake(false)
 		}
 	})
 }

@@ -139,12 +139,12 @@ func (a *App) setMobileImmersive(enabled bool) {
 	}
 }
 
-// restoreMobileDisplay resets any player-requested orientation lock and
-// immersive display-cutout extension back to normal system behavior.
+// restoreMobileDisplay releases playback's screen, brightness and orientation overrides.
 func (a *App) restoreMobileDisplay() {
 	if a.mobile == nil {
 		return
 	}
+	a.setPlaybackAwake(false)
 	a.mobile.orientLocked = false
 	a.cancelPlayerSwipe()
 	a.restoreWindowBrightness()
@@ -196,7 +196,9 @@ func (a *App) ensureMobileExo() androidhost.ExoPlayerView {
 	ms.exo = v
 	ms.exoSub = v.WatchPlayback(func(upd androidhost.PlaybackUpdate) {
 		a.later(func() {
-			a.handleMobilePlaybackUpdate(upd)
+			if ms.exo == v && ms.playing && a.ctx.Err() == nil {
+				a.handleMobilePlaybackUpdate(upd)
+			}
 		})
 	})
 	return ms.exo
@@ -211,6 +213,7 @@ func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 	prevPlaying := ms.wasPlaying
 	ms.playState = upd
 	ms.wasPlaying = upd.Playing
+	a.setPlaybackAwake(ms.playing && !ms.background && upd.Playing && upd.Error == "" && ms.playErr == "")
 	if ms.playing && upd.VideoWidth > 0 && upd.VideoHeight > 0 {
 		a.applyMobileVideoOrientation(upd.VideoWidth, upd.VideoHeight)
 	}
@@ -231,7 +234,7 @@ func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 		}
 		ms.seekSig.Set(frac)
 	}
-	if upd.Error != "" && upd.Error != ms.lastFailErr && ms.activeCand != nil {
+	if ms.playing && upd.Error != "" && upd.Error != ms.lastFailErr && ms.activeCand != nil {
 		ms.lastFailErr = upd.Error
 		if a.tryMobileFailover(*ms.activeCand, upd.PositionMs) {
 			return
@@ -333,6 +336,7 @@ func (a *App) closeMobileExo() {
 		return
 	}
 	a.cancelMobileHUDTimer()
+	a.mobile.playing = false
 	a.mobileSaveProgressNow()
 	a.restoreMobileDisplay()
 	if a.mobile.exoSub != nil {
@@ -399,6 +403,7 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 				return
 			}
 			if err != nil {
+				a.setPlaybackAwake(false)
 				if !a.tryMobileFailover(cand, resumeMs) {
 					ms.playErr = uiErr(err)
 				}

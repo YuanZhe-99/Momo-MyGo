@@ -145,6 +145,8 @@ type App struct {
 	liveDesktop    bool
 	quitting       bool
 	keepRun        func()
+	playAwake      func()
+	keepAwakeFn    func(string, bool) func()
 	shutdownHook   func()
 
 	rev   *ui.Signal[uint64]
@@ -822,6 +824,18 @@ func (a *App) syncKeepRunning() {
 	}
 }
 
+// setPlaybackAwake balances one display request across playback ticks and UI rebuilds.
+// The remote-access service owns its separate KeepRunning request.
+func (a *App) setPlaybackAwake(on bool) {
+	on = on && !a.locked && !a.quitting && a.ctx.Err() == nil
+	if on && a.playAwake == nil && a.keepAwakeFn != nil {
+		a.playAwake = a.keepAwakeFn(L.PlayerTitle(), true)
+	} else if !on && a.playAwake != nil {
+		a.playAwake()
+		a.playAwake = nil
+	}
+}
+
 func (a *App) runIdleLockLoop() {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
@@ -848,6 +862,7 @@ func (a *App) runIdleLockLoop() {
 // threshold has elapsed and reports whether a.locked changed.
 func (a *App) checkIdleLock(now time.Time) bool {
 	if !a.locked && a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" && a.prefs.Lock.ShouldIdleLock(a.lastActivity, now) {
+		a.setPlaybackAwake(false)
 		a.locked = true
 		a.lockPINBuf = ""
 		a.lockErr = ""
@@ -887,6 +902,7 @@ func (a *App) BeforeQuit() {
 
 // LockNow activates the App Lock overlay immediately if App Lock is configured.
 func (a *App) LockNow() {
+	a.setPlaybackAwake(false)
 	if a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" {
 		if a.isPlayerFullscreen() || a.isDetachedPlayerFullscreen() {
 			a.setPlayerFullscreen(false, a.playerPopped)
@@ -1466,6 +1482,7 @@ func (a *App) Focus() {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
 	}
 	if a.window == nil {
+		a.keepAwakeFn = mygo.Power.KeepAwake
 		if runtime.GOOS == "android" {
 			a.window = mygo.NewWindow(mygo.WindowOptions{
 				Title:   L.AppTitle(),
@@ -1549,6 +1566,7 @@ func (a *App) flushDockedPlayer() {
 
 // onMobileBackground stops foreground-only requests and saves playback before suspension.
 func (a *App) onMobileBackground() {
+	a.setPlaybackAwake(false)
 	if ms := a.mobile; ms != nil {
 		if ms.background {
 			return

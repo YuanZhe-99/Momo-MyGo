@@ -32,6 +32,7 @@ and Latin words only where it helps readability.
 | Read-only module cache | 只读模块缓存 | 唯讀模組快取 |
 | Downloads | 下载中心 | 下載中心 |
 | Playback gestures | 播放手势 | 播放手勢 |
+| Keep the screen on | 保持屏幕常亮 | 保持螢幕常亮 |
 | Card size | 卡片大小 | 卡片大小 |
 | Shuffle again | 重新打乱 | 重新打亂 |
 | Ascending | 升序 | 遞增 |

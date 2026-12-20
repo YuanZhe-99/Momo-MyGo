@@ -25,6 +25,8 @@ Momo MyGo 默认就地索引本地磁盘与已挂载的 NAS 目录；除非用�
 
 ## 实体、搜索与播放
 
+- 桌面端在主窗格、全屏或独立窗口播放可见视频时保持屏幕常亮。`App.watchPlaybackDisplay` 跟踪 MyGo 播放状态和窗口可见性。暂停、播完、出错、应用锁生效、隐藏或关闭播放器时取消常亮。外部播放器自行管理息屏行为。远程访问服务的 `KeepRunning` 请求独立运行。
+
 - `media.db` 在 `works_fts` 中索引作品、厂家、系列、人物与标签，并维护 `entity_aliases`。重复实体可在**探索**页安全合并，保留旧名为别名。`Store.QueryWorksFiltered` 将 `LibraryIDs`、`VideoCodec`（同时匹配 `av1` 与 `av01`）、`AvailableOnly` 与 `HasFilesOnly` 合并至同一条 `media_files` `EXISTS` 子查询中，并支持 `StudioID`、`PerformerID`、`SeriesID` 与多标签 `TagIDs`（AND 语义；`GET /api/v1/catalog` 支持重复或逗号分隔的 `tagId`）组合筛选。`Node.ListMissingWorksPageForLibrary` 支持按指定媒体库筛选缺失文件列表。
 - 内置播放器采用 MyGo 原生 `ui/video` 后端（Windows Media Foundation、macOS AVFoundation、Linux GStreamer），支持主窗格内嵌与独立窗口弹出，配备紧凑纯图标 HUD、真正的全屏视频播放（隐藏导航栏、窗格标题栏与边框，配合自动隐藏的浮动 HUD、`F` / `Esc` / 双击切换及系统 `OnLeaveFullScreen` 状态同步）、统一来源/画质/版本浮层、按 `FileID` 合并展示且带分段信息的作品详情来源行（`resolver.Candidate` 与 `peer.RemoteFileSpec` 透传 `PartNumber` / `SizeBytes`）、键盘快捷键、外部播放器交接（`mygo.Shell.OpenPath`）以及按设备合并的逐版本进度续播/完播记录。
 

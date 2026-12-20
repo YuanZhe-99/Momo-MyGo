@@ -1,5 +1,9 @@
 # Version history
 
+## 0.2.3 · 2026-12-20
+
+Visible video playback keeps the display awake on Android and desktop. Pausing, reaching the end, encountering a playback error or hiding the player restores normal display timeout behavior. Checked Go 1.27.5, MyGo v1.0.0-beta.14, MyGo-UI v0.1.1 and MyGo-MediaCore v0.1.2. All remain unchanged.
+
 ## 0.2.2 · 2026-12-20
 
 Android now reconnects to paired computers on launch and return to the foreground. Scroll directly over posters and swipe across device filters. Pull down to refresh the Library. Switch between a grid and list, choose a shared library and combine search with availability, codec, studio, performer, series and tag filters.

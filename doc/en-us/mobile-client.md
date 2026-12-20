@@ -4,6 +4,8 @@
 
 The Kotlin namespace is `com.github.yuanzhe_99.mygo_mediacore.androidhost`. The app keeps the original package and supplies `momo-mygo-master`, `momo-master.bin` and the localized QR prompt. Hiding the window flushes progress and pauses playback. Leaving playback sends one pause and restores orientation. Shutdown closes the subscription and native player.
 
+While Media3 reports active playback in the visible player, MyGo sets Android's `FLAG_KEEP_SCREEN_ON`. Pausing, reaching the end, a playback error, App Lock, backgrounding or leaving the player releases it. Returning to a paused video leaves the usual screen timeout in effect. Hiding or locking the playback controls alone keeps the video visible. No extra permission or change to system settings is required.
+
 Momo MyGo's Android client runs the same Go + MyGo core and reuses the PC mutual-TLS 1.3 peer
 protocol (v2) as a thin client without a separate server product.
 

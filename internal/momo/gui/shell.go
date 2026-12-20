@@ -99,6 +99,7 @@ type paneHead struct {
 // navigation chrome + floating rounded pane, with Settings sheet layered above.
 func (a *App) view() {
 	c := ui.Current()
+	a.watchPlaybackDisplay(false)
 	ui.Watch(func() string {
 		a.rev.Get()
 		return a.prefs.Accent

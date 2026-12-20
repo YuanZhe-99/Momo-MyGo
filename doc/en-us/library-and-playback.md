@@ -174,6 +174,7 @@ and then updates availability in `catalog.db`:
   Work Detail source rows (including `PartNumber` and `SizeBytes` on `resolver.Candidate` and
   `peer.RemoteFileSpec`), keyboard shortcuts, external player launch (`mygo.Shell.OpenPath`), and
   coalesced per-edition progress resume/completion.
+- The visible desktop player keeps the display awake during playback in the main pane, fullscreen or a detached window. `App.watchPlaybackDisplay` follows MyGo's player state and window visibility. Pause, end, errors, App Lock, hiding the player or closing it release the request. External players manage their own display policy. The remote access service's `KeepRunning` request remains independent.
 
 ## Multi-source routing, remote Direct Play, and live streaming
 

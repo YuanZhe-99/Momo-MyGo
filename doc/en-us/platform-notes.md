@@ -1,5 +1,11 @@
 # Platform notes
 
+## Display power during playback
+
+With the plugged-in override disabled and the screen timeout set to 10 seconds, an Android 16 ARM64 emulator went to sleep during playback on the previous build. The updated store debug APK kept the screen on through 17 seconds without input while playing a 120-second synthetic AVC/AAC stream. Android reported the activity as the window holding the display. Pausing cleared the request and allowed the display to sleep. Resume, Home, foreground return, end of playback and Back were checked separately. The full debug APK also acquired the request on play and cleared it on Back. Both emulator settings were restored.
+
+On Windows 11 ARM64 the native player played the same clip. A temporary diagnostic copy of MyGo logged successful Windows system and display power requests on play and resume and successful releases on pause and navigation away. The native UI tester also covered window visibility, detaching and App Lock. No physical phone, macOS or Linux display timeout was tested.
+
 ## Android reconnection, library controls and playback gestures
 
 The Windows ARM64 app displayed 7, 5 and 4 columns at small, medium and large sizes in a 1,224-point client area. List view kept the selected year order. The published MediaCore v0.1.2 and UI v0.1.1 modules resolved without replacements. Windows passed the default and CGO-disabled suites. Debian ARM64 passed the CGO-disabled and race suites, plus the two-process playback and restart tests with FFmpeg 7.1.6. The legacy three-database upgrade, interrupted upgrade, rollback and paired download grant checks passed.

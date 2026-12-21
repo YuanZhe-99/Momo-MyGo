@@ -1,6 +1,6 @@
 # Momo MyGo Roadmap
 
-> 截至 2026-12-20，PC 工作流 01–10、Android 工作流 11–16 和 2026-12-17 修订项 `#1–#24` 均已实现并合入。`v0.2.0` 引入下载中心和按库授权，`v0.2.1` 提供独立下载入口、统一下载设置和桌面宽窗居中，`v0.2.2` 提供移动端重连、媒体库视图筛选排序与播放手势，`v0.2.3` 修复 Android 和桌面播放时自动息屏。当前发行版见 [GitHub Releases](https://github.com/YuanZhe-99/Momo-MyGo/releases/latest)。
+> 截至 2026-12-20，PC 工作流 01–10、Android 工作流 11–16 和 2026-12-17 修订项 `#1–#24` 均已实现并合入。`v0.2.0` 引入下载中心和按库授权，`v0.2.1` 提供独立下载入口、统一下载设置和桌面宽窗居中，`v0.2.2` 提供移动端重连、媒体库视图筛选排序与播放手势，`v0.2.3` 修复 Android 和桌面播放时自动息屏，`v0.2.4` 增加带接收方媒体库选择的显式同步请求流程。当前发行版见 [GitHub Releases](https://github.com/YuanZhe-99/Momo-MyGo/releases/latest)。
 > 已完成的迭代和上游核验见[版本历史](doc/zh-cn/version-history.md)与[上游说明](doc/zh-cn/upstream.md)。各平台实测证据见[平台记录](doc/zh-cn/platform-notes.md)，架构决策见 [PLAN.md](PLAN.md)。下表列出仍缺的功能及需要外部环境的验收项目。
 
 ## 尚未实现的功能

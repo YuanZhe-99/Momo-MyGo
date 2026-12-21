@@ -6,7 +6,7 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 
 | 组件 | 许可证 | 用途 | 合规义务 |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.2`) | AGPL-3.0-only | 共享节点核心、三库存储、双向 TLS 节点网络、同步、下载引擎、串流、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.3`) | AGPL-3.0-only | 共享节点核心、三库存储、双向 TLS 节点网络、同步、下载引擎、串流、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 保留版权声明与 MIT 许可文本 |
 | `github.com/egoist/mygo` (`v1.0.0-beta.14`) | MIT | 跨平台原生应用框架、UI 组件库、视频播放器、多语言生成器、自动更新器与构建工具 | 保留版权声明与 MIT 许可文本 |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | 纯 Go SQLite + FTS5 数据库引擎（`CGO_ENABLED=0`） | 保留版权声明、许可条款与免责声明 |

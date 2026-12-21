@@ -265,6 +265,53 @@ func TestTwoNodeSyncMutualConsentAndMobileRejection(t *testing.T) {
 	}
 }
 
+func TestTwoNodeSyncRequestRecipientSelectsLibrary(t *testing.T) {
+	ctx := context.Background()
+	clk := newSyncTestClock()
+	a := openSyncNode(t, t.TempDir(), clk, true)
+	b := openSyncNode(t, t.TempDir(), clk, true)
+	pairCoreNodes(t, a, b)
+
+	libA, err := a.CreateLibrary(ctx, CreateLibraryInput{Name: "Source Movies", Roots: []string{t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CreateLibrary(ctx, CreateLibraryInput{Name: "Unrelated", Roots: []string{t.TempDir()}}); err != nil {
+		t.Fatal(err)
+	}
+	libB, err := b.CreateLibrary(ctx, CreateLibraryInput{Name: "Chosen Target", Roots: []string{t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outgoing, err := a.RequestPeerLibrarySync(ctx, libA.LibraryID, b.Config().NodeID)
+	if err != nil {
+		t.Fatalf("RequestPeerLibrarySync: %v", err)
+	}
+	if outgoing.Status != storage.SyncRequestStatusPending {
+		t.Fatalf("outgoing request status = %q", outgoing.Status)
+	}
+	incoming, err := b.ListSyncLibraryRequests(ctx, storage.SyncRequestStatusPending)
+	if err != nil || len(incoming) != 1 {
+		t.Fatalf("incoming requests = %+v err=%v", incoming, err)
+	}
+	if incoming[0].SourceLibraryName != "Source Movies" || incoming[0].LocalLibraryID != "" {
+		t.Fatalf("incoming request did not wait for a local choice: %+v", incoming[0])
+	}
+	if _, err := b.AcceptSyncLibraryRequest(ctx, incoming[0].RequestID, libB.LibraryID); err != nil {
+		t.Fatalf("AcceptSyncLibraryRequest: %v", err)
+	}
+
+	aPerm, err := a.Store().GetPeerLibraryPermission(ctx, b.Config().NodeID, libA.LibraryID)
+	if err != nil || aPerm.SyncMode != storage.SyncModeSync || aPerm.RemoteLibraryID != libB.LibraryID {
+		t.Fatalf("requester permission = %+v err=%v", aPerm, err)
+	}
+	bPerm, err := b.Store().GetPeerLibraryPermission(ctx, a.Config().NodeID, libB.LibraryID)
+	if err != nil || bPerm.SyncMode != storage.SyncModeSync || bPerm.RemoteLibraryID != libA.LibraryID {
+		t.Fatalf("recipient permission = %+v err=%v", bPerm, err)
+	}
+}
+
 func TestTwoNodeSyncOrganizeZeroByteMoveAndUndo(t *testing.T) {
 	ctx := context.Background()
 	clk := newSyncTestClock()

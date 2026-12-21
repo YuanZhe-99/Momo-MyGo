@@ -519,6 +519,8 @@ func redactedNotificationLabel(kind, status string) string {
 		return L.NotifScanComplete()
 	case "sync", "backup":
 		switch status {
+		case "request":
+			return L.NotifSyncRequest()
 		case "needs_attention", "paused", "failed", "warning":
 			return L.NotifSyncWarning()
 		}
@@ -1068,6 +1070,7 @@ func (a *App) Refresh() {
 		peerOv, _ := a.node.ListPeers(ctx)
 		syncGuards, _ := a.node.ListSyncLibraryGuards(ctx, true)
 		syncStates, _ := a.node.ListSyncPeerLibraryStates(ctx, "")
+		syncRequests, _ := a.node.ListSyncLibraryRequests(ctx, "")
 		syncRecs, _ := a.node.ListSyncRecoveries(ctx, "", "active", 500)
 		syncReadable := mediagui.ReadableRoots(libs, syncGuards)
 		bRules, _ := a.node.ListBackupRules(ctx)
@@ -1270,6 +1273,7 @@ func (a *App) Refresh() {
 				pst.histFilterState.nodeID = ""
 			}
 			a.peerOverview = peerOv
+			a.applySyncRequests(syncRequests)
 			a.applySyncSnapshot(syncGuards, syncStates, syncRecs, syncReadable)
 			a.syncKeepRunning()
 			a.backupRules = bRules

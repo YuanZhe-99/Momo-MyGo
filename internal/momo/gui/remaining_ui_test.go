@@ -367,8 +367,35 @@ func TestSyncMatrixAndInitialSyncStrategyModal(t *testing.T) {
 		}
 	}
 
-	// Open #22/#23 initial-sync strategy modal with a computed plan preview.
+	// A newly delivered request is visible on the recipient and requires a
+	// local library choice before the accept action can run.
 	st := a.getSyncState()
+	st.mu.Lock()
+	st.requests = []storage.SyncLibraryRequest{{
+		RequestID:         "request-1",
+		PeerNodeID:        pcID,
+		SourceNodeID:      pcID,
+		SourceLibraryID:   identity.NewLibraryID(),
+		SourceLibraryName: "Remote Movies",
+		Direction:         storage.SyncRequestDirectionIncoming,
+		Status:            storage.SyncRequestStatusPending,
+	}}
+	st.mu.Unlock()
+	a.changed()
+	tt.Frame()
+	for _, want := range []string{
+		L.In("en").SyncRequestSectionTitle(),
+		L.In("en").SyncRequestIncomingTitle("Studio-PC"),
+		L.In("en").SyncRequestChooseLibrary(),
+		L.In("en").SyncRequestAccept(),
+		L.In("en").SyncRequestDecline(),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("Sync request card missing %q", want)
+		}
+	}
+
+	// Open #22/#23 initial-sync strategy modal with a computed plan preview.
 	st.mu.Lock()
 	st.initLibID = lib.LibraryID
 	st.initPlan = &peersync.InitialSyncPlan{

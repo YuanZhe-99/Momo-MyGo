@@ -6,7 +6,7 @@ Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependen
 
 | Component | License | Role | Obligations |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.2`) | AGPL-3.0-only | Shared node core, three-database storage, mTLS peer networking, sync, downloads, streaming, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.3`) | AGPL-3.0-only | Shared node core, three-database storage, mTLS peer networking, sync, downloads, streaming, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | Shared frameless desktop shell, reactive signals, centered forms, setup tour primitives, tray helpers, and mobile navigation | Retain copyright and MIT permission notice |
 | `github.com/egoist/mygo` (`v1.0.0-beta.14`) | MIT | Native cross-platform application framework, UI toolkit, video player, localization generator, updater, and build tool | Retain copyright and MIT permission notice |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | Pure-Go SQLite + FTS5 database engine (`CGO_ENABLED=0`) | Retain copyright notice, conditions, and disclaimer |

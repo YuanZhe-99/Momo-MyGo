@@ -98,7 +98,16 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
 
 ### Sharing Modes (`Off`, `Stream`, and `Sync`)
 
-Open **Sync** (or **Devices**) to set permissions independently for each **(Library × Paired Device)** pair:
+Open **Sync** (or **Devices**) to manage each **(Library × Paired Device)** pair. A new computer-to-computer link uses an explicit request so the recipient can choose its own local library:
+
+1. On the initiating computer, choose **Sync** for the local library and paired computer. If no remote library is bound yet, Momo MyGo sends a sync request and shows **Waiting for choice**. It does not grant access or copy files at this stage.
+2. On the recipient computer, a desktop notification and a request card appear in **Sync**. Choose the local library that should be linked. A same-name library may be suggested, and you can select a different library from the picker.
+3. Click **Accept and sync**. The two selected libraries are bound on both computers. Click **Decline** when the request is unexpected.
+4. If both libraries already contain files, open the initial-sync preview on the initiating computer and confirm **Merge both** or a baseline strategy before transfers begin.
+
+The library name in the request is a label to help recognition. It never creates a binding by itself, and creating a second library with the same name is unnecessary.
+
+After the request is accepted, permissions remain independently visible for each pair:
 
 | Mode | Supported Peers | What Travels |
 |---|---|---|
@@ -111,6 +120,7 @@ Open **Sync** (or **Devices**) to set permissions independently for each **(Libr
 - **Zero-retransfer intelligence**: If both computers already hold identical video files, Momo MyGo matches them by fast fingerprint and SHA-256 and aligns organized folder moves locally with **0 bytes** re-downloaded.
 - **Initial sync preview**: When linking two non-empty PC libraries in **Sync** mode for the first time, Momo MyGo pauses for you to preview and confirm **Merge** (default — keeps unique files from both sides) or **Use one side as baseline** (moves extra files on the other side into its local recovery area), plus how to handle same-cut alternate encodes (such as keeping each local encode or preferring AV1).
 - **Deletion recovery & outage protection**: Remote deletions move files into `<libraryRoot>/.momo-recovery/sync/` for **14 days** by default (configurable per device: `Off / 7 / 14 / 30 days`). If a drive unplugs, mounts empty, encounters an I/O error, or trips the mass-delete threshold, sync automatically enters a **Paused warning** state emitting **zero** deletion tombstones until you check the drive and click **Resume**.
+- **If a request is waiting**: Keep Momo MyGo running for an immediate desktop notification, or open **Sync** after restarting the app. Requests are persisted, so a temporary offline period does not remove them. A request remains pending until the recipient chooses a local library and accepts or declines it.
 
 ## 5. Downloads and Importing Existing Libraries
 

@@ -44,6 +44,10 @@ type syncViewState struct {
 
 	remoteLibs    map[identity.NodeID][]peersync.SyncLibraryOffer
 	remoteLoading map[identity.NodeID]bool
+	requests      []storage.SyncLibraryRequest
+	requestSelect map[string]identity.LibraryID
+	requestSeen   map[string]bool
+	requestInit   bool
 
 	// Transient state for the #22/#23 initial-sync strategy modal.
 	initLibID       identity.LibraryID
@@ -89,6 +93,8 @@ func (a *App) getSyncState() *syncViewState {
 		rootReadable:  map[identity.LibraryID]bool{},
 		remoteLibs:    map[identity.NodeID][]peersync.SyncLibraryOffer{},
 		remoteLoading: map[identity.NodeID]bool{},
+		requestSelect: map[string]identity.LibraryID{},
+		requestSeen:   map[string]bool{},
 		rateMBInput:   ui.NewSignal(formatRateMBInput(initBps)),
 		rateLastBps:   initBps,
 	}
@@ -99,6 +105,72 @@ func (a *App) getSyncState() *syncViewState {
 		syncStatesMu.Unlock()
 	}, wp)
 	return st
+}
+
+// applySyncRequests updates the durable request snapshot and emits one
+// privacy-safe desktop notification for each newly observed incoming request.
+// Inputs: requests loaded by Refresh. Must run on the UI thread.
+func (a *App) applySyncRequests(requests []storage.SyncLibraryRequest) {
+	st := a.getSyncState()
+	st.mu.Lock()
+	previous := st.requestSeen
+	if previous == nil {
+		previous = map[string]bool{}
+	}
+	newCount := 0
+	seen := make(map[string]bool, len(requests))
+	for _, req := range requests {
+		if req.Direction != storage.SyncRequestDirectionIncoming || req.Status != storage.SyncRequestStatusPending {
+			continue
+		}
+		seen[req.RequestID] = true
+		if st.requestInit && !previous[req.RequestID] {
+			newCount++
+		}
+	}
+	st.requests = append([]storage.SyncLibraryRequest(nil), requests...)
+	st.requestSeen = seen
+	st.requestInit = true
+	st.mu.Unlock()
+	if newCount > 0 {
+		a.sendTaskNotification("sync", "", "request", newCount)
+	}
+}
+
+// pendingSyncRequestCount returns incoming requests that still require a local
+// library choice and explicit acceptance.
+func (a *App) pendingSyncRequestCount() int {
+	st := a.getSyncState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	count := 0
+	for _, req := range st.requests {
+		if req.Direction == storage.SyncRequestDirectionIncoming && req.Status == storage.SyncRequestStatusPending {
+			count++
+		}
+	}
+	return count
+}
+
+// syncRequestSelection returns the current local-library choice for a request.
+func (a *App) syncRequestSelection(requestID string) identity.LibraryID {
+	st := a.getSyncState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.requestSelect[requestID]
+}
+
+// selectSyncRequestLibrary stores the recipient's current local-library choice.
+func (a *App) selectSyncRequestLibrary(requestID string, libraryID identity.LibraryID) {
+	st := a.getSyncState()
+	st.mu.Lock()
+	if libraryID == "" {
+		delete(st.requestSelect, requestID)
+	} else {
+		st.requestSelect[requestID] = libraryID
+	}
+	st.mu.Unlock()
+	a.changed()
 }
 
 // formatRateMBInput formats a bytes-per-second limit as a whole MB/s string for
@@ -308,6 +380,13 @@ func (a *App) syncPage() {
 	for k, v := range st.remoteLibs {
 		remoteLibs[k] = append([]peersync.SyncLibraryOffer(nil), v...)
 	}
+	requests := append([]storage.SyncLibraryRequest(nil), st.requests...)
+	pendingRequests := 0
+	for _, req := range requests {
+		if req.Direction == storage.SyncRequestDirectionIncoming && req.Status == storage.SyncRequestStatusPending {
+			pendingRequests++
+		}
+	}
 	snapshotLibID := st.snapshotLibID
 	rateSig := st.rateMBInput
 	st.mu.Unlock()
@@ -375,6 +454,8 @@ func (a *App) syncPage() {
 					switch {
 					case len(a.syncWarnings) > 0:
 						statusPill(p, "warn", L.SyncStatePausedWarning())
+					case pendingRequests > 0:
+						statusPill(p, "warn", L.SyncRequestsPendingCount(pendingRequests))
 					case !hasPeers:
 						statusPill(p, "muted", L.TrayStatusLocalOnly())
 					case isSyncing:
@@ -419,6 +500,8 @@ func (a *App) syncPage() {
 							a.iconBtn("sync-notice-close", icClose, L.WindowClose(), false, a.act(func() { a.backupNotice = "" }))
 						})
 					}
+
+					a.renderSyncRequestCards(p, requests)
 
 					// #21 Paused-warning banners (surviving library_removed guards,
 					// active guards for the selected library, and remote peer pauses).
@@ -529,6 +612,120 @@ func (a *App) renderLibraryPicker(p *palette, keyPrefix string, activeID identit
 			onPick(identity.LibraryID(v))
 		}
 	})
+}
+
+// renderSyncRequestCards displays incoming requests that require a recipient
+// library choice, plus outgoing requests waiting for the other device.
+func (a *App) renderSyncRequestCards(p *palette, requests []storage.SyncLibraryRequest) {
+	var incoming []storage.SyncLibraryRequest
+	var outgoing []storage.SyncLibraryRequest
+	for _, req := range requests {
+		if req.Status != storage.SyncRequestStatusPending {
+			continue
+		}
+		if req.Direction == storage.SyncRequestDirectionIncoming {
+			incoming = append(incoming, req)
+		} else if req.Direction == storage.SyncRequestDirectionOutgoing {
+			outgoing = append(outgoing, req)
+		}
+	}
+	if len(incoming) == 0 && len(outgoing) == 0 {
+		return
+	}
+
+	ui.Column().Key("sync-request-cards").Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		if len(incoming) > 0 {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				iconTile(p, icBell, 28, "warn")
+				ui.Text(L.SyncRequestSectionTitle()).Style(s.FontSize(13), s.FontWeight(700), s.TextColor(p.text))
+				statusPill(p, "warn", L.SyncRequestsPendingCount(len(incoming)))
+			})
+		}
+		for _, request := range incoming {
+			req := request
+			peerName := a.peerNameByID(req.PeerNodeID)
+			selected := a.syncRequestSelection(req.RequestID)
+			if selected == "" {
+				selected = a.suggestedSyncRequestLibrary(req.SourceLibraryName)
+			}
+			ui.Column().Key("sync-request-in-"+req.RequestID).Style(
+				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+				s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder), s.Gap(10),
+			).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
+					iconTile(p, icLayers, 34, "warn")
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(L.SyncRequestIncomingTitle(peerName)).Style(s.FontSize(13.5), s.FontWeight(700), s.TextColor(p.text))
+							statusPill(p, "warn", L.SyncRequestNeedsChoice())
+						})
+						ui.Text(L.SyncRequestIncomingBody(peerName, req.SourceLibraryName)).Style(s.FontSize(fontSmall), s.TextColor(p.text))
+					})
+				})
+				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl), s.Background(p.surface), s.Gap(6)).Children(func() {
+					ui.Text(L.SyncRequestChooseLibrary()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
+					ui.Text(L.SyncRequestChooseLibraryDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					if len(a.libraries) == 0 {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(L.SyncRequestNoLibraries()).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.Grow(1))
+							btn(p, btnOpts{
+								key: "sync-request-add-library-" + req.RequestID, icon: icPlus,
+								label: L.SyncRequestAddLibrary(), variant: btnDefault, small: true,
+								onClick: a.act(func() { a.addingLibrary = true; a.setupErr = "" }),
+							})
+						})
+					} else {
+						a.renderLibraryPicker(p, "sync-request-lib-"+req.RequestID, selected, func(id identity.LibraryID) {
+							a.selectSyncRequestLibrary(req.RequestID, id)
+						})
+						if suggested := a.suggestedSyncRequestLibrary(req.SourceLibraryName); suggested != "" && selected == suggested {
+							ui.Text(L.SyncRequestSuggested()).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
+						}
+					}
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
+					btn(p, btnOpts{
+						key: "sync-request-decline-" + req.RequestID, label: L.SyncRequestDecline(), variant: btnGhost, small: true,
+						onClick: func() { a.declineSyncLibraryRequest(req.RequestID) },
+					})
+					btn(p, btnOpts{
+						key: "sync-request-accept-" + req.RequestID, icon: icCheck, label: L.SyncRequestAccept(), variant: btnPrimary, small: true,
+						disabled: selected == "", onClick: func() { a.acceptSyncLibraryRequest(req.RequestID, selected) },
+					})
+				})
+			})
+		}
+		for _, request := range outgoing {
+			req := request
+			peerName := a.peerNameByID(req.PeerNodeID)
+			ui.Row().Key("sync-request-out-"+req.RequestID).Style(
+				s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard), s.Background(p.surface),
+				s.BorderWidth(1), s.BorderColor(p.border), s.Align(s.Center), s.Gap(10), s.Wrap(true),
+			).Children(func() {
+				iconTile(p, icClock, 30, "accent")
+				ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(3)).Children(func() {
+					ui.Text(L.SyncRequestOutgoingTitle(peerName)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+					ui.Text(L.SyncRequestOutgoingBody(req.SourceLibraryName)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				})
+				statusPill(p, "accent", L.SyncRequestWaitingForChoice())
+			})
+		}
+	})
+}
+
+// suggestedSyncRequestLibrary finds a case-insensitive local name match for a
+// request without accepting or persisting the request.
+func (a *App) suggestedSyncRequestLibrary(sourceName string) identity.LibraryID {
+	want := strings.TrimSpace(sourceName)
+	if want == "" {
+		return ""
+	}
+	for _, lib := range a.libraries {
+		if strings.EqualFold(strings.TrimSpace(lib.Name), want) {
+			return lib.LibraryID
+		}
+	}
+	return ""
 }
 
 // renderSyncPausedBanners displays #21 paused-warning cards for surviving
@@ -1615,6 +1812,10 @@ func (a *App) setPeerSyncMode(
 	if a.node == nil || libID == "" || peerID == "" {
 		return
 	}
+	if mode == storage.SyncModeSync && remoteLibID == "" {
+		a.requestPeerLibrarySync(libID, peerID)
+		return
+	}
 	a.async(func() {
 		_, err := a.node.SetPeerLibrarySyncMode(a.ctx, libID, peerID, mode, remoteLibID, canAV1)
 		if err != nil {
@@ -1641,6 +1842,63 @@ func (a *App) setPeerSyncMode(
 			if shouldOpen {
 				a.openSyncInitModal(libID, peerID, remoteLibID)
 			}
+		})
+	})
+}
+
+// requestPeerLibrarySync creates the explicit recipient-choice request used
+// when no remote library has been bound yet.
+func (a *App) requestPeerLibrarySync(libID identity.LibraryID, peerID identity.NodeID) {
+	if a.node == nil || libID == "" || peerID == "" {
+		return
+	}
+	a.async(func() {
+		_, err := a.node.RequestPeerLibrarySync(a.ctx, libID, peerID)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = uiErr(err)
+			} else {
+				a.backupNotice = ""
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// acceptSyncLibraryRequest applies the recipient's explicit local-library
+// choice and refreshes both the request card and library permission matrix.
+func (a *App) acceptSyncLibraryRequest(requestID string, localLibraryID identity.LibraryID) {
+	if a.node == nil || strings.TrimSpace(requestID) == "" || localLibraryID == "" {
+		return
+	}
+	a.async(func() {
+		_, err := a.node.AcceptSyncLibraryRequest(a.ctx, requestID, localLibraryID)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = uiErr(err)
+			} else {
+				a.backupNotice = ""
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// declineSyncLibraryRequest rejects an incoming request and removes it from
+// the active choice queue after the peer has been informed.
+func (a *App) declineSyncLibraryRequest(requestID string) {
+	if a.node == nil || strings.TrimSpace(requestID) == "" {
+		return
+	}
+	a.async(func() {
+		_, err := a.node.DeclineSyncLibraryRequest(a.ctx, requestID)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = uiErr(err)
+			} else {
+				a.backupNotice = ""
+			}
+			a.Refresh()
 		})
 	})
 }

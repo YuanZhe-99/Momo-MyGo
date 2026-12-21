@@ -34,6 +34,29 @@
             <span class="small muted">Pick which devices sync each library. Synced computers stay identical — videos, folder organization, deletions, info, covers, and watch history.</span>
           </div>
 
+          <!-- Incoming request: the recipient chooses its own local library. -->
+          <div class="card" style="gap:12px;padding:16px;border-color:var(--warn-border);background:var(--warn-bg)">
+            <div class="row" style="gap:10px">
+              <span class="tile warn"><i data-icon="bell"></i></span>
+              <div class="col grow">
+                <div class="row" style="gap:8px">
+                  <span class="bold">Studio-PC wants to sync with you</span>
+                  <span class="capsule warn">Choose a library</span>
+                </div>
+                <span class="small">It selected <b>Source Movies</b>. Choose the library on this computer that should be linked.</span>
+              </div>
+            </div>
+            <div class="row" style="gap:10px;align-items:center">
+              <div class="col grow">
+                <span class="small muted">Your local library</span>
+                <span class="field select" style="max-width:300px"><span>Choose a library</span><i data-icon="chevron-down" data-size="14" class="muted"></i></span>
+                <span class="small accent">A same-name library may be suggested. Confirm the choice before accepting.</span>
+              </div>
+              <button class="btn sm ghost">Decline</button>
+              <button class="btn sm primary"><i data-icon="check"></i>Accept and sync</button>
+            </div>
+          </div>
+
           <!-- Library 1 -->
           <div class="card" style="gap:0;padding:0;overflow:hidden">
             <div class="row" style="padding:14px 16px;gap:12px;border-bottom:1px solid var(--hairline)">

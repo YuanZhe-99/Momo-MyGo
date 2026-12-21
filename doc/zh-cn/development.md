@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## 共享模块协作与校验
 
-Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.1.2`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.1.1`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
+Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.1.3`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.1.1`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly

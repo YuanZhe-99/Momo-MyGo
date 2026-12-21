@@ -10993,6 +10993,186 @@ func (msgs Messages) SyncConnectDevice() string {
 	return Catalog.Format(msgs.locale, "SyncConnectDevice", nil)
 }
 
+// SyncRequestSectionTitle says "Sync requests"
+// in the language the app shows.
+func SyncRequestSectionTitle() string {
+	return Catalog.Say("SyncRequestSectionTitle", nil)
+}
+
+// SyncRequestSectionTitle says "Sync requests"
+// in the language of msgs.
+func (msgs Messages) SyncRequestSectionTitle() string {
+	return Catalog.Format(msgs.locale, "SyncRequestSectionTitle", nil)
+}
+
+// SyncRequestsPendingCount says "{count, plural, =0 {No pending requests} one {# request waiting} other {# requests waiting}}"
+// in the language the app shows.
+func SyncRequestsPendingCount(count int) string {
+	return Catalog.Say("SyncRequestsPendingCount", map[string]any{"count": count})
+}
+
+// SyncRequestsPendingCount says "{count, plural, =0 {No pending requests} one {# request waiting} other {# requests waiting}}"
+// in the language of msgs.
+func (msgs Messages) SyncRequestsPendingCount(count int) string {
+	return Catalog.Format(msgs.locale, "SyncRequestsPendingCount", map[string]any{"count": count})
+}
+
+// SyncRequestIncomingTitle says "{device} wants to sync with you"
+// in the language the app shows.
+func SyncRequestIncomingTitle(device string) string {
+	return Catalog.Say("SyncRequestIncomingTitle", map[string]any{"device": device})
+}
+
+// SyncRequestIncomingTitle says "{device} wants to sync with you"
+// in the language of msgs.
+func (msgs Messages) SyncRequestIncomingTitle(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestIncomingTitle", map[string]any{"device": device})
+}
+
+// SyncRequestIncomingBody says "{device} selected {library}. Choose which library on this device should be linked."
+// in the language the app shows.
+func SyncRequestIncomingBody(device string, library string) string {
+	return Catalog.Say("SyncRequestIncomingBody", map[string]any{"device": device, "library": library})
+}
+
+// SyncRequestIncomingBody says "{device} selected {library}. Choose which library on this device should be linked."
+// in the language of msgs.
+func (msgs Messages) SyncRequestIncomingBody(device string, library string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestIncomingBody", map[string]any{"device": device, "library": library})
+}
+
+// SyncRequestNeedsChoice says "Choose a library"
+// in the language the app shows.
+func SyncRequestNeedsChoice() string {
+	return Catalog.Say("SyncRequestNeedsChoice", nil)
+}
+
+// SyncRequestNeedsChoice says "Choose a library"
+// in the language of msgs.
+func (msgs Messages) SyncRequestNeedsChoice() string {
+	return Catalog.Format(msgs.locale, "SyncRequestNeedsChoice", nil)
+}
+
+// SyncRequestChooseLibrary says "Choose your local library"
+// in the language the app shows.
+func SyncRequestChooseLibrary() string {
+	return Catalog.Say("SyncRequestChooseLibrary", nil)
+}
+
+// SyncRequestChooseLibrary says "Choose your local library"
+// in the language of msgs.
+func (msgs Messages) SyncRequestChooseLibrary() string {
+	return Catalog.Format(msgs.locale, "SyncRequestChooseLibrary", nil)
+}
+
+// SyncRequestChooseLibraryDesc says "The selected library will be linked to the requester's library after you accept."
+// in the language the app shows.
+func SyncRequestChooseLibraryDesc() string {
+	return Catalog.Say("SyncRequestChooseLibraryDesc", nil)
+}
+
+// SyncRequestChooseLibraryDesc says "The selected library will be linked to the requester's library after you accept."
+// in the language of msgs.
+func (msgs Messages) SyncRequestChooseLibraryDesc() string {
+	return Catalog.Format(msgs.locale, "SyncRequestChooseLibraryDesc", nil)
+}
+
+// SyncRequestSuggested says "Matching name suggested. Confirm the choice before accepting."
+// in the language the app shows.
+func SyncRequestSuggested() string {
+	return Catalog.Say("SyncRequestSuggested", nil)
+}
+
+// SyncRequestSuggested says "Matching name suggested. Confirm the choice before accepting."
+// in the language of msgs.
+func (msgs Messages) SyncRequestSuggested() string {
+	return Catalog.Format(msgs.locale, "SyncRequestSuggested", nil)
+}
+
+// SyncRequestAccept says "Accept and sync"
+// in the language the app shows.
+func SyncRequestAccept() string {
+	return Catalog.Say("SyncRequestAccept", nil)
+}
+
+// SyncRequestAccept says "Accept and sync"
+// in the language of msgs.
+func (msgs Messages) SyncRequestAccept() string {
+	return Catalog.Format(msgs.locale, "SyncRequestAccept", nil)
+}
+
+// SyncRequestDecline says "Decline"
+// in the language the app shows.
+func SyncRequestDecline() string {
+	return Catalog.Say("SyncRequestDecline", nil)
+}
+
+// SyncRequestDecline says "Decline"
+// in the language of msgs.
+func (msgs Messages) SyncRequestDecline() string {
+	return Catalog.Format(msgs.locale, "SyncRequestDecline", nil)
+}
+
+// SyncRequestNoLibraries says "Add a media library before accepting this request."
+// in the language the app shows.
+func SyncRequestNoLibraries() string {
+	return Catalog.Say("SyncRequestNoLibraries", nil)
+}
+
+// SyncRequestNoLibraries says "Add a media library before accepting this request."
+// in the language of msgs.
+func (msgs Messages) SyncRequestNoLibraries() string {
+	return Catalog.Format(msgs.locale, "SyncRequestNoLibraries", nil)
+}
+
+// SyncRequestAddLibrary says "Add library"
+// in the language the app shows.
+func SyncRequestAddLibrary() string {
+	return Catalog.Say("SyncRequestAddLibrary", nil)
+}
+
+// SyncRequestAddLibrary says "Add library"
+// in the language of msgs.
+func (msgs Messages) SyncRequestAddLibrary() string {
+	return Catalog.Format(msgs.locale, "SyncRequestAddLibrary", nil)
+}
+
+// SyncRequestOutgoingTitle says "Waiting for {device} to choose a library"
+// in the language the app shows.
+func SyncRequestOutgoingTitle(device string) string {
+	return Catalog.Say("SyncRequestOutgoingTitle", map[string]any{"device": device})
+}
+
+// SyncRequestOutgoingTitle says "Waiting for {device} to choose a library"
+// in the language of msgs.
+func (msgs Messages) SyncRequestOutgoingTitle(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestOutgoingTitle", map[string]any{"device": device})
+}
+
+// SyncRequestOutgoingBody says "Your {library} library has been offered for synchronization. The other device must choose its local library and accept."
+// in the language the app shows.
+func SyncRequestOutgoingBody(library string) string {
+	return Catalog.Say("SyncRequestOutgoingBody", map[string]any{"library": library})
+}
+
+// SyncRequestOutgoingBody says "Your {library} library has been offered for synchronization. The other device must choose its local library and accept."
+// in the language of msgs.
+func (msgs Messages) SyncRequestOutgoingBody(library string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestOutgoingBody", map[string]any{"library": library})
+}
+
+// SyncRequestWaitingForChoice says "Waiting for choice"
+// in the language the app shows.
+func SyncRequestWaitingForChoice() string {
+	return Catalog.Say("SyncRequestWaitingForChoice", nil)
+}
+
+// SyncRequestWaitingForChoice says "Waiting for choice"
+// in the language of msgs.
+func (msgs Messages) SyncRequestWaitingForChoice() string {
+	return Catalog.Format(msgs.locale, "SyncRequestWaitingForChoice", nil)
+}
+
 // SyncOrganizeRules says "Organize rules"
 // in the language the app shows.
 func SyncOrganizeRules() string {
@@ -14123,6 +14303,18 @@ func NotifSyncWarning() string {
 // in the language of msgs.
 func (msgs Messages) NotifSyncWarning() string {
 	return Catalog.Format(msgs.locale, "NotifSyncWarning", nil)
+}
+
+// NotifSyncRequest says "A sync request is waiting for your choice"
+// in the language the app shows.
+func NotifSyncRequest() string {
+	return Catalog.Say("NotifSyncRequest", nil)
+}
+
+// NotifSyncRequest says "A sync request is waiting for your choice"
+// in the language of msgs.
+func (msgs Messages) NotifSyncRequest() string {
+	return Catalog.Format(msgs.locale, "NotifSyncRequest", nil)
 }
 
 // NotifScanComplete says "Library scan complete"

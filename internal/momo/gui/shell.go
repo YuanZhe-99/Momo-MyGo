@@ -438,7 +438,7 @@ func (a *App) sidebar() {
 				a.sbItem("nav-dup", pageDuplicates, icCopy, false, L.NavDuplicates(), countBadge(a.countDuplicateExtra()))
 				a.sbItem("nav-sources", pageSources, icGlobe, false, L.NavSources(), "")
 				a.sbItem("nav-import", pageImport, icFolderInput, false, L.NavImport(), "")
-				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), "")
+				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), countBadge(a.pendingSyncRequestCount()))
 				a.sbItem("nav-opt", pageOptimizer, icZap, false, L.NavOptimizer(), countBadge(runningOpt))
 
 				netLabel, _ := a.networkStatusSummary(p)

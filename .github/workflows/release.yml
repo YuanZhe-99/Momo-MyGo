@@ -182,6 +182,31 @@ jobs:
           key: gradle-android-${{ hashFiles('go.sum') }}
           restore-keys: |
             gradle-android-
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.gradle <<'EOF'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement { pm ->
+                  pm.repositories { repos ->
+                      repos.google()
+                      repos.maven { repo ->
+                          repo.name = "GoogleMavenCentralMirror"
+                          repo.setUrl(java.net.URI.create("https://maven-central.storage-download.googleapis.com/maven2/"))
+                      }
+                  }
+              }
+              settings.dependencyResolutionManagement { drm ->
+                  drm.repositories { repos ->
+                      repos.google()
+                      repos.maven { repo ->
+                          repo.name = "GoogleMavenCentralMirror"
+                          repo.setUrl(java.net.URI.create("https://maven-central.storage-download.googleapis.com/maven2/"))
+                      }
+                  }
+              }
+          }
+          EOF
       - name: Android SDK & NDK
         run: |
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"

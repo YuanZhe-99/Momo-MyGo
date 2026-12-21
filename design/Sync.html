@@ -34,6 +34,25 @@
             <span class="small muted">Pick which devices sync each library. Synced computers stay identical — videos, folder organization, deletions, info, covers, and watch history.</span>
           </div>
 
+          <!-- Active transfers banner (all receiving and sending sync transfers) -->
+          <div class="col" style="gap:8px">
+            <div class="row" style="gap:8px">
+              <span class="small bold muted">Active transfers</span>
+              <span class="capsule accent">1</span>
+            </div>
+            <div class="scan-bar">
+              <span class="spinner"></span>
+              <div class="col grow" style="gap:1px">
+                <span class="bold small">Documentary Archive ← Studio-PC</span>
+                <span class="small muted">Receiving · 3 files left · 1.4 / 2.8 GB · 45 MB/s · Resumed</span>
+              </div>
+              <div class="meter"><i style="width:50%"></i></div>
+              <span class="small bold num nowrap">50%</span>
+              <a class="btn sm ghost" href="Tasks.html">Tasks</a>
+              <button class="btn sm ghost" title="Stop"><i data-icon="x" data-size="14"></i></button>
+            </div>
+          </div>
+
           <!-- Incoming request: the recipient chooses its own local library. -->
           <div class="card" style="gap:12px;padding:16px;border-color:var(--warn-border);background:var(--warn-bg)">
             <div class="row" style="gap:10px">
@@ -122,12 +141,17 @@
               <div class="srow">
                 <span class="tile"><i data-icon="monitor"></i><i class="corner-dot c-ok"></i></span>
                 <div class="col grow" style="gap:5px">
-                  <span class="t">Studio-PC</span>
+                  <div class="row" style="gap:8px">
+                    <span class="t">Studio-PC</span>
+                    <span class="capsule accent">Syncing · 50%</span>
+                  </div>
                   <div class="row" style="gap:10px">
                     <div class="meter" style="width:180px"><i style="width:50%"></i></div>
-                    <span class="small muted num">3 files left · 1.4 / 2.8 GB</span>
+                    <span class="small bold accent num">50%</span>
                   </div>
+                  <span class="small muted num">Receiving · 3 files left · 1.4 / 2.8 GB · 45 MB/s · Resumed</span>
                 </div>
+                <button class="btn sm"><i data-icon="x"></i>Stop</button>
                 <span class="seg" data-interactive="m2-studio">
                   <span>Off</span>
                   <span>Stream</span>

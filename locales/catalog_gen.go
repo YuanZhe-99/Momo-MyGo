@@ -17472,3 +17472,99 @@ func WorkMoveErrInvalid() string {
 func (msgs Messages) WorkMoveErrInvalid() string {
 	return Catalog.Format(msgs.locale, "WorkMoveErrInvalid", nil)
 }
+
+// SyncStateSyncingPct says "Syncing · {pct}%"
+// in the language the app shows.
+func SyncStateSyncingPct(pct int) string {
+	return Catalog.Say("SyncStateSyncingPct", map[string]any{"pct": pct})
+}
+
+// SyncStateSyncingPct says "Syncing · {pct}%"
+// in the language of msgs.
+func (msgs Messages) SyncStateSyncingPct(pct int) string {
+	return Catalog.Format(msgs.locale, "SyncStateSyncingPct", map[string]any{"pct": pct})
+}
+
+// SyncDirReceiving says "Receiving"
+// in the language the app shows.
+func SyncDirReceiving() string {
+	return Catalog.Say("SyncDirReceiving", nil)
+}
+
+// SyncDirReceiving says "Receiving"
+// in the language of msgs.
+func (msgs Messages) SyncDirReceiving() string {
+	return Catalog.Format(msgs.locale, "SyncDirReceiving", nil)
+}
+
+// SyncDirSending says "Sending"
+// in the language the app shows.
+func SyncDirSending() string {
+	return Catalog.Say("SyncDirSending", nil)
+}
+
+// SyncDirSending says "Sending"
+// in the language of msgs.
+func (msgs Messages) SyncDirSending() string {
+	return Catalog.Format(msgs.locale, "SyncDirSending", nil)
+}
+
+// SyncPhaseMetadata says "Syncing info & covers"
+// in the language the app shows.
+func SyncPhaseMetadata() string {
+	return Catalog.Say("SyncPhaseMetadata", nil)
+}
+
+// SyncPhaseMetadata says "Syncing info & covers"
+// in the language of msgs.
+func (msgs Messages) SyncPhaseMetadata() string {
+	return Catalog.Format(msgs.locale, "SyncPhaseMetadata", nil)
+}
+
+// SyncPhaseVerifying says "Verifying integrity"
+// in the language the app shows.
+func SyncPhaseVerifying() string {
+	return Catalog.Say("SyncPhaseVerifying", nil)
+}
+
+// SyncPhaseVerifying says "Verifying integrity"
+// in the language of msgs.
+func (msgs Messages) SyncPhaseVerifying() string {
+	return Catalog.Format(msgs.locale, "SyncPhaseVerifying", nil)
+}
+
+// SyncResumedNote says "Resumed"
+// in the language the app shows.
+func SyncResumedNote() string {
+	return Catalog.Say("SyncResumedNote", nil)
+}
+
+// SyncResumedNote says "Resumed"
+// in the language of msgs.
+func (msgs Messages) SyncResumedNote() string {
+	return Catalog.Format(msgs.locale, "SyncResumedNote", nil)
+}
+
+// SyncActiveTransfersTitle says "Active transfers"
+// in the language the app shows.
+func SyncActiveTransfersTitle() string {
+	return Catalog.Say("SyncActiveTransfersTitle", nil)
+}
+
+// SyncActiveTransfersTitle says "Active transfers"
+// in the language of msgs.
+func (msgs Messages) SyncActiveTransfersTitle() string {
+	return Catalog.Format(msgs.locale, "SyncActiveTransfersTitle", nil)
+}
+
+// SyncStopBtn says "Stop"
+// in the language the app shows.
+func SyncStopBtn() string {
+	return Catalog.Say("SyncStopBtn", nil)
+}
+
+// SyncStopBtn says "Stop"
+// in the language of msgs.
+func (msgs Messages) SyncStopBtn() string {
+	return Catalog.Format(msgs.locale, "SyncStopBtn", nil)
+}

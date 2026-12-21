@@ -66,6 +66,9 @@ func (a *App) mobileLibrarySelectors(mc mobileColors) {
 		a.scrollView("mob-chips").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Gap(8)).Children(func() {
 			m3FilterChip(mc, "ch-all", nil, L.MobAllNodes(), !a.mobileHasFilters(), false).OnClick(a.clearMobileFilters)
 			for _, p := range a.peerOverview.Paired {
+				if !showPeerInCatalogFilter(p, a.libraryNodeID) {
+					continue
+				}
 				m3FilterChip(mc, "ch-"+string(p.NodeID), nil, p.DisplayName, a.libraryNodeID == p.NodeID, false).Style(s.MaxWidth(148)).OnClick(func() { a.selectMobileLibrary(p.NodeID, "", "all") })
 			}
 			m3FilterChip(mc, "ch-av1", icZap, L.MobAV1Filter(), st.av1, false).OnClick(func() { a.libraryAV1Only = !a.libraryAV1Only; a.applyMobileFilters() })
@@ -141,7 +144,7 @@ func (a *App) mobileLibraryFilters(mc mobileColors) {
 			}
 			scope("all", L.ScopeAllLibraries())
 			scope("local", L.ScopeLocal())
-			if len(a.peerOverview.Paired) > 0 {
+			if a.hasCatalogFilterPeers(a.libraryNodeID) {
 				scope("remote", L.ScopeRemote())
 			}
 			pick := func(node identity.NodeID, lib identity.LibraryID, label string) {
@@ -151,6 +154,9 @@ func (a *App) mobileLibraryFilters(mc mobileColors) {
 				pick("", lib.LibraryID, lib.Name)
 			}
 			for _, p := range a.peerOverview.Paired {
+				if !showPeerInCatalogFilter(p, a.libraryNodeID) {
+					continue
+				}
 				sp := ms.peerPerms[p.NodeID]
 				for _, grant := range sp.Libraries {
 					if name := strings.TrimSpace(sp.LibraryNames[grant.LibraryID]); grant.CanBrowse && name != "" {
@@ -175,7 +181,7 @@ func (a *App) mobileLibraryFilters(mc mobileColors) {
 					a.applyMobileFilters()
 				})
 			}
-			if len(a.peerOverview.Paired) > 0 || len(a.libraries) > 0 {
+			if a.hasCatalogFilterPeers(a.libraryNodeID) || len(a.libraries) > 0 {
 				a.mobileFacetPicker(mc, storage.EntityStudio, L.WorkStudio(), st.studioLabel)
 				a.mobileFacetPicker(mc, storage.EntityPerformer, L.WorkPerformers(), st.perfLabel)
 				a.mobileFacetPicker(mc, storage.EntitySeries, L.WorkSeries(), st.seriesLabel)
@@ -214,6 +220,9 @@ func (a *App) mobileFacetPicker(mc mobileColors, kind, label, current string) {
 	}
 	if a.libraryScope != "local" && !a.libraryMissingOnly && (a.libraryNodeID != "" || !a.hasActiveLibraryFacets()) {
 		for _, p := range a.peerOverview.Paired {
+			if !showPeerInCatalogFilter(p, a.libraryNodeID) {
+				continue
+			}
 			if a.libraryNodeID == p.NodeID || a.libraryNodeID == "" && p.Online {
 				sources = append(sources, source{id: p.NodeID, name: p.DisplayName})
 			}

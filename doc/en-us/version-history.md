@@ -1,5 +1,11 @@
 # Version history
 
+## 0.2.5 · 2026-12-20
+
+Peer sync now shows live bidirectional transfer progress across the desktop interface and fixes two resumable-transfer bugs. Both receiving and sending computers display an **Active transfers** banner and inline per-peer progress bars on **Sync** (with direction, remaining file counts, byte totals, live throughput, resume indicators, privacy-blur-safe filenames, and a **Stop** control for receiving passes), automatically dismiss the initial-sync strategy modal once transfer begins, and reflect live progress on **Home**, the navigation bar, **Tasks**, and the system tray. Resumable transfers now record the sender's verified SHA-256 into `.meta` on the first chunk for fast-hash-first scanned files, handle `HTTP 416` range resets, and persist `initial_dedup_done` before downloading files so interrupted sync passes resume cleanly without re-downloading or deadlocking.
+
+Mobile devices with zero synced works are now hidden by default from catalog device filters (**Library**, **Favorites**, **History**, mobile filter chips, and the desktop sidebar device shortcuts) unless they hold synced works or are currently selected, while remaining always visible in **Devices** and **Sync**. Added four-locale copy and UI/two-node regression coverage. MyGo-MediaCore moves to v0.1.4. Go 1.27.5, MyGo v1.0.0-beta.14, and MyGo-UI v0.1.1 were checked and remain unchanged. No database migration is required.
+
 ## 0.2.4 · 2026-12-20
 
 Computer-to-computer sync now starts with a durable request. The initiating computer offers a source library, the recipient receives an in-app and desktop notification, chooses one of its own local libraries, and explicitly accepts or declines. Matching names are suggestions only. Acceptance binds the two actual libraries, enables sync permissions on both nodes, and continues into the initial-sync preview when both sides contain files. Added persistent `media.db` v19 request records, the recipient library picker, request cards, navigation count, desktop notification, local API routes, peer mTLS routes, four-locale copy, and regression coverage. MyGo-MediaCore moves to v0.1.3. Go 1.27.5, MyGo v1.0.0-beta.14, and MyGo-UI v0.1.1 were checked and remain unchanged.

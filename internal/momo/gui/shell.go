@@ -1,9 +1,11 @@
 package gui
 
 import (
+	"fmt"
 	"hash/fnv"
 	"runtime"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -30,6 +32,10 @@ type navShape struct {
 	dupExtra     int
 	runningTasks int
 	runningOpt   int
+	syncRequests int
+	syncActive   bool
+	syncPct      int
+	syncDet      bool
 	scanning     bool
 	globalWorks  int
 	localWorks   int
@@ -49,6 +55,10 @@ func peerNavFingerprint(peers []storage.PairedPeer) uint64 {
 		_, _ = h.Write([]byte(pr.NodeID))
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(pr.DisplayName))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(pr.DeviceKind))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(pr.Platform))
 		_, _ = h.Write([]byte{0})
 		if pr.Online {
 			_, _ = h.Write([]byte{1})
@@ -192,6 +202,7 @@ func (a *App) view() {
 			}
 			show(a, func() navShape {
 				runningTasks, runningOpt := a.runningCounts()
+				syncActive, syncPct, syncDet, _ := a.syncAggregateProgress()
 				return navShape{
 					layout:       a.prefs.NavLayout,
 					rail:         a.prefs.SidebarRail,
@@ -209,6 +220,10 @@ func (a *App) view() {
 					dupExtra:     a.countDuplicateExtra(),
 					runningTasks: runningTasks,
 					runningOpt:   runningOpt,
+					syncRequests: a.pendingSyncRequestCount(),
+					syncActive:   syncActive,
+					syncPct:      syncPct,
+					syncDet:      syncDet,
 					scanning:     a.scanning,
 					globalWorks:  a.status.GlobalWorks,
 					localWorks:   a.status.LocalWorks,
@@ -438,7 +453,17 @@ func (a *App) sidebar() {
 				a.sbItem("nav-dup", pageDuplicates, icCopy, false, L.NavDuplicates(), countBadge(a.countDuplicateExtra()))
 				a.sbItem("nav-sources", pageSources, icGlobe, false, L.NavSources(), "")
 				a.sbItem("nav-import", pageImport, icFolderInput, false, L.NavImport(), "")
-				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), countBadge(a.pendingSyncRequestCount()))
+				syncBadge := countBadge(a.pendingSyncRequestCount())
+				if syncBadge == "" {
+					if syncActive, syncPct, syncDet, _ := a.syncAggregateProgress(); syncActive {
+						if syncDet {
+							syncBadge = strconv.Itoa(syncPct) + "%"
+						} else {
+							syncBadge = "…"
+						}
+					}
+				}
+				a.sbItem("nav-backup", pageBackup, icRefresh, false, L.NavSync(), syncBadge)
 				a.sbItem("nav-opt", pageOptimizer, icZap, false, L.NavOptimizer(), countBadge(runningOpt))
 
 				netLabel, _ := a.networkStatusSummary(p)
@@ -450,6 +475,9 @@ func (a *App) sidebar() {
 				a.sbItem("nav-nodes", pageNodes, localIcon, false, a.machineName(), countBadge(a.status.LocalWorks))
 				for i, pr := range a.peerOverview.Paired {
 					peerRec := pr
+					if !showPeerInCatalogFilter(peerRec, a.libraryNodeID) {
+						continue
+					}
 					dotCol := p.faint
 					if peerRec.Online {
 						dotCol = p.successDot
@@ -571,6 +599,8 @@ func (a *App) sbItem(key string, target page, ic *ui.SVG, isMark bool, label, ba
 				).Children(func() {
 					ui.Text(badge).Style(s.FontSize(11), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(s.LightDark(s.Hex("#FFFFFF"), s.Hex("#18181B"))))
 				})
+			} else if target == pageBackup && (strings.HasSuffix(badge, "%") || badge == "…") {
+				ui.Text(badge).Style(s.FontSize(fontSmall), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accentText), s.NoShrink(true))
 			} else {
 				ui.Text(badge).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted), s.NoShrink(true))
 			}
@@ -611,7 +641,16 @@ func (a *App) rail() {
 		a.iconBtn("rl-dup", icCopy, L.NavDuplicates(), a.page == pageDuplicates, func() { a.navigateTo(pageDuplicates) })
 		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
 		a.iconBtn("rl-imp", icFolderInput, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
-		a.iconBtn("rl-bak", icRefresh, L.NavSync(), a.page == pageBackup, func() { a.navigateTo(pageBackup) })
+		syncActive, syncPct, syncDet, _ := a.syncAggregateProgress()
+		syncTip := L.NavSync()
+		if syncActive {
+			if syncDet {
+				syncTip = L.SyncStateSyncingPct(syncPct)
+			} else {
+				syncTip = L.SyncStateSyncing()
+			}
+		}
+		a.iconBtn("rl-bak", icRefresh, syncTip, a.page == pageBackup || syncActive, func() { a.navigateTo(pageBackup) })
 		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, func() { a.navigateTo(pageOptimizer) })
 		a.iconBtn("rl-nodes", icServer, L.NavDevices(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
 		ui.Box().Style(s.Grow(1))
@@ -664,7 +703,11 @@ func (a *App) topBar() {
 		tab("tb-rev", pageReview, L.NavReview())
 		tab("tb-org", pageOrganize, L.NavOrganize())
 		tab("tb-dup", pageDuplicates, L.NavDuplicates())
-		tab("tb-sync", pageBackup, L.NavSync())
+		syncTabLabel := L.NavSync()
+		if syncActive, syncPct, syncDet, _ := a.syncAggregateProgress(); syncActive && syncDet {
+			syncTabLabel = fmt.Sprintf("%s · %d%%", L.NavSync(), syncPct)
+		}
+		tab("tb-sync", pageBackup, syncTabLabel)
 		tab("tb-nodes", pageNodes, L.NavDevices())
 		tab("tb-opt", pageOptimizer, L.NavOptimizer())
 		ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()

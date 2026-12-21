@@ -1471,5 +1471,13 @@
   "WorkMoveErrOffline": "媒體庫資料夾目前離線或無法使用。",
   "WorkMoveErrGuarded": "此媒體庫的同步因安全警告已暫停，請先處理後再移動檔案。",
   "WorkMoveErrEmpty": "沒有符合條件的可用本機檔案。",
-  "WorkMoveErrInvalid": "請選擇另一個有效的目標媒體庫。"
+  "WorkMoveErrInvalid": "請選擇另一個有效的目標媒體庫。",
+  "SyncStateSyncingPct": "同步中 · {pct}%",
+  "SyncDirReceiving": "正在接收",
+  "SyncDirSending": "正在傳送",
+  "SyncPhaseMetadata": "正在同步資訊與封面",
+  "SyncPhaseVerifying": "正在驗證完整性",
+  "SyncResumedNote": "斷點續傳",
+  "SyncActiveTransfersTitle": "正在傳輸",
+  "SyncStopBtn": "停止"
 }

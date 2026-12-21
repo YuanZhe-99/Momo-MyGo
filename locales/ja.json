@@ -1471,5 +1471,13 @@
   "WorkMoveErrOffline": "ライブラリフォルダが現在オフラインまたは利用できません。",
   "WorkMoveErrGuarded": "このライブラリの同期は安全警告のため一時停止中です。解決してからファイルを移動してください。",
   "WorkMoveErrEmpty": "選択内容に一致する利用可能なローカルファイルがありません。",
-  "WorkMoveErrInvalid": "別の有効な移動先ライブラリを選択してください。"
+  "WorkMoveErrInvalid": "別の有効な移動先ライブラリを選択してください。",
+  "SyncStateSyncingPct": "同期中 · {pct}%",
+  "SyncDirReceiving": "受信中",
+  "SyncDirSending": "送信中",
+  "SyncPhaseMetadata": "情報とカバーを同期中",
+  "SyncPhaseVerifying": "整合性を検証中",
+  "SyncResumedNote": "途中から再開",
+  "SyncActiveTransfersTitle": "転送中",
+  "SyncStopBtn": "停止"
 }

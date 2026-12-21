@@ -2180,5 +2180,20 @@
   "WorkMoveErrOffline": "The library folder is currently offline or unavailable.",
   "WorkMoveErrGuarded": "Sync for this library is paused with a safety warning. Resolve it before moving files.",
   "WorkMoveErrEmpty": "No available local files match this selection.",
-  "WorkMoveErrInvalid": "Please select a different destination library."
+  "WorkMoveErrInvalid": "Please select a different destination library.",
+  "SyncStateSyncingPct": "Syncing · {pct}%",
+  "@SyncStateSyncingPct": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "SyncDirReceiving": "Receiving",
+  "SyncDirSending": "Sending",
+  "SyncPhaseMetadata": "Syncing info & covers",
+  "SyncPhaseVerifying": "Verifying integrity",
+  "SyncResumedNote": "Resumed",
+  "SyncActiveTransfersTitle": "Active transfers",
+  "SyncStopBtn": "Stop"
 }

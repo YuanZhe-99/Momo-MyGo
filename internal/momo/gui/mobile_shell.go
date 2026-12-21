@@ -3090,6 +3090,7 @@ func (a *App) mobPairedSig() uint64 {
 		for _, a := range p.Addresses {
 			mobHashStr(h, a)
 		}
+		mobHashStr(h, p.DeviceKind)
 		mobHashStr(h, p.Platform)
 		mobHashBool(h, p.Online)
 		mobHashInt(h, int64(p.SyncedWorks))

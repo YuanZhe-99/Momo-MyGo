@@ -408,6 +408,12 @@ func (a *App) homePage() {
 					a.renderInlineScanBar(p, "home-scanbar", sp)
 				}
 
+				// Active inline sync progress bar when background sync is transferring.
+				syncActive, syncPct, syncDet, syncSummary := a.syncAggregateProgress()
+				if syncActive {
+					a.renderHomeSyncBar(p, syncPct, syncDet, syncSummary)
+				}
+
 				// 4 clickable overview tiles matching design/Home.html.
 				ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					a.statTileBtn(
@@ -419,9 +425,20 @@ func (a *App) homePage() {
 					)
 
 					syncDot, syncVal := p.faint, L.StatusLocalOnly()
+					syncSub := L.SyncLibrariesCount(syncedLibraryCount(a.libraries, a.backupRules))
 					switch {
 					case len(a.syncWarnings) > 0:
 						syncDot, syncVal = p.warnDot, L.SyncStatePausedWarning()
+					case syncActive:
+						syncDot = p.accent
+						if syncDet {
+							syncVal = L.SyncStateSyncingPct(syncPct)
+						} else {
+							syncVal = L.SyncStateSyncing()
+						}
+						if syncSummary != "" {
+							syncSub = syncSummary
+						}
 					case len(a.peerOverview.Paired) > 0:
 						syncDot, syncVal = p.successDot, L.SyncUpToDate()
 					}
@@ -430,7 +447,7 @@ func (a *App) homePage() {
 						L.NavSync(),
 						syncDot,
 						syncVal,
-						L.SyncLibrariesCount(syncedLibraryCount(a.libraries, a.backupRules)),
+						syncSub,
 						func() { a.navigateTo(pageBackup) },
 					)
 
@@ -833,7 +850,7 @@ func (a *App) pill(text string, fg, bg s.Color) {
 func (a *App) libraryPage() {
 	p := a.pal()
 	sp := a.scanProgress()
-	hasPeers := len(a.peerOverview.Paired) > 0
+	hasPeers := a.hasCatalogFilterPeers(a.libraryNodeID)
 
 	headSub := L.ExploreWorksCount(a.catalogPage.Total)
 	if sp.Active && a.catalogPage.Total == 0 {
@@ -896,6 +913,9 @@ func (a *App) libraryPage() {
 					{key: "sc-rem", label: L.ScopeRemote(), active: a.libraryScope == "remote" && a.libraryNodeID == "", disabled: !hasPeers, onClick: setScope("remote")},
 				})
 				for _, pr := range a.peerOverview.Paired {
+					if !showPeerInCatalogFilter(pr, a.libraryNodeID) {
+						continue
+					}
 					peerID := pr.NodeID
 					lbl := pr.DisplayName
 					if pr.SyncedWorks > 0 {
@@ -1659,7 +1679,7 @@ func (a *App) pageFilterTarget(st *pagesViewState, prefix string, fs *pageFilter
 // renderWorkScopeToolbar renders the Library-style primary filter toolbar
 // (search, All/Local/Remote scope, paired peer pills, Playable, and AV1).
 func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFilterTarget, extraTrail func()) {
-	hasPeers := len(a.peerOverview.Paired) > 0
+	hasPeers := a.hasCatalogFilterPeers(*t.nodeID)
 	ui.Row().Key(t.prefix+"-toolbar").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		a.deskSearchBar(t.prefix+"-search", t.search, L.LibSearchPlaceholder(), func() {
 			*t.pageNum = 1
@@ -1693,6 +1713,9 @@ func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFil
 			{key: t.scopeKeyPref + "-rem", label: L.ScopeRemote(), active: *t.scope == "remote" && *t.nodeID == "", disabled: !hasPeers, onClick: setScope("remote")},
 		})
 		for _, pr := range a.peerOverview.Paired {
+			if !showPeerInCatalogFilter(pr, *t.nodeID) {
+				continue
+			}
 			peerID := pr.NodeID
 			lbl := pr.DisplayName
 			if pr.SyncedWorks > 0 {

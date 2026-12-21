@@ -45,6 +45,10 @@
 | this PC / this Mac | 这台电脑 / 这台 Mac | 這台電腦 / 這台 Mac |
 | pair (a node) | 配对 | 配對 |
 | Sync | 同步 | 同步 |
+| Active transfers | 正在传输 | 正在傳輸 |
+| Receiving | 正在接收 | 正在接收 |
+| Sending | 正在发送 | 正在傳送 |
+| Resumed | 断点续传 | 斷點續傳 |
 | global library | 全局媒体库 | 全域媒體庫 |
 | local library | 本地媒体库 | 本機媒體庫 |
 | index (lightweight catalog) | 轻量索引 | 輕量索引 |

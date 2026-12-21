@@ -1471,5 +1471,13 @@
   "WorkMoveErrOffline": "媒体库文件夹当前离线或不可用。",
   "WorkMoveErrGuarded": "该媒体库的同步因安全警告已暂停，请先处理后再移动文件。",
   "WorkMoveErrEmpty": "没有符合条件的可用本地文件。",
-  "WorkMoveErrInvalid": "请选择另一个有效的目标媒体库。"
+  "WorkMoveErrInvalid": "请选择另一个有效的目标媒体库。",
+  "SyncStateSyncingPct": "同步中 · {pct}%",
+  "SyncDirReceiving": "正在接收",
+  "SyncDirSending": "正在发送",
+  "SyncPhaseMetadata": "正在同步信息与封面",
+  "SyncPhaseVerifying": "正在校验完整性",
+  "SyncResumedNote": "断点续传",
+  "SyncActiveTransfersTitle": "正在传输",
+  "SyncStopBtn": "停止"
 }

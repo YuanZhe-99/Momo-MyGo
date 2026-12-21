@@ -4151,18 +4151,20 @@ func (a *App) tasksPage() {
 									a.async(func() { _ = a.node.CancelTask(a.ctx, tid) })
 								})
 							})
-							el := btn(p, btnOpts{
-								key:      "task-pause-" + tid,
-								icon:     icPause,
-								label:    L.TaskPause(),
-								variant:  btnDefault,
-								small:    true,
-								disabled: a.node == nil,
-								onClick: func() {
-									a.async(func() { _ = a.node.PauseTask(a.ctx, tid) })
-								},
-							})
-							el.Tooltip(L.TaskPause())
+							if t.Kind != "sync" {
+								el := btn(p, btnOpts{
+									key:      "task-pause-" + tid,
+									icon:     icPause,
+									label:    L.TaskPause(),
+									variant:  btnDefault,
+									small:    true,
+									disabled: a.node == nil,
+									onClick: func() {
+										a.async(func() { _ = a.node.PauseTask(a.ctx, tid) })
+									},
+								})
+								el.Tooltip(L.TaskPause())
+							}
 						})
 					}
 					if len(paused) > 0 {

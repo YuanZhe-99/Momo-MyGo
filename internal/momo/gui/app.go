@@ -30,6 +30,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/optimizer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/organize"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
+	"github.com/YuanZhe-99/MyGo-MediaCore/peersync"
 	"github.com/YuanZhe-99/MyGo-MediaCore/privacy"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/scanner"
@@ -136,6 +137,7 @@ type App struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
 	unsub          func()
+	unsubSyncProg  func()
 	later          func(func())
 	async          func(func())
 	skipAutoChange bool
@@ -797,6 +799,14 @@ func (a *App) Start() {
 		}
 		a.Refresh()
 	})
+	a.unsubSyncProg = a.node.SubscribeSyncProgress(func(transfers []peersync.TransferProgress) {
+		cp := append([]peersync.TransferProgress(nil), transfers...)
+		if a.later != nil {
+			a.laterQuiet(func() { a.applySyncTransfers(cp) })
+			return
+		}
+		a.applySyncTransfers(cp)
+	})
 	a.node.SetTaskNotifier(func(kind, title, status string, count int) {
 		a.sendTaskNotification(kind, title, status, count)
 	})
@@ -879,6 +889,10 @@ func (a *App) Stop() {
 	if a.unsub != nil {
 		a.unsub()
 		a.unsub = nil
+	}
+	if a.unsubSyncProg != nil {
+		a.unsubSyncProg()
+		a.unsubSyncProg = nil
 	}
 	if a.keepRun != nil {
 		a.keepRun()
@@ -1072,6 +1086,7 @@ func (a *App) Refresh() {
 		syncStates, _ := a.node.ListSyncPeerLibraryStates(ctx, "")
 		syncRequests, _ := a.node.ListSyncLibraryRequests(ctx, "")
 		syncRecs, _ := a.node.ListSyncRecoveries(ctx, "", "active", 500)
+		syncTransfers := a.node.SyncProgress()
 		syncReadable := mediagui.ReadableRoots(libs, syncGuards)
 		bRules, _ := a.node.ListBackupRules(ctx)
 		bCopies, _ := a.node.ListVerifiedBackupCopies(ctx, "")
@@ -1275,6 +1290,7 @@ func (a *App) Refresh() {
 			a.peerOverview = peerOv
 			a.applySyncRequests(syncRequests)
 			a.applySyncSnapshot(syncGuards, syncStates, syncRecs, syncReadable)
+			a.applySyncTransfersQuiet(syncTransfers)
 			a.syncKeepRunning()
 			a.backupRules = bRules
 			a.backupCopies = bCopies

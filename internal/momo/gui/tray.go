@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/peersync"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
 
@@ -56,20 +57,25 @@ func (t *Tray) refresh() {
 	}
 	a := t.app
 	var activeTasks []storage.TaskRecord
-	syncRunning := false
+	syncTaskRunning := false
 	for _, tk := range a.tasks {
 		if tk.Status == "running" {
 			activeTasks = append(activeTasks, tk)
 			if tk.Kind == "sync" || tk.Kind == "backup" {
-				syncRunning = true
+				syncTaskRunning = true
 			}
 		}
 	}
+	syncTransfers := a.syncTransfersSnapshot()
+	syncActive, syncPct, syncDet, _, _, _, _ := aggregateSyncTransfers(syncTransfers)
+	syncRunning := syncTaskRunning || syncActive
 	remoteOn := a.remoteAccessEnabled() || len(a.peerOverview.Paired) > 0
 	statusLabel := L.TrayStatusLocalOnly()
 	switch {
 	case len(a.syncWarnings) > 0:
 		statusLabel = L.TrayStatusPausedWarning()
+	case syncActive && syncDet:
+		statusLabel = L.SyncStateSyncingPct(syncPct)
 	case syncRunning:
 		statusLabel = L.TrayStatusSyncing()
 	case remoteOn:
@@ -87,6 +93,10 @@ func (t *Tray) refresh() {
 		a.status.ReviewPending, len(a.syncWarnings))
 	for i := 0; i < len(activeTasks) && i < 3; i++ {
 		fmt.Fprintf(&keyBuf, "|%s:%s:%d", activeTasks[i].TaskID, activeTasks[i].Kind, activeTasks[i].ProgressPct)
+	}
+	for i := 0; i < len(syncTransfers) && i < 3; i++ {
+		tr := syncTransfers[i]
+		fmt.Fprintf(&keyBuf, "|x:%s:%s:%s:%d", tr.LibraryID, tr.PeerNodeID, tr.Direction, tr.Percent)
 	}
 	key := keyBuf.String()
 	if key == t.last {
@@ -116,7 +126,7 @@ func (t *Tray) refresh() {
 			},
 		})
 	}
-	if len(activeTasks) > 0 || a.scanning {
+	if len(activeTasks) > 0 || len(syncTransfers) > 0 || a.scanning {
 		items = append(items, mygo.Separator(), &mygo.MenuItem{
 			Label:    L.TrayActiveSection(),
 			Disabled: true,
@@ -131,6 +141,31 @@ func (t *Tray) refresh() {
 				Label: lbl,
 				Click: func(*mygo.MenuItem, *mygo.Window) {
 					a.navigateTo(target)
+					a.Focus()
+				},
+			})
+			shown++
+		}
+		for _, tr := range syncTransfers {
+			if shown >= 3 {
+				break
+			}
+			// Avoid duplicating a receive transfer already shown via Task Center.
+			if syncTaskRunning && tr.Direction == peersync.TransferDirectionReceive {
+				continue
+			}
+			dirLabel := L.SyncDirReceiving()
+			if tr.Direction == peersync.TransferDirectionSend {
+				dirLabel = L.SyncDirSending()
+			}
+			lbl := L.NavSync() + " · " + dirLabel
+			if _, pctText := transferDeterminatePct(tr); pctText != "" {
+				lbl += " · " + pctText
+			}
+			items = append(items, &mygo.MenuItem{
+				Label: lbl,
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					a.navigateTo(pageBackup)
 					a.Focus()
 				},
 			})

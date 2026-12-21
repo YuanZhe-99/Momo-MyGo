@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
@@ -40,6 +41,7 @@ type syncViewState struct {
 	guards       []storage.SyncLibraryGuard
 	states       []storage.SyncPeerLibraryState
 	recoveries   []storage.SyncRecoveryRecord
+	transfers    []peersync.TransferProgress
 	rootReadable map[identity.LibraryID]bool
 
 	remoteLibs    map[identity.NodeID][]peersync.SyncLibraryOffer
@@ -235,6 +237,227 @@ func (a *App) applySyncSnapshot(
 	a.syncWarnings = mediagui.SyncWarnings(localNodeID, guards, states, a.libraries, a.peerOverview.Paired, mediagui.WarningText{Peer: L.ScopeAnotherDevice(), Library: L.NavLibrary(), Local: syncReasonText, Remote: L.SyncPausedByPeerBody})
 }
 
+// applySyncTransfersQuiet stores the latest live peer-sync transfer snapshot on
+// the UI thread without triggering a redundant rebuild (used inside Refresh).
+// Side effects: closes the initial-sync strategy modal once transfer progress
+// begins for the active modal pair so the user immediately sees the progress bar.
+func (a *App) applySyncTransfersQuiet(transfers []peersync.TransferProgress) {
+	st := a.getSyncState()
+	st.mu.Lock()
+	st.transfers = append([]peersync.TransferProgress(nil), transfers...)
+	if a.syncInitModalOpen && st.initStarting {
+		peerID := identity.NodeID(a.syncInitPeerID)
+		for _, tr := range transfers {
+			if tr.LibraryID == st.initLibID && tr.PeerNodeID == peerID {
+				st.initPlan = nil
+				a.syncInitModalOpen = false
+				break
+			}
+		}
+	}
+	st.mu.Unlock()
+}
+
+// applySyncTransfers stores a live peer-sync transfer update pushed from
+// core.Node.SubscribeSyncProgress and schedules a lightweight UI + tray refresh.
+// Notes: Must run on the UI thread; performs zero SQLite queries.
+func (a *App) applySyncTransfers(transfers []peersync.TransferProgress) {
+	a.applySyncTransfersQuiet(transfers)
+	a.changed()
+	a.tray.refresh()
+}
+
+// syncTransfersSnapshot returns a copy of all currently active peer-sync
+// transfers (both receiving and sending directions).
+func (a *App) syncTransfersSnapshot() []peersync.TransferProgress {
+	st := a.getSyncState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(st.transfers) == 0 {
+		return nil
+	}
+	return append([]peersync.TransferProgress(nil), st.transfers...)
+}
+
+// aggregateSyncTransfers rolls up a slice of live transfers into aggregate
+// completion percentage and byte/file totals.
+func aggregateSyncTransfers(transfers []peersync.TransferProgress) (active bool, pct int, determinate bool, pendingFiles int, completedBytes, totalBytes, speedBps int64) {
+	if len(transfers) == 0 {
+		return false, 0, false, 0, 0, 0, 0
+	}
+	var totalFiles, completedFiles int
+	for _, tr := range transfers {
+		pendingFiles += max(0, tr.PendingFiles)
+		totalFiles += max(0, tr.TotalFiles)
+		completedFiles += max(0, tr.CompletedFiles)
+		if tr.TotalBytes > 0 {
+			totalBytes += tr.TotalBytes
+			completedBytes += max(0, min(tr.CompletedBytes, tr.TotalBytes))
+		} else if tr.CurrentFileTotalBytes > 0 {
+			totalBytes += tr.CurrentFileTotalBytes
+			completedBytes += max(0, min(tr.CurrentFileBytes, tr.CurrentFileTotalBytes))
+		}
+		if tr.SpeedBps > 0 {
+			speedBps += tr.SpeedBps
+		}
+	}
+	switch {
+	case totalBytes > 0:
+		pct = int((completedBytes * 100) / totalBytes)
+		if pct == 100 && pendingFiles > 0 {
+			pct = 99
+		}
+		pct = max(0, min(100, pct))
+		determinate = true
+	case totalFiles > 0:
+		pct = max(0, min(100, (completedFiles*100)/totalFiles))
+		determinate = true
+	case len(transfers) == 1 && (transfers[0].Percent > 0 || transfers[0].CurrentFileTotalBytes > 0):
+		pct = max(0, min(100, transfers[0].Percent))
+		determinate = true
+	}
+	return true, pct, determinate, pendingFiles, completedBytes, totalBytes, speedBps
+}
+
+// syncAggregateProgress summarizes all active peer-sync transfers for Home
+// overview tiles, sidebar badges, and tray menus.
+// Returns: active flag, aggregate percentage, whether percentage is determinate,
+// and a concise localized subtitle.
+func (a *App) syncAggregateProgress() (active bool, pct int, determinate bool, summary string) {
+	transfers := a.syncTransfersSnapshot()
+	active, pct, determinate, pendingFiles, completedBytes, totalBytes, speedBps := aggregateSyncTransfers(transfers)
+	if !active {
+		return false, 0, false, ""
+	}
+	if len(transfers) == 1 {
+		return true, pct, determinate, a.syncTransferStatusLine(transfers[0], false)
+	}
+	var parts []string
+	if pendingFiles > 0 {
+		parts = append(parts, L.SyncFilesLeft(pendingFiles))
+	}
+	if totalBytes > 0 {
+		parts = append(parts, fmt.Sprintf("%s / %s", fmtBytes(completedBytes), fmtBytes(totalBytes)))
+	}
+	if speedBps > 0 {
+		parts = append(parts, fmtBytes(speedBps)+"/s")
+	}
+	if len(parts) == 0 {
+		return true, pct, determinate, L.SyncStateSyncing()
+	}
+	return true, pct, determinate, strings.Join(parts, " · ")
+}
+
+// syncLibraryTransferSummary aggregates active transfers belonging to libID.
+func syncLibraryTransferSummary(libID identity.LibraryID, transfers []peersync.TransferProgress) (active bool, pct int, determinate bool) {
+	var matched []peersync.TransferProgress
+	for _, tr := range transfers {
+		if tr.LibraryID == libID {
+			matched = append(matched, tr)
+		}
+	}
+	active, pct, determinate, _, _, _, _ = aggregateSyncTransfers(matched)
+	return active, pct, determinate
+}
+
+// findSyncTransfers returns active transfers matching (libID, peerID).
+func findSyncTransfers(transfers []peersync.TransferProgress, libID identity.LibraryID, peerID identity.NodeID) []peersync.TransferProgress {
+	var out []peersync.TransferProgress
+	for _, tr := range transfers {
+		if tr.LibraryID == libID && tr.PeerNodeID == peerID {
+			out = append(out, tr)
+		}
+	}
+	return out
+}
+
+// transferDeterminatePct returns a [0, 100] meter value and label when tr has a
+// known total size/file count, or (-1, "") for an indeterminate spinner.
+func transferDeterminatePct(tr peersync.TransferProgress) (float64, string) {
+	if tr.TotalBytes > 0 || tr.TotalFiles > 0 || tr.CurrentFileTotalBytes > 0 || tr.Percent > 0 {
+		pct := max(0, min(100, tr.Percent))
+		return float64(pct), strconv.Itoa(pct) + "%"
+	}
+	return -1, ""
+}
+
+// syncTransferStatusLine formats a calm, localized, privacy-safe status line
+// describing one live transfer's direction, phase, remaining files, byte totals,
+// throughput, resume state, and optional basename.
+// Notes: Omits CurrentFile whenever PrivacyBlur is active and always strips any
+// directory component via filepath.Base.
+func (a *App) syncTransferStatusLine(tr peersync.TransferProgress, includeFile bool) string {
+	var parts []string
+	if tr.Direction == peersync.TransferDirectionSend {
+		parts = append(parts, L.SyncDirSending())
+	} else {
+		parts = append(parts, L.SyncDirReceiving())
+	}
+	switch tr.Phase {
+	case peersync.TransferPhasePreparing:
+		parts = append(parts, L.SyncStatePreparing())
+	case peersync.TransferPhaseMetadata:
+		parts = append(parts, L.SyncPhaseMetadata())
+	case peersync.TransferPhaseVerifying:
+		parts = append(parts, L.SyncPhaseVerifying())
+	case peersync.TransferPhasePaused:
+		parts = append(parts, L.SyncStatePaused())
+	}
+	if tr.PendingFiles > 0 {
+		parts = append(parts, L.SyncFilesLeft(tr.PendingFiles))
+	}
+	switch {
+	case tr.TotalBytes > 0:
+		parts = append(parts, fmt.Sprintf("%s / %s", fmtBytes(tr.CompletedBytes), fmtBytes(tr.TotalBytes)))
+	case tr.CurrentFileTotalBytes > 0:
+		parts = append(parts, fmtBytes(tr.CurrentFileBytes)+" / "+fmtBytes(tr.CurrentFileTotalBytes))
+	case tr.CompletedBytes > 0:
+		parts = append(parts, fmtBytes(tr.CompletedBytes))
+	}
+	if tr.SpeedBps > 0 {
+		parts = append(parts, fmtBytes(tr.SpeedBps)+"/s")
+	}
+	if tr.ResumedBytes > 0 {
+		parts = append(parts, L.SyncResumedNote())
+	}
+	if includeFile && !a.prefs.PrivacyBlur {
+		if base := strings.TrimSpace(filepath.Base(strings.TrimSpace(tr.CurrentFile))); base != "" && base != "." && base != string(filepath.Separator) {
+			parts = append(parts, base)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// showPeerInCatalogFilter reports whether a paired device should appear in
+// catalog browsing filters (Library, Favorites, History toolbars, mobile filter
+// chips, and the desktop sidebar device shortcuts).
+// Inputs: pr is the paired peer record; selected is the currently active peer
+// filter (empty when no specific peer is selected).
+// Returns: false for zero-work mobile peers unless currently selected; true
+// for desktop peers and any peer with synced works.
+// Notes: Devices and Sync pages always list every paired device regardless of
+// this helper.
+func showPeerInCatalogFilter(pr storage.PairedPeer, selected identity.NodeID) bool {
+	if selected != "" && pr.NodeID == selected {
+		return true
+	}
+	if mediagui.IsMobilePeer(pr) && pr.SyncedWorks <= 0 {
+		return false
+	}
+	return true
+}
+
+// hasCatalogFilterPeers reports whether at least one paired device is visible
+// in catalog filters (controls whether the Remote scope option is enabled).
+func (a *App) hasCatalogFilterPeers(selected identity.NodeID) bool {
+	for _, pr := range a.peerOverview.Paired {
+		if showPeerInCatalogFilter(pr, selected) {
+			return true
+		}
+	}
+	return false
+}
+
 // peerHasPausedWarning reports whether peerID currently has any paused_warning
 // sync state or active sync warning entry.
 func (a *App) peerHasPausedWarning(peerID identity.NodeID) bool {
@@ -372,6 +595,7 @@ func (a *App) syncPage() {
 	guards := append([]storage.SyncLibraryGuard(nil), st.guards...)
 	states := append([]storage.SyncPeerLibraryState(nil), st.states...)
 	recoveries := append([]storage.SyncRecoveryRecord(nil), st.recoveries...)
+	transfers := append([]peersync.TransferProgress(nil), st.transfers...)
 	rootReadable := make(map[identity.LibraryID]bool, len(st.rootReadable))
 	for k, v := range st.rootReadable {
 		rootReadable[k] = v
@@ -415,7 +639,8 @@ func (a *App) syncPage() {
 	}
 
 	hasActiveSyncPeer := false
-	isSyncing := false
+	hasActiveTransfer, aggPct, aggDet, _, _, _, _ := aggregateSyncTransfers(transfers)
+	isSyncing := hasActiveTransfer
 	for _, pr := range peers {
 		if mediagui.IsMobilePeer(pr) {
 			continue
@@ -459,7 +684,11 @@ func (a *App) syncPage() {
 					case !hasPeers:
 						statusPill(p, "muted", L.TrayStatusLocalOnly())
 					case isSyncing:
-						statusPill(p, "sync", L.SyncStateSyncing())
+						if hasActiveTransfer && aggDet {
+							statusPill(p, "sync", L.SyncStateSyncingPct(aggPct))
+						} else {
+							statusPill(p, "sync", L.SyncStateSyncing())
+						}
 					case hasActiveSyncPeer:
 						statusPill(p, "ok", L.StatusSynced())
 					default:
@@ -506,6 +735,11 @@ func (a *App) syncPage() {
 					// #21 Paused-warning banners (surviving library_removed guards,
 					// active guards for the selected library, and remote peer pauses).
 					a.renderSyncPausedBanners(p, localNodeID, selLibID, guards, states, rootReadable)
+
+					// Live active transfer progress bars (across all libraries & directions).
+					if len(transfers) > 0 {
+						a.renderSyncActiveTransfersBanner(p, transfers)
+					}
 
 					// Calm empty state when 0 paired devices exist.
 					if !hasPeers {
@@ -554,7 +788,7 @@ func (a *App) syncPage() {
 
 						// Per-library × per-device matrix for the selected library.
 						if selLib != nil {
-							a.renderSyncLibraryMatrix(p, *selLib, peers, states, remoteLibs, hasLocalPauseForSel)
+							a.renderSyncLibraryMatrix(p, *selLib, peers, states, remoteLibs, transfers, hasLocalPauseForSel)
 						}
 					}
 
@@ -962,6 +1196,62 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 	})
 }
 
+// renderHomeSyncBar renders a compact aggregate peer-sync progress banner on
+// Home with a direct shortcut button to the Sync page.
+func (a *App) renderHomeSyncBar(p *palette, pct int, determinate bool, summary string) {
+	pctVal := float64(-1)
+	pctText := ""
+	if determinate {
+		pctVal = float64(pct)
+		pctText = strconv.Itoa(pct) + "%"
+	}
+	mediagui.ProgressBar(taskColors(p), "home-syncbar", L.SyncActiveTransfersTitle(), summary, pctText, pctVal, func() {
+		btn(p, btnOpts{
+			key:     "home-syncbar-open",
+			label:   L.NavSync(),
+			variant: btnGhost,
+			small:   true,
+			onClick: func() { a.navigateTo(pageBackup) },
+		})
+	})
+}
+
+// renderSyncActiveTransfersBanner displays live progress bars for every
+// currently active receiving or sending peer-sync transfer across all libraries,
+// matching Momo MyGo's inline progress banner style.
+func (a *App) renderSyncActiveTransfersBanner(p *palette, transfers []peersync.TransferProgress) {
+	ui.Column().Key("sync-active-transfers").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(L.SyncActiveTransfersTitle()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.muted))
+			statusPill(p, "sync", strconv.Itoa(len(transfers)))
+		})
+		for _, transfer := range transfers {
+			tr := transfer
+			libName := a.libraryNameByID(tr.LibraryID)
+			if libName == "" {
+				libName = L.NavLibrary()
+			}
+			peerName := a.peerNameByID(tr.PeerNodeID)
+			arrow := "←"
+			if tr.Direction == peersync.TransferDirectionSend {
+				arrow = "→"
+			}
+			title := fmt.Sprintf("%s %s %s", libName, arrow, peerName)
+			sub := a.syncTransferStatusLine(tr, true)
+			pctVal, pctText := transferDeterminatePct(tr)
+			var onCancel func()
+			if tr.Direction == peersync.TransferDirectionReceive && a.node != nil {
+				libID, peerID := tr.LibraryID, tr.PeerNodeID
+				onCancel = func() { a.cancelPeerLibrarySync(libID, peerID) }
+			}
+			barKey := "sync-xfer-" + string(tr.LibraryID) + "-" + string(tr.PeerNodeID) + "-" + tr.Direction
+			scanBar(p, barKey, title, sub, pctText, pctVal, func() {
+				a.navigateTo(pageTasks)
+			}, onCancel)
+		}
+	})
+}
+
 // renderSyncLibraryMatrix renders the per-library × per-device sharing card for
 // lib matching design/Sync.html. Remote root_path values are never shown.
 func (a *App) renderSyncLibraryMatrix(
@@ -970,6 +1260,7 @@ func (a *App) renderSyncLibraryMatrix(
 	peers []storage.PairedPeer,
 	states []storage.SyncPeerLibraryState,
 	remoteLibs map[identity.NodeID][]peersync.SyncLibraryOffer,
+	transfers []peersync.TransferProgress,
 	hasLocalPause bool,
 ) {
 	sharedAny := false
@@ -979,12 +1270,20 @@ func (a *App) renderSyncLibraryMatrix(
 			break
 		}
 	}
+	libTransferActive, libTransferPct, libTransferDet := syncLibraryTransferSummary(lib.LibraryID, transfers)
+	libStateSyncing := false
+	for _, ps := range states {
+		if ps.LibraryID == lib.LibraryID && (ps.State == storage.SyncStateSyncing || ps.State == storage.SyncStateInitialSync || ps.State == storage.SyncStateInitialDedup) {
+			libStateSyncing = true
+			break
+		}
+	}
 	tileTone := ""
 	headerIc := icFolder
 	if hasLocalPause {
 		tileTone = "warn"
 		headerIc = icShieldAlert
-	} else if sharedAny {
+	} else if sharedAny || libTransferActive {
 		tileTone = "accent"
 	} else {
 		headerIc = icLock
@@ -1004,6 +1303,10 @@ func (a *App) renderSyncLibraryMatrix(
 					switch {
 					case hasLocalPause:
 						statusPill(p, "warn", L.SyncStatePausedWarning())
+					case libTransferActive && libTransferDet:
+						statusPill(p, "sync", L.SyncStateSyncingPct(libTransferPct))
+					case libTransferActive || libStateSyncing:
+						statusPill(p, "sync", L.SyncStateSyncing())
 					case sharedAny:
 						statusPill(p, "ok", L.StatusSynced())
 					default:
@@ -1059,7 +1362,24 @@ func (a *App) renderSyncLibraryMatrix(
 					return
 				}
 
+				pairTransfers := findSyncTransfers(transfers, lib.LibraryID, pr.NodeID)
+				hasRecvTransfer := false
+				for _, tr := range pairTransfers {
+					if tr.Direction == peersync.TransferDirectionReceive {
+						hasRecvTransfer = true
+						break
+					}
+				}
 				stateTone, stateLabel := syncStateBadge(mode, ps, hasState, pr.Online)
+				if len(pairTransfers) > 0 && ps.State != storage.SyncStatePausedWarning {
+					_, pairPct, pairDet, _, _, _, _ := aggregateSyncTransfers(pairTransfers)
+					stateTone = "sync"
+					if pairDet {
+						stateLabel = L.SyncStateSyncingPct(pairPct)
+					} else {
+						stateLabel = L.SyncStateSyncing()
+					}
+				}
 				remoteLibID := perm.RemoteLibraryID
 				if remoteLibID == "" {
 					remoteLibID = ps.RemoteLibraryID
@@ -1078,15 +1398,20 @@ func (a *App) renderSyncLibraryMatrix(
 					if remoteLibName != "" {
 						parts = append(parts, remoteLibName)
 					}
-					switch {
-					case hasState && ps.PendingFiles > 0:
-						parts = append(parts, L.SyncFilesLeft(ps.PendingFiles))
-					case !pr.Online:
-						parts = append(parts, L.SyncOfflineResumeHint())
-					case hasState && !ps.LastSyncAt.IsZero():
-						parts = append(parts, L.SyncUpToDateAgo(relativeTimeLabel(ps.LastSyncAt)))
-					case hasState && ps.State == storage.SyncStateIdle:
-						parts = append(parts, L.SyncUpToDate())
+					if len(pairTransfers) == 0 {
+						switch {
+						case hasState && ps.PendingFiles > 0:
+							parts = append(parts, L.SyncFilesLeft(ps.PendingFiles))
+							if ps.PendingBytes > 0 {
+								parts = append(parts, fmtBytes(ps.PendingBytes))
+							}
+						case !pr.Online:
+							parts = append(parts, L.SyncOfflineResumeHint())
+						case hasState && !ps.LastSyncAt.IsZero():
+							parts = append(parts, L.SyncUpToDateAgo(relativeTimeLabel(ps.LastSyncAt)))
+						case hasState && ps.State == storage.SyncStateIdle:
+							parts = append(parts, L.SyncUpToDate())
+						}
 					}
 				} else if mode == storage.SyncModeOff {
 					parts = append(parts, L.SyncNotShared())
@@ -1104,12 +1429,38 @@ func (a *App) renderSyncLibraryMatrix(
 							statusPill(p, stateTone, stateLabel)
 						})
 						ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						for _, transfer := range pairTransfers {
+							tr := transfer
+							pctVal, pctText := transferDeterminatePct(tr)
+							ui.Column().Key("sync-prog-"+rowKey+"-"+tr.Direction).Style(s.Width(s.Fill), s.Gap(4), s.PaddingTop(4)).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+									if pctVal >= 0 {
+										ui.Meter(pctVal, 0, 100, &ui.MeterLevels{NormalColor: p.accent}).Label(pr.DisplayName).Style(
+											s.Grow(1), s.MinWidth(120), s.MaxWidth(260), s.Height(5), s.Radius(3), s.Background(taskColors(p).Track),
+										)
+										ui.Text(pctText).Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accentText), s.NoWrap(true))
+									} else {
+										ui.Spinner().Style(s.Width(13), s.Height(13), s.TextColor(p.accent))
+									}
+								})
+								ui.Text(a.syncTransferStatusLine(tr, true)).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+							})
+						}
 					})
 					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(func() {
 						if mode == storage.SyncModeSync && len(offers) > 0 {
 							a.renderRemoteLibrarySelect(p, rowKey, lib.LibraryID, pr.NodeID, remoteLibID, perm.CanAV1, offers)
 						}
-						if mode == storage.SyncModeSync && (!hasState || !ps.InitialDedupDone || ps.State == storage.SyncStateAwaitingInitialPlan) && ps.State != storage.SyncStatePausedWarning {
+						if hasRecvTransfer {
+							btn(p, btnOpts{
+								key:     "sync-pair-stop-" + rowKey,
+								icon:    icClose,
+								label:   L.SyncStopBtn(),
+								variant: btnDefault,
+								small:   true,
+								onClick: func() { a.cancelPeerLibrarySync(lib.LibraryID, pr.NodeID) },
+							})
+						} else if mode == storage.SyncModeSync && (!hasState || !ps.InitialDedupDone || ps.State == storage.SyncStateAwaitingInitialPlan) && ps.State != storage.SyncStatePausedWarning {
 							btn(p, btnOpts{
 								key:     "sync-plan-" + rowKey,
 								icon:    icLayers,
@@ -2069,11 +2420,15 @@ func (a *App) startInitialSync(libID identity.LibraryID, peerID identity.NodeID,
 			st.mu.Lock()
 			st.initStarting = false
 			if err != nil {
-				if errors.Is(err, peersync.ErrPlanStale) || errors.Is(err, peersync.ErrPlanExpired) {
+				if errors.Is(err, context.Canceled) {
+					a.syncInitModalOpen = false
+				} else if errors.Is(err, peersync.ErrPlanStale) || errors.Is(err, peersync.ErrPlanExpired) {
 					st.initStale = true
 					st.initErr = L.SyncInitPlanStale()
-				} else {
+				} else if a.syncInitModalOpen {
 					st.initErr = uiErr(err)
+				} else {
+					a.backupNotice = uiErr(err)
 				}
 			} else {
 				st.initPlan = nil
@@ -2093,11 +2448,25 @@ func (a *App) runSyncNow(libID identity.LibraryID, peerID identity.NodeID) {
 	a.async(func() {
 		err := a.node.SyncPeerLibraryNow(a.ctx, libID, peerID)
 		a.later(func() {
-			if err != nil {
+			if err != nil && !errors.Is(err, context.Canceled) {
 				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = ""
 			}
+			a.Refresh()
+		})
+	})
+}
+
+// cancelPeerLibrarySync cancels an in-flight receiving sync pass for
+// (libID, peerID) while preserving staged .part files for later resume.
+func (a *App) cancelPeerLibrarySync(libID identity.LibraryID, peerID identity.NodeID) {
+	if a.node == nil || libID == "" || peerID == "" {
+		return
+	}
+	a.async(func() {
+		a.node.CancelPeerLibrarySync(libID, peerID)
+		a.later(func() {
 			a.Refresh()
 		})
 	})

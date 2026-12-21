@@ -21,7 +21,8 @@ Momo MyGo 同时提供按“媒体库 × 电脑”配置的对称双向同步（
 在接受之前，双方都不会通过同步目录暴露该媒体库，也不会复制文件。用户无需在两台设备上创建同名媒体库。名称只是显示文字，实际绑定由接收方明确选择建立。
 
 - **逻辑同步身份与本地主键解耦**：本机原有的 `library_id` 与 `file_id` 保持不变；配对同步库通过 `sync_group_id` 与 `remote_library_id` 关联，同步文件通过 `media_files.sync_file_id` 关联（存为一等公民 `FileRoleOriginal` 或 `FileRoleAV1Derivative`）。新拉取入库与从恢复区还原的文件均在单个 SQLite 事务中一并提交 `media_files`、`sync_file_id`、修订号与 `sync_seq`（`AddMediaFileWithSyncMeta`）。
-- **分块续传拉取与本机限流**：每台节点仅写入自身磁盘与数据库，缺失文件通过 **8 MiB 分块 `Range` 拉取**（单块超时 `60 秒`）断点续传至 `<媒体库根目录>/.momo-staging/`，全量 SHA-256 校验无误后才原子发布。本机专属参数保存在 `node.json`（永不同步）：`SyncDeleteRecoveryDays`（`0`、`7`、默认 `14`、`30` 天）、`SyncPauseWhilePlaying`（默认 `true`，本地播放期间在分块间隙自动让路）与 `SyncRateLimitBps`（`0` 表示不限速）。
+- **分块续传拉取与本机限流**：每台节点仅写入自身磁盘与数据库，缺失文件通过 **8 MiB 分块 `Range` 拉取**（单块超时 `60 秒`）断点续传至 `<媒体库根目录>/.momo-staging/`（`.part` + `.meta`），全量 SHA-256 校验无误后才原子发布。对于快速指纹优先扫描下初始哈希为空的文件，首个分块收到发送端校验过的 SHA-256 后即刻写回 `.meta` 确保中断重启后可无损续传（遇 `HTTP 416` 分段失效自动重置重试）；首次同步在拉取文件前持久化 `initial_dedup_done`，避免中断后退回计划预览或触发过期锁死。本机专属参数保存在 `node.json`（永不同步）：`SyncDeleteRecoveryDays`（`0`、`7`、默认 `14`、`30` 天）、`SyncPauseWhilePlaying`（默认 `true`，本地播放期间在分块间隙自动让路）与 `SyncRateLimitBps`（`0` 表示不限速）。
+- **收发双向实时进度与可恢复停止**：接收（拉取）端与发送（上传）端均在内存中实时追踪文件数、字节进度、滑动速率、断点续传标记及脱敏后的纯文件名（`Node.SyncProgress` / `SubscribeSyncProgress`、`GET /api/v1/sync/progress` 与 `GET /api/v1/sync/overview` 中的 `transfers`）。接收任务同时与任务中心的 `sync` 任务记录保持同步，支持通过 `CancelPeerLibrarySync`（`POST /api/v1/sync/libraries/{libraryID}/peers/{nodeID}/cancel`）或任务中心取消按钮干净停止并保留磁盘上的 `.part` 暂存文件以便自动续传。
 - **降级与撤销安全**：从 `sync` 切回 `stream` / `off` 或撤销节点配对时，已同步落盘的本地媒体文件完整保留，仅清理远端缓存、游标与临时离线副本。
 
 ## 整理零重传与已有副本去重

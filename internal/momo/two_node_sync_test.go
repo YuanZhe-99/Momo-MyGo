@@ -1005,3 +1005,179 @@ func TestAddMediaFileWithSyncMetaAtomicVisibilityAndSamePathMinTieBreak(t *testi
 		t.Fatalf("expected 0 bytes downloaded after tie-break organize, delta=%d", bytesAfter-bytesBefore)
 	}
 }
+
+func TestTwoNodeSyncLiveProgressAndFastHashResume(t *testing.T) {
+	ctx := context.Background()
+	clk := newSyncTestClock()
+	a := openSyncNode(t, t.TempDir(), clk, true)
+	b := openSyncNode(t, t.TempDir(), clk, true)
+	pairCoreNodes(t, a, b)
+
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	libA, err := a.CreateLibrary(ctx, CreateLibraryInput{Name: "Main", Roots: []string{rootA}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	libB, err := b.CreateLibrary(ctx, CreateLibraryInput{Name: "Main", Roots: []string{rootB}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Seed a file with empty ContentHash (fast-hash-first scanner output)
+	// and verify both nodes emit live TransferProgress (receiving on B, sending
+	// on A) and B registers a completed Task Center "sync" job.
+	payload1 := makeSyncPayload(192<<10, 0x51)
+	seedSyncedFile(t, a, libA.LibraryID, rootA, seedSyncFileSpec{
+		Code: "PRG-001", Title: "Progress One", Studio: "Kaze",
+		RelPath: "Kaze/PRG-001/PRG-001.mp4", Content: payload1, WithFullHash: false,
+	})
+
+	_, _ = a.SetPeerLibrarySyncMode(ctx, libA.LibraryID, b.Config().NodeID, storage.SyncModeSync, libB.LibraryID, false)
+	_, _ = b.SetPeerLibrarySyncMode(ctx, libB.LibraryID, a.Config().NodeID, storage.SyncModeSync, libA.LibraryID, false)
+
+	var (
+		mu        sync.Mutex
+		recvSnaps []peersync.TransferProgress
+		sendSnaps []peersync.TransferProgress
+	)
+	unsubB := b.SubscribeSyncProgress(func(snaps []peersync.TransferProgress) {
+		mu.Lock()
+		recvSnaps = append(recvSnaps, snaps...)
+		mu.Unlock()
+	})
+	defer unsubB()
+	unsubA := a.SubscribeSyncProgress(func(snaps []peersync.TransferProgress) {
+		mu.Lock()
+		sendSnaps = append(sendSnaps, snaps...)
+		mu.Unlock()
+	})
+	defer unsubA()
+
+	if err := b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID); err != nil {
+		t.Fatalf("first SyncPeerLibraryNow: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(rootB, "Kaze", "PRG-001", "PRG-001.mp4")); err != nil || !bytes.Equal(got, payload1) {
+		t.Fatalf("synced file 1 mismatch: err=%v len=%d", err, len(got))
+	}
+
+	mu.Lock()
+	var sawRecvFile, sawSendFile bool
+	for _, s := range recvSnaps {
+		if s.Direction == peersync.TransferDirectionReceive && s.CurrentFile == "PRG-001.mp4" && s.TotalBytes >= int64(len(payload1)) {
+			sawRecvFile = true
+		}
+		if s.CurrentFile != "" && filepath.Base(s.CurrentFile) != s.CurrentFile {
+			mu.Unlock()
+			t.Fatalf("receiving progress leaked path %q", s.CurrentFile)
+		}
+	}
+	for _, s := range sendSnaps {
+		if s.Direction == peersync.TransferDirectionSend && s.CurrentFile == "PRG-001.mp4" && s.CompletedBytes > 0 {
+			sawSendFile = true
+		}
+		if s.CurrentFile != "" && filepath.Base(s.CurrentFile) != s.CurrentFile {
+			mu.Unlock()
+			t.Fatalf("sending progress leaked path %q", s.CurrentFile)
+		}
+	}
+	mu.Unlock()
+	if !sawRecvFile {
+		t.Fatalf("expected receiving TransferProgress for PRG-001.mp4 on B; snaps=%+v", recvSnaps)
+	}
+	if !sawSendFile {
+		t.Fatalf("expected sending TransferProgress for PRG-001.mp4 on A; snaps=%+v", sendSnaps)
+	}
+
+	tasks, err := b.ListTasks(ctx, 20)
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	foundSyncTask := false
+	for _, tk := range tasks {
+		if tk.Kind == "sync" && tk.Status == "completed" && tk.ProgressPct == 100 {
+			foundSyncTask = true
+			break
+		}
+	}
+	if !foundSyncTask {
+		t.Fatalf("expected completed Task Center sync record on B, got %+v", tasks)
+	}
+
+	// 2. Seed a second fast-hash-first file (empty ContentHash), throttle B
+	// so we can deterministically cancel mid-transfer via CancelPeerLibrarySync,
+	// verify staged .part/.meta survives with non-empty hash, then resume and
+	// verify ResumedBytes > 0 and final SHA-256 integrity.
+	payload2 := makeSyncPayload(384<<10, 0x77)
+	_, mf2 := seedSyncedFile(t, a, libA.LibraryID, rootA, seedSyncFileSpec{
+		Code: "PRG-002", Title: "Resume Two", Studio: "Kaze",
+		RelPath: "Kaze/PRG-002/PRG-002.mp4", Content: payload2, WithFullHash: false,
+	})
+	limit := int64(256 << 10) // 256 KiB/s (~1.5s for 384 KiB)
+	if _, err := b.UpdateDeviceSyncSettings(DeviceSyncSettings{RateLimitBps: &limit}); err != nil {
+		t.Fatalf("UpdateDeviceSyncSettings limit: %v", err)
+	}
+
+	var cancelOnce sync.Once
+	unsubCancel := b.SubscribeSyncProgress(func(snaps []peersync.TransferProgress) {
+		for _, s := range snaps {
+			if s.Direction == peersync.TransferDirectionReceive && s.CurrentFile == "PRG-002.mp4" && s.CompletedBytes > 0 {
+				cancelOnce.Do(func() {
+					go b.CancelPeerLibrarySync(libB.LibraryID, a.Config().NodeID)
+				})
+			}
+		}
+	})
+	err = b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID)
+	unsubCancel()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from mid-transfer CancelPeerLibrarySync, got %v", err)
+	}
+
+	// Verify .part exists on disk with partial bytes before resuming.
+	partPath := filepath.Join(rootB, ".momo-staging", string(mf2.FileID)+".part")
+	partInfo, statErr := os.Stat(partPath)
+	if statErr != nil || partInfo.Size() <= 0 || partInfo.Size() >= int64(len(payload2)) {
+		t.Fatalf("expected partial .part file after mid-transfer cancel, stat=%v err=%v", partInfo, statErr)
+	}
+
+	// Lift rate limit and resume; verify ResumedBytes > 0 and exact final bytes.
+	zeroLimit := int64(0)
+	if _, err := b.UpdateDeviceSyncSettings(DeviceSyncSettings{RateLimitBps: &zeroLimit}); err != nil {
+		t.Fatalf("UpdateDeviceSyncSettings unlimited: %v", err)
+	}
+	var (
+		resMu       sync.Mutex
+		maxResumed  int64
+		sawResumed2 bool
+	)
+	unsubResume := b.SubscribeSyncProgress(func(snaps []peersync.TransferProgress) {
+		resMu.Lock()
+		for _, s := range snaps {
+			if s.Direction == peersync.TransferDirectionReceive && s.CurrentFile == "PRG-002.mp4" && s.ResumedBytes > 0 {
+				sawResumed2 = true
+				if s.ResumedBytes > maxResumed {
+					maxResumed = s.ResumedBytes
+				}
+			}
+		}
+		resMu.Unlock()
+	})
+	defer unsubResume()
+
+	if err := b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID); err != nil {
+		t.Fatalf("resumed SyncPeerLibraryNow: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(rootB, "Kaze", "PRG-002", "PRG-002.mp4")); err != nil || !bytes.Equal(got, payload2) {
+		t.Fatalf("resumed file 2 mismatch: err=%v len=%d", err, len(got))
+	}
+	resMu.Lock()
+	resumedOK, resumedBytes := sawResumed2, maxResumed
+	resMu.Unlock()
+	if !resumedOK || resumedBytes <= 0 {
+		t.Fatalf("expected ResumedBytes > 0 on resumed transfer, got ok=%v bytes=%d", resumedOK, resumedBytes)
+	}
+	if _, err := os.Stat(partPath); !os.IsNotExist(err) {
+		t.Fatalf("expected .part file cleaned up after commit, err=%v", err)
+	}
+}

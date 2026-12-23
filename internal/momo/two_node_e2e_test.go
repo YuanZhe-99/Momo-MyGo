@@ -226,7 +226,10 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 	// 3. Create isolated libraries + real FFmpeg synthetic media on Node A and Node B.
 	rootAShared1 := t.TempDir()
 	rootAShared2 := t.TempDir()
-	rootAHidden := t.TempDir()
+	rootAHidden := filepath.Join(nodeA.Store().Dir(), "cache", "offline")
+	if err := os.MkdirAll(rootAHidden, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	rootBMain := t.TempDir()
 	rootBBackup := t.TempDir()
 
@@ -447,40 +450,61 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 		t.Fatalf("LAN discovery expected only nodeA, got %+v", discovered)
 	}
 
-	// 7. Granular per-library / per-op authorization: start with Browse-ONLY on A-Shared1.
-	if err := nodeA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: nodeB.Config().NodeID, LibraryID: libAShared1.LibraryID,
-		CanBrowse: true, CanPlay: false, CanEdit: false, CanBackup: false, CanAV1: false,
-	}); err != nil {
-		t.Fatal(err)
+	// 7. Paired default authorization: regular libraries automatically grant
+	// Stream (Browse + Play), Download, desktop AV1 assist, and personal-data
+	// sync, while Edit/Backup/Sync stay opt-in and the internal offline cache
+	// library (A-Hidden) remains completely excluded.
+	permShared1, err := nodeA.Store().GetPeerLibraryPermission(ctx, nodeB.Config().NodeID, libAShared1.LibraryID)
+	if err != nil || !permShared1.CanBrowse || !permShared1.CanPlay || !permShared1.CanDownload || !permShared1.CanAV1 ||
+		permShared1.CanEdit || permShared1.CanBackup || permShared1.CanSync || permShared1.SyncMode != storage.SyncModeStream {
+		t.Fatalf("unexpected default paired permission on A-Shared1: %+v err=%v", permShared1, err)
+	}
+	permHidden, err := nodeA.Store().GetPeerLibraryPermission(ctx, nodeB.Config().NodeID, libAHidden.LibraryID)
+	if err != nil || permHidden.CanBrowse || permHidden.CanPlay || permHidden.CanDownload || permHidden.CanAV1 ||
+		permHidden.CanEdit || permHidden.CanBackup || permHidden.CanSync || permHidden.SyncMode != storage.SyncModeOff {
+		t.Fatalf("offline-cache library A-Hidden must remain unshared: %+v err=%v", permHidden, err)
+	}
+	if pairedBOnA, err := nodeA.Store().GetPairedPeer(ctx, nodeB.Config().NodeID); err != nil || !pairedBOnA.CanSyncUserdata {
+		t.Fatalf("expected CanSyncUserdata=true automatically on pair, got %+v err=%v", pairedBOnA, err)
 	}
 	if _, err := nodeB.SyncPeer(ctx, nodeA.Config().NodeID); err != nil {
 		t.Fatalf("initial SyncPeer: %v", err)
 	}
-	// CanPlay=false => 0 remote playable candidates for E2E-001 (only local Node B copy!).
-	candsBrowseOnly, err := nodeB.ResolvePlaybackSources(ctx, wShared1.MediaID, "", resolver.PolicyBestOverall)
+	// Pairing immediately makes regular libraries playable remotely (AuthorizedPlay=true).
+	candsDefault, err := nodeB.ResolvePlaybackSources(ctx, wShared1.MediaID, "", resolver.PolicyBestOverall)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range candsBrowseOnly {
-		if !c.IsLocal {
-			t.Fatalf("CanPlay=false still returned remote candidate: %+v", c)
+	hasRemoteDefault := false
+	for _, c := range candsDefault {
+		if !c.IsLocal && c.AuthorizedPlay {
+			hasRemoteDefault = true
+			break
 		}
 	}
-	// CanEdit=false => remote fetch forbidden; CanAV1=false => remote AV1 forbidden.
+	if !hasRemoteDefault {
+		t.Fatalf("paired default Stream grant did not return remote playable candidate: %+v", candsDefault)
+	}
+	// CanEdit=false => remote fetch forbidden; CanBackup=false => remote backup forbidden;
+	// offline-cache library A-Hidden => remote AV1 forbidden.
 	if _, err := nodeB.TriggerRemoteManage(ctx, nodeA.Config().NodeID, peer.ManageTriggerRequest{
 		Action: "fetch", MediaID: wShared1.MediaID,
 	}); !errors.Is(err, peer.ErrManageForbidden) {
 		t.Fatalf("expected ErrManageForbidden for remote fetch without CanEdit, got %v", err)
 	}
 	if _, err := nodeB.TriggerRemoteManage(ctx, nodeA.Config().NodeID, peer.ManageTriggerRequest{
-		Action: "av1", MediaID: wShared1.MediaID,
+		Action: "backup", LibraryID: libAShared1.LibraryID,
 	}); !errors.Is(err, peer.ErrManageForbidden) {
-		t.Fatalf("expected ErrManageForbidden for remote av1 without CanAV1, got %v", err)
+		t.Fatalf("expected ErrManageForbidden for remote backup without CanBackup, got %v", err)
 	}
-	// CanSyncUserdata=false => userdata pull rejected.
-	if _, err := backup.SyncUserdataFromPeer(ctx, nodeB.Store(), nodeB.PeerIdentity(), pairedAOnB); err == nil {
-		t.Fatal("userdata sync succeeded while CanSyncUserdata=false")
+	if _, err := nodeB.TriggerRemoteManage(ctx, nodeA.Config().NodeID, peer.ManageTriggerRequest{
+		Action: "av1", LibraryID: libAHidden.LibraryID, MediaID: wHidden.MediaID,
+	}); !errors.Is(err, peer.ErrManageForbidden) {
+		t.Fatalf("expected ErrManageForbidden for remote av1 on excluded offline cache library, got %v", err)
+	}
+	// Unpaired rogue node MUST be rejected from userdata pull.
+	if _, err := backup.SyncUserdataFromPeer(ctx, nodeB.Store(), rogueID, pairedAOnB); err == nil {
+		t.Fatal("userdata sync succeeded for unpaired rogue client certificate")
 	}
 
 	// 8. >500 unshared hidden catalog rows interleaved between shared works + incremental cursor pagination.
@@ -502,22 +526,28 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 		t.Fatalf("incremental SyncPeer over >500 hidden rows: %v", err)
 	}
 	remotePage, err := nodeB.ListCatalogPage(ctx, storage.CatalogQuery{NodeID: nodeA.Config().NodeID, Page: 1, PageSize: 20})
-	if err != nil || remotePage.Total != 2 {
-		t.Fatalf("expected exactly 2 remote shared works from Node A (MOMO-401, MOMO-403), got total=%d err=%v", remotePage.Total, err)
+	if err != nil || remotePage.Total != 3 {
+		t.Fatalf("expected exactly 3 remote regular-library works from Node A (MOMO-401, BACK-001, MOMO-403), got total=%d err=%v", remotePage.Total, err)
 	}
 
-	// 9. Permission expansion historical backfill (A-Shared2 predated pairing).
-	if err := nodeA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: nodeB.Config().NodeID, LibraryID: libAShared2.LibraryID, CanBrowse: true, CanPlay: true,
+	// 9. Newly added regular library automatically becomes visible to paired peers with zero manual toggles.
+	rootAShared3 := t.TempDir()
+	libAShared3, err := nodeA.CreateLibrary(ctx, CreateLibraryInput{Name: "A-Shared3", Roots: []string{rootAShared3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := nodeA.RegisterWork(ctx, RegisterWorkInput{
+		LibraryID: libAShared3.LibraryID, RawCode: "BACK-002.mp4", Title: "Post-Pair Regular Library Work",
+		RootPath: rootAShared3, RelPath: "BACK-002.mp4", VideoCodec: "h264", Container: "mp4",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nodeB.SyncPeer(ctx, nodeA.Config().NodeID); err != nil {
-		t.Fatalf("backfill SyncPeer: %v", err)
+		t.Fatalf("post-pair library SyncPeer: %v", err)
 	}
 	remotePage2, _ := nodeB.ListCatalogPage(ctx, storage.CatalogQuery{NodeID: nodeA.Config().NodeID, Page: 1, PageSize: 20})
-	if remotePage2.Total != 3 {
-		t.Fatalf("permission expansion failed to backfill BACK-001; Node A total=%d, want 3", remotePage2.Total)
+	if remotePage2.Total != 4 {
+		t.Fatalf("newly created regular library did not auto-sync BACK-002; Node A total=%d, want 4", remotePage2.Total)
 	}
 
 	// 10. Manual metadata edit revision propagation + stale cached cover invalidation.
@@ -561,7 +591,7 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 		t.Fatalf("expected MOMO-401 deduplicated into 1 global entry, got %d (items=%+v)", dedupCount, globalPage.Items)
 	}
 
-	// 12. Upgrade permissions (CanPlay + CanBackup + CanSyncUserdata on both sides, keeping A-Hidden DENIED).
+	// 12. Grant optional Edit/Backup permissions on A-Shared1 and B-Backup (keeping A-Hidden excluded).
 	if err := nodeA.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
 		NodeID: nodeB.Config().NodeID, LibraryID: libAShared1.LibraryID,
 		CanBrowse: true, CanPlay: true, CanEdit: true, CanBackup: true, CanAV1: false,
@@ -1152,7 +1182,10 @@ func TestTwoNodeRealHeadlessOSProcessesMTLS(t *testing.T) {
 	portA := freeLoopbackTCPAddr(t)
 	portB := freeLoopbackTCPAddr(t)
 	rootAShared := t.TempDir()
-	rootAHidden := t.TempDir()
+	rootAHidden := filepath.Join(dataDirA, "cache", "offline")
+	if err := os.MkdirAll(rootAHidden, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	rootBBackup := t.TempDir()
 
 	videoPath := filepath.Join(rootAShared, "PROC-001.mp4")

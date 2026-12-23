@@ -74,12 +74,8 @@ func TestMobileRemoteCoverCacheUserdataPushAndAuthorizedTriggers(t *testing.T) {
 		t.Fatalf("PairWithPeer: %v", err)
 	}
 
-	// Grant Browse + Play initially (NOT Edit / Backup / AV1).
-	if err := pcNode.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: mobNode.Config().NodeID, LibraryID: lib.LibraryID, CanBrowse: true, CanPlay: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	// Pairing automatically enables Stream (Browse + Play), Download, and
+	// personal-data sync across regular libraries while keeping Edit / Backup off.
 	if _, err := mobNode.SyncAllPeers(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -100,13 +96,19 @@ func TestMobileRemoteCoverCacheUserdataPushAndAuthorizedTriggers(t *testing.T) {
 	if _, err := mobNode.Store().RecordEditionProgress(ctx, wk.MediaID, ed.EditionID, 123_000, 600_000, false); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := mobNode.PushUserdataAllPeers(ctx)
-	if err != nil || pushed == 0 {
-		t.Fatalf("PushUserdataAllPeers (auto-enabled on pair): pushed=%d err=%v", pushed, err)
+	// PairWithPeer triggers an async initial userdata sync that may already push
+	// these ops before the explicit call; verify the push succeeds and both the
+	// favorite and per-edition progress land on the PC node.
+	if _, err := mobNode.PushUserdataAllPeers(ctx); err != nil {
+		t.Fatalf("PushUserdataAllPeers (auto-enabled on pair): err=%v", err)
 	}
 	pcFav, err := pcNode.Store().GetFavorite(ctx, wk.MediaID)
-	if err != nil || !pcFav.Favored || pcFav.Rating != 5 {
+	if err != nil || !pcFav.Favored || pcFav.Rating != 5 || pcFav.Note != "Loved on phone" {
 		t.Fatalf("expected PC to receive mobile favorite+rating=5, got %+v err=%v", pcFav, err)
+	}
+	pcProg, err := pcNode.Store().GetEditionProgress(ctx, ed.EditionID)
+	if err != nil || pcProg.PositionMs != 123_000 {
+		t.Fatalf("expected PC to receive mobile edition progress=123000, got %+v err=%v", pcProg, err)
 	}
 
 	// 3. Remote management trigger is denied (403) without CanEdit, then accepted (200) once granted.

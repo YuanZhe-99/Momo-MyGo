@@ -55,8 +55,9 @@ func (a *App) ensurePairQR() {
 
 // nodesPage renders the unified v0.2 Devices & Library Access view matching
 // design/Nodes.html, with the local device allow-connections toggle, paired
-// device cards (with localized platforms and #21 paused-warning pills), and a
-// mirrored per-device × per-library Off | Stream | Sync matrix.
+// device cards (with localized platforms and paused-warning pills), pending or
+// failed sync request cards with Retry/Cancel, and a mirrored per-device ×
+// per-library Stream | Sync matrix.
 func (a *App) nodesPage() {
 	p := a.pal()
 	ov := a.peerOverview
@@ -114,6 +115,18 @@ func (a *App) nodesPage() {
 
 	a.scrollView("nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		forms.CenteredColumn("devices-content", 1040).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
+			if a.backupNotice != "" {
+				ui.Row().Key("nodes-notice").Style(
+					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+					s.Background(p.tint), s.BorderWidth(1), s.BorderColor(p.tintBorder),
+					s.Align(s.Center), s.Gap(10),
+				).Children(func() {
+					ui.Icon(icInfo).Style(s.Width(15), s.Height(15), s.TextColor(p.accentText), s.NoShrink(true))
+					ui.Text(a.backupNotice).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
+					a.iconBtn("nodes-notice-close", icClose, L.WindowClose(), false, a.act(func() { a.backupNotice = "" }))
+				})
+			}
+
 			// This device card with Allow connections switch matching design/Nodes.html.
 			localIcon := icMonitor
 			if runtime.GOOS == "darwin" {
@@ -402,6 +415,13 @@ func (a *App) nodesPage() {
 				}
 			})
 
+			// Pending or failed sync requests so initiating Sync from Devices gives immediate Retry/Cancel visibility.
+			syncSt := a.getSyncState()
+			syncSt.mu.Lock()
+			pendingReqs := append([]storage.SyncLibraryRequest(nil), syncSt.requests...)
+			syncSt.mu.Unlock()
+			a.renderSyncRequestCards(p, pendingReqs)
+
 			// Mirrored per-device × per-library access matrix for the selected device.
 			if selID != "" {
 				a.peerPermissionsTable(selID)
@@ -421,8 +441,10 @@ func (a *App) nodesPage() {
 }
 
 // peerPermissionsTable renders the mirrored per-device × per-library sharing
-// matrix for peerID using Off | Stream | Sync (desktop) or Off | On (mobile)
-// plus the desktop AV1 helper toggle, calling SetPeerLibrarySyncMode.
+// matrix for peerID using Stream | Sync for desktop peers and automatic
+// streaming status for mobile peers. Paired devices automatically receive
+// streaming, personal-data sync, downloads, and desktop AV1 assistance until
+// removed.
 func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 	p := a.pal()
 	st := a.getSyncState()
@@ -461,19 +483,16 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 		})
 
 		rows := make([]func(), 0, len(a.libraries)+1)
+		autoSummary := L.DevicesAutoAccessSummary()
+		if mobile {
+			autoSummary = L.DevicesPhoneAutoAccess()
+		}
 		rows = append(rows, func() {
 			insetRow(p,
-				func() { iconTile(p, icSync, 32, "") },
-				L.NodesPermUserdata(),
+				func() { iconTile(p, icShieldCheck, 32, "ok") },
+				autoSummary,
 				L.NodesFileIDHint(),
-				func() {
-					toggleSwitch("pm-userdata-"+string(peerID), peerRec.CanSyncUserdata, false, func(next bool) {
-						if a.node == nil {
-							return
-						}
-						a.async(func() { _ = a.node.SetPeerUserdataPermission(a.ctx, peerID, next) })
-					}).Label(L.NodesPermUserdata())
-				},
+				nil,
 			)
 		})
 
@@ -485,27 +504,18 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 			ps, hasState := mediagui.FindSyncState(states, peerID, l.LibraryID)
 			isPaused := hasState && ps.State == storage.SyncStatePausedWarning
 
-			icTone := ""
+			icTone := "accent"
 			rowIcon := icFolder
 			if isPaused {
 				icTone = "warn"
 				rowIcon = icShieldAlert
-			} else if mode != storage.SyncModeOff {
-				icTone = "accent"
-			} else {
-				rowIcon = icLock
 			}
 
-			desc := L.SyncNotShared()
-			switch mode {
-			case storage.SyncModeSync:
+			desc := L.SyncStateStreamOnly()
+			if mode == storage.SyncModeSync {
 				desc = L.SyncTwoWay()
-			case storage.SyncModeStream:
-				if mobile {
-					desc = L.SyncPhoneHint()
-				} else {
-					desc = L.SyncStateStreamOnly()
-				}
+			} else if mobile {
+				desc = L.SyncPhoneHint()
 			}
 
 			rows = append(rows, func() {
@@ -521,49 +531,24 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 							}
 						})
 						ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-							ui.Text(L.DlGrant()).Style(s.FontSize(fontSmall), s.TextColor(p.text))
-							toggleSwitch("pm-download-"+lid, perm.CanDownload, a.node == nil, func(next bool) { a.changeDownloadGrant(peerID, l.LibraryID, next) }).Label(L.DlGrant() + " · " + l.Name)
-						})
-						if a.downloadGrantError == l.LibraryID {
-							ui.Text(L.DlConflict()).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
-						}
 					})
 					ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.NoShrink(true)).Children(func() {
 						if mobile {
-							toggleSwitch("pm-mob-"+lid, mode != storage.SyncModeOff, false, func(next bool) {
-								target := storage.SyncModeOff
-								if next {
-									target = "on"
-								}
-								a.setPeerSyncMode(l.LibraryID, peerID, target, "", false, false)
-							}).Label(l.Name)
+							if peerRec.Online {
+								statusPill(p, "ok", L.SyncStateStreamOnly())
+							} else {
+								statusPill(p, "muted", L.SyncStateOffline())
+							}
 							return
 						}
-						ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-							ui.Text(L.OptHelperLabel()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.NoWrap(true))
-							toggleSwitch("pm-av1-"+lid, perm.CanAV1, mode == storage.SyncModeOff, func(next bool) {
-								a.setPeerSyncMode(l.LibraryID, peerID, mode, perm.RemoteLibraryID, next, false)
-							}).Label(L.OptHelperLabel())
-						})
 						segControl(p, "pm-mode-"+lid, []segOpt{
-							{
-								key:    "pm-off-" + lid,
-								label:  L.SyncModeOff(),
-								active: mode == storage.SyncModeOff,
-								onClick: func() {
-									if mode != storage.SyncModeOff {
-										a.setPeerSyncMode(l.LibraryID, peerID, storage.SyncModeOff, "", perm.CanAV1, false)
-									}
-								},
-							},
 							{
 								key:    "pm-stream-" + lid,
 								label:  L.SyncModeStream(),
-								active: mode == storage.SyncModeStream,
+								active: mode != storage.SyncModeSync,
 								onClick: func() {
 									if mode != storage.SyncModeStream {
-										a.setPeerSyncMode(l.LibraryID, peerID, storage.SyncModeStream, "", perm.CanAV1, false)
+										a.setPeerSyncMode(l.LibraryID, peerID, storage.SyncModeStream, "", true, false)
 									}
 								},
 							},
@@ -573,7 +558,7 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 								active: mode == storage.SyncModeSync,
 								onClick: func() {
 									if mode != storage.SyncModeSync {
-										a.setPeerSyncMode(l.LibraryID, peerID, storage.SyncModeSync, perm.RemoteLibraryID, perm.CanAV1, false)
+										a.setPeerSyncMode(l.LibraryID, peerID, storage.SyncModeSync, perm.RemoteLibraryID, true, false)
 									}
 								},
 							},

@@ -1,5 +1,17 @@
 # Version history
 
+## 0.2.6 · 2026-12-23
+
+Simplified paired-device permissions to lower everyday setup friction (`media.db` additive migration 20). Pairing two devices now automatically enables streaming (`Stream`), delegated paired-device downloads, bilateral personal-data sync, and desktop AV1 optimization assistance across all regular local libraries (excluding internal `<dataDir>/cache/offline` caches) until the device is removed. Removed the library `Off` mode and redundant **Sync personal data**, **Allow downloads**, and **AV1 helper** toggles from the desktop **Devices**, **Sync**, and mobile **Devices** views; desktop peers switch cleanly between **`Stream | Sync`**, while paired phones automatically stream and download without per-library switches.
+
+Fixed outgoing sync-library requests getting stuck after an initial delivery failure. Failed outgoing requests now display clear error badges and **Retry** / **Cancel request** buttons (and waiting requests offer **Resend** / **Cancel request**) on both **Sync** and **Devices**, retry automatically when the peer reconnects or on subsequent sync cycles, and fail over across all saved peer addresses in `peer.SyncClient`.
+
+Fixed Windows NVIDIA (`av1_nvenc`) and AMD (`av1_amf`) AV1 encoder recognition and pipeline arguments by upgrading the synthetic probe frame from `64x64` to `256x256`, switching hardware 8-bit fallback to `nv12`, adding explicit `-rc vbr -cq` (`av1_nvenc`) and `-rc cqp -qp_i -qp_p` (`av1_amf`) arguments, probing candidate encoders concurrently with a 20-second node probe window, hiding Windows FFmpeg subprocess windows, and surfacing redacted dual-depth probe errors (verified with simulated-FFmpeg unit tests; live physical NVIDIA/AMD GPU verification pending hardware).
+
+Local update snapshots (`upgrade-backup-*`) now automatically prune older copies to keep at most the **7** most recent snapshots (`updater.DefaultMaxBackups`) during snapshot creation and safe node startup, with an explanatory note in **Settings → Updates**.
+
+Upgraded MyGo from `v1.0.0-beta.14` to `v1.0.0-beta.15` and moved `MyGo-MediaCore` to `v0.1.5`. Go `1.27.5` and `MyGo-UI v0.1.1` were checked and remain unchanged.
+
 ## 0.2.5 · 2026-12-20
 
 Peer sync now shows live bidirectional transfer progress across the desktop interface and fixes two resumable-transfer bugs. Both receiving and sending computers display an **Active transfers** banner and inline per-peer progress bars on **Sync** (with direction, remaining file counts, byte totals, live throughput, resume indicators, privacy-blur-safe filenames, and a **Stop** control for receiving passes), automatically dismiss the initial-sync strategy modal once transfer begins, and reflect live progress on **Home**, the navigation bar, **Tasks**, and the system tray. Resumable transfers now record the sender's verified SHA-256 into `.meta` on the first chunk for fast-hash-first scanned files, handle `HTTP 416` range resets, and persist `initial_dedup_done` before downloading files so interrupted sync passes resume cleanly without re-downloading or deadlocking.

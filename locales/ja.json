@@ -322,7 +322,7 @@
   "NodesPermFiles": "ファイル",
   "NodesFileIDHint": "ディスク上の実際のフォルダパスは他のデバイスと共有されません。",
   "PairDialogTitle": "デバイスを接続",
-  "PairDialogSubtitle": "接続後、「同期」または「デバイス」で共有するライブラリを選択できます。",
+  "PairDialogSubtitle": "接続後はすべてのライブラリのストリーミング、ダウンロード、個人データ同期が自動で有効になります。双方向ファイル同期は「同期」または「デバイス」からいつでも設定できます。",
   "PairNewCode": "再生成",
   "PairCodeHint": "1回限りの6桁コード · 5分間有効",
   "PairJoinAddr": "デバイスアドレスまたはペアリングリンク",
@@ -1479,5 +1479,13 @@
   "SyncPhaseVerifying": "整合性を検証中",
   "SyncResumedNote": "途中から再開",
   "SyncActiveTransfersTitle": "転送中",
-  "SyncStopBtn": "停止"
+  "SyncStopBtn": "停止",
+  "SyncRequestDeliveryFailed": "{device} に送信できませんでした",
+  "SyncRequestDeliveryFailedBadge": "送信失敗",
+  "SyncRequestRetryBtn": "再試行",
+  "SyncRequestResendBtn": "再送信",
+  "SyncRequestCancelBtn": "リクエストをキャンセル",
+  "DevicesAutoAccessSummary": "接続したデバイスは、すべてのライブラリのストリーミング、個人データ同期、ダウンロード、AV1 支援を自動的に利用できます。アクセスを取り消すにはデバイスを削除してください。",
+  "DevicesPhoneAutoAccess": "接続したスマートフォンは、すべてのライブラリのストリーミング、ダウンロード、個人データ同期を自動的に利用できます。アクセスを取り消すにはデバイスを削除してください。",
+  "SettingsSnapAutoKeepHint": "最新の更新スナップショットを最大 {count} 件まで自動保持し、古いものは自動削除されます。"
 }

@@ -11,7 +11,7 @@ Momo MyGo is a local-first private media manager for **Windows, macOS, Linux, he
 | [user-guide.md](user-guide.md) | Users | Installation, adding libraries, Fetch & Review, Dry Run / Undo organization, device pairing & Sync, downloads, migration, playback, AV1 optimization, headless CLI |
 | [downloads.md](downloads.md) | Users & Developers | Local HTTP(S) and BitTorrent/magnet downloads, delegated paired-device download grants, managed & external `aria2`, Android Full vs. Store channels and archiving |
 | [migration.md](migration.md) | Users & Developers | Read-only, idempotent `Peach Data` folder and Jellyfin REST connectors, target-library matching, timeline guards, and preview decisions |
-| [backup-and-sync.md](backup-and-sync.md) | Users & Developers | Per-library × per-device `Off \| Stream \| Sync`, zero-retransfer deduplication, outage guards, initial-sync strategies, recovery area, local snapshots, and `userdata_oplog` sync |
+| [backup-and-sync.md](backup-and-sync.md) | Users & Developers | Per-library × per-device `Stream \| Sync`, sync-request retry/cancel, zero-retransfer deduplication, outage guards, initial-sync strategies, recovery area, local snapshots, and `userdata_oplog` sync |
 | [optimizer.md](optimizer.md) | Users & Developers | Permanent AV1 optimizer: live synthetic encoder probing, five-stage verified pipeline, VMAF/SSIM & savings gates, recovery area, and distributed peer workers |
 | [mobile-client.md](mobile-client.md) | Users & Developers | Android Material 3 Expressive phone/foldable/tablet UI, Media3 ExoPlayer & swipe gestures, display wake lock, camera QR pairing, biometric lock, and offline cache |
 | [architecture.md](architecture.md) | Developers | Single-node module layers, four-tier configuration scopes, `--headless` parity, and authenticated local `/api/v1` boundaries |
@@ -37,8 +37,8 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 | Component | Version / Baseline | Source of Truth |
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
-| MyGo | `v1.0.0-beta.14` | `go.mod` |
-| MyGo-MediaCore | `v0.1.4` | `go.mod` |
+| MyGo | `v1.0.0-beta.15` | `go.mod` |
+| MyGo-MediaCore | `v0.1.5` | `go.mod` |
 | MyGo-UI | `v0.1.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |

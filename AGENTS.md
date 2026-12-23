@@ -279,20 +279,23 @@ the full architectural decisions):
 - **Live transcoding never touches originals.** Permanent AV1 output replaces nothing until its
   perceptual quality, space savings, and full decode integrity are verified; the original moves to a
   recovery area first; an unrelated file is never overwritten.
-- **Symmetric sync is explicit and recoverable; legacy backup is not mirroring; download grants are
-  independent.** Sharing is configured per-library × per-computer as `Off | Stream | Sync` (and
-  `Off | On` for phones, where `On` maps to `Stream` and `Sync` is rejected). In `Sync` mode, both
-  PCs must opt in; remote deletions move files into a local recovery area by default (14 days;
-  configurable `Off / 7 / 14 / 30d`), organizing and pre-existing identical copies deduplicate and
-  rename locally with zero re-transfer, same-cut alternate encodes and AV1 lineage unify cleanly
-  without blind overwrites, and new links with files on both sides wait for an explicit previewed
-  initial-sync strategy (`merge` / `baseline_local` / `baseline_remote`). Deleting a library or
-  hitting a missing root, I/O or permission error, root-marker mismatch, empty mountpoint, or
-  mass-delete threshold emits zero tombstones, persists `paused_warning`, and requires manual
-  resume. Legacy selective backup rules (`backup_*`) retain non-mirror semantics (a source deletion
-  never deletes a backup unless explicitly confirmed into `.momo-trash/`, and an unverified copy
-  never counts as backed up). Delegated peer downloads require an independent per-library
-  `can_download` grant (off by default) and never expose an `aria2` control port to peers.
+- **Pairing grants everyday access; symmetric sync is explicit and recoverable; legacy backup is not
+  mirroring.** Once two devices pair, streaming (browse and play), delegated downloads (`can_download`),
+  personal-data sync (`can_sync_userdata`), and desktop AV1 worker assistance (`can_av1`) are
+  automatically enabled across all regular local libraries (excluding internal `<dataDir>/cache/offline`
+  caches) without per-library `Off` or opt-in switches; removing/revoking a device revokes all access
+  immediately. Sharing between computers switches between `Stream | Sync` (phones automatically
+  stream and reject `Sync`). In `Sync` mode, both PCs must opt in via an explicit library-link
+  request; remote deletions move files into a local recovery area by default (14 days; configurable
+  `Off / 7 / 14 / 30d`), organizing and pre-existing identical copies deduplicate and rename locally
+  with zero re-transfer, same-cut alternate encodes and AV1 lineage unify cleanly without blind
+  overwrites, and new links with files on both sides wait for an explicit previewed initial-sync
+  strategy (`merge` / `baseline_local` / `baseline_remote`). Deleting a library or hitting a missing
+  root, I/O or permission error, root-marker mismatch, empty mountpoint, or mass-delete threshold
+  emits zero tombstones, persists `paused_warning`, and requires manual resume. Legacy selective
+  backup rules (`backup_*`) retain non-mirror semantics (a source deletion never deletes a backup
+  unless explicitly confirmed into `.momo-trash/`, and an unverified copy never counts as backed up).
+  Delegated peer downloads never expose an `aria2` control port to peers.
 - **Remote files only by FileID.** Never accept or expose a filesystem path from another node; no
   path traversal, symlink escape, or command execution through the API.
 - **Privacy by default.** Zero telemetry; logs, headers, notifications, UI notices, and diagnostics

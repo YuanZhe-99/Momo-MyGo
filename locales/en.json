@@ -410,7 +410,7 @@
   "NodesPermFiles": "Files",
   "NodesFileIDHint": "Folder paths on your disks are never shared with other devices.",
   "PairDialogTitle": "Connect a device",
-  "PairDialogSubtitle": "After connecting, choose which libraries to share in Sync or Devices.",
+  "PairDialogSubtitle": "Connected devices stream all libraries and sync personal data automatically. Turn on two-way file sync anytime in Sync or Devices.",
   "PairNewCode": "New code",
   "PairCodeHint": "One-time 6-digit code · expires in 5 minutes",
   "PairJoinAddr": "Device address or pairing link",
@@ -2195,5 +2195,27 @@
   "SyncPhaseVerifying": "Verifying integrity",
   "SyncResumedNote": "Resumed",
   "SyncActiveTransfersTitle": "Active transfers",
-  "SyncStopBtn": "Stop"
+  "SyncStopBtn": "Stop",
+  "SyncRequestDeliveryFailed": "Couldn't reach {device}",
+  "@SyncRequestDeliveryFailed": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncRequestDeliveryFailedBadge": "Delivery failed",
+  "SyncRequestRetryBtn": "Retry",
+  "SyncRequestResendBtn": "Resend",
+  "SyncRequestCancelBtn": "Cancel request",
+  "DevicesAutoAccessSummary": "Connected devices automatically stream all libraries, sync personal data, allow downloads, and assist with AV1 optimization. Remove a device to revoke access.",
+  "DevicesPhoneAutoAccess": "Connected phones automatically stream all libraries, allow downloads, and sync personal data. Remove the device to revoke access.",
+  "SettingsSnapAutoKeepHint": "Up to {count} most recent snapshots are kept automatically; older ones are cleaned up.",
+  "@SettingsSnapAutoKeepHint": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

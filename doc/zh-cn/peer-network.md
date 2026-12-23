@@ -17,7 +17,7 @@
 
 ## 按库权限隔离与 `/peer/v1` 路由
 
-- **默认拒绝的独立按库授权**：`peer_library_permissions` 按 `(node_id, library_id)` 逐对实行默认拒绝授权，涵盖 `sync_mode`（`off | stream | sync`）、`can_browse`、`can_play`、`can_edit`、`can_backup`、`can_av1`，以及完全独立的 `can_download` 允许下载权限（通过 `/peer/v1/downloads/*` 通信，从不向对端暴露任何 `aria2` 控制端口）。
+- **配对默认授权与显式双向同步**：设备配对后即自动对所有常规本地媒体库（排除内部 `<dataDir>/cache/offline` 离线缓存）开放串流（`stream`）、委托下载（`can_download`）、个人资料同步（`can_sync_userdata`）与桌面 AV1 算力协作（`can_av1`），直至移除设备（`RevokePeer`）。电脑节点在 `stream | sync` 间切换 `peer_library_permissions.sync_mode`（手机节点保持 `stream` 并拒绝 `sync`）；委托下载通过 `/peer/v1/downloads/*` 通信，从不向对端暴露任何 `aria2` 控制端口。
 - **零 `root_path` 暴露**：任何 `/peer/v1` 接口均不返回宿主机的 `root_path`。`Stream` 串流类接口（`catalog/changes`、`metadata/browse`、`metadata/summaries`、`works/{mediaID}`、`search`、`files/{fileID}/stream`）既不返回 `root_path` 也不返回 `rel_path`；`Sync` 同步类接口仅传递相对于绑定媒体库根目录的 NFC 正斜杠相对路径 `relPath`，且文件字节始终仅凭 `FileID` 或 `SidecarPathHash` 传输。
 - **熔断暂停状态返回**：当某个同步媒体库处于异常或删库保护暂停状态时，所有 `/peer/v1/sync/*` 路由对已授权或曾绑定节点返回携带脱敏 `GuardPayload` 的 `HTTP 423 Locked`（对未授权调用方仍返回 `HTTP 403`）。
 - **对称同步路由表（`peersync.Engine.RegisterPeerRoutes`）**：
@@ -36,4 +36,5 @@
 | `GET /peer/v1/sync/assets/{assetName}?libraryId={lid}` | `stream` 或 `sync` | 下载指定媒体库引用的封面、人物头像与厂家标志（拒绝 `peer-*` 二次缓存文件） |
 | `POST /peer/v1/sync/notify` | 已配对 | 发送轻量唤醒通知以触发对端执行一次增量拉取 |
 | `POST /peer/v1/sync/guard` | 已配对 | 主动推送媒体库的 `paused`、`resumed` 或 `unlinked` 保护状态变更 |
+| `POST /peer/v1/sync/requests` 与 `/requests/{requestID}/{accept,decline,cancel}` | 已配对 | 电脑间持久化媒体库绑定请求握手、接收方媒体库选择、可重试投递与取消请求 |
 | `POST /peer/v1/sync/libraries/{libraryID}/initial-sync/apply` | `sync` | 校验 `planHash`（漂移返回 `409 plan_stale`，熔断中返回 `423`）并应用选定的首次同步策略 |

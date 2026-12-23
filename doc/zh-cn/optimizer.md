@@ -4,7 +4,7 @@ Momo MyGo 的永久 AV1 优化器（`MyGo-MediaCore/optimizer`）与临时播放
 
 ## 运行时合成编码探测
 
-`ProbeEncoders` 通过运行真实的合成测试编码（`testsrc2=size=64x64:rate=10`，优先测试 10-bit `p010le` / `yuv420p10le`，自动回退 8-bit `nv12` / `yuv420p`）以及 `libvmaf`、`ssim` 滤镜实跑，逐一核验候选硬件与软件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`、`libsvtav1`、`libaom-av1`）。仅出现在 `ffmpeg -encoders` 列表中绝不视为可用——缺少驱动或硬件单元的编码器会在任务启动前被准确排除，且仅在 `ProbeReport.EncoderBitDepth10` 实测通过时才输出 10-bit 像素格式参数。
+`ProbeEncoders` 通过并发运行真实的合成测试编码（`testsrc2=size=256x256:rate=10`，满足 NVIDIA NVENC 与 AMD AMF 的最低硬件分辨率要求；优先测试 10-bit `p010le` / `yuv420p10le`，自动回退硬件原生 8-bit `nv12` 或软件 `yuv420p`，并为 `av1_nvenc` 指定 `-rc vbr -cq`、为 `av1_amf` 指定 `-rc cqp -qp_i -qp_p`）以及 `libvmaf`、`ssim` 滤镜实跑（Windows 下隐藏子进程控制台窗口），核验候选硬件与软件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`、`libsvtav1`、`libaom-av1`）。预先查询 `ffmpeg -encoders` 仅用于快速跳过未编译的编码器——仅出现在列表中绝不视为可用，缺少驱动或硬件单元的编码器会在任务启动前被准确排除并保留脱敏后的双位深错误原因，且仅在 `ProbeReport.EncoderBitDepth10` 实测通过时才输出 10-bit 像素格式参数。
 
 ## 五阶段校验流水线
 
@@ -25,4 +25,4 @@ Momo MyGo 的永久 AV1 优化器（`MyGo-MediaCore/optimizer`）与临时播放
 - **媒体库策略与本机资源限制分离**：
   - **媒体库层（`media.db` 中的 `optimizer_policies`，随 `Sync` 同步）**：启用开关、画质档位、`replace_mode`、`min_savings_pct`、`encode_locally` 以及允许协作的远端工作节点 ID 列表 `worker_node_ids_json`。
   - **本机设备层（`node.json`，永不同步）**：`AV1MaxThreads`、`AV1OnlyOnAC`、`AV1OnlyWhenIdle`（空闲不少于 5 分钟）与 `AV1MinFreeGB`（默认 `2 GB`）。本机正在播放视频时（`Node.IsPlaybackActive`），后台编码也会自动暂停让路。
-- **分布式 AV1 协同工作节点**：在指定媒体库上获授 `can_av1 = 1` 权限的在线配对电脑可通过固定指纹双向 TLS 1.3（`/peer/v1/av1/{capabilities,jobs}`）承接远端试编码与完整编码任务，采用可续期租约、遵守工作节点本机线程限制与试编码门槛，并在回传后由发起节点执行端到端 SHA-256 与完整性复核后才正式入库。
+- **分布式 AV1 协同工作节点**：已配对的在线电脑自动开放远端 AV1 算力协助（配对即启用 `can_av1 = 1`，移除设备后立即撤销），通过固定指纹双向 TLS 1.3（`/peer/v1/av1/{capabilities,jobs}`）承接远端试编码与完整编码任务，采用可续期租约、遵守工作节点本机线程限制与试编码门槛，并在回传后由发起节点执行端到端 SHA-256 与完整性复核后才正式入库。

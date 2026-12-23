@@ -17,7 +17,7 @@ Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键�
 ## 登录自启动、签名更新与数据库回退
 
 - **无特权用户态登录自启动与钥匙串探测（`MyGo-MediaCore/platform`）**：桌面登录自启动完全在当前用户态下配置，无需管理员提权——Windows 写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`（附加 `CREATE_NO_WINDOW`，无黑框闪现），macOS 写入 `~/Library/LaunchAgents/io.momomygo.momo.plist`，Linux 写入 `~/.config/autostart/momo-mygo.desktop`，并传入 `--mygo-opened-at-login` 以静默启动至系统托盘 / 菜单栏。启动时，`SecretStore.IsAvailable()` 先执行一次只读探测后再挂载系统钥匙串；在无图形钥匙串的无界面环境中如实显示**仅驻留内存（Memory only）**，绝不虚标加密持久化。
-- **实例互斥锁、Ed25519 签名更新与打开前回退（`cmd/momo`、`MyGo-MediaCore/updater`）**：桌面模式启动时先获取 `mygo.App.RequestSingleInstanceLock()`（将 `momo://` 配对深链接转发给运行中的主窗口），随后图形模式与 `--headless` 模式均在打开 SQLite 前获取 `<dataDir>/momo.instance.lock` 系统内核独占锁。桌面自动更新校验 Ed25519 清单签名（`mygo.json` `updates.publicKey`）与软件包 SHA-256，并在替换前通过 `VACUUM INTO` 生成三库快照（`PrepareSafeUpgrade`）；若 `mygo.Updater.RolledBack()` 检测到新版本启动失败回退，`RollbackUpgrade` 会先将匹配的 `upgrade-backup-<version>` 快照暂存至 `db/.rollback.tmp` 并对全部三个数据库通过 `PRAGMA integrity_check` 校验后，才原子替换正式数据库。
+- **实例互斥锁、Ed25519 签名更新与打开前回退（`cmd/momo`、`MyGo-MediaCore/updater`）**：桌面模式启动时先获取 `mygo.App.RequestSingleInstanceLock()`（将 `momo://` 配对深链接转发给运行中的主窗口），随后图形模式与 `--headless` 模式均在打开 SQLite 前获取 `<dataDir>/momo.instance.lock` 系统内核独占锁。桌面自动更新校验 Ed25519 清单签名（`mygo.json` `updates.publicKey`）与软件包 SHA-256，在替换前通过 `VACUUM INTO` 生成三库快照（`PrepareSafeUpgrade`），并自动保留最多 **7** 份本地 `upgrade-backup-*` 快照（`updater.DefaultMaxBackups`），自动清理更早的旧快照；若 `mygo.Updater.RolledBack()` 检测到新版本启动失败回退，`RollbackUpgrade` 会先将匹配的 `upgrade-backup-<version>` 快照暂存至 `db/.rollback.tmp` 并对全部三个数据库通过 `PRAGMA integrity_check` 校验后，才原子替换正式数据库。
 
 ## 多平台打包、品牌图标与无界面部署
 

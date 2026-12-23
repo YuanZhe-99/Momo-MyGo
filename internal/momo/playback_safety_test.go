@@ -14,7 +14,6 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
-	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
 
 func TestPlaybackAuthEditionFilterRTTAndDistinctTranscodeProfiles(t *testing.T) {
@@ -34,9 +33,12 @@ func TestPlaybackAuthEditionFilterRTTAndDistinctTranscodeProfiles(t *testing.T) 
 	}
 	t.Cleanup(func() { _ = srcNode.Close() })
 
-	rootBrowseOnly := t.TempDir()
+	rootBrowseOnly := filepath.Join(srcNode.Store().Dir(), "cache", "offline")
+	if err := os.MkdirAll(rootBrowseOnly, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	rootPlayable := t.TempDir()
-	libBrowse, _ := srcNode.CreateLibrary(ctx, CreateLibraryInput{Name: "BrowseOnly", Roots: []string{rootBrowseOnly}})
+	libBrowse, _ := srcNode.CreateLibrary(ctx, CreateLibraryInput{Name: "OfflineCacheOnly", Roots: []string{rootBrowseOnly}})
 	libPlay, _ := srcNode.CreateLibrary(ctx, CreateLibraryInput{Name: "Playable", Roots: []string{rootPlayable}})
 
 	_ = os.WriteFile(filepath.Join(rootBrowseOnly, "PB-001.mp4"), []byte("browse-only-bytes"), 0o600)
@@ -78,24 +80,19 @@ func TestPlaybackAuthEditionFilterRTTAndDistinctTranscodeProfiles(t *testing.T) 
 	if _, err := clientNode.PairWithPeer(ctx, inv.URI, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	// Grant CanBrowse=true, CanPlay=false on BrowseOnly; CanBrowse=true, CanPlay=true on Playable.
-	_ = srcNode.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: clientNode.Config().NodeID, LibraryID: libBrowse.LibraryID, CanBrowse: true, CanPlay: false,
-	})
-	_ = srcNode.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: clientNode.Config().NodeID, LibraryID: libPlay.LibraryID, CanBrowse: true, CanPlay: true,
-	})
+	// Pairing automatically grants Stream (browse + play) on regular libraries (Playable),
+	// while keeping internal offline cache (OfflineCacheOnly) excluded from peers.
 	if _, err := clientNode.SyncPeer(ctx, srcNode.Config().NodeID); err != nil {
 		t.Fatal(err)
 	}
 
-	// 1. Browse-only work must NOT produce any playable candidate!
+	// 1. Offline-cache-only work must NOT produce any playable candidate on paired peer!
 	browseCands, err := clientNode.ResolvePlaybackSources(ctx, wBrowse.MediaID, "", resolver.PolicyBestOverall)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(browseCands) != 0 {
-		t.Fatalf("browse-only work returned playable candidates: %+v", browseCands)
+		t.Fatalf("offline-cache-only work returned playable candidates: %+v", browseCands)
 	}
 
 	// 2. Specifying edStd must NOT return edDC!

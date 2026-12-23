@@ -322,7 +322,7 @@
   "NodesPermFiles": "檔案",
   "NodesFileIDHint": "磁碟上的實際資料夾路徑不會分享給其他裝置。",
   "PairDialogTitle": "連接裝置",
-  "PairDialogSubtitle": "連接後，可在「同步」或「裝置」中選擇要分享的媒體庫。",
+  "PairDialogSubtitle": "配對後自動開啟串流、下載與個人資料同步；需要雙向檔案同步時可在「同步」或「裝置」中開啟。",
   "PairNewCode": "重新產生",
   "PairCodeHint": "一次性 6 位驗證碼 · 5 分鐘內有效",
   "PairJoinAddr": "裝置位址或配對連結",
@@ -1479,5 +1479,13 @@
   "SyncPhaseVerifying": "正在驗證完整性",
   "SyncResumedNote": "斷點續傳",
   "SyncActiveTransfersTitle": "正在傳輸",
-  "SyncStopBtn": "停止"
+  "SyncStopBtn": "停止",
+  "SyncRequestDeliveryFailed": "無法送達 {device}",
+  "SyncRequestDeliveryFailedBadge": "傳送失敗",
+  "SyncRequestRetryBtn": "重試",
+  "SyncRequestResendBtn": "重新傳送",
+  "SyncRequestCancelBtn": "取消請求",
+  "DevicesAutoAccessSummary": "配對後自動開啟所有媒體庫的串流、個人資料同步、遠端下載與 AV1 協助；移除裝置即可撤銷全部權限。",
+  "DevicesPhoneAutoAccess": "配對後的手機會自動開啟所有媒體庫的串流、下載與個人資料同步；移除裝置即可撤銷全部權限。",
+  "SettingsSnapAutoKeepHint": "自動保留最近 {count} 份更新快照，超出時自動清理最早的舊快照。"
 }

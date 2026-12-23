@@ -465,6 +465,18 @@ func TestWorkflow05NodesPairingAndPermissions(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = nodeB.Close() })
 
+	// Unsubscribe background node notifications before real two-node pairing so
+	// syncNewPeerAsync does not mutate MyGo's single-threaded reactive graph
+	// concurrently with ui.NewTester (this test calls a.Refresh explicitly).
+	if a.unsub != nil {
+		a.unsub()
+		a.unsub = nil
+	}
+	if a.unsubSyncProg != nil {
+		a.unsubSyncProg()
+		a.unsubSyncProg = nil
+	}
+
 	// Enable remote access on Node A, issue pairing code, and pair Node B -> Node A over mTLS 1.3.
 	if err := nodeA.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
 		t.Fatal(err)

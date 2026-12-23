@@ -110,7 +110,7 @@ func TestWindowsAndMobileCrossPlatformRegressions(t *testing.T) {
 		t.Fatal("onMobileBackground did not engage configured App Lock")
 	}
 
-	// 7. Mobile Nodes renders an explicit Sync user data toggle per paired peer (P0-1 symmetric opt-in)
+	// 7. Mobile Nodes enables personal-data sync automatically on pair (no manual switch)
 	// and mobile detail filters playback sources strictly to the active edition.
 	am2, mobNode := newTestApp(t, true)
 	am2.ensureMobile()
@@ -124,17 +124,15 @@ func TestWindowsAndMobileCrossPlatformRegressions(t *testing.T) {
 	ttm := ui.NewTester(am2.MobileView, 390, 844)
 	ttm.SetLocale("en")
 	ttm.Frame()
-	if !ttm.HasText(L.In("en").NodesPermUserdata()) {
-		t.Fatal("mobile Devices card missing Sync personal data opt-in switch")
+	if !ttm.HasText(L.In("en").DevicesPhoneAutoAccess()) {
+		t.Fatal("mobile Devices card missing automatic access summary")
 	}
 	if ttm.HasText("windows/arm64") || !ttm.HasText(L.In("en").PlatformWindows()) {
 		t.Fatalf("mobile Devices card should display localized Windows platform label; texts=%v", ttm.Texts())
 	}
-	mustClick(t, ttm, L.In("en").NodesPermUserdata())
-	ttm.Frame()
 	ov, err := mobNode.ListPeers(context.Background())
 	if err != nil || len(ov.Paired) != 1 || !ov.Paired[0].CanSyncUserdata {
-		t.Fatalf("toggling mobile Sync user data did not persist CanSyncUserdata=true: err=%v paired=%+v", err, ov.Paired)
+		t.Fatalf("paired mobile peer expected CanSyncUserdata=true automatically: err=%v paired=%+v", err, ov.Paired)
 	}
 
 	// Landscape phone width renders multi-column grid cleanly.

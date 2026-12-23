@@ -50,14 +50,17 @@ func TestGlobalCatalogSyncDedupPermissionsOfflineAndRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Populate Node B: Main shared lib (MOMO-104 duplicate + SORA-042) AND Private unshared vault (PRIV-999).
+	// Populate Node B: Main regular lib (MOMO-104 duplicate + SORA-042) AND internal offline cache (PRIV-999, never shared).
 	rootBMain := t.TempDir()
-	rootBPriv := t.TempDir()
+	rootBPriv := filepath.Join(nodeB.Store().Dir(), "cache", "offline")
+	if err := os.MkdirAll(rootBPriv, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	libBMain, err := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "B-Main", Roots: []string{rootBMain}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	libBPriv, err := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "B-Private", Roots: []string{rootBPriv}})
+	libBPriv, err := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "B-OfflineCache", Roots: []string{rootBPriv}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,23 +98,12 @@ func TestGlobalCatalogSyncDedupPermissionsOfflineAndRevoke(t *testing.T) {
 		t.Fatalf("PairWithPeer: %v", err)
 	}
 
-	// Before granting Browse permission on B-Main, sync must yield 0 entries (deny-by-default!).
-	sum0, err := nodeA.SyncAllPeers(ctx)
-	if err != nil || sum0.EntriesAdded != 0 {
-		t.Fatalf("expected 0 entries before permission granted, got %+v err=%v", sum0, err)
-	}
-
-	// Grant Browse on B-Main ONLY (keep B-Private unshared!).
-	if err := nodeB.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: nodeA.Config().NodeID, LibraryID: libBMain.LibraryID, CanBrowse: true, CanPlay: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
+	// Pairing automatically grants Stream (browse + play) on regular libraries (B-Main),
+	// while excluding internal offline caches (B-OfflineCache).
 	// Sync Node A from Node B: MOMO-104 deduplicates -> GlobalWorks = 3 (MOMO-104, HARU-309, SORA-042), NOT 4, and PRIV-999 never leaks!
 	sum1, err := nodeA.SyncAllPeers(ctx)
-	if err != nil || sum1.PeersSynced != 1 || sum1.EntriesAdded != 2 {
-		t.Fatalf("SyncAllPeers = %+v err=%v, want synced=1 entries=2", sum1, err)
+	if err != nil || sum1.PeersSynced != 1 {
+		t.Fatalf("SyncAllPeers = %+v err=%v, want synced=1", sum1, err)
 	}
 	stA, _ := nodeA.Status(ctx)
 	if stA.GlobalWorks != 3 || stA.LocalWorks != 2 {

@@ -18,12 +18,12 @@ Momo MyGo 将**作品（Work，`MediaID`）**、**版本（Edition，`EditionID`
 
 ## 三库物理隔离
 
-三个数据库的表结构演进均采用**纯增量、零清库**迁移策略（当前模式版本：`catalog.db` **v3**、`media.db` **v18**、`userdata.db` **v5**）：
+三个数据库的表结构演进均采用**纯增量、零清库**迁移策略（当前模式版本：`catalog.db` **v3**、`media.db` **v20**、`userdata.db` **v5**）：
 
 | 数据库 | 当前版本与核心表 | 边界契约 |
 |---|---|---|
 | `catalog.db` | **v3**：`catalog_entries`（含 `sync_group_id`）、`peer_cursors`、`node_seq`、`catalog_fts` | 仅存作品身份与可用性轻量索引；不含任何标题、封面、简介、下载链接或文件路径列 |
-| `media.db` | **v18**：`libraries`、`library_roots`、`works`（含 `domain_meta_json`）、`work_field_revs`、`field_locks`、`editions`（含 `unit_kind`、`unit_index`）、`media_files`（含 `unit_kind`、`unit_index`、`fast_hash`、`missing_streak`、AV1 谱系及同步列）、`media_sidecars`、`studios`、`performers`、`series`、`tags`、`entity_aliases`、`review_items`、`paired_peers`、`peer_library_permissions`（含独立 `can_download`）、`download_tasks`、`download_outbox`、`download_targets`、`download_files`、`sync_peer_library_state`、`sync_file_tombstones`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`、`fetch_providers`、`library_fetch_providers`、`library_fetch_field_priorities`、`fetch_provenance`、`organize_batches`、`organize_ops`、`import_batches`、`external_identities`、`optimizer_policies`、`optimizer_jobs`、`optimizer_recovery`、`backup_*`、`restore_drills`、`tasks`、`works_fts` | 本地权威元数据、文件绑定与后台任务库。用户锁定或已审核字段始终优先于 Fetch、导入与同步；定向单库元数据导出自动剔除本机下载队列、节点授权、同步状态、恢复区日志与熔断记录 |
+| `media.db` | **v20**：`libraries`、`library_roots`、`works`（含 `domain_meta_json`）、`work_field_revs`、`field_locks`、`editions`（含 `unit_kind`、`unit_index`）、`media_files`（含 `unit_kind`、`unit_index`、`fast_hash`、`missing_streak`、AV1 谱系及同步列）、`media_sidecars`、`studios`、`performers`、`series`、`tags`、`entity_aliases`、`review_items`、`paired_peers`、`peer_library_permissions`（配对默认开启串流、下载、AV1 与 `stream \| sync`）、`sync_requests`、`download_tasks`、`download_outbox`、`download_targets`、`download_files`、`sync_peer_library_state`、`sync_file_tombstones`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`、`fetch_providers`、`library_fetch_providers`、`library_fetch_field_priorities`、`fetch_provenance`、`organize_batches`、`organize_ops`、`import_batches`、`external_identities`、`optimizer_policies`、`optimizer_jobs`、`optimizer_recovery`、`backup_*`、`restore_drills`、`tasks`、`works_fts` | 本地权威元数据、文件绑定与后台任务库。用户锁定或已审核字段始终优先于 Fetch、导入与同步；定向单库元数据导出自动剔除本机下载队列、节点授权、同步状态、恢复区日志与熔断记录 |
 | `userdata.db` | **v5**：`favorites`、`edition_progress`、`watch_history`（含 `deleted`、`logical_rev`、`updated_at`）、`custom_lists`、`userdata_oplog`、`userdata_peer_cursors` | 私有用户状态库；播放进度严格绑定 `EditionID`，取消收藏与删除观看历史均写入显式墓碑 |
 
 ## 观看历史合并与多机传递重放
@@ -47,6 +47,6 @@ Momo MyGo 将**作品（Work，`MediaID`）**、**版本（Edition，`EditionID`
 ## 快照备份、启动对齐与撤销清理
 
 - **升级前快照保护与中断自愈**：`Store.SnapshotAll` 使用 SQLite `VACUUM INTO` 导出三库一致性快照并逐一校验 `PRAGMA integrity_check`（绝不直接裸拷运行中的 `.db`/WAL 文件）。执行任何待处理的数据库迁移前，`storage.Open` 会先在 `<dataDir>/upgrade-backup-pre-migrate/` 生成校验通过的快照并写入 `db/.schema-upgrading` 标记；若迁移失败或中途意外中断，当前或下次打开时会自动还原该快照集后再重试。
-- **本地快照导出、暂存恢复与清理**：`Node.ExportLocalDBSnapshot` 支持手动导出三库快照；`Node.StageLocalDBRestore` 校验目标快照后将当前库备份至 `upgrade-backup-pre-restore/`，并将待恢复文件暂存至 `.pending-db-restore/` 以便下次启动打开句柄前原子替换；`DeleteLocalDBSnapshot` 与 `PruneLocalDBSnapshots` 仅允许清理 `<dataDir>` 下严格校验的单层 `upgrade-backup-*` 目录。
+- **本地快照导出、暂存恢复与自动 7 份保留**：`Node.ExportLocalDBSnapshot` 支持手动导出三库快照；`Node.StageLocalDBRestore` 校验目标快照后将当前库备份至 `upgrade-backup-pre-restore/`，并将待恢复文件暂存至 `.pending-db-restore/` 以便下次启动打开句柄前原子替换；`updater.PrepareSafeUpgrade` 与无升级标记时的 `core.Open` 会自动清理 `<dataDir>` 下经校验的 `upgrade-backup-*` 目录，最多保留最近 **7** 份（`updater.DefaultMaxBackups`），同时保留手动 `DeleteLocalDBSnapshot` 与 `PruneLocalDBSnapshots` 操作。
 - **启动身份重识别与索引对账**：节点启动时，`core.Open` 依次执行 `ReidentifyUncodedWorks`（对未锁定 `"code"` 且无待审核冲突的无番号作品按文件路径无损升级规范番号）、`CanonicalizeCodedWorks`、`ConsolidateAllMultiPartWorks`、`ReconcileCatalog`（以 `O(N)` 批量比对修复 `media.db` 与 `catalog.db` 的可用性及 `sync_group_id` 漂移）以及 `CleanupStaleRunningTasks`。
 - **撤销配对清理**：`Store.RevokePeer` 立即移除被撤销设备的信任记录、按库权限、远端索引、同步游标、元数据缓存、封面缓存与离线缓存记录，同时完整保留本机媒体库中已有的视频文件。

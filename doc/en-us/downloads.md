@@ -6,9 +6,9 @@ The queue filters transfers across **All**, **Active**, **Needs attention** (pau
 
 ## Download on another device
 
-- **Independent per-library download grants**: On the receiving computer, pair the devices and enable **Devices → Allow downloads** (`peer_library_permissions.can_download`) for the specific device and library. Download permission defaults to off and is strictly independent of browse, playback, and two-way sync permissions. To stream completed files back to the requesting device, enable playback (`Stream` or `Sync`) for that library as well.
+- **Automatic paired-device download access**: Pairing two devices automatically authorizes delegated downloads (`peer_library_permissions.can_download = 1`) into all regular local libraries on the paired computer (excluding internal offline caches) without an extra per-library toggle. Removing the paired device revokes download access immediately.
 - **Destination selection & offline queuing**: When exactly one eligible destination exists, it is preselected automatically; when multiple destinations exist, the user chooses one explicitly. Libraries holding an active storage/sync warning remain unavailable until the warning is resolved. Previously authorized paired destinations remain selectable while offline: unsent requests wait in the encrypted local outbox (`download_outbox`) until a peer probe or authenticated discovery succeeds.
-- **Recovery actions & revocation**: While a delegated request is pending delivery, **Download here instead** reassigns it atomically to a local library on the current device. If a network drop left acceptance uncertain, **Retry** confirms the original request idempotently without creating a duplicate transfer. Revoking a peer or withdrawing its download grant immediately removes cached destination offers and pending requests.
+- **Recovery actions & revocation**: While a delegated request is pending delivery, **Download here instead** reassigns it atomically to a local library on the current device. If a network drop left acceptance uncertain, **Retry** confirms the original request idempotently without creating a duplicate transfer. Revoking a peer immediately removes cached destination offers and pending requests.
 
 ## Download here
 
@@ -23,4 +23,4 @@ The queue filters transfers across **All**, **Active**, **Needs attention** (pau
 ## Storage and APIs
 
 - **Database & key isolation**: `media.db` stores `peer_library_permissions.can_download` along with device-local `download_tasks`, `download_outbox`, `download_targets`, and `download_files`. Sensitive source URLs and magnet links are encrypted at rest with the profile's local device key, never enter `catalog.db`, and are excluded from scoped library metadata exports. Device-level preferences live in `<dataDir>/downloads.json`.
-- **Authenticated endpoints**: Local clients manage transfers and preferences through `/api/v1/downloads/*`, and paired devices exchange delegated requests over pinned mutual TLS 1.3 under `/peer/v1/downloads/*`. On a headless receiver, toggle a paired device's download grant for a library via `PUT /api/v1/peers/{nodeID}/downloads/{libraryID}` with `{"allowed":true}` or `{"allowed":false}`.
+- **Authenticated endpoints**: Local clients manage transfers and preferences through `/api/v1/downloads/*`, and paired devices exchange delegated requests over pinned mutual TLS 1.3 under `/peer/v1/downloads/*`. `PUT /api/v1/peers/{nodeID}/downloads/{libraryID}` remains supported for backward compatibility and keeps paired grants active until the device is revoked.

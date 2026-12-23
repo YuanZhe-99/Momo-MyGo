@@ -96,24 +96,23 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
 2. Click **Pair device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes).
 3. On your second computer or Android device, open **Devices → Pair device**, scan the QR code (or paste the `momo://pair?...` link / `host:port` + 6-digit code), and confirm.
 
-### Sharing Modes (`Off`, `Stream`, and `Sync`)
+### Sharing Modes (`Stream` and `Sync`)
 
-Open **Sync** (or **Devices**) to manage each **(Library × Paired Device)** pair. A new computer-to-computer link uses an explicit request so the recipient can choose its own local library:
+Pairing two devices automatically enables streaming, delegated downloads, personal-data sync, and desktop AV1 optimization assistance across all regular local libraries until you remove the device. Open **Sync** (or **Devices**) to optionally turn on two-way file synchronization between computers. A new computer-to-computer link uses an explicit request so the recipient can choose its own local library:
 
-1. On the initiating computer, choose **Sync** for the local library and paired computer. If no remote library is bound yet, Momo MyGo sends a sync request and shows **Waiting for choice**. It does not grant access or copy files at this stage.
-2. On the recipient computer, a desktop notification and a request card appear in **Sync**. Choose the local library that should be linked. A same-name library may be suggested, and you can select a different library from the picker.
+1. On the initiating computer, choose **Sync** for the local library and paired computer. If no remote library is bound yet, Momo MyGo sends a sync request (automatically trying saved fallback addresses) and shows **Waiting for choice** on both **Sync** and **Devices**. If the other computer is temporarily unreachable, the card displays **Delivery failed** with **Retry** and **Cancel request** buttons and also retries automatically once the device comes back online.
+2. On the recipient computer, a desktop notification and a request card appear in **Sync** and **Devices**. Choose the local library that should be linked. A same-name library may be suggested, and you can select a different library from the picker.
 3. Click **Accept and sync**. The two selected libraries are bound on both computers. Click **Decline** when the request is unexpected.
 4. If both libraries already contain files, open the initial-sync preview on the initiating computer and confirm **Merge both** or a baseline strategy before transfers begin.
 
 The library name in the request is a label to help recognition. It never creates a binding by itself, and creating a second library with the same name is unnecessary.
 
-After the request is accepted, permissions remain independently visible for each pair:
+Each **(Library × Paired Device)** pair operates in one of two modes (removing the device revokes all access immediately):
 
 | Mode | Supported Peers | What Travels |
 |---|---|---|
-| **Off** *(default)* | Computers & Android | Nothing — the library remains completely private to this computer. |
-| **Stream** (`On` on Android) | Computers & Android | Lightweight availability index, on-demand metadata/covers/search, remote video streaming, and optional bilateral user-data sync (favorites, ratings, lists, history, progress). Video files stay on the host computer. |
-| **Sync** | Computer ↔ Computer (requires both PCs to select **Sync**) | Full two-way synchronization of video files, companion sidecars, metadata, covers, field locks, organize templates, and user data over mutual TLS 1.3. |
+| **Stream** *(default on pair)* | Computers & Android | Lightweight availability index, on-demand metadata/covers/search, remote video streaming, delegated downloads, desktop AV1 assistance, and automatic bilateral personal-data sync (favorites, ratings, lists, history, progress). Video files stay on the host computer. |
+| **Sync** | Computer ↔ Computer (requires both PCs to accept **Sync**) | Full two-way synchronization of video files, companion sidecars, metadata, covers, field locks, organize templates, and user data over mutual TLS 1.3. |
 
 ### Initial Sync Strategies and Recovery Area
 
@@ -129,7 +128,7 @@ After the request is accepted, permissions remain independently visible for each
 
 Open **Downloads** from the desktop navigation bar (or `Ctrl+K` / `⌘K`) or the Android dock. Only download content you own or have permission to download — metadata sources never search for or provide download links:
 
-1. Pick a destination: a local library on **This device**, or a library on a paired computer where **Devices → Allow downloads** has been turned on for this device.
+1. Pick a destination: a local library on **This device**, or any regular library on a paired computer (enabled automatically once paired).
 2. Paste an HTTP(S) URL or `magnet:` link, or select a `.torrent` file, and submit.
 3. Direct HTTP(S) transfers work out of the box everywhere. For BitTorrent/magnet downloads on desktop, open **Settings → Download settings** to install the checksum-verified managed `aria2` binary in one click, point to a local `aria2c` path, or connect an external `aria2` JSON-RPC server. On Android, the **Full** APK runs `aria2` locally (defaulting to **Wi-Fi only**), and completed on-device downloads can be exported to any public folder via **Save a copy** after choosing an archive directory in **Download settings**.
 
@@ -150,7 +149,7 @@ Open **Import** to run a strictly read-only, repeatable migration into a chosen 
 
 When `ffmpeg` is installed, open **AV1 Optimize** to reclaim disk space without risking originals:
 1. Click **Probe encoders** to test which hardware (`NVENC`, `QSV`, `AMF`) and CPU (`SVT-AV1`, `libaom-av1`) encoders and quality filters (`VMAF` / `SSIM`) pass a live encode on your machine.
-2. Under **Library rules**, enable optimization for a library, choose a quality preset (**Visual first**, **Balanced**, or **Archival**), a minimum space-savings threshold (default `20%`), and how to handle originals (**Replace** via recovery area, **Keep both**, or **Archive original** locally or to a paired backup computer). You can also offload jobs to online paired computers granted `AV1` worker permission.
+2. Under **Library rules**, enable optimization for a library, choose a quality preset (**Visual first**, **Balanced**, or **Archival**), a minimum space-savings threshold (default `20%`), and how to handle originals (**Replace** via recovery area, **Keep both**, or **Archive original** locally or to a paired backup computer). You can also offload jobs to any online paired computer with AV1 encoding (enabled automatically once paired).
 3. Under **This device**, configure CPU thread limits, **Only on AC power**, **Only when idle**, and minimum free disk space; background encoding pauses automatically during active video playback. Originals replaced by AV1 can be restored byte-for-byte from the recovery list at any time before retention expiry.
 
 ## 7. Headless Deployment and CLI Reference (`momo`)
@@ -194,5 +193,5 @@ Note: Because GUI and `--headless` runs share an OS kernel lock on `<dataDir>/mo
 ## 8. Privacy, Backups, and Troubleshooting
 
 - **Privacy Blur & App Lock**: Press `Ctrl+Shift+B` (`⌘⇧B` on macOS) or click the eye icon in the navigation footer to blur covers and hide titles immediately. Enable **App Lock** in **Settings → Privacy & security** to protect the app with a PIN (plus Touch ID / Windows / Android biometric unlock where supported) and automatic lock on idle or screen lock.
-- **Database snapshots & library archives**: Open **Sync** or **Settings → Updates & diagnostics** to export an integrity-checked three-database SQLite snapshot (or stage a one-click pre-open restore), or export a single library's portable `.tar.gz` metadata + cover archive with optional passphrase encryption (`AES-256-GCM`).
+- **Database snapshots & library archives**: Open **Sync** or **Settings → Updates & diagnostics** to export an integrity-checked three-database SQLite snapshot (or stage a one-click pre-open restore), or export a single library's portable `.tar.gz` metadata + cover archive with optional passphrase encryption (`AES-256-GCM`). Local update snapshots (`upgrade-backup-*`) automatically retain at most the 7 most recent copies and remove older ones automatically.
 - **Diagnostics export**: Open **Settings → Updates & diagnostics → Export diagnostics** (or `GET /api/v1/diagnostics`) to save a JSON health bundle with all bearer tokens, cookies, API keys, titles, and local filesystem paths automatically redacted.

@@ -256,10 +256,13 @@ func TestSyncCycleNoHiddenUserdataLeakAndRevokePurgesOfflineCache(t *testing.T) 
 	defer nodeB.Close()
 
 	rootShared := t.TempDir()
-	rootHidden := t.TempDir()
+	rootHidden := filepath.Join(nodeA.Store().Dir(), "cache", "offline")
+	if err := os.MkdirAll(rootHidden, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	rootB := t.TempDir()
 	libShared, _ := nodeA.CreateLibrary(ctx, CreateLibraryInput{Name: "A-Shared", Roots: []string{rootShared}})
-	libHidden, _ := nodeA.CreateLibrary(ctx, CreateLibraryInput{Name: "A-Hidden", Roots: []string{rootHidden}})
+	libHidden, _ := nodeA.CreateLibrary(ctx, CreateLibraryInput{Name: "A-OfflineCache", Roots: []string{rootHidden}})
 	libB, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "B-Main", Roots: []string{rootB}})
 
 	payload := []byte("SYNTHETIC-SHARED-MEDIA")

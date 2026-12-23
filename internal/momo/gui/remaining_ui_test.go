@@ -358,13 +358,23 @@ func TestSyncMatrixAndInitialSyncStrategyModal(t *testing.T) {
 	for _, want := range []string{
 		"Studio-PC", "Pixel Fold",
 		L.In("en").PlatformWindows(), L.In("en").PlatformAndroid(),
-		L.In("en").SyncModeOff(), L.In("en").SyncModeStream(), L.In("en").SyncModeSync(),
+		L.In("en").SyncModeStream(), L.In("en").SyncModeSync(),
 		L.In("en").SyncPhoneHint(),
 		L.In("en").SyncInitReviewPlanBtn(),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("Sync matrix missing %q", want)
 		}
+	}
+	// The only "Off" control on Sync is the recovery-retention selector (never in the library sync matrix).
+	offButtons := 0
+	for _, info := range tt.AccessAll() {
+		if info.Name == L.In("en").SyncModeOff() && info.Bounds.W > 0 {
+			offButtons++
+		}
+	}
+	if offButtons != 1 {
+		t.Fatalf("expected only 1 'Off' button (recovery retention) on Sync page, got %d", offButtons)
 	}
 
 	// A newly delivered request is visible on the recipient and requires a
@@ -530,12 +540,22 @@ func TestDevicesMirrorMatrixLocalizedPlatformAndNoBuildQRMutation(t *testing.T) 
 		"Workstation",
 		L.In("en").PlatformLinux(),
 		L.In("en").ActionRemove(),
-		L.In("en").OptHelperLabel(),
+		L.In("en").DevicesAutoAccessSummary(),
 		L.In("en").SyncStatePausedWarning(),
-		L.In("en").SyncModeOff(), L.In("en").SyncModeStream(), L.In("en").SyncModeSync(),
+		L.In("en").SyncModeStream(), L.In("en").SyncModeSync(),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("Devices page missing %q", want)
+		}
+	}
+	for _, hidden := range []string{
+		L.In("en").SyncModeOff(),
+		L.In("en").OptHelperLabel(),
+		L.In("en").DlGrant(),
+		L.In("en").NodesPermUserdata(),
+	} {
+		if tt.HasText(hidden) {
+			t.Fatalf("Devices page should not render removed toggle/option %q", hidden)
 		}
 	}
 	if tt.HasText("linux/amd64") {

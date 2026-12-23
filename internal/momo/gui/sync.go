@@ -894,6 +894,9 @@ func (a *App) renderSyncRequestCards(p *palette, requests []storage.SyncLibraryR
 							statusPill(p, "warn", L.SyncRequestNeedsChoice())
 						})
 						ui.Text(L.SyncRequestIncomingBody(peerName, req.SourceLibraryName)).Style(s.FontSize(fontSmall), s.TextColor(p.text))
+						if errMsg := strings.TrimSpace(req.LastError); errMsg != "" {
+							ui.Text(errMsg).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+						}
 					})
 				})
 				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl), s.Background(p.surface), s.Gap(6)).Children(func() {
@@ -932,16 +935,61 @@ func (a *App) renderSyncRequestCards(p *palette, requests []storage.SyncLibraryR
 		for _, request := range outgoing {
 			req := request
 			peerName := a.peerNameByID(req.PeerNodeID)
+			errMsg := strings.TrimSpace(req.LastError)
+			failed := errMsg != ""
+			bg, border := p.surface, p.border
+			icon, iconTone := icClock, "accent"
+			title := L.SyncRequestOutgoingTitle(peerName)
+			pillTone, pillLabel := "accent", L.SyncRequestWaitingForChoice()
+			if failed {
+				bg, border = p.dangerBg, p.dangerBorder
+				icon, iconTone = icAlertTriangle, "danger"
+				title = L.SyncRequestDeliveryFailed(peerName)
+				pillTone, pillLabel = "danger", L.SyncRequestDeliveryFailedBadge()
+			}
 			ui.Row().Key("sync-request-out-"+req.RequestID).Style(
-				s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard), s.Background(p.surface),
-				s.BorderWidth(1), s.BorderColor(p.border), s.Align(s.Center), s.Gap(10), s.Wrap(true),
+				s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard), s.Background(bg),
+				s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Gap(10), s.Wrap(true),
 			).Children(func() {
-				iconTile(p, icClock, 30, "accent")
+				iconTile(p, icon, 30, iconTone)
 				ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(3)).Children(func() {
-					ui.Text(L.SyncRequestOutgoingTitle(peerName)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+						statusPill(p, pillTone, pillLabel)
+					})
 					ui.Text(L.SyncRequestOutgoingBody(req.SourceLibraryName)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					if failed {
+						ui.Text(errMsg).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+					}
 				})
-				statusPill(p, "accent", L.SyncRequestWaitingForChoice())
+				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true), s.NoShrink(true)).Children(func() {
+					if failed {
+						btn(p, btnOpts{
+							key:     "sync-request-retry-" + req.RequestID,
+							icon:    icRefresh,
+							label:   L.SyncRequestRetryBtn(),
+							variant: btnPrimary,
+							small:   true,
+							onClick: func() { a.retrySyncLibraryRequest(req.RequestID) },
+						})
+					} else {
+						btn(p, btnOpts{
+							key:     "sync-request-resend-" + req.RequestID,
+							icon:    icRefresh,
+							label:   L.SyncRequestResendBtn(),
+							variant: btnDefault,
+							small:   true,
+							onClick: func() { a.retrySyncLibraryRequest(req.RequestID) },
+						})
+					}
+					btn(p, btnOpts{
+						key:     "sync-request-cancel-" + req.RequestID,
+						label:   L.SyncRequestCancelBtn(),
+						variant: btnGhost,
+						small:   true,
+						onClick: func() { a.cancelSyncLibraryRequest(req.RequestID) },
+					})
+				})
 			})
 		}
 	})
@@ -1263,10 +1311,10 @@ func (a *App) renderSyncLibraryMatrix(
 	transfers []peersync.TransferProgress,
 	hasLocalPause bool,
 ) {
-	sharedAny := false
+	syncedAny := false
 	for _, pr := range peers {
-		if mediagui.EffectiveSyncMode(mediagui.FindPermission(a.peerOverview.Permissions, pr.NodeID, lib.LibraryID)) != storage.SyncModeOff {
-			sharedAny = true
+		if mediagui.EffectiveSyncMode(mediagui.FindPermission(a.peerOverview.Permissions, pr.NodeID, lib.LibraryID)) == storage.SyncModeSync {
+			syncedAny = true
 			break
 		}
 	}
@@ -1278,15 +1326,11 @@ func (a *App) renderSyncLibraryMatrix(
 			break
 		}
 	}
-	tileTone := ""
+	tileTone := "accent"
 	headerIc := icFolder
 	if hasLocalPause {
 		tileTone = "warn"
 		headerIc = icShieldAlert
-	} else if sharedAny || libTransferActive {
-		tileTone = "accent"
-	} else {
-		headerIc = icLock
 	}
 
 	ui.Column().Key("sync-lib-card-"+string(lib.LibraryID)).Style(
@@ -1307,10 +1351,10 @@ func (a *App) renderSyncLibraryMatrix(
 						statusPill(p, "sync", L.SyncStateSyncingPct(libTransferPct))
 					case libTransferActive || libStateSyncing:
 						statusPill(p, "sync", L.SyncStateSyncing())
-					case sharedAny:
+					case syncedAny:
 						statusPill(p, "ok", L.StatusSynced())
 					default:
-						statusPill(p, "muted", L.SyncOnlyOnDevice(a.machineName()))
+						statusPill(p, "ok", L.SyncStateStreamOnly())
 					}
 				})
 				sub := L.SyncNotSharedAny()
@@ -1349,14 +1393,11 @@ func (a *App) renderSyncLibraryMatrix(
 						pr.DisplayName,
 						sub,
 						func() {
-							on := mode != storage.SyncModeOff
-							toggleSwitch("sync-mob-"+rowKey, on, false, func(next bool) {
-								targetMode := storage.SyncModeOff
-								if next {
-									targetMode = "on"
-								}
-								a.setPeerSyncMode(lib.LibraryID, pr.NodeID, targetMode, "", false, false)
-							}).Label(pr.DisplayName)
+							if pr.Online {
+								statusPill(p, "ok", L.SyncStateStreamOnly())
+							} else {
+								statusPill(p, "muted", L.SyncStateOffline())
+							}
 						},
 					)
 					return
@@ -1413,8 +1454,6 @@ func (a *App) renderSyncLibraryMatrix(
 							parts = append(parts, L.SyncUpToDate())
 						}
 					}
-				} else if mode == storage.SyncModeOff {
-					parts = append(parts, L.SyncNotShared())
 				} else {
 					parts = append(parts, L.SyncStateStreamOnly())
 				}
@@ -1429,6 +1468,9 @@ func (a *App) renderSyncLibraryMatrix(
 							statusPill(p, stateTone, stateLabel)
 						})
 						ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						if hasState && ps.State == storage.SyncStateError && strings.TrimSpace(ps.LastError) != "" {
+							ui.Text(strings.TrimSpace(ps.LastError)).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+						}
 						for _, transfer := range pairTransfers {
 							tr := transfer
 							pctVal, pctText := transferDeterminatePct(tr)
@@ -1482,22 +1524,12 @@ func (a *App) renderSyncLibraryMatrix(
 						}
 						segControl(p, "sync-mode-"+rowKey, []segOpt{
 							{
-								key:    "sync-off-" + rowKey,
-								label:  L.SyncModeOff(),
-								active: mode == storage.SyncModeOff,
-								onClick: func() {
-									if mode != storage.SyncModeOff {
-										a.setPeerSyncMode(lib.LibraryID, pr.NodeID, storage.SyncModeOff, "", perm.CanAV1, false)
-									}
-								},
-							},
-							{
 								key:    "sync-stream-" + rowKey,
 								label:  L.SyncModeStream(),
-								active: mode == storage.SyncModeStream,
+								active: mode != storage.SyncModeSync,
 								onClick: func() {
 									if mode != storage.SyncModeStream {
-										a.setPeerSyncMode(lib.LibraryID, pr.NodeID, storage.SyncModeStream, "", perm.CanAV1, false)
+										a.setPeerSyncMode(lib.LibraryID, pr.NodeID, storage.SyncModeStream, "", true, false)
 									}
 								},
 							},
@@ -1507,7 +1539,7 @@ func (a *App) renderSyncLibraryMatrix(
 								active: mode == storage.SyncModeSync,
 								onClick: func() {
 									if mode != storage.SyncModeSync {
-										a.setPeerSyncMode(lib.LibraryID, pr.NodeID, storage.SyncModeSync, remoteLibID, perm.CanAV1, true)
+										a.setPeerSyncMode(lib.LibraryID, pr.NodeID, storage.SyncModeSync, remoteLibID, true, true)
 									} else if !hasState || !ps.InitialDedupDone || ps.State == storage.SyncStateAwaitingInitialPlan {
 										a.openSyncInitModal(lib.LibraryID, pr.NodeID, remoteLibID)
 									}
@@ -2204,9 +2236,9 @@ func (a *App) requestPeerLibrarySync(libID identity.LibraryID, peerID identity.N
 		return
 	}
 	a.async(func() {
-		_, err := a.node.RequestPeerLibrarySync(a.ctx, libID, peerID)
+		req, err := a.node.RequestPeerLibrarySync(a.ctx, libID, peerID)
 		a.later(func() {
-			if err != nil {
+			if err != nil && req.RequestID == "" {
 				a.backupNotice = uiErr(err)
 			} else {
 				a.backupNotice = ""
@@ -2243,6 +2275,44 @@ func (a *App) declineSyncLibraryRequest(requestID string) {
 	}
 	a.async(func() {
 		_, err := a.node.DeclineSyncLibraryRequest(a.ctx, requestID)
+		a.later(func() {
+			if err != nil {
+				a.backupNotice = uiErr(err)
+			} else {
+				a.backupNotice = ""
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// retrySyncLibraryRequest re-sends a pending outgoing library sync request
+// using the same idempotent request ID and multi-address failover.
+func (a *App) retrySyncLibraryRequest(requestID string) {
+	if a.node == nil || strings.TrimSpace(requestID) == "" {
+		return
+	}
+	a.async(func() {
+		req, err := a.node.RetrySyncLibraryRequest(a.ctx, requestID)
+		a.later(func() {
+			if err != nil && req.RequestID == "" {
+				a.backupNotice = uiErr(err)
+			} else {
+				a.backupNotice = ""
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// cancelSyncLibraryRequest withdraws a pending outgoing library sync request
+// locally and notifies the recipient if reachable.
+func (a *App) cancelSyncLibraryRequest(requestID string) {
+	if a.node == nil || strings.TrimSpace(requestID) == "" {
+		return
+	}
+	a.async(func() {
+		_, err := a.node.CancelSyncLibraryRequest(a.ctx, requestID)
 		a.later(func() {
 			if err != nil {
 				a.backupNotice = uiErr(err)

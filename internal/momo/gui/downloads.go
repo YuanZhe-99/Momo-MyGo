@@ -2,7 +2,6 @@ package gui
 
 import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
-	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-UI/forms"
 	s "github.com/egoist/mygo/style"
@@ -119,23 +118,6 @@ func (a *App) openDownload(task string, mobile bool) {
 			} else if a.page == pageDownloads {
 				a.openWorkEdition(file.MediaID, file.EditionID)
 			}
-		})
-	})
-}
-
-// changeDownloadGrant persists one peer's download bit independently of stream and sync choices.
-func (a *App) changeDownloadGrant(peer identity.NodeID, lib identity.LibraryID, next bool) {
-	if a.node == nil {
-		return
-	}
-	a.async(func() {
-		e := a.node.SetDownloadGrant(a.ctx, peer, lib, next)
-		a.later(func() {
-			a.downloadGrantError = ""
-			if e != nil {
-				a.downloadGrantError = lib
-			}
-			a.Refresh()
 		})
 	})
 }

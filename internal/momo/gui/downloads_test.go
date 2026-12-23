@@ -13,7 +13,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestDownloadGrantSwitch verifies that the device editor changes only the selected device and library.
+// TestDownloadGrantSwitch verifies that paired devices automatically receive
+// streaming, download, personal-data sync, and desktop AV1 access without extra
+// per-library toggle switches, and that revoking a device removes access.
 func TestDownloadGrantSwitch(t *testing.T) {
 	a, n := newTestApp(t, false)
 	ctx := t.Context()
@@ -21,25 +23,47 @@ func TestDownloadGrantSwitch(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	phone, other := identity.NewNodeID(), identity.NewNodeID()
-	for _, id := range []identity.NodeID{phone, other} {
-		if e = n.Store().UpsertPairedPeer(ctx, storage.PairedPeer{NodeID: id, DisplayName: "Phone", CertSHA256: string(id), Platform: "android/arm64"}); e != nil {
-			t.Fatal(e)
-		}
+	phone, desktop := identity.NewNodeID(), identity.NewNodeID()
+	if e = n.Store().UpsertPairedPeer(ctx, storage.PairedPeer{NodeID: phone, DisplayName: "Phone", CertSHA256: string(phone), Platform: "android/arm64", DeviceKind: storage.DeviceKindMobile, Online: true}); e != nil {
+		t.Fatal(e)
+	}
+	if e = n.Store().UpsertPairedPeer(ctx, storage.PairedPeer{NodeID: desktop, DisplayName: "Desktop", CertSHA256: string(desktop), Platform: "windows/amd64", DeviceKind: storage.DeviceKindDesktop, Online: true}); e != nil {
+		t.Fatal(e)
 	}
 	a.Refresh()
-	for _, want := range []bool{true, false} {
-		w := ui.NewTester(func() { a.peerPermissionsTable(phone) }, 900, 650)
-		w.Frame()
-		mustClick(t, w, L.DlGrant()+" · Video")
-		w.Frame()
-		w.Close()
-		for _, id := range []identity.NodeID{phone, other} {
-			p, err := n.Store().GetPeerLibraryPermission(ctx, id, lib.LibraryID)
-			if err != nil || p.CanDownload != (id == phone && want) || p.CanPlay || p.CanSync || p.CanBrowse {
-				t.Fatal("incorrect grant", p, err)
-			}
+
+	for _, id := range []identity.NodeID{phone, desktop} {
+		p, err := n.Store().GetPeerLibraryPermission(ctx, id, lib.LibraryID)
+		if err != nil || !p.CanBrowse || !p.CanPlay || !p.CanDownload || !p.CanAV1 || p.SyncMode != storage.SyncModeStream || p.CanSync {
+			t.Fatalf("expected paired default stream+download+av1 grant for %s, got %+v err=%v", id, p, err)
 		}
+		peerRec, err := n.Store().GetPairedPeer(ctx, id)
+		if err != nil || !peerRec.CanSyncUserdata {
+			t.Fatalf("expected CanSyncUserdata=true on pair for %s, got %+v err=%v", id, peerRec, err)
+		}
+	}
+
+	// Desktop matrix shows Stream | Sync only (no Off, Allow downloads, AV1 helper, or Sync personal data toggles).
+	w := ui.NewTester(func() { a.peerPermissionsTable(desktop) }, 900, 650)
+	w.Frame()
+	for _, hidden := range []string{L.DlGrant(), L.OptHelperLabel(), L.NodesPermUserdata(), L.SyncModeOff()} {
+		if w.HasText(hidden) {
+			t.Fatalf("expected removed toggle/option %q hidden on desktop Devices matrix", hidden)
+		}
+	}
+	for _, want := range []string{L.SyncModeStream(), L.SyncModeSync(), L.DevicesAutoAccessSummary()} {
+		if !w.HasText(want) {
+			t.Fatalf("expected %q visible on desktop Devices matrix", want)
+		}
+	}
+	w.Close()
+
+	// Revoking phone removes its permissions immediately (zero-value denied permission).
+	if err := n.RevokePeer(ctx, phone); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := n.Store().GetPeerLibraryPermission(ctx, phone, lib.LibraryID); err != nil || p.CanBrowse || p.CanPlay || p.CanDownload || p.CanAV1 || p.CanSync {
+		t.Fatalf("expected revoked peer denied all access, got %+v err=%v", p, err)
 	}
 }
 

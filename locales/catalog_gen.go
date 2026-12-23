@@ -3877,13 +3877,13 @@ func (msgs Messages) PairDialogTitle() string {
 	return Catalog.Format(msgs.locale, "PairDialogTitle", nil)
 }
 
-// PairDialogSubtitle says "After connecting, choose which libraries to share in Sync or Devices."
+// PairDialogSubtitle says "Connected devices stream all libraries and sync personal data automatically. Turn on two-way file sync anytime in Syn…"
 // in the language the app shows.
 func PairDialogSubtitle() string {
 	return Catalog.Say("PairDialogSubtitle", nil)
 }
 
-// PairDialogSubtitle says "After connecting, choose which libraries to share in Sync or Devices."
+// PairDialogSubtitle says "Connected devices stream all libraries and sync personal data automatically. Turn on two-way file sync anytime in Syn…"
 // in the language of msgs.
 func (msgs Messages) PairDialogSubtitle() string {
 	return Catalog.Format(msgs.locale, "PairDialogSubtitle", nil)
@@ -17567,4 +17567,100 @@ func SyncStopBtn() string {
 // in the language of msgs.
 func (msgs Messages) SyncStopBtn() string {
 	return Catalog.Format(msgs.locale, "SyncStopBtn", nil)
+}
+
+// SyncRequestDeliveryFailed says "Couldn't reach {device}"
+// in the language the app shows.
+func SyncRequestDeliveryFailed(device string) string {
+	return Catalog.Say("SyncRequestDeliveryFailed", map[string]any{"device": device})
+}
+
+// SyncRequestDeliveryFailed says "Couldn't reach {device}"
+// in the language of msgs.
+func (msgs Messages) SyncRequestDeliveryFailed(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestDeliveryFailed", map[string]any{"device": device})
+}
+
+// SyncRequestDeliveryFailedBadge says "Delivery failed"
+// in the language the app shows.
+func SyncRequestDeliveryFailedBadge() string {
+	return Catalog.Say("SyncRequestDeliveryFailedBadge", nil)
+}
+
+// SyncRequestDeliveryFailedBadge says "Delivery failed"
+// in the language of msgs.
+func (msgs Messages) SyncRequestDeliveryFailedBadge() string {
+	return Catalog.Format(msgs.locale, "SyncRequestDeliveryFailedBadge", nil)
+}
+
+// SyncRequestRetryBtn says "Retry"
+// in the language the app shows.
+func SyncRequestRetryBtn() string {
+	return Catalog.Say("SyncRequestRetryBtn", nil)
+}
+
+// SyncRequestRetryBtn says "Retry"
+// in the language of msgs.
+func (msgs Messages) SyncRequestRetryBtn() string {
+	return Catalog.Format(msgs.locale, "SyncRequestRetryBtn", nil)
+}
+
+// SyncRequestResendBtn says "Resend"
+// in the language the app shows.
+func SyncRequestResendBtn() string {
+	return Catalog.Say("SyncRequestResendBtn", nil)
+}
+
+// SyncRequestResendBtn says "Resend"
+// in the language of msgs.
+func (msgs Messages) SyncRequestResendBtn() string {
+	return Catalog.Format(msgs.locale, "SyncRequestResendBtn", nil)
+}
+
+// SyncRequestCancelBtn says "Cancel request"
+// in the language the app shows.
+func SyncRequestCancelBtn() string {
+	return Catalog.Say("SyncRequestCancelBtn", nil)
+}
+
+// SyncRequestCancelBtn says "Cancel request"
+// in the language of msgs.
+func (msgs Messages) SyncRequestCancelBtn() string {
+	return Catalog.Format(msgs.locale, "SyncRequestCancelBtn", nil)
+}
+
+// DevicesAutoAccessSummary says "Connected devices automatically stream all libraries, sync personal data, allow downloads, and assist with AV1 optimi…"
+// in the language the app shows.
+func DevicesAutoAccessSummary() string {
+	return Catalog.Say("DevicesAutoAccessSummary", nil)
+}
+
+// DevicesAutoAccessSummary says "Connected devices automatically stream all libraries, sync personal data, allow downloads, and assist with AV1 optimi…"
+// in the language of msgs.
+func (msgs Messages) DevicesAutoAccessSummary() string {
+	return Catalog.Format(msgs.locale, "DevicesAutoAccessSummary", nil)
+}
+
+// DevicesPhoneAutoAccess says "Connected phones automatically stream all libraries, allow downloads, and sync personal data. Remove the device to re…"
+// in the language the app shows.
+func DevicesPhoneAutoAccess() string {
+	return Catalog.Say("DevicesPhoneAutoAccess", nil)
+}
+
+// DevicesPhoneAutoAccess says "Connected phones automatically stream all libraries, allow downloads, and sync personal data. Remove the device to re…"
+// in the language of msgs.
+func (msgs Messages) DevicesPhoneAutoAccess() string {
+	return Catalog.Format(msgs.locale, "DevicesPhoneAutoAccess", nil)
+}
+
+// SettingsSnapAutoKeepHint says "Up to {count} most recent snapshots are kept automatically; older ones are cleaned up."
+// in the language the app shows.
+func SettingsSnapAutoKeepHint(count int) string {
+	return Catalog.Say("SettingsSnapAutoKeepHint", map[string]any{"count": count})
+}
+
+// SettingsSnapAutoKeepHint says "Up to {count} most recent snapshots are kept automatically; older ones are cleaned up."
+// in the language of msgs.
+func (msgs Messages) SettingsSnapAutoKeepHint(count int) string {
+	return Catalog.Format(msgs.locale, "SettingsSnapAutoKeepHint", map[string]any{"count": count})
 }

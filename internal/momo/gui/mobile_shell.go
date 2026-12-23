@@ -1512,39 +1512,9 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											})
 										}
 									}
-									// Explicit local opt-in for symmetric user-data sync with this device.
-									ui.Row().Style(
-										s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4),
-									).Children(func() {
-										ui.Text(L.NodesPermUserdata()).Style(
-											s.FontSize(12.5), s.FontWeight(500), s.TextColor(mc.OnSurface),
-											s.Grow(1), s.MinWidth(0),
-										)
-										pid := peerNode.NodeID
-										m3Switch("mp-ud-"+string(pid), func() bool {
-											a.rev.Get()
-											for _, p := range a.peerOverview.Paired {
-												if p.NodeID == pid {
-													return p.CanSyncUserdata
-												}
-											}
-											return false
-										}, L.NodesPermUserdata(), func(next bool) {
-											if a.node == nil {
-												return
-											}
-											a.async(func() {
-												if err := a.node.SetPeerUserdataPermission(a.ctx, pid, next); err == nil && next {
-													_, _ = a.node.SyncUserdataAllPeers(a.ctx)
-													_, _ = a.node.PushUserdataAllPeers(a.ctx)
-												}
-												a.later(func() {
-													ms.permRev++
-													a.Refresh()
-												})
-											})
-										})
-									})
+									ui.Text(L.DevicesPhoneAutoAccess()).Style(
+										s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant),
+									)
 								})
 							}
 						}

@@ -17,7 +17,7 @@ Every Momo MyGo computer node can act as an authenticated, encrypted peer for ot
 
 ## Per-library authorization and `/peer/v1` routes
 
-- **Independent deny-by-default grants**: `peer_library_permissions` enforces per-`(node_id, library_id)` authorization across `sync_mode` (`off | stream | sync`), `can_browse`, `can_play`, `can_edit`, `can_backup`, `can_av1`, and independent `can_download` (managed over `/peer/v1/downloads/*` without ever exposing an `aria2` RPC port to peers).
+- **Paired default grants & explicit two-way sync**: Once paired, devices automatically receive streaming (`stream`), delegated downloads (`can_download`), personal-data sync (`can_sync_userdata`), and desktop AV1 worker assistance (`can_av1`) across all regular local libraries (excluding internal `<dataDir>/cache/offline` caches) until the device is revoked (`RevokePeer`). `peer_library_permissions.sync_mode` switches between `stream | sync` on computers (mobile peers remain in `stream` and reject `sync`). Delegated downloads use `/peer/v1/downloads/*` without ever exposing an `aria2` RPC port to peers.
 - **Zero `root_path` exposure**: No `/peer/v1` endpoint ever returns a host's filesystem `root_path`. `Stream` endpoints (`catalog/changes`, `metadata/browse`, `metadata/summaries`, `works/{mediaID}`, `search`, `files/{fileID}/stream`) expose neither `root_path` nor `rel_path`; `Sync` endpoints exchange only normalized NFC forward-slash paths relative to the linked library root and transfer bytes strictly by `FileID` or `SidecarPathHash`.
 - **Paused-guard signaling**: When a synced library holds an active outage or removal guard, `/peer/v1/sync/*` routes return `HTTP 423 Locked` with a redacted `GuardPayload` to authorized or previously bound peers (`HTTP 403` to unauthorized callers).
 - **Symmetric sync endpoints (`peersync.Engine.RegisterPeerRoutes`)**:
@@ -36,4 +36,5 @@ Every Momo MyGo computer node can act as an authenticated, encrypted peer for ot
 | `GET /peer/v1/sync/assets/{assetName}?libraryId={lid}` | `stream` or `sync` | Cover, avatar, and logo transfer (verifies reference within `libraryId` and rejects `peer-*` caches) |
 | `POST /peer/v1/sync/notify` | paired | Lightweight wake-up notification prompting an incremental pull cycle |
 | `POST /peer/v1/sync/guard` | paired | Push `paused`, `resumed`, or `unlinked` library guard transitions |
+| `POST /peer/v1/sync/requests` & `/requests/{requestID}/{accept,decline,cancel}` | paired | Durable computer-to-computer library-link request handshake, recipient library selection, retryable delivery, and cancellation |
 | `POST /peer/v1/sync/libraries/{libraryID}/initial-sync/apply` | `sync` | Validate `planHash` (`409 plan_stale` on drift, `423` if guarded) and commit the chosen initial-sync strategy |

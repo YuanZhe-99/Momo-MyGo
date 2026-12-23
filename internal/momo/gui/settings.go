@@ -1215,6 +1215,7 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 						}
 					}
 				})
+				ui.Text(L.SettingsSnapAutoKeepHint(updater.DefaultMaxBackups)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				if len(a.localSnapshots) == 0 {
 					ui.Text(L.SettingsSnapEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				} else {

@@ -32,20 +32,14 @@ func TestSyncConsistencyAllNineReviewBugs(t *testing.T) {
 	t.Cleanup(func() { _ = nodeB.Close() })
 
 	rootShared1 := t.TempDir()
-	rootHidden := t.TempDir()
-	rootShared2 := t.TempDir()
-	libShared1, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "Shared1", Roots: []string{rootShared1}})
-	libHidden, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "Hidden", Roots: []string{rootHidden}})
-	libShared2, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "Shared2", Roots: []string{rootShared2}})
-
-	// Seed 1 work in Shared2 BEFORE pairing (tests backfill when newly granted later).
-	wLater, _, _, err := nodeB.RegisterWork(ctx, RegisterWorkInput{
-		LibraryID: libShared2.LibraryID, RawCode: "BACK-001.mp4", Title: "Backfill Target",
-		RootPath: rootShared2, RelPath: "BACK-001.mp4", VideoCodec: "h264", Container: "mp4",
-	})
-	if err != nil {
+	rootHidden := filepath.Join(nodeB.Store().Dir(), "cache", "offline")
+	if err := os.MkdirAll(rootHidden, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	rootShared2 := t.TempDir()
+	libShared1, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "Shared1", Roots: []string{rootShared1}})
+	libHidden, _ := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "OfflineCacheHidden", Roots: []string{rootHidden}})
+
 	// Seed 1 work in Shared1 with a synthetic cover image.
 	coverFile := filepath.Join(nodeB.Store().AssetsDir(), "first-cover.png")
 	if err := os.WriteFile(coverFile, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}, 0o600); err != nil {
@@ -151,10 +145,16 @@ func TestSyncConsistencyAllNineReviewBugs(t *testing.T) {
 		t.Fatalf("Bug 6: FTS regressed on stale replay: sync002=%d stale=%d", ftsHit.Total, ftsStale.Total)
 	}
 
-	// Bug 2: Grant Browse on Shared2 (whose BACK-001 predates pairing) -> must backfill!
-	if err := nodeB.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: nodeA.Config().NodeID, LibraryID: libShared2.LibraryID, CanBrowse: true, CanPlay: false,
-	}); err != nil {
+	// Bug 2: Create a new regular library Shared2 after pairing (automatically granted) -> BACK-001 must backfill!
+	libShared2, err := nodeB.CreateLibrary(ctx, CreateLibraryInput{Name: "Shared2", Roots: []string{rootShared2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wLater, _, _, err := nodeB.RegisterWork(ctx, RegisterWorkInput{
+		LibraryID: libShared2.LibraryID, RawCode: "BACK-001.mp4", Title: "Backfill Target",
+		RootPath: rootShared2, RelPath: "BACK-001.mp4", VideoCodec: "h264", Container: "mp4",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nodeA.SyncPeer(ctx, nodeB.Config().NodeID); err != nil {
@@ -162,17 +162,15 @@ func TestSyncConsistencyAllNineReviewBugs(t *testing.T) {
 	}
 	p4, _ := nodeA.ListCatalogPage(ctx, storage.CatalogQuery{Scope: "remote", Page: 1, PageSize: 20})
 	if p4.Total != 3 {
-		t.Fatalf("Bug 2: granting Shared2 did not backfill BACK-001; total=%d", p4.Total)
+		t.Fatalf("Bug 2: adding Shared2 did not backfill BACK-001; total=%d", p4.Total)
 	}
 
-	// Re-cache cover for SYNC-001, then Bug 3 & 4: Revoke Shared1 -> index, cached metadata, and cover purged!
+	// Re-cache cover for SYNC-001, then Bug 3 & 4: Remove Shared1 -> index, cached metadata, and cover purged!
 	cachedCover2, err := nodeA.CoverOrRemoteCachePath(ctx, wFirst.MediaID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := nodeB.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
-		NodeID: nodeA.Config().NodeID, LibraryID: libShared1.LibraryID, CanBrowse: false, CanPlay: false,
-	}); err != nil {
+	if _, err := nodeB.DeleteLibrary(ctx, libShared1.LibraryID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nodeA.SyncPeer(ctx, nodeB.Config().NodeID); err != nil {
@@ -180,13 +178,13 @@ func TestSyncConsistencyAllNineReviewBugs(t *testing.T) {
 	}
 	p5, _ := nodeA.ListCatalogPage(ctx, storage.CatalogQuery{Scope: "remote", Page: 1, PageSize: 20})
 	if p5.Total != 1 || p5.Items[0].MediaID != wLater.MediaID {
-		t.Fatalf("Bug 3: revoking Shared1 left stale entries: %+v", p5.Items)
+		t.Fatalf("Bug 3: removing Shared1 left stale entries: %+v", p5.Items)
 	}
 	if _, ok, _ := nodeA.Store().GetCachedPeerMetadata(ctx, nodeB.Config().NodeID, wFirst.MediaID, 1); ok {
-		t.Fatal("Bug 3: peer_metadata_cache still retains revoked work")
+		t.Fatal("Bug 3: peer_metadata_cache still retains removed library work")
 	}
 	if _, err := os.Stat(cachedCover2); !os.IsNotExist(err) {
-		t.Fatal("Bug 4: cached cover for revoked library work survived")
+		t.Fatal("Bug 4: cached cover for removed library work survived")
 	}
 
 	// Snapshot drift recovery: drop BACK-001 from Node A's catalog without moving cursor -> SyncPeer restores it.

@@ -258,7 +258,6 @@ type App struct {
 	pairErr             string
 	downloadStartFailed bool
 	downloadDraft       *mediagui.DownloadDraft
-	downloadGrantError  identity.LibraryID
 
 	backupRules        []storage.BackupRule
 	backupCopies       []storage.BackupCopy

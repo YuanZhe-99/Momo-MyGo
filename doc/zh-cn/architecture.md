@@ -21,7 +21,7 @@ cmd/momo (desktop / Android / --headless)
 ```
 
 - **轻量索引与对等同步边界**：`catalog.db` 始终只保存轻量的作品身份与可用性索引（不含任何标题、封面、简介、下载链接或磁盘路径）。在 `Stream` 串流模式下（含 Android 轻量客户端），完整元数据、分面筛选项与排序键均按需请求，视频原文件留在源电脑；在双方互开的 `Sync` 同步模式下，`MyGo-MediaCore/peersync` 直接通过 `/peer/v1/sync/*` 交换文件、元数据、图片资源与标准化相对整理路径，绝不污染 `catalog.db`，也绝不暴露对端 `root_path`。
-- **启动互斥锁与安全升级**：桌面启动时优先获取 `mygo.App.RequestSingleInstanceLock()`（将 `momo://` 深链接转发给已运行窗口），随后图形模式与 `--headless` 模式均会在打开 SQLite 前对 `<dataDir>/momo.instance.lock` 加系统内核独占锁（`platform.LockDataDir`）。执行数据库结构迁移前必须先通过 `VACUUM INTO` 生成经完整性校验的快照；若更新器发生版本回退，启动时也会在打开数据库前自动恢复对应的 `upgrade-backup-<version>` 快照。
+- **启动互斥锁与安全升级**：桌面启动时优先获取 `mygo.App.RequestSingleInstanceLock()`（将 `momo://` 深链接转发给已运行窗口），随后图形模式与 `--headless` 模式均会在打开 SQLite 前对 `<dataDir>/momo.instance.lock` 加系统内核独占锁（`platform.LockDataDir`）。执行数据库结构迁移前必须先通过 `VACUUM INTO` 生成经完整性校验的快照，本地 `upgrade-backup-*` 更新快照自动清理并最多保留 7 份（`updater.DefaultMaxBackups`）；若更新器发生版本回退，启动时也会在打开数据库前自动恢复对应的 `upgrade-backup-<version>` 快照。
 
 ## 四层配置作用域模型
 
@@ -30,7 +30,7 @@ cmd/momo (desktop / Android / --headless)
 - **应用层 App（`gui.json`）**：主题外观、界面语言、强调色、导航布局、视图模式、卡片大小、排序方式、播放器位置、播放手势偏好、模糊封面、登录自启动与应用锁状态。
 - **媒体库层 Library（`media.db`）**：整理模式（`index_only` 或 `organize`）、路径模板、分段编号格式、未知年份与无番号归档目录名、移动确认开关、按库 Fetch 来源覆盖策略，以及 AV1 画质档位 / 替换模式与允许协作的远端工作节点列表。
 - **本机设备层 Device（`node.json`、`downloads.json` 与系统钥匙串——永不同步）**：`NodeID`、`DisplayName`、远程访问开关及监听 / 通告地址、`library_roots` 本机挂载路径、Fetch 后台开关与限速档位、AV1 线程 / 电源 / 空闲 / 剩余磁盘限制、同步删除恢复保留天数（`SyncDeleteRecoveryDays`）、播放让路与带宽上限、本机下载偏好与 `aria2` 配置，以及保存在系统钥匙串中的站点凭据。
-- **媒体库 × 设备层 Library × Device（`media.db` 中的 `peer_library_permissions`）**：按配对设备、按媒体库独立配置的共享模式（`off | stream | sync`）、`remote_library_id`、`sync_group_id`、细粒度操作权限（`can_browse`、`can_play`、`can_edit`、`can_backup`、`can_av1`）以及完全独立的 `can_download` 允许下载授权。
+- **媒体库 × 设备层 Library × Device（`media.db` 中的 `peer_library_permissions`）**：按配对设备、按媒体库管理的共享模式（`stream | sync`）、`remote_library_id`、`sync_group_id` 以及配对默认开启的操作授权（`can_browse`、`can_play`、`can_av1`、`can_download`，覆盖所有常规本地媒体库直至移除设备）。
 
 ## 无窗口模式一致性
 
@@ -57,7 +57,7 @@ cmd/momo (desktop / Android / --headless)
 | `/api/v1/sources/*` 与 `/api/v1/fetch/*` | 来源健康检查、凭据配置、自定义 JSON API、限速档位、人机验证处理、执行 Fetch 与撤销 | 凭据仅存系统钥匙串或内存，不落库不入日志 |
 | `/api/v1/downloads/*` | 本机 HTTP(S) / 种子 / 磁力队列、跨设备委托下载、下载设置与引擎状态 | 必须携带 Bearer 令牌；下载链接不进入 `catalog.db` |
 | `/api/v1/review/*`、`/organize/*`、`/tasks/*`、`/import/*`、`/migrate/*` | 冲突待审核、整理预演 / 应用 / 撤销、任务中心控制及只读 Peach / Jellyfin 导入 | 默认禁止覆盖；任务日志落盘前自动脱敏 |
-| `/api/v1/peers/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对、多地址管理、显式同步请求、接收方媒体库选择、`off\|stream\|sync` 矩阵、允许下载授权、首次同步计划、异常熔断与恢复区管理 | 远程访问默认关闭；固定指纹双向 TLS 1.3；同步请求必须由接收方接受；熔断需手动恢复 |
+| `/api/v1/peers/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对、多地址管理、显式同步请求（含重试与取消）、接收方媒体库选择、`stream\|sync` 矩阵、首次同步计划、异常熔断与恢复区管理 | 远程访问默认关闭；固定指纹双向 TLS 1.3；配对即默认串流、下载、个人资料同步与 AV1 协助；双向 `sync` 必须由接收方接受；熔断需手动恢复 |
 | `/api/v1/backup/*` | 选择性备份规则、`.tar.gz` 加密单库元数据归档、三库快照导出与恢复、恢复演练 | 默认不覆盖；严格限制 `upgrade-backup-*` 目录边界 |
 | `/api/v1/optimizer/*` | 编码器实时探测、远端工作节点、媒体库规则、本机资源限制、任务与原文件 SHA-256 校验恢复 | 必须通过完整解码与画质 / 空间门槛后才提交 |
 | `GET /api/v1/diagnostics` 与 `GET /api/v1/events` | 脱敏 JSON 诊断包导出与 SSE 实时事件流 | 必须携带 Bearer 令牌；自动剥离令牌、路径与标题 |

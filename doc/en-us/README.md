@@ -38,10 +38,10 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.15` | `go.mod` |
-| MyGo-MediaCore | `v0.1.5` | `go.mod` |
+| MyGo-MediaCore | `v0.1.6` | `go.mod` |
 | MyGo-UI | `v0.1.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
 | Transfer engine (`aria2`) | `1.37.0` (Android Full `libaria2c.so`) / `1.37.0-motrix.28` (optional desktop managed install) | `MyGo-MediaCore/download` |
-| FFmpeg & AV1 encoders | Runtime executable and live synthetic encoder probes | [optimizer.md](optimizer.md), [upstream.md](upstream.md) |
+| FFmpeg & AV1 encoders | External/custom/PATH discovery or optional desktop managed FFmpeg `9.1` install + live synthetic probes | [optimizer.md](optimizer.md), [upstream.md](upstream.md) |
 | Peach reference baseline | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0`) | [upstream.md](upstream.md) |

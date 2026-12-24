@@ -5,8 +5,8 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 
 | Component | License | Use |
 |---|---|---|
-| [MyGo-MediaCore v0.1.0](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.1.0) | AGPL-3.0-only | Media services, storage, playback, Android bridge and workflow views |
-| [MyGo-UI v0.1.0](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.1.0) | MIT | Window, mobile, reactive and theme components |
+| [MyGo-MediaCore v0.1.6](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.1.6) | AGPL-3.0-only | Media services, storage, playback, FFmpeg manager, Android bridge and workflow views |
+| [MyGo-UI v0.1.1](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.1.1) | MIT | Window, mobile, reactive and theme components |
 | [aria2 1.37.0](https://github.com/aria2/aria2/releases/tag/release-1.37.0) | GPL-2.0-or-later with source-specific OpenSSL exceptions | Separate Android full executable, desktop [Motrix build](https://github.com/motrixapp/aria2/releases/tag/v1.37.0-motrix.28) installed on request |
 | [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) | Apache-2.0 | TLS in the Android full executable |
 | [zlib 1.3.1](https://github.com/madler/zlib/releases/tag/v1.3.1) | zlib | Compression in the Android full executable |
@@ -17,10 +17,15 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 | [AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window) 1.4.0 | Apache-2.0 | Android foldable hinge posture detection (`MyGo-MediaCore/androidhost`) |
 | [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) 4.3.0 | Apache-2.0 | Android camera QR-code pairing without Google Play Services |
 | [ZXing Core](https://github.com/zxing/zxing) 3.5.3 | Apache-2.0 | QR-code decoding engine |
+| [github.com/ulikunitz/xz](https://github.com/ulikunitz/xz) v0.5.15 | BSD-3-Clause | Pure-Go `.tar.xz` decompression for optional Linux managed FFmpeg installation |
 
-Optional external tools (`ffmpeg` and `ffprobe`) are discovered from the user's `PATH` at runtime
-for optional container enrichment, live playback transcoding, and permanent AV1 optimization; Momo
-MyGo does not bundle FFmpeg binaries.
+Optional external tools (`ffmpeg` and `ffprobe`) are discovered from custom paths, private
+`<dataDir>/bin`, `PATH`, and OS package-manager directories at runtime for container enrichment,
+live playback transcoding, and permanent AV1 optimization. On explicit desktop user request in
+**AV1 Optimize**, Momo MyGo can download checksum-verified GPL-3.0 FFmpeg 9.1 binaries directly
+from [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Windows/Linux) or
+[Martin Riedl FFmpeg Builds](https://ffmpeg.martin-riedl.de/) (macOS) into `<dataDir>/bin`; Momo
+MyGo does not bundle FFmpeg binaries in release installers.
 
 ## MyGo-UI
 

@@ -19,6 +19,7 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/platform"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
@@ -1313,6 +1314,9 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 				}
 				ui.Text(L.SettingsDiagAPI(addr)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				ui.Text(a.dbSizesLine()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				if ffLine := a.diagFFmpegLine(); ffLine != "" {
+					ui.Text(ffLine).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				}
 				if a.dir != "" {
 					ui.Text(L.SettingsDBPath(filepath.Join(a.dir, "db"))).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				}
@@ -1535,6 +1539,20 @@ func (a *App) dbSizesLine() string {
 		fmtBytes(a.diagBundle.DatabaseBytes["media.db"]),
 		fmtBytes(a.diagBundle.DatabaseBytes["userdata.db"]),
 	)
+}
+
+func (a *App) diagFFmpegLine() string {
+	if a.diagBundle == nil {
+		return ""
+	}
+	if !a.diagBundle.FFmpeg.Found {
+		return L.SettingsDiagFFmpegMissing()
+	}
+	enc := mediagui.EncoderName(a.diagBundle.FFmpeg.PreferredEncoder, a.diagBundle.FFmpeg.Encoders)
+	if enc == "" {
+		enc = L.OptEncoderUnavailable()
+	}
+	return L.SettingsDiagFFmpegReady(ffmpegSourceLabel(a.diagBundle.FFmpeg.Source), enc)
 }
 
 func (a *App) loadDiagnostics() {

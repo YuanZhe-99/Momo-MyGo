@@ -1,5 +1,17 @@
 # Version history
 
+## 0.2.7 · 2026-12-24
+
+Added one-click managed desktop FFmpeg installation, smart cross-platform FFmpeg discovery, in-app missing-FFmpeg guidance, and rich redacted diagnostics exports (`MyGo-MediaCore v0.1.6`; zero database schema migrations).
+
+Desktop **AV1 Optimize** now probes FFmpeg and encoders automatically on open. When FFmpeg is not installed, it displays a clear **FFmpeg not installed** setup card (instead of listing all five encoders as unavailable) with a one-click **Install FFmpeg** button that downloads and SHA-256-verifies pinned GPL-3.0 FFmpeg `9.1` binaries (`BtbN/FFmpeg-Builds` on Windows/Linux, Martin Riedl on macOS) into `<dataDir>/bin` with live download progress and PE/ELF/Mach-O validation, a **Choose ffmpeg…** file picker for portable or custom installations (`node.json` `ffmpegPath`, resettable back to automatic detection), copyable OS-specific install commands, and an official download-page link. When FFmpeg is present, **AV1 Optimize** shows its active source (`App-managed` / `Custom path` / `System`), allows removing the managed runtime without touching system installs, and adds a collapsed-by-default **Probe details** disclosure showing the redacted FFmpeg version and per-encoder failure reasons.
+
+Unified FFmpeg and FFprobe discovery (`MyGo-MediaCore/ffmpegbin`) across `optimizer`, `streaming`, `peer`, and `probe` now checks custom paths, `<dataDir>/bin`, bundled directories, inherited `PATH`, fresh Windows `HKCU`/`HKLM` registry `Path` entries plus WinGet/Scoop/Chocolatey directories (detecting newly installed FFmpeg on **Re-check** without restarting), and macOS/Linux Homebrew and standard package prefixes, while hiding Windows subprocess console windows everywhere.
+
+Enriched **Settings → Updates & diagnostics** and `momo-diagnostics.json` (`GET /api/v1/diagnostics`) with strictly path-redacted FFmpeg/FFprobe availability, active source, version, VMAF/SSIM support, probed AV1 encoder capabilities and redacted failure reasons, recent tasks, and recent optimizer jobs. Added 24 localized messages across all four ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`; 1,493 messages/locale) and updated `design/Optimizer.html`.
+
+Moved `MyGo-MediaCore` to `v0.1.6`. Go `1.27.5`, MyGo `v1.0.0-beta.15`, and `MyGo-UI v0.1.1` were checked and remain unchanged.
+
 ## 0.2.6 · 2026-12-23
 
 Simplified paired-device permissions to lower everyday setup friction (`media.db` additive migration 20). Pairing two devices now automatically enables streaming (`Stream`), delegated paired-device downloads, bilateral personal-data sync, and desktop AV1 optimization assistance across all regular local libraries (excluding internal `<dataDir>/cache/offline` caches) until the device is removed. Removed the library `Off` mode and redundant **Sync personal data**, **Allow downloads**, and **AV1 helper** toggles from the desktop **Devices**, **Sync**, and mobile **Devices** views; desktop peers switch cleanly between **`Stream | Sync`**, while paired phones automatically stream and download without per-library switches.

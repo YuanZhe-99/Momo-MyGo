@@ -61,7 +61,7 @@ Download the latest release for your platform from [GitHub Releases](https://git
 - **Linux**: Install the `.deb` package (`sudo apt install ./momo-mygo_<version>_<arch>.deb`), or extract the `.tar.gz` archive and run `./install.sh` for a rootless per-user install under `~/.local` (`libayatana-appindicator3-1` is recommended for the system tray icon).
 - **Android**: Install `Momo-MyGo-<version>-android-arm64.apk` (includes bundled `aria2` for local torrents/magnets) or `Momo-MyGo-<version>-android-arm64-store.apk` (direct HTTP(S) locally + delegated torrents on paired PCs) on an ARM64 device running Android 8.0 or newer.
 
-On first launch, add a media folder in **Index-only** mode to scan your collection without moving any files. Install `ffmpeg` and `ffprobe` on `PATH` if you plan to use live playback transcoding or AV1 optimization. For complete walkthroughs, see the **[User Guide](doc/en-us/user-guide.md)** ([中文用户指南](doc/zh-cn/user-guide.md)).
+On first launch, add a media folder in **Index-only** mode to scan your collection without moving any files. For live playback transcoding or AV1 optimization on desktop, open **AV1 Optimize** to install the checksum-verified managed FFmpeg runtime in one click, choose a local `ffmpeg` executable, or install `ffmpeg` and `ffprobe` on `PATH`. For complete walkthroughs, see the **[User Guide](doc/en-us/user-guide.md)** ([中文用户指南](doc/zh-cn/user-guide.md)).
 
 ### Headless Server & CLI Quick Reference (`momo`)
 
@@ -119,7 +119,7 @@ Momo MyGo is private and offline-capable by default, making network connections 
 - **Zero telemetry**: Never sends analytics, crash reports, library contents, or media titles anywhere.
 - **Peer networking (off by default)**: New installations bind `/api/v1` strictly to `127.0.0.1` behind a 256-bit bearer token, open zero external ports, and send zero LAN discovery packets. Turning on **Remote access** enables UDP LAN discovery (`42890/udp`) and pinned Ed25519 mutual-TLS 1.3 connections (`42891/tcp`) solely with devices you explicitly pair via single-use 6-digit codes.
 - **Metadata sources (off by default)**: Built-in online metadata providers and custom JSON catalog endpoints remain disabled until enabled in **Sources**; API keys and session cookies are stored in the OS credential store (or memory only when no keychain is available) and never enter SQLite databases, logs, or peer sync.
-- **Updates & optional tools**: Desktop builds contact **GitHub** (`api.github.com`, `github.com`) only when checking for Ed25519-signed app updates or when you explicitly install the managed desktop `aria2` binary in **Download settings**.
+- **Updates & optional tools**: Desktop builds contact **GitHub** (`api.github.com`, `github.com`) only when checking for Ed25519-signed app updates, when you explicitly install the managed desktop `aria2` binary in **Download settings**, or when you explicitly install the managed desktop FFmpeg runtime in **AV1 Optimize** (which downloads from `github.com/FFmpeg-Builds/FFmpeg-Builds` on Windows/Linux and `ffmpeg.martin-riedl.de` on macOS).
 - **Local privacy controls**: Includes salted 100,000-round HMAC-SHA256 PIN App Lock (plus Android biometric unlock), instant `Ctrl+Shift+B` / `⌘⇧B` Privacy Blur, and automatic redaction of tokens, cookies, file paths, and titles across logs, notifications, and diagnostic exports.
 
 ## Documentation

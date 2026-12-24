@@ -2217,5 +2217,56 @@
         "type": "int"
       }
     }
-  }
+  },
+  "OptFFmpegTitle": "FFmpeg",
+  "OptFFmpegMissing": "FFmpeg not installed",
+  "OptFFmpegMissingDesc": "Momo MyGo does not bundle FFmpeg. Install it with one click, pick a local ffmpeg executable, or install it manually and click Re-check.",
+  "OptFFmpegInstallBtn": "Install FFmpeg",
+  "OptFFmpegInstalling": "Installing FFmpeg…",
+  "OptFFmpegDownloading": "Downloading FFmpeg ({done} / {total})",
+  "@OptFFmpegDownloading": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "OptFFmpegExtracting": "Verifying & unpacking FFmpeg…",
+  "OptFFmpegInstalledNotice": "FFmpeg installed and encoders checked.",
+  "OptFFmpegRemovedNotice": "Managed FFmpeg removed.",
+  "OptFFmpegChooseBtn": "Choose ffmpeg…",
+  "OptFFmpegResetBtn": "Use automatic",
+  "OptFFmpegRemoveBtn": "Remove managed",
+  "OptFFmpegSourceManaged": "App-managed",
+  "OptFFmpegSourceCustom": "Custom path",
+  "OptFFmpegSourceSystem": "System",
+  "OptFFmpegManualHint": "Or install manually via terminal: {cmd}",
+  "@OptFFmpegManualHint": {
+    "placeholders": {
+      "cmd": {
+        "type": "String"
+      }
+    }
+  },
+  "OptFFmpegCopyCmd": "Copy command",
+  "OptFFmpegCopiedNotice": "Install command copied.",
+  "OptFFmpegOpenDownloads": "Download page",
+  "OptFFmpegInvalidPath": "Selected path does not contain a valid ffmpeg executable.",
+  "OptFFmpegChecking": "Checking encoders…",
+  "OptProbeDetailsToggle": "Probe details",
+  "SettingsDiagFFmpegReady": "FFmpeg: Ready ({source}) · Encoder: {encoder}",
+  "@SettingsDiagFFmpegReady": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "encoder": {
+        "type": "String"
+      }
+    }
+  },
+  "SettingsDiagFFmpegMissing": "FFmpeg: Not installed"
 }

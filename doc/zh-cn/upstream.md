@@ -45,8 +45,8 @@ amane 的 29 个官方厂家标识依次为：`ATTACKERS`、`BEFREE`、`BI`、`B
 ## 媒体引擎与运行时契约
 
 - **纯 Go SQLite（`modernc.org/sqlite v1.64.0`）**：在 `CGO_ENABLED=0` 下启用 WAL 日志、`NORMAL` 同步级别、`foreign_keys = ON`、`busy_timeout = 5000`、`_txlock = immediate` 及 FTS5 全文索引，分别承载 `catalog.db`、`media.db` 与 `userdata.db`。所有在线快照与定向单库导出均使用 `VACUUM INTO` 并紧接 `PRAGMA integrity_check`，确保并发写入期间导出的快照始终完整一致。
-- **FFmpeg 与 AV1 编码器实时探测**：`ffmpeg -encoders` 静态列出的硬件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）在缺少驱动动态库或显卡硬件单元时会在运行期失败，不同 FFmpeg 发行版对 `libvmaf`（缺失时需回退 `ssim`）及 10-bit 像素格式的支持也各不相同。因此 `MyGo-MediaCore/optimizer` 必须通过一次真实合成编码与滤镜实跑确认可用性，并将用于播放实时转码的 H.264/HEVC 硬件编码（如 macOS VideoToolbox）与永久 AV1 编码器严格隔离。
-- **桌面 `ui/video` 与 Android Media3**：MyGo `ui/video`（`v1.0.0-beta.14`）提供各桌面系统的原生硬解播放（`Media Foundation`、`AVFoundation`、`GStreamer`）与窗口级防息屏联动，当前未暴露桌面多音轨 / 字幕轨切换接口，且 Windows `IMFSourceReader` 对带编辑列表的 H.264 MP4 不作零帧精确定位保证。Android 端由 `MyGo-MediaCore/androidhost` 嵌入 AndroidX Media3 / ExoPlayer（`1.5.1`），提供完整的应用内音轨与字幕轨选择、`MediaCodec` 能力探测、窗口级亮度与播放器独立音量调节，以及 `FLAG_KEEP_SCREEN_ON` 屏幕常亮控制。
+- **FFmpeg 与 AV1 编码器实时探测**：`MyGo-MediaCore/ffmpegbin` 统一解析自定义路径、私有托管（`<dataDir>/bin`，桌面端按用户明确请求从 Windows/Linux 的 `BtbN/FFmpeg-Builds` 与 macOS 的 Martin Riedl 下载经 SHA-256 校验的 GPL-3.0 FFmpeg `9.1`）、随包目录、`PATH` 及系统包管理器目录中的 `ffmpeg`/`ffprobe`。`ffmpeg -encoders` 静态列出的硬件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）在缺少驱动动态库或显卡硬件单元时会在运行期失败，不同 FFmpeg 发行版对 `libvmaf`（缺失时需回退 `ssim`）及 10-bit 像素格式的支持也各不相同。因此 `MyGo-MediaCore/optimizer` 必须通过一次真实合成编码与滤镜实跑确认可用性，并将用于播放实时转码的 H.264/HEVC 硬件编码（如 macOS VideoToolbox）与永久 AV1 编码器严格隔离。
+- **桌面 `ui/video` 与 Android Media3**：MyGo `ui/video`（`v1.0.0-beta.15`）提供各桌面系统的原生硬解播放（`Media Foundation`、`AVFoundation`、`GStreamer`）与窗口级防息屏联动，当前未暴露桌面多音轨 / 字幕轨切换接口，且 Windows `IMFSourceReader` 对带编辑列表的 H.264 MP4 不作零帧精确定位保证。Android 端由 `MyGo-MediaCore/androidhost` 嵌入 AndroidX Media3 / ExoPlayer（`1.5.1`），提供完整的应用内音轨与字幕轨选择、`MediaCodec` 能力探测、窗口级亮度与播放器独立音量调节，以及 `FLAG_KEEP_SCREEN_ON` 屏幕常亮控制。
 - **下载传输引擎（`aria2`）**：全程仅通过带单次启动随机密钥的本地回环 JSON-RPC 控制，在隔离的 `.momo-staging/downloads` 目录中暂存数据并通过硬链接或 SHA-256 校验复制入库。Android Full 完整版内置 `aria2 1.37.0`（`libaria2c.so`），桌面端支持按需一键安装 Motrix `1.37.0-motrix.28` 构建或接入外部 RPC 服务。
 
 ## 界面家族规范

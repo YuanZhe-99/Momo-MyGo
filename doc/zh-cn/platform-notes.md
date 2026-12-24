@@ -16,7 +16,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 - **桌面窗口与生命周期**：全程以普通用户态运行，无需管理员权限；采用无边框 Windows 11 Mica 材质外壳（`VibrancyMica`）、自绘窗口控制按钮、系统托盘驻留、单实例深链接转发（`momo://pair`）以及无控制台弹窗的注册表登录自启动（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）。
 - **NTFS 与网络共享安全**：`safefs.LinkOrMoveNoOverwrite` 直接调用不带覆盖标志的 `MoveFileExW`，任何目标已存在的情况均原子失败而绝不静默覆盖；NTFS 仅大小写改名通过同目录两跳临时名完成，`PathWithinRoot` 统一兼容盘符大小写、正反斜杠与 UNC / SMB 共享路径，并严格拦截重解析点逃逸与 Windows 保留设备名。
-- **播放与可选组件**：内置播放器基于 `Media Foundation`，仅在可见视频处于活跃播放状态时请求 Windows 屏幕常亮锁。桌面端托管 `aria2` 可按需一键下载校验（`1.37.0-motrix.28`），在私有回环端口上受控运行。AV1 编码器探测在 Windows 下隐藏 FFmpeg 子进程窗口（`CREATE_NO_WINDOW`），并发执行 `256x256` 合成帧测试编码、硬件原生 `nv12` 8-bit 回退，并显式传入 `av1_nvenc`（`-rc vbr -cq`）与 `av1_amf`（`-rc cqp -qp_i -qp_p`）参数。
+- **播放与可选组件**：内置播放器基于 `Media Foundation`，仅在可见视频处于活跃播放状态时请求 Windows 屏幕常亮锁。桌面端托管 `aria2`（`1.37.0-motrix.28`）与 FFmpeg `9.1`（`BtbN/FFmpeg-Builds`）均可在用户态下按需一键下载校验至 `<dataDir>/bin`，无需管理员权限；`ffmpegbin` 还会实时读取最新 `HKCU`/`HKLM` 注册表 `Path` 与 WinGet/Scoop/Chocolatey 目录，手动安装 FFmpeg 后点击**重新检测**即可立即识别。AV1 编码器探测在 Windows 下隐藏 FFmpeg 子进程窗口（`CREATE_NO_WINDOW`），并发执行 `256x256` 合成帧测试编码、硬件原生 `nv12` 8-bit 回退，并显式传入 `av1_nvenc`（`-rc vbr -cq`）与 `av1_amf`（`-rc cqp -qp_i -qp_p`）参数。
 
 ## macOS
 
@@ -47,6 +47,6 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 - **桌面内置播放器多音轨 / 字幕切换**：上游 MyGo `ui/video`（`v1.0.0-beta.15`）在桌面端尚未提供多音轨与内封字幕轨枚举及切换接口。桌面端可在应用内切换版本与转码画质，并通过一键**外部播放器打开**将多轨道影片交给 MPV、VLC 等外部播放器；Android 端已通过 Media3 原生支持应用内音轨与字幕轨切换。
 - **Windows 首帧缩略图读取偏移**：在 Windows Media Foundation（`IMFSourceReader`）下，带 MPEG-4 编辑列表的 H.264 视频通过 `ui/video.NewReader` 读取首帧时可能受 B 帧重排影响返回后续帧；Momo MyGo 不依赖该接口做精确首帧校验。
-- **桌面与无界面主机的外部 `ffmpeg` / `ffprobe` 依赖**：桌面安装包不内置 FFmpeg 二进制（官方 `Dockerfile` 已包含 Debian `ffmpeg`）。当系统 `PATH` 中存在 `ffmpeg` 与 `ffprobe` 时，实时播放转码、无损重封装与永久 AV1 优化自动激活；硬件 AV1 编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）需主机具备对应显卡驱动并通过实时合成编码探测后方可启用（Windows NVENC/AMF 探测参数与并发检测已通过模拟 FFmpeg 单元测试验证，实体 NVIDIA/AMD 独立显卡硬件有待对应设备实测）。
+- **桌面与无界面主机的外部 `ffmpeg` / `ffprobe` 依赖**：桌面安装包不内置 FFmpeg 二进制（官方 `Dockerfile` 已包含 Debian `ffmpeg`）。桌面端在 **AV1 优化**页会自动检测缺失状态并提供一键下载校验安装至 `<dataDir>/bin`（GPL-3.0 FFmpeg `9.1`）、手动选择自定义路径，或自动探测 `PATH`、Windows 最新注册表 `Path` / WinGet / Scoop / Chocolatey 与 macOS/Linux Homebrew 目录；硬件 AV1 编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）仍需主机具备对应显卡驱动并通过实时合成编码探测后方可启用（Windows NVENC/AMF 探测参数与并发检测已通过模拟 FFmpeg 单元测试验证，实体 NVIDIA/AMD 独立显卡硬件有待对应设备实测）。
 - **Android Store 渠道种子委托机制**：按渠道定位，`-store` 安装包不包含独立的 `libaria2c.so` 可执行文件；在 Store 版上提交的 `.torrent` 与 `magnet:` 任务需发送至已开启下载授权的配对电脑执行。
 - **桌面系统公证与 Authenticode 签名**：macOS 发行包使用 Apple Development 证书签名而未经 Apple 公证（浏览器下载后需执行一次 `xattr -dr com.apple.quarantine`），Windows 安装包未附加 Authenticode 证书签名（首次运行会显示常规 SmartScreen 提示）。

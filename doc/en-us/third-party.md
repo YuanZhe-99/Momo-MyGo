@@ -6,11 +6,11 @@ Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependen
 
 | Component | License | Role | Obligations |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.3`) | AGPL-3.0-only | Shared node core, three-database storage, mTLS peer networking, sync, downloads, streaming, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.6`) | AGPL-3.0-only | Shared node core, three-database storage, mTLS peer networking, sync, downloads, streaming, FFmpeg manager, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | Shared frameless desktop shell, reactive signals, centered forms, setup tour primitives, tray helpers, and mobile navigation | Retain copyright and MIT permission notice |
-| `github.com/egoist/mygo` (`v1.0.0-beta.14`) | MIT | Native cross-platform application framework, UI toolkit, video player, localization generator, updater, and build tool | Retain copyright and MIT permission notice |
+| `github.com/egoist/mygo` (`v1.0.0-beta.15`) | MIT | Native cross-platform application framework, UI toolkit, video player, localization generator, updater, and build tool | Retain copyright and MIT permission notice |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | Pure-Go SQLite + FTS5 database engine (`CGO_ENABLED=0`) | Retain copyright notice, conditions, and disclaimer |
-| `golang.org/x/image` (`v0.49.0`), `golang.org/x/text` (`v0.45.0`), `golang.org/x/sys` (`v0.51.0`) | BSD-3-Clause | WebP image decoding (`internal/momo/gui/app.go`), Unicode/text normalization, and OS integration | Retain copyright notice, conditions, and disclaimer |
+| `golang.org/x/image` (`v0.49.0`), `golang.org/x/text` (`v0.45.0`), `golang.org/x/sys` (`v0.51.0`), `github.com/ulikunitz/xz` (`v0.5.15`) | BSD-3-Clause | WebP image decoding (`internal/momo/gui/app.go`), Unicode/text normalization, OS integration, and `.tar.xz` decompression for Linux managed FFmpeg installs | Retain copyright notice, conditions, and disclaimer |
 | `aria2` (`1.37.0` / `1.37.0-motrix.28`) | GPL-2.0-or-later with OpenSSL exception | Bundled `libaria2c.so` in the Android **Full** channel (omitted from the `-store` channel); optional on-demand Motrix desktop binary download | Distribute matching engine source archive (`-sources.tar`), build scripts, and GPL/exception notices alongside Android Full releases |
 | OpenSSL (`3.5.10`) & zlib (`1.3.1`) | Apache-2.0 / zlib | Linked into the standalone `aria2` executable in the Android **Full** channel | Include license notices and corresponding sources in the Android Full `-sources.tar` archive |
 | `androidx.media3` (`1.5.1`) & `androidx.window` (`1.4.0`) | Apache-2.0 | Android Media3 / ExoPlayer video playback, track selection, and foldable hinge posture detection (`MyGo-MediaCore/androidhost`) | Retain copyright, Apache-2.0 license, and NOTICE |
@@ -19,7 +19,7 @@ Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependen
 | Kyokai & Nextcloud MyGo setup tour helpers | AGPL-3.0-only | 3D projected computer/device geometry helpers in `internal/momo/gui/tourart.go` (same author) | Retain license and notices under AGPL-3.0-only |
 | Simple Icons (Apple, Linux Tux) & Wikimedia Commons (Windows 4-pane mark) | CC0 1.0 / Public domain | Platform emblems in the first-run setup illustration (`internal/momo/gui/tourart.go`) | Trademarks of their respective owners; nominative platform identification only (removed promptly on owner request) |
 
-Note: The twin-leaf peach emblem (`packaging/icon.png`, `packaging/android/foreground.png`, tray templates, and `artPeachMark`) is original project artwork. `ffmpeg` and `ffprobe` are discovered from the user's `PATH` at runtime on desktop/headless hosts (and installed via Debian packages in the optional `Dockerfile`); desktop and Android application installers do not bundle FFmpeg binaries.
+Note: The twin-leaf peach emblem (`packaging/icon.png`, `packaging/android/foreground.png`, tray templates, and `artPeachMark`) is original project artwork. `ffmpeg` and `ffprobe` are discovered at runtime from custom paths, `<dataDir>/bin`, `PATH`, and OS package-manager directories (and installed via Debian packages in the optional `Dockerfile`); on explicit desktop user request in **AV1 Optimize**, Momo MyGo can download checksum-verified GPL-3.0 FFmpeg `9.1` archives from `BtbN/FFmpeg-Builds` (Windows/Linux) or Martin Riedl (macOS) into `<dataDir>/bin`. Desktop and Android application installers do not bundle FFmpeg binaries.
 
 ## Reference-only boundaries
 

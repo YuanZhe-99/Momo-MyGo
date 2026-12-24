@@ -2,9 +2,11 @@
 
 Momo MyGo 的永久 AV1 优化器（`MyGo-MediaCore/optimizer`）与临时播放实时转码（`MyGo-MediaCore/streaming`）严格隔离：播放实时转码绝不改动磁盘原文件；永久 AV1 优化按媒体库默认关闭，且必须同时通过画质评估、空间节省门槛与完整解码校验后才会提交结果。
 
-## 运行时合成编码探测
+## 运行时合成编码探测与 FFmpeg 发现
 
-`ProbeEncoders` 通过并发运行真实的合成测试编码（`testsrc2=size=256x256:rate=10`，满足 NVIDIA NVENC 与 AMD AMF 的最低硬件分辨率要求；优先测试 10-bit `p010le` / `yuv420p10le`，自动回退硬件原生 8-bit `nv12` 或软件 `yuv420p`，并为 `av1_nvenc` 指定 `-rc vbr -cq`、为 `av1_amf` 指定 `-rc cqp -qp_i -qp_p`）以及 `libvmaf`、`ssim` 滤镜实跑（Windows 下隐藏子进程控制台窗口），核验候选硬件与软件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`、`libsvtav1`、`libaom-av1`）。预先查询 `ffmpeg -encoders` 仅用于快速跳过未编译的编码器——仅出现在列表中绝不视为可用，缺少驱动或硬件单元的编码器会在任务启动前被准确排除并保留脱敏后的双位深错误原因，且仅在 `ProbeReport.EncoderBitDepth10` 实测通过时才输出 10-bit 像素格式参数。
+`MyGo-MediaCore/ffmpegbin` 按优先级依次查找用户自定义路径（`node.json` 的 `ffmpegPath`）、私有托管目录 `<dataDir>/bin`（桌面端由用户主动触发一键安装经 SHA-256 与 PE/ELF/Mach-O 校验的 GPL-3.0 FFmpeg `9.1` 归档，对应 `POST /api/v1/optimizer/ffmpeg/install` 与 `DELETE /api/v1/optimizer/ffmpeg`）、随 `momo` 同级目录、继承 `PATH` 以及各系统包管理器目录（在 Windows 下实时读取最新 HKCU/HKLM 注册表 `Path` 与 WinGet/Scoop/Chocolatey 目录，在 macOS/Linux 下自动检查 Homebrew 与标准安装目录）。
+
+`ProbeEncoders` 通过并发运行真实的合成测试编码（`testsrc2=size=256x256:rate=10`，满足 NVIDIA NVENC 与 AMD AMF 的最低硬件分辨率要求；优先测试 10-bit `p010le` / `yuv420p10le`，自动回退硬件原生 8-bit `nv12` 或软件 `yuv420p`，并为 `av1_nvenc` 指定 `-rc vbr -cq`、为 `av1_amf` 指定 `-rc cqp -qp_i -qp_p`）以及 `libvmaf`、`ssim` 滤镜实跑（Windows 下隐藏子进程控制台窗口），核验候选硬件与软件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`、`libsvtav1`、`libaom-av1`）。预先查询 `ffmpeg -encoders` 仅用于快速跳过未编译的编码器——仅出现在列表中绝不视为可用，缺少驱动或硬件单元的编码器会在任务启动前被准确排除并保留脱敏后的双位深错误原因，且仅在 `ProbeReport.EncoderBitDepth10` 实测通过时才输出 10-bit 像素格式参数。在通过 `/peer/v1/av1/capabilities` 上报节点能力或导出 `GET /api/v1/diagnostics` 前，`ProbeReport.Redacted()` 会彻底剥离本机路径。
 
 ## 五阶段校验流水线
 

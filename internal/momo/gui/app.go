@@ -1688,6 +1688,11 @@ func (a *App) navigateTo(target page) {
 			a.scanDuplicates()
 		}
 	}
+	if target == pageOptimizer && a.node != nil {
+		if st := a.getManageState(); a.optProbe == nil && !st.optProbing {
+			a.probeAV1Encoders()
+		}
+	}
 }
 
 func (a *App) openWork(mid identity.MediaID) {

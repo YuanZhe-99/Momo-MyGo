@@ -31,7 +31,7 @@ Windows installers are not Authenticode-signed; if SmartScreen prompts on first 
 
 ### Optional FFmpeg Installation
 
-Momo MyGo scans libraries, parses MP4/MOV and MKV/WebM headers, fetches metadata, organizes files, synchronizes peers, and plays natively supported formats without external tools. Installing `ffmpeg` and `ffprobe` on your system `PATH` unlocks three optional capabilities on desktop and headless nodes:
+Momo MyGo scans libraries, parses MP4/MOV and MKV/WebM headers, fetches metadata, organizes files, synchronizes peers, and plays natively supported formats without external tools. Desktop installers do not bundle FFmpeg; open **AV1 Optimize** on desktop to install a private, checksum-verified FFmpeg `9.1` runtime in one click (no administrator rights required), choose an existing portable `ffmpeg` executable, or install `ffmpeg` and `ffprobe` via your OS package manager (`winget`, Homebrew, `apt`) and click **Re-check** without restarting. Having `ffmpeg` and `ffprobe` unlocks three optional capabilities on desktop and headless nodes:
 - Extended container and stream probing (`ffprobe`) for uncommon formats.
 - Temporary on-demand **Live Transcode** (`720p` / `480p`) and lossless **Direct Stream** remuxing for remote devices.
 - Permanent **AV1 Optimize** encoding and VMAF/SSIM quality verification.
@@ -147,8 +147,8 @@ Open **Import** to run a strictly read-only, repeatable migration into a chosen 
 
 ### Verified AV1 Optimization (`AV1 Optimize`)
 
-When `ffmpeg` is installed, open **AV1 Optimize** to reclaim disk space without risking originals:
-1. Click **Probe encoders** to test which hardware (`NVENC`, `QSV`, `AMF`) and CPU (`SVT-AV1`, `libaom-av1`) encoders and quality filters (`VMAF` / `SSIM`) pass a live encode on your machine.
+Open **AV1 Optimize** to set up FFmpeg and reclaim disk space without risking originals:
+1. Opening **AV1 Optimize** automatically checks FFmpeg and encoders on your machine. If FFmpeg is not yet installed, click **Install FFmpeg** for a private checksum-verified installation under Momo MyGo's data folder, click **Choose ffmpeg…** to select an existing local binary, or copy the platform install command and click **Re-check** (clicking **Probe details** reveals redacted per-encoder check results).
 2. Under **Library rules**, enable optimization for a library, choose a quality preset (**Visual first**, **Balanced**, or **Archival**), a minimum space-savings threshold (default `20%`), and how to handle originals (**Replace** via recovery area, **Keep both**, or **Archive original** locally or to a paired backup computer). You can also offload jobs to any online paired computer with AV1 encoding (enabled automatically once paired).
 3. Under **This device**, configure CPU thread limits, **Only on AC power**, **Only when idle**, and minimum free disk space; background encoding pauses automatically during active video playback. Originals replaced by AV1 can be restored byte-for-byte from the recovery list at any time before retention expiry.
 
@@ -194,4 +194,4 @@ Note: Because GUI and `--headless` runs share an OS kernel lock on `<dataDir>/mo
 
 - **Privacy Blur & App Lock**: Press `Ctrl+Shift+B` (`⌘⇧B` on macOS) or click the eye icon in the navigation footer to blur covers and hide titles immediately. Enable **App Lock** in **Settings → Privacy & security** to protect the app with a PIN (plus Touch ID / Windows / Android biometric unlock where supported) and automatic lock on idle or screen lock.
 - **Database snapshots & library archives**: Open **Sync** or **Settings → Updates & diagnostics** to export an integrity-checked three-database SQLite snapshot (or stage a one-click pre-open restore), or export a single library's portable `.tar.gz` metadata + cover archive with optional passphrase encryption (`AES-256-GCM`). Local update snapshots (`upgrade-backup-*`) automatically retain at most the 7 most recent copies and remove older ones automatically.
-- **Diagnostics export**: Open **Settings → Updates & diagnostics → Export diagnostics** (or `GET /api/v1/diagnostics`) to save a JSON health bundle with all bearer tokens, cookies, API keys, titles, and local filesystem paths automatically redacted.
+- **Diagnostics export**: Open **Settings → Updates & diagnostics → Export diagnostics** (or `GET /api/v1/diagnostics`) to save a JSON health bundle containing database sizes, FFmpeg/FFprobe detection status, AV1 encoder probe results and redacted failure reasons, recent tasks, and recent optimizer jobs — with all bearer tokens, cookies, API keys, titles, and local filesystem paths automatically redacted.

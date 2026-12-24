@@ -1,5 +1,17 @@
 # 版本历史
 
+## 0.2.7 · 2026-12-24
+
+新增桌面端一键托管安装 FFmpeg、跨平台智能路径发现、应用内缺失 FFmpeg 指引以及完整的脱敏诊断导出（`MyGo-MediaCore v0.1.6`；无需数据库迁移）。
+
+桌面端 **AV1 优化**页现会在打开时自动检测 FFmpeg 与可用编码器。当本机未安装 FFmpeg 时，界面会清晰提示**未安装 FFmpeg**（不再误导性地将 5 个编码器全部标为不可用），并提供**一键安装 FFmpeg**（按平台下载经 SHA-256 与 PE/ELF/Mach-O 校验的固定 GPL-3.0 FFmpeg `9.1` 二进制至私有 `<dataDir>/bin`——Windows/Linux 来自 `BtbN/FFmpeg-Builds`，macOS 来自 Martin Riedl，带实时下载进度条与取消按钮）、**选择 FFmpeg 路径…**（支持绿色便携版与自定义路径并保存在 `node.json` 的 `ffmpegPath` 中，可一键恢复自动检测）、按平台一键复制安装命令以及官网下载入口。FFmpeg 就绪后，界面展示当前来源标签（**应用托管 / 自定义路径 / 系统已安装**）、支持随时移除应用托管版本（绝不影响系统安装），并提供默认折叠的**查看检测详情**以展示脱敏的 FFmpeg 版本与各编码器不可用原因。
+
+在 `optimizer`、`streaming`、`peer` 与 `probe` 中统一接入 `MyGo-MediaCore/ffmpegbin` 路径发现：按优先级检查自定义路径、`<dataDir>/bin`、随包目录、进程 `PATH`、Windows 最新 `HKCU`/`HKLM` 注册表 `Path` 与 WinGet/Scoop/Chocolatey 目录（手动安装后无需重启应用，点击**重新检测**即可识别），以及 macOS/Linux 的 Homebrew 与常见包管理器目录，同时在 Windows 下全面隐藏子进程控制台窗口。
+
+完善**设置 → 更新与诊断**及 `momo-diagnostics.json`（`GET /api/v1/diagnostics`）导出内容，补充严格路径脱敏的 FFmpeg/FFprobe 检测状态、来源、版本、VMAF/SSIM 支持、AV1 编码器探测结果与逐项失败原因、近期任务及近期优化任务摘要。四语言 ARB 目录新增 24 条文案（`en`、`zh-Hans`、`zh-Hant`、`ja`，每语种 1,493 条），并同步更新 `design/Optimizer.html`。
+
+`MyGo-MediaCore` 升级至 `v0.1.6`。已核对 Go `1.27.5`、MyGo `v1.0.0-beta.15` 与 `MyGo-UI v0.1.1`，版本未变。
+
 ## 0.2.6 · 2026-12-23
 
 简化已配对设备的默认权限以降低日常使用门槛（`media.db` 纯增量迁移 v20）。两台设备配对后，自动为所有常规本地媒体库（排除内部 `<dataDir>/cache/offline` 离线缓存）开启串流（`Stream`）、配对设备委托下载、双向个人资料同步以及桌面 AV1 算力协助，直至移除该设备。移除桌面端**设备**、**同步**与移动端**设备**中的媒体库 `关闭` 模式以及多余的**同步个人资料**、**允许下载**与**AV1 协助**开关；电脑端清爽切换 **`串流 | 同步`**，配对后的手机无需按库开关即可自动串流与下载。

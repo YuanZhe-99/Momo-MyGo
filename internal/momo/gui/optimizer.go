@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"path/filepath"
@@ -10,16 +12,47 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/config"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
+	"github.com/YuanZhe-99/MyGo-MediaCore/ffmpegbin"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/optimizer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
+
+const ffmpegOfficialDownloadsURL = "https://ffmpeg.org/download.html"
+
+func ffmpegInstallCommand() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "winget install Gyan.FFmpeg"
+	case "darwin":
+		return "brew install ffmpeg"
+	default:
+		return "sudo apt install ffmpeg"
+	}
+}
+
+func ffmpegSourceLabel(src string) string {
+	switch src {
+	case ffmpegbin.SourceManaged:
+		return L.OptFFmpegSourceManaged()
+	case ffmpegbin.SourceCustom:
+		return L.OptFFmpegSourceCustom()
+	default:
+		return L.OptFFmpegSourceSystem()
+	}
+}
+
+func isFFmpegMissing(rep *optimizer.ProbeReport) bool {
+	return rep != nil && !rep.FFmpegFound && rep.Preferred == ""
+}
 
 // optStageMeta maps an OptimizerJob.Stage token to a semantic statusPill tone
 // and localized label without calling humanizeToken or exposing metric names.
@@ -503,16 +536,122 @@ func (a *App) optimizerDeviceColumn(p *palette, st *manageOpsState) {
 				label:    L.OptReCheck(),
 				variant:  btnGhost,
 				small:    true,
-				disabled: st.optProbing || a.node == nil,
+				disabled: st.optProbing || st.optFFmpegInstalling || a.node == nil,
 				onClick:  func() { a.probeAV1Encoders() },
 			})
 		})
 
+		ffmpegMissing := isFFmpegMissing(a.optProbe)
+		hasDetails := false
+		if a.optProbe != nil && !ffmpegMissing {
+			if a.optProbe.FFmpegVersion != "" {
+				hasDetails = true
+			}
+			for _, e := range a.optProbe.Encoders {
+				if !e.Available && strings.TrimSpace(e.Reason) != "" {
+					hasDetails = true
+					break
+				}
+			}
+		}
+
 		rows := []func(){
-			// Available encoder summary (friendly name, never raw ID).
+			// FFmpeg runtime & encoder availability row.
 			func() {
+				if st.optFFmpegInstalling {
+					prog := st.optFFmpegProgress
+					detail := L.OptFFmpegInstalling()
+					switch prog.Phase {
+					case "downloading":
+						if prog.TotalBytes > 0 {
+							detail = L.OptFFmpegDownloading(fmtBytes(prog.DownloadedBytes), fmtBytes(prog.TotalBytes))
+						}
+					case "extracting", "verifying":
+						detail = L.OptFFmpegExtracting()
+					}
+					pct := float64(prog.Percent)
+					pctText := ""
+					if prog.Percent > 0 {
+						pctText = fmt.Sprintf("%d%%", prog.Percent)
+					} else {
+						pct = -1
+					}
+					ui.Box().Key("opt-ffmpeg-prog").Style(s.Width(s.Fill), s.Padding(12, 14)).Children(func() {
+						scanBar(p, "opt-ffmpeg-bar", L.OptFFmpegInstalling(), detail, pctText, pct, func() {
+							a.navigateTo(pageTasks)
+						}, func() {
+							if st.optFFmpegCancel != nil {
+								st.optFFmpegCancel()
+							}
+						})
+					})
+					return
+				}
+
+				if ffmpegMissing {
+					cmdHint := ffmpegInstallCommand()
+					ui.Column().Key("opt-ffmpeg-missing").Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.warn), s.NoShrink(true))
+							ui.Text(L.OptFFmpegMissing()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+							statusPill(p, "warn", L.OptEncoderUnavailable())
+						})
+						ui.Text(L.OptFFmpegMissingDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
+							if ffmpegbin.SupportedPlatform() {
+								btn(p, btnOpts{
+									key:      "opt-ffmpeg-install",
+									icon:     icDownload,
+									label:    L.OptFFmpegInstallBtn(),
+									variant:  btnPrimary,
+									small:    true,
+									disabled: a.node == nil || st.optProbing,
+									onClick:  func() { a.installManagedFFmpeg() },
+								})
+							}
+							btn(p, btnOpts{
+								key:      "opt-ffmpeg-choose",
+								icon:     icFolderOpen,
+								label:    L.OptFFmpegChooseBtn(),
+								variant:  btnDefault,
+								small:    true,
+								disabled: a.node == nil || st.optProbing,
+								onClick:  func() { a.pickCustomFFmpegPath() },
+							})
+						})
+						ui.Column().Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+						).Children(func() {
+							ui.Text(L.OptFFmpegManualHint(cmdHint)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
+								btn(p, btnOpts{
+									key:     "opt-ffmpeg-copy",
+									icon:    icCopy,
+									label:   L.OptFFmpegCopyCmd(),
+									variant: btnGhost,
+									small:   true,
+									onClick: func() { a.copyFFmpegInstallCmd(cmdHint) },
+								})
+								btn(p, btnOpts{
+									key:     "opt-ffmpeg-open-web",
+									icon:    icExternal,
+									label:   L.OptFFmpegOpenDownloads(),
+									variant: btnGhost,
+									small:   true,
+									onClick: func() { a.openFFmpegDownloadPage() },
+								})
+							})
+						})
+					})
+					return
+				}
+
 				encSub := L.OptReCheck()
 				encTone, encPill := "muted", L.SourceStatusUnverified()
+				if st.optProbing && a.optProbe == nil {
+					encSub = L.OptFFmpegChecking()
+				}
 				if a.optProbe != nil {
 					if a.optProbe.Preferred != "" {
 						encSub = mediagui.EncoderName(a.optProbe.Preferred, a.optProbe.Encoders)
@@ -523,6 +662,55 @@ func (a *App) optimizerDeviceColumn(p *palette, st *manageOpsState) {
 					}
 				}
 				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					if a.optProbe != nil {
+						srcLbl := ffmpegSourceLabel(a.optProbe.FFmpegSource)
+						insetRow(p, nil, L.OptFFmpegTitle(), srcLbl, func() {
+							statusPill(p, "ok", L.SourceStatusReady())
+						})
+						ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16, 10, 16), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							btn(p, btnOpts{
+								key:      "opt-ffmpeg-choose",
+								icon:     icFolderOpen,
+								label:    L.OptFFmpegChooseBtn(),
+								variant:  btnDefault,
+								small:    true,
+								disabled: a.node == nil || st.optProbing,
+								onClick:  func() { a.pickCustomFFmpegPath() },
+							})
+							if cfg.FFmpegPath != "" {
+								btn(p, btnOpts{
+									key:      "opt-ffmpeg-reset",
+									label:    L.OptFFmpegResetBtn(),
+									variant:  btnGhost,
+									small:    true,
+									disabled: a.node == nil || st.optProbing,
+									onClick:  func() { a.resetCustomFFmpegPath() },
+								})
+							}
+							if a.optProbe.ManagedInstalled {
+								btn(p, btnOpts{
+									key:      "opt-ffmpeg-remove",
+									icon:     icTrash,
+									label:    L.OptFFmpegRemoveBtn(),
+									variant:  btnGhost,
+									small:    true,
+									disabled: a.node == nil || st.optProbing,
+									onClick:  func() { a.removeManagedFFmpeg() },
+								})
+							} else if ffmpegbin.SupportedPlatform() && a.optProbe.Preferred == "" {
+								btn(p, btnOpts{
+									key:      "opt-ffmpeg-install",
+									icon:     icDownload,
+									label:    L.OptFFmpegInstallBtn(),
+									variant:  btnPrimary,
+									small:    true,
+									disabled: a.node == nil || st.optProbing,
+									onClick:  func() { a.installManagedFFmpeg() },
+								})
+							}
+						})
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					}
 					insetRow(p, nil, L.OptAvailableEncoder(), encSub, func() {
 						statusPill(p, encTone, encPill)
 					})
@@ -553,6 +741,37 @@ func (a *App) optimizerDeviceColumn(p *palette, st *manageOpsState) {
 										statusPill(p, "accent", L.OptHWEncodeVT())
 									}
 								})
+							}
+							if hasDetails {
+								toggleLbl := L.OptProbeDetailsToggle()
+								if st.optProbeDetailsOpen {
+									toggleLbl = L.ActionHideDetails()
+								}
+								ui.Row().Style(s.Width(s.Fill), s.PaddingTop(4)).Children(func() {
+									btn(p, btnOpts{
+										key:     "opt-probe-details-toggle",
+										label:   toggleLbl,
+										variant: btnGhost,
+										small:   true,
+										onClick: a.act(func() { st.optProbeDetailsOpen = !st.optProbeDetailsOpen }),
+									})
+								})
+								if st.optProbeDetailsOpen {
+									ui.Column().Key("opt-probe-details").Style(
+										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+										s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(4),
+									).Children(func() {
+										if v := storage.RedactLog(a.optProbe.FFmpegVersion); v != "" {
+											ui.Text(v).Style(s.FontSize(11.5), s.TextColor(p.muted))
+										}
+										for _, enc := range a.optProbe.Encoders {
+											if enc.Available || strings.TrimSpace(enc.Reason) == "" {
+												continue
+											}
+											ui.Text(mediagui.EncoderDisplay(enc)+": "+storage.RedactLog(enc.Reason)).Style(s.FontSize(11.5), s.TextColor(p.muted))
+										}
+									})
+								}
 							}
 						})
 					}
@@ -835,12 +1054,173 @@ func (a *App) probeAV1Encoders() {
 			a.optWorkersProbed = hasOnlinePeer || len(workers) > 0
 			if rep.Preferred != "" {
 				a.optNotice = L.OptPreferredEncoder(mediagui.EncoderName(rep.Preferred, rep.Encoders))
+			} else if isFFmpegMissing(&rep) {
+				a.optNotice = L.OptFFmpegMissing()
 			} else {
 				a.optNotice = L.OptNoEncoder()
 			}
 			a.changed()
 		})
 	})
+}
+
+// installManagedFFmpeg downloads and verifies the pinned desktop FFmpeg and
+// FFprobe runtime into <dataDir>/bin with live progress updates and automatic
+// encoder re-probing on completion.
+func (a *App) installManagedFFmpeg() {
+	if a.node == nil {
+		return
+	}
+	st := a.getManageState()
+	if st.optFFmpegInstalling {
+		return
+	}
+	installCtx, cancel := context.WithCancel(a.ctx)
+	st.optFFmpegInstalling = true
+	st.optFFmpegProgress = ffmpegbin.InstallProgress{Phase: "downloading"}
+	st.optFFmpegCancel = cancel
+	a.optNotice = ""
+	a.changed()
+
+	a.async(func() {
+		rep, err := a.node.InstallManagedFFmpeg(installCtx, func(p ffmpegbin.InstallProgress) {
+			prog := p
+			a.later(func() {
+				if st.optFFmpegInstalling {
+					st.optFFmpegProgress = prog
+				}
+			})
+		})
+		a.later(func() {
+			cancel()
+			st.optFFmpegInstalling = false
+			st.optFFmpegCancel = nil
+			st.optFFmpegProgress = ffmpegbin.InstallProgress{}
+			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					a.optNotice = L.TaskStatusCancelled()
+				} else {
+					a.optNotice = uiErr(err)
+				}
+			} else {
+				cp := rep
+				a.optProbe = &cp
+				a.optNotice = L.OptFFmpegInstalledNotice()
+				a.diagBundle = nil
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// removeManagedFFmpeg deletes only the app-managed FFmpeg/FFprobe binaries
+// under <dataDir>/bin and re-probes encoders.
+func (a *App) removeManagedFFmpeg() {
+	if a.node == nil {
+		return
+	}
+	st := a.getManageState()
+	if st.optProbing || st.optFFmpegInstalling {
+		return
+	}
+	st.optProbing = true
+	a.changed()
+	a.async(func() {
+		rep, err := a.node.RemoveManagedFFmpeg(a.ctx)
+		a.later(func() {
+			st.optProbing = false
+			if err != nil {
+				a.optNotice = uiErr(err)
+			} else {
+				cp := rep
+				a.optProbe = &cp
+				a.optNotice = L.OptFFmpegRemovedNotice()
+				a.diagBundle = nil
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// pickCustomFFmpegPath opens a native file picker so the user can point Momo
+// MyGo to a local portable or custom ffmpeg executable.
+func (a *App) pickCustomFFmpegPath() {
+	if a.node == nil || a.window == nil {
+		return
+	}
+	win := a.window
+	opts := mygo.OpenDialogOptions{
+		Parent: win,
+		Title:  L.OptFFmpegChooseBtn(),
+	}
+	if runtime.GOOS == "windows" {
+		opts.Filters = []mygo.FileFilter{{Name: "FFmpeg (ffmpeg.exe)", Extensions: []string{"exe"}}}
+	}
+	a.async(func() {
+		paths, err := mygo.Dialog.Open(opts)
+		if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+			return
+		}
+		a.applyCustomFFmpegPath(paths[0])
+	})
+}
+
+// resetCustomFFmpegPath clears any custom FFmpeg path override back to
+// automatic discovery and re-probes encoders.
+func (a *App) resetCustomFFmpegPath() {
+	a.applyCustomFFmpegPath("")
+}
+
+func (a *App) applyCustomFFmpegPath(path string) {
+	if a.node == nil {
+		return
+	}
+	st := a.getManageState()
+	st.optProbing = true
+	a.changed()
+	a.async(func() {
+		_, rep, err := a.node.SetFFmpegPath(a.ctx, path)
+		a.later(func() {
+			st.optProbing = false
+			if err != nil {
+				if errors.Is(err, ffmpegbin.ErrInvalidBinary) {
+					a.optNotice = L.OptFFmpegInvalidPath()
+				} else {
+					a.optNotice = uiErr(err)
+				}
+			} else {
+				cp := rep
+				a.optProbe = &cp
+				a.diagBundle = nil
+				if rep.Preferred != "" {
+					a.optNotice = L.OptPreferredEncoder(mediagui.EncoderName(rep.Preferred, rep.Encoders))
+				} else if isFFmpegMissing(&rep) {
+					a.optNotice = L.OptFFmpegMissing()
+				} else {
+					a.optNotice = L.OptNoEncoder()
+				}
+			}
+			a.Refresh()
+		})
+	})
+}
+
+func (a *App) copyFFmpegInstallCmd(cmd string) {
+	mygo.Clipboard.WriteText(cmd)
+	a.optNotice = L.OptFFmpegCopiedNotice()
+	a.changed()
+}
+
+func (a *App) openFFmpegDownloadPage() {
+	st := a.getManageState()
+	fn := st.openExternalFn
+	if fn == nil {
+		fn = mygo.Shell.OpenExternal
+	}
+	if err := fn(ffmpegOfficialDownloadsURL); err != nil {
+		a.optNotice = uiErr(err)
+		a.changed()
+	}
 }
 
 // saveOptimizerPolicy persists per-library AV1 optimizer rules via

@@ -17664,3 +17664,291 @@ func SettingsSnapAutoKeepHint(count int) string {
 func (msgs Messages) SettingsSnapAutoKeepHint(count int) string {
 	return Catalog.Format(msgs.locale, "SettingsSnapAutoKeepHint", map[string]any{"count": count})
 }
+
+// OptFFmpegTitle says "FFmpeg"
+// in the language the app shows.
+func OptFFmpegTitle() string {
+	return Catalog.Say("OptFFmpegTitle", nil)
+}
+
+// OptFFmpegTitle says "FFmpeg"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegTitle() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegTitle", nil)
+}
+
+// OptFFmpegMissing says "FFmpeg not installed"
+// in the language the app shows.
+func OptFFmpegMissing() string {
+	return Catalog.Say("OptFFmpegMissing", nil)
+}
+
+// OptFFmpegMissing says "FFmpeg not installed"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegMissing() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegMissing", nil)
+}
+
+// OptFFmpegMissingDesc says "Momo MyGo does not bundle FFmpeg. Install it with one click, pick a local ffmpeg executable, or install it manually a…"
+// in the language the app shows.
+func OptFFmpegMissingDesc() string {
+	return Catalog.Say("OptFFmpegMissingDesc", nil)
+}
+
+// OptFFmpegMissingDesc says "Momo MyGo does not bundle FFmpeg. Install it with one click, pick a local ffmpeg executable, or install it manually a…"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegMissingDesc() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegMissingDesc", nil)
+}
+
+// OptFFmpegInstallBtn says "Install FFmpeg"
+// in the language the app shows.
+func OptFFmpegInstallBtn() string {
+	return Catalog.Say("OptFFmpegInstallBtn", nil)
+}
+
+// OptFFmpegInstallBtn says "Install FFmpeg"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegInstallBtn() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegInstallBtn", nil)
+}
+
+// OptFFmpegInstalling says "Installing FFmpeg…"
+// in the language the app shows.
+func OptFFmpegInstalling() string {
+	return Catalog.Say("OptFFmpegInstalling", nil)
+}
+
+// OptFFmpegInstalling says "Installing FFmpeg…"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegInstalling() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegInstalling", nil)
+}
+
+// OptFFmpegDownloading says "Downloading FFmpeg ({done} / {total})"
+// in the language the app shows.
+func OptFFmpegDownloading(done string, total string) string {
+	return Catalog.Say("OptFFmpegDownloading", map[string]any{"done": done, "total": total})
+}
+
+// OptFFmpegDownloading says "Downloading FFmpeg ({done} / {total})"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegDownloading(done string, total string) string {
+	return Catalog.Format(msgs.locale, "OptFFmpegDownloading", map[string]any{"done": done, "total": total})
+}
+
+// OptFFmpegExtracting says "Verifying & unpacking FFmpeg…"
+// in the language the app shows.
+func OptFFmpegExtracting() string {
+	return Catalog.Say("OptFFmpegExtracting", nil)
+}
+
+// OptFFmpegExtracting says "Verifying & unpacking FFmpeg…"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegExtracting() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegExtracting", nil)
+}
+
+// OptFFmpegInstalledNotice says "FFmpeg installed and encoders checked."
+// in the language the app shows.
+func OptFFmpegInstalledNotice() string {
+	return Catalog.Say("OptFFmpegInstalledNotice", nil)
+}
+
+// OptFFmpegInstalledNotice says "FFmpeg installed and encoders checked."
+// in the language of msgs.
+func (msgs Messages) OptFFmpegInstalledNotice() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegInstalledNotice", nil)
+}
+
+// OptFFmpegRemovedNotice says "Managed FFmpeg removed."
+// in the language the app shows.
+func OptFFmpegRemovedNotice() string {
+	return Catalog.Say("OptFFmpegRemovedNotice", nil)
+}
+
+// OptFFmpegRemovedNotice says "Managed FFmpeg removed."
+// in the language of msgs.
+func (msgs Messages) OptFFmpegRemovedNotice() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegRemovedNotice", nil)
+}
+
+// OptFFmpegChooseBtn says "Choose ffmpeg…"
+// in the language the app shows.
+func OptFFmpegChooseBtn() string {
+	return Catalog.Say("OptFFmpegChooseBtn", nil)
+}
+
+// OptFFmpegChooseBtn says "Choose ffmpeg…"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegChooseBtn() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegChooseBtn", nil)
+}
+
+// OptFFmpegResetBtn says "Use automatic"
+// in the language the app shows.
+func OptFFmpegResetBtn() string {
+	return Catalog.Say("OptFFmpegResetBtn", nil)
+}
+
+// OptFFmpegResetBtn says "Use automatic"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegResetBtn() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegResetBtn", nil)
+}
+
+// OptFFmpegRemoveBtn says "Remove managed"
+// in the language the app shows.
+func OptFFmpegRemoveBtn() string {
+	return Catalog.Say("OptFFmpegRemoveBtn", nil)
+}
+
+// OptFFmpegRemoveBtn says "Remove managed"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegRemoveBtn() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegRemoveBtn", nil)
+}
+
+// OptFFmpegSourceManaged says "App-managed"
+// in the language the app shows.
+func OptFFmpegSourceManaged() string {
+	return Catalog.Say("OptFFmpegSourceManaged", nil)
+}
+
+// OptFFmpegSourceManaged says "App-managed"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegSourceManaged() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegSourceManaged", nil)
+}
+
+// OptFFmpegSourceCustom says "Custom path"
+// in the language the app shows.
+func OptFFmpegSourceCustom() string {
+	return Catalog.Say("OptFFmpegSourceCustom", nil)
+}
+
+// OptFFmpegSourceCustom says "Custom path"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegSourceCustom() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegSourceCustom", nil)
+}
+
+// OptFFmpegSourceSystem says "System"
+// in the language the app shows.
+func OptFFmpegSourceSystem() string {
+	return Catalog.Say("OptFFmpegSourceSystem", nil)
+}
+
+// OptFFmpegSourceSystem says "System"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegSourceSystem() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegSourceSystem", nil)
+}
+
+// OptFFmpegManualHint says "Or install manually via terminal: {cmd}"
+// in the language the app shows.
+func OptFFmpegManualHint(cmd string) string {
+	return Catalog.Say("OptFFmpegManualHint", map[string]any{"cmd": cmd})
+}
+
+// OptFFmpegManualHint says "Or install manually via terminal: {cmd}"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegManualHint(cmd string) string {
+	return Catalog.Format(msgs.locale, "OptFFmpegManualHint", map[string]any{"cmd": cmd})
+}
+
+// OptFFmpegCopyCmd says "Copy command"
+// in the language the app shows.
+func OptFFmpegCopyCmd() string {
+	return Catalog.Say("OptFFmpegCopyCmd", nil)
+}
+
+// OptFFmpegCopyCmd says "Copy command"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegCopyCmd() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegCopyCmd", nil)
+}
+
+// OptFFmpegCopiedNotice says "Install command copied."
+// in the language the app shows.
+func OptFFmpegCopiedNotice() string {
+	return Catalog.Say("OptFFmpegCopiedNotice", nil)
+}
+
+// OptFFmpegCopiedNotice says "Install command copied."
+// in the language of msgs.
+func (msgs Messages) OptFFmpegCopiedNotice() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegCopiedNotice", nil)
+}
+
+// OptFFmpegOpenDownloads says "Download page"
+// in the language the app shows.
+func OptFFmpegOpenDownloads() string {
+	return Catalog.Say("OptFFmpegOpenDownloads", nil)
+}
+
+// OptFFmpegOpenDownloads says "Download page"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegOpenDownloads() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegOpenDownloads", nil)
+}
+
+// OptFFmpegInvalidPath says "Selected path does not contain a valid ffmpeg executable."
+// in the language the app shows.
+func OptFFmpegInvalidPath() string {
+	return Catalog.Say("OptFFmpegInvalidPath", nil)
+}
+
+// OptFFmpegInvalidPath says "Selected path does not contain a valid ffmpeg executable."
+// in the language of msgs.
+func (msgs Messages) OptFFmpegInvalidPath() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegInvalidPath", nil)
+}
+
+// OptFFmpegChecking says "Checking encoders…"
+// in the language the app shows.
+func OptFFmpegChecking() string {
+	return Catalog.Say("OptFFmpegChecking", nil)
+}
+
+// OptFFmpegChecking says "Checking encoders…"
+// in the language of msgs.
+func (msgs Messages) OptFFmpegChecking() string {
+	return Catalog.Format(msgs.locale, "OptFFmpegChecking", nil)
+}
+
+// OptProbeDetailsToggle says "Probe details"
+// in the language the app shows.
+func OptProbeDetailsToggle() string {
+	return Catalog.Say("OptProbeDetailsToggle", nil)
+}
+
+// OptProbeDetailsToggle says "Probe details"
+// in the language of msgs.
+func (msgs Messages) OptProbeDetailsToggle() string {
+	return Catalog.Format(msgs.locale, "OptProbeDetailsToggle", nil)
+}
+
+// SettingsDiagFFmpegReady says "FFmpeg: Ready ({source}) · Encoder: {encoder}"
+// in the language the app shows.
+func SettingsDiagFFmpegReady(source string, encoder string) string {
+	return Catalog.Say("SettingsDiagFFmpegReady", map[string]any{"source": source, "encoder": encoder})
+}
+
+// SettingsDiagFFmpegReady says "FFmpeg: Ready ({source}) · Encoder: {encoder}"
+// in the language of msgs.
+func (msgs Messages) SettingsDiagFFmpegReady(source string, encoder string) string {
+	return Catalog.Format(msgs.locale, "SettingsDiagFFmpegReady", map[string]any{"source": source, "encoder": encoder})
+}
+
+// SettingsDiagFFmpegMissing says "FFmpeg: Not installed"
+// in the language the app shows.
+func SettingsDiagFFmpegMissing() string {
+	return Catalog.Say("SettingsDiagFFmpegMissing", nil)
+}
+
+// SettingsDiagFFmpegMissing says "FFmpeg: Not installed"
+// in the language of msgs.
+func (msgs Messages) SettingsDiagFFmpegMissing() string {
+	return Catalog.Format(msgs.locale, "SettingsDiagFFmpegMissing", nil)
+}

@@ -25,6 +25,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/config"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	fetch "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
+	"github.com/YuanZhe-99/MyGo-MediaCore/ffmpegbin"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/organize"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
@@ -123,11 +124,15 @@ type manageOpsState struct {
 	importDoneNotice      string
 
 	// Optimizer transient load/busy flags.
-	optPolicySeq       uint64
-	optProbing         bool
-	optScanning        bool
-	optConfirmDelRecID string
-	optRecBusy         bool
+	optPolicySeq        uint64
+	optProbing          bool
+	optScanning         bool
+	optConfirmDelRecID  string
+	optRecBusy          bool
+	optFFmpegInstalling bool
+	optFFmpegProgress   ffmpegbin.InstallProgress
+	optFFmpegCancel     context.CancelFunc
+	optProbeDetailsOpen bool
 
 	// Duplicate video cleanup scan & selection state.
 	dupLibID         identity.LibraryID

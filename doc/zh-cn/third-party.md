@@ -6,11 +6,11 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 
 | 组件 | 许可证 | 用途 | 合规义务 |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.3`) | AGPL-3.0-only | 共享节点核心、三库存储、双向 TLS 节点网络、同步、下载引擎、串流、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.6`) | AGPL-3.0-only | 共享节点核心、三库存储、双向 TLS 节点网络、同步、下载引擎、串流、FFmpeg 管理、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 保留版权声明与 MIT 许可文本 |
-| `github.com/egoist/mygo` (`v1.0.0-beta.14`) | MIT | 跨平台原生应用框架、UI 组件库、视频播放器、多语言生成器、自动更新器与构建工具 | 保留版权声明与 MIT 许可文本 |
+| `github.com/egoist/mygo` (`v1.0.0-beta.15`) | MIT | 跨平台原生应用框架、UI 组件库、视频播放器、多语言生成器、自动更新器与构建工具 | 保留版权声明与 MIT 许可文本 |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | 纯 Go SQLite + FTS5 数据库引擎（`CGO_ENABLED=0`） | 保留版权声明、许可条款与免责声明 |
-| `golang.org/x/image` (`v0.49.0`)、`golang.org/x/text` (`v0.45.0`)、`golang.org/x/sys` (`v0.51.0`) | BSD-3-Clause | WebP 图像解码（`internal/momo/gui/app.go`）、Unicode 文本归一化与系统底层调用 | 保留版权声明、许可条款与免责声明 |
+| `golang.org/x/image` (`v0.49.0`)、`golang.org/x/text` (`v0.45.0`)、`golang.org/x/sys` (`v0.51.0`)、`github.com/ulikunitz/xz` (`v0.5.15`) | BSD-3-Clause | WebP 图像解码（`internal/momo/gui/app.go`）、Unicode 文本归一化、系统底层调用及 Linux 托管 FFmpeg `.tar.xz` 解压 | 保留版权声明、许可条款与免责声明 |
 | `aria2` (`1.37.0` / `1.37.0-motrix.28`) | GPL-2.0-or-later（含 OpenSSL 例外条款） | Android **Full** 渠道内置 `libaria2c.so`（`-store` 渠道不包含）；桌面端按用户请求下载的 Motrix 构建版本 | 随 Android Full 发行版一并分发对应的引擎源码包（`-sources.tar`）、构建脚本及 GPL / OpenSSL 例外声明 |
 | OpenSSL (`3.5.10`) 与 zlib (`1.3.1`) | Apache-2.0 / zlib | 链接至 Android **Full** 渠道独立 `aria2` 可执行文件中 | 在 Android Full `-sources.tar` 源码包中包含其许可证声明与对应源码 |
 | `androidx.media3` (`1.5.1`) 与 `androidx.window` (`1.4.0`) | Apache-2.0 | Android Media3 / ExoPlayer 视频播放、轨道切换及折叠屏铰链姿态检测（`MyGo-MediaCore/androidhost`） | 保留版权声明、Apache-2.0 许可证与 NOTICE |
@@ -19,7 +19,7 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 | Kyokai 与 Nextcloud MyGo 首次引导几何辅助 | AGPL-3.0-only | `internal/momo/gui/tourart.go` 中的 3D 电脑与设备投影几何辅助代码（同作者） | 按 AGPL-3.0-only 保留许可证与版权声明 |
 | Simple Icons（Apple、Linux Tux）与 Wikimedia Commons（Windows 四窗格标志） | CC0 1.0 / 公有领域 | 首次启动引导插图中的操作系统标识（`internal/momo/gui/tourart.go`） | 各商标归原权利人所有，仅作平台指称性标识；如权利人提出要求将及时移除 |
 
-补充说明：双叶弧线桃纹品牌图标（`packaging/icon.png`、`packaging/android/foreground.png`、托盘模板与 `artPeachMark`）为本项目原创美术资源。桌面与无界面节点在运行时从系统 `PATH` 自动发现 `ffmpeg` 与 `ffprobe`（可选 `Dockerfile` 通过 Debian 官方源安装），桌面与 Android 应用安装包本身不捆绑 FFmpeg 二进制文件。
+补充说明：双叶弧线桃纹品牌图标（`packaging/icon.png`、`packaging/android/foreground.png`、托盘模板与 `artPeachMark`）为本项目原创美术资源。桌面与无界面节点在运行时按优先级从自定义路径、`<dataDir>/bin`、`PATH` 与系统包管理器目录自动发现 `ffmpeg` 与 `ffprobe`（可选 `Dockerfile` 通过 Debian 官方源安装）；在桌面端 **AV1 优化**页中用户明确点击安装时，可从 `BtbN/FFmpeg-Builds`（Windows/Linux）或 Martin Riedl（macOS）下载经 SHA-256 校验的 GPL-3.0 FFmpeg `9.1` 归档至 `<dataDir>/bin`。桌面与 Android 应用安装包本身不捆绑 FFmpeg 二进制文件。
 
 ## 仅作参考的外部项目边界
 

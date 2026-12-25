@@ -18204,3 +18204,855 @@ func AddrStatusUnreachable() string {
 func (msgs Messages) AddrStatusUnreachable() string {
 	return Catalog.Format(msgs.locale, "AddrStatusUnreachable", nil)
 }
+
+// NodesRemoveTitle says "Remove {device}?"
+// in the language the app shows.
+func NodesRemoveTitle(device string) string {
+	return Catalog.Say("NodesRemoveTitle", map[string]any{"device": device})
+}
+
+// NodesRemoveTitle says "Remove {device}?"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveTitle(device string) string {
+	return Catalog.Format(msgs.locale, "NodesRemoveTitle", map[string]any{"device": device})
+}
+
+// NodesRemoveSubtitleSimple says "This disconnects {device} right away, notifies it to unpair if online, and clears its cached info from this device. Y…"
+// in the language the app shows.
+func NodesRemoveSubtitleSimple(device string) string {
+	return Catalog.Say("NodesRemoveSubtitleSimple", map[string]any{"device": device})
+}
+
+// NodesRemoveSubtitleSimple says "This disconnects {device} right away, notifies it to unpair if online, and clears its cached info from this device. Y…"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveSubtitleSimple(device string) string {
+	return Catalog.Format(msgs.locale, "NodesRemoveSubtitleSimple", map[string]any{"device": device})
+}
+
+// NodesRemoveSubtitleSynced says "Two-way sync is active with {device}. Removing it immediately disconnects these libraries and resets their sync bindi…"
+// in the language the app shows.
+func NodesRemoveSubtitleSynced(device string) string {
+	return Catalog.Say("NodesRemoveSubtitleSynced", map[string]any{"device": device})
+}
+
+// NodesRemoveSubtitleSynced says "Two-way sync is active with {device}. Removing it immediately disconnects these libraries and resets their sync bindi…"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveSubtitleSynced(device string) string {
+	return Catalog.Format(msgs.locale, "NodesRemoveSubtitleSynced", map[string]any{"device": device})
+}
+
+// NodesRemoveAffectedTitle says "{count, plural, one {Synced library affected (#)} other {Synced libraries affected (#)}}"
+// in the language the app shows.
+func NodesRemoveAffectedTitle(count int) string {
+	return Catalog.Say("NodesRemoveAffectedTitle", map[string]any{"count": count})
+}
+
+// NodesRemoveAffectedTitle says "{count, plural, one {Synced library affected (#)} other {Synced libraries affected (#)}}"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveAffectedTitle(count int) string {
+	return Catalog.Format(msgs.locale, "NodesRemoveAffectedTitle", map[string]any{"count": count})
+}
+
+// NodesRemoveActiveTransferNote says "Transfer in progress"
+// in the language the app shows.
+func NodesRemoveActiveTransferNote() string {
+	return Catalog.Say("NodesRemoveActiveTransferNote", nil)
+}
+
+// NodesRemoveActiveTransferNote says "Transfer in progress"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveActiveTransferNote() string {
+	return Catalog.Format(msgs.locale, "NodesRemoveActiveTransferNote", nil)
+}
+
+// NodesRemoveDowngradeBtn says "Switch all to Stream only (keep paired)"
+// in the language the app shows.
+func NodesRemoveDowngradeBtn() string {
+	return Catalog.Say("NodesRemoveDowngradeBtn", nil)
+}
+
+// NodesRemoveDowngradeBtn says "Switch all to Stream only (keep paired)"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveDowngradeBtn() string {
+	return Catalog.Format(msgs.locale, "NodesRemoveDowngradeBtn", nil)
+}
+
+// NodesRemoveDowngradeBusy says "Switching…"
+// in the language the app shows.
+func NodesRemoveDowngradeBusy() string {
+	return Catalog.Say("NodesRemoveDowngradeBusy", nil)
+}
+
+// NodesRemoveDowngradeBusy says "Switching…"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveDowngradeBusy() string {
+	return Catalog.Format(msgs.locale, "NodesRemoveDowngradeBusy", nil)
+}
+
+// NodesRemoveDowngradeDone says "{count, plural, one {Switched # library with {device} to Stream only. Device remains paired and local files were kept…"
+// in the language the app shows.
+func NodesRemoveDowngradeDone(count int, device string) string {
+	return Catalog.Say("NodesRemoveDowngradeDone", map[string]any{"count": count, "device": device})
+}
+
+// NodesRemoveDowngradeDone says "{count, plural, one {Switched # library with {device} to Stream only. Device remains paired and local files were kept…"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveDowngradeDone(count int, device string) string {
+	return Catalog.Format(msgs.locale, "NodesRemoveDowngradeDone", map[string]any{"count": count, "device": device})
+}
+
+// NodesRemoveConfirmCheck says "{count, plural, one {I understand two-way sync for # library with {device} will stop and this device will be removed.…"
+// in the language the app shows.
+func NodesRemoveConfirmCheck(count int, device string) string {
+	return Catalog.Say("NodesRemoveConfirmCheck", map[string]any{"count": count, "device": device})
+}
+
+// NodesRemoveConfirmCheck says "{count, plural, one {I understand two-way sync for # library with {device} will stop and this device will be removed.…"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveConfirmCheck(count int, device string) string {
+	return Catalog.Format(msgs.locale, "NodesRemoveConfirmCheck", map[string]any{"count": count, "device": device})
+}
+
+// NodesRemoveConfirmBtn says "Remove device"
+// in the language the app shows.
+func NodesRemoveConfirmBtn() string {
+	return Catalog.Say("NodesRemoveConfirmBtn", nil)
+}
+
+// NodesRemoveConfirmBtn says "Remove device"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveConfirmBtn() string {
+	return Catalog.Format(msgs.locale, "NodesRemoveConfirmBtn", nil)
+}
+
+// NodesRemoveConfirmBtnDanger says "Remove device permanently"
+// in the language the app shows.
+func NodesRemoveConfirmBtnDanger() string {
+	return Catalog.Say("NodesRemoveConfirmBtnDanger", nil)
+}
+
+// NodesRemoveConfirmBtnDanger says "Remove device permanently"
+// in the language of msgs.
+func (msgs Messages) NodesRemoveConfirmBtnDanger() string {
+	return Catalog.Format(msgs.locale, "NodesRemoveConfirmBtnDanger", nil)
+}
+
+// NodesRemovingBusy says "Removing…"
+// in the language the app shows.
+func NodesRemovingBusy() string {
+	return Catalog.Say("NodesRemovingBusy", nil)
+}
+
+// NodesRemovingBusy says "Removing…"
+// in the language of msgs.
+func (msgs Messages) NodesRemovingBusy() string {
+	return Catalog.Format(msgs.locale, "NodesRemovingBusy", nil)
+}
+
+// NodesRemovedNotice says "Removed {device}. Local media files were kept."
+// in the language the app shows.
+func NodesRemovedNotice(device string) string {
+	return Catalog.Say("NodesRemovedNotice", map[string]any{"device": device})
+}
+
+// NodesRemovedNotice says "Removed {device}. Local media files were kept."
+// in the language of msgs.
+func (msgs Messages) NodesRemovedNotice(device string) string {
+	return Catalog.Format(msgs.locale, "NodesRemovedNotice", map[string]any{"device": device})
+}
+
+// NodesPeerUnpairedNotice says "{device} removed this device from its paired list. Connection and cached data were cleared; your local files were kept."
+// in the language the app shows.
+func NodesPeerUnpairedNotice(device string) string {
+	return Catalog.Say("NodesPeerUnpairedNotice", map[string]any{"device": device})
+}
+
+// NodesPeerUnpairedNotice says "{device} removed this device from its paired list. Connection and cached data were cleared; your local files were kept."
+// in the language of msgs.
+func (msgs Messages) NodesPeerUnpairedNotice(device string) string {
+	return Catalog.Format(msgs.locale, "NodesPeerUnpairedNotice", map[string]any{"device": device})
+}
+
+// MobRemoveConfirmBody says "Disconnect {device} and clear its cached data? Files on {device} stay untouched."
+// in the language the app shows.
+func MobRemoveConfirmBody(device string) string {
+	return Catalog.Say("MobRemoveConfirmBody", map[string]any{"device": device})
+}
+
+// MobRemoveConfirmBody says "Disconnect {device} and clear its cached data? Files on {device} stay untouched."
+// in the language of msgs.
+func (msgs Messages) MobRemoveConfirmBody(device string) string {
+	return Catalog.Format(msgs.locale, "MobRemoveConfirmBody", map[string]any{"device": device})
+}
+
+// MobRemoveConfirmBodyWithCache says "{count, plural, one {Disconnect {device} and remove # offline cached video from this phone?} other {Disconnect {devic…"
+// in the language the app shows.
+func MobRemoveConfirmBodyWithCache(count int, device string) string {
+	return Catalog.Say("MobRemoveConfirmBodyWithCache", map[string]any{"count": count, "device": device})
+}
+
+// MobRemoveConfirmBodyWithCache says "{count, plural, one {Disconnect {device} and remove # offline cached video from this phone?} other {Disconnect {devic…"
+// in the language of msgs.
+func (msgs Messages) MobRemoveConfirmBodyWithCache(count int, device string) string {
+	return Catalog.Format(msgs.locale, "MobRemoveConfirmBodyWithCache", map[string]any{"count": count, "device": device})
+}
+
+// MobRemoveConfirmBtn says "Confirm remove"
+// in the language the app shows.
+func MobRemoveConfirmBtn() string {
+	return Catalog.Say("MobRemoveConfirmBtn", nil)
+}
+
+// MobRemoveConfirmBtn says "Confirm remove"
+// in the language of msgs.
+func (msgs Messages) MobRemoveConfirmBtn() string {
+	return Catalog.Format(msgs.locale, "MobRemoveConfirmBtn", nil)
+}
+
+// DevicesNoLocalLibsHint says "No local libraries on this device yet. Add a library to set up two-way sync."
+// in the language the app shows.
+func DevicesNoLocalLibsHint() string {
+	return Catalog.Say("DevicesNoLocalLibsHint", nil)
+}
+
+// DevicesNoLocalLibsHint says "No local libraries on this device yet. Add a library to set up two-way sync."
+// in the language of msgs.
+func (msgs Messages) DevicesNoLocalLibsHint() string {
+	return Catalog.Format(msgs.locale, "DevicesNoLocalLibsHint", nil)
+}
+
+// ActionSyncingBusy says "Syncing…"
+// in the language the app shows.
+func ActionSyncingBusy() string {
+	return Catalog.Say("ActionSyncingBusy", nil)
+}
+
+// ActionSyncingBusy says "Syncing…"
+// in the language of msgs.
+func (msgs Messages) ActionSyncingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionSyncingBusy", nil)
+}
+
+// ActionTestingBusy says "Testing…"
+// in the language the app shows.
+func ActionTestingBusy() string {
+	return Catalog.Say("ActionTestingBusy", nil)
+}
+
+// ActionTestingBusy says "Testing…"
+// in the language of msgs.
+func (msgs Messages) ActionTestingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionTestingBusy", nil)
+}
+
+// ActionConnectingBusy says "Connecting…"
+// in the language the app shows.
+func ActionConnectingBusy() string {
+	return Catalog.Say("ActionConnectingBusy", nil)
+}
+
+// ActionConnectingBusy says "Connecting…"
+// in the language of msgs.
+func (msgs Messages) ActionConnectingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionConnectingBusy", nil)
+}
+
+// ActionSavingBusy says "Saving…"
+// in the language the app shows.
+func ActionSavingBusy() string {
+	return Catalog.Say("ActionSavingBusy", nil)
+}
+
+// ActionSavingBusy says "Saving…"
+// in the language of msgs.
+func (msgs Messages) ActionSavingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionSavingBusy", nil)
+}
+
+// ActionRefreshingBusy says "Refreshing…"
+// in the language the app shows.
+func ActionRefreshingBusy() string {
+	return Catalog.Say("ActionRefreshingBusy", nil)
+}
+
+// ActionRefreshingBusy says "Refreshing…"
+// in the language of msgs.
+func (msgs Messages) ActionRefreshingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionRefreshingBusy", nil)
+}
+
+// ActionSendingBusy says "Sending…"
+// in the language the app shows.
+func ActionSendingBusy() string {
+	return Catalog.Say("ActionSendingBusy", nil)
+}
+
+// ActionSendingBusy says "Sending…"
+// in the language of msgs.
+func (msgs Messages) ActionSendingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionSendingBusy", nil)
+}
+
+// ActionClearingBusy says "Clearing…"
+// in the language the app shows.
+func ActionClearingBusy() string {
+	return Catalog.Say("ActionClearingBusy", nil)
+}
+
+// ActionClearingBusy says "Clearing…"
+// in the language of msgs.
+func (msgs Messages) ActionClearingBusy() string {
+	return Catalog.Format(msgs.locale, "ActionClearingBusy", nil)
+}
+
+// ActionDismiss says "Dismiss"
+// in the language the app shows.
+func ActionDismiss() string {
+	return Catalog.Say("ActionDismiss", nil)
+}
+
+// ActionDismiss says "Dismiss"
+// in the language of msgs.
+func (msgs Messages) ActionDismiss() string {
+	return Catalog.Format(msgs.locale, "ActionDismiss", nil)
+}
+
+// NodesSyncCompleteNotice says "{online, plural, one {Sync finished: # device synced.} other {Sync finished: # devices synced.}}"
+// in the language the app shows.
+func NodesSyncCompleteNotice(online int) string {
+	return Catalog.Say("NodesSyncCompleteNotice", map[string]any{"online": online})
+}
+
+// NodesSyncCompleteNotice says "{online, plural, one {Sync finished: # device synced.} other {Sync finished: # devices synced.}}"
+// in the language of msgs.
+func (msgs Messages) NodesSyncCompleteNotice(online int) string {
+	return Catalog.Format(msgs.locale, "NodesSyncCompleteNotice", map[string]any{"online": online})
+}
+
+// NodesSyncPartialNotice says "Sync finished: {online} online, {offline} offline."
+// in the language the app shows.
+func NodesSyncPartialNotice(online int, offline int) string {
+	return Catalog.Say("NodesSyncPartialNotice", map[string]any{"online": online, "offline": offline})
+}
+
+// NodesSyncPartialNotice says "Sync finished: {online} online, {offline} offline."
+// in the language of msgs.
+func (msgs Messages) NodesSyncPartialNotice(online int, offline int) string {
+	return Catalog.Format(msgs.locale, "NodesSyncPartialNotice", map[string]any{"online": online, "offline": offline})
+}
+
+// NodesSyncAllOfflineNotice says "All connected devices are currently offline."
+// in the language the app shows.
+func NodesSyncAllOfflineNotice() string {
+	return Catalog.Say("NodesSyncAllOfflineNotice", nil)
+}
+
+// NodesSyncAllOfflineNotice says "All connected devices are currently offline."
+// in the language of msgs.
+func (msgs Messages) NodesSyncAllOfflineNotice() string {
+	return Catalog.Format(msgs.locale, "NodesSyncAllOfflineNotice", nil)
+}
+
+// NodesProbeOnlineNotice says "{device} is online · {ms} ms ({addr})"
+// in the language the app shows.
+func NodesProbeOnlineNotice(device string, ms int, addr string) string {
+	return Catalog.Say("NodesProbeOnlineNotice", map[string]any{"device": device, "ms": ms, "addr": addr})
+}
+
+// NodesProbeOnlineNotice says "{device} is online · {ms} ms ({addr})"
+// in the language of msgs.
+func (msgs Messages) NodesProbeOnlineNotice(device string, ms int, addr string) string {
+	return Catalog.Format(msgs.locale, "NodesProbeOnlineNotice", map[string]any{"device": device, "ms": ms, "addr": addr})
+}
+
+// NodesProbeOfflineNotice says "Couldn't reach {device}: {reason}"
+// in the language the app shows.
+func NodesProbeOfflineNotice(device string, reason string) string {
+	return Catalog.Say("NodesProbeOfflineNotice", map[string]any{"device": device, "reason": reason})
+}
+
+// NodesProbeOfflineNotice says "Couldn't reach {device}: {reason}"
+// in the language of msgs.
+func (msgs Messages) NodesProbeOfflineNotice(device string, reason string) string {
+	return Catalog.Format(msgs.locale, "NodesProbeOfflineNotice", map[string]any{"device": device, "reason": reason})
+}
+
+// NodesLocalRefreshedNotice says "{count, plural, =0 {No valid local addresses detected.} one {Refreshed local addresses: # address found.} other {Refr…"
+// in the language the app shows.
+func NodesLocalRefreshedNotice(count int) string {
+	return Catalog.Say("NodesLocalRefreshedNotice", map[string]any{"count": count})
+}
+
+// NodesLocalRefreshedNotice says "{count, plural, =0 {No valid local addresses detected.} one {Refreshed local addresses: # address found.} other {Refr…"
+// in the language of msgs.
+func (msgs Messages) NodesLocalRefreshedNotice(count int) string {
+	return Catalog.Format(msgs.locale, "NodesLocalRefreshedNotice", map[string]any{"count": count})
+}
+
+// NodesLocalManualSavedNotice says "Shared manual addresses saved and pushed to online devices."
+// in the language the app shows.
+func NodesLocalManualSavedNotice() string {
+	return Catalog.Say("NodesLocalManualSavedNotice", nil)
+}
+
+// NodesLocalManualSavedNotice says "Shared manual addresses saved and pushed to online devices."
+// in the language of msgs.
+func (msgs Messages) NodesLocalManualSavedNotice() string {
+	return Catalog.Format(msgs.locale, "NodesLocalManualSavedNotice", nil)
+}
+
+// NodesLocalManualClearedNotice says "Cleared shared manual addresses. Only auto-detected addresses will be shared."
+// in the language the app shows.
+func NodesLocalManualClearedNotice() string {
+	return Catalog.Say("NodesLocalManualClearedNotice", nil)
+}
+
+// NodesLocalManualClearedNotice says "Cleared shared manual addresses. Only auto-detected addresses will be shared."
+// in the language of msgs.
+func (msgs Messages) NodesLocalManualClearedNotice() string {
+	return Catalog.Format(msgs.locale, "NodesLocalManualClearedNotice", nil)
+}
+
+// NodesPeerAddrSavedOnline says "Saved addresses for {device} · Online ({ms} ms)"
+// in the language the app shows.
+func NodesPeerAddrSavedOnline(device string, ms int) string {
+	return Catalog.Say("NodesPeerAddrSavedOnline", map[string]any{"device": device, "ms": ms})
+}
+
+// NodesPeerAddrSavedOnline says "Saved addresses for {device} · Online ({ms} ms)"
+// in the language of msgs.
+func (msgs Messages) NodesPeerAddrSavedOnline(device string, ms int) string {
+	return Catalog.Format(msgs.locale, "NodesPeerAddrSavedOnline", map[string]any{"device": device, "ms": ms})
+}
+
+// NodesPeerAddrSavedOffline says "Saved addresses for {device}, but it is currently offline."
+// in the language the app shows.
+func NodesPeerAddrSavedOffline(device string) string {
+	return Catalog.Say("NodesPeerAddrSavedOffline", map[string]any{"device": device})
+}
+
+// NodesPeerAddrSavedOffline says "Saved addresses for {device}, but it is currently offline."
+// in the language of msgs.
+func (msgs Messages) NodesPeerAddrSavedOffline(device string) string {
+	return Catalog.Format(msgs.locale, "NodesPeerAddrSavedOffline", map[string]any{"device": device})
+}
+
+// NodesPairedSuccessNotice says "Connected to {device}."
+// in the language the app shows.
+func NodesPairedSuccessNotice(device string) string {
+	return Catalog.Say("NodesPairedSuccessNotice", map[string]any{"device": device})
+}
+
+// NodesPairedSuccessNotice says "Connected to {device}."
+// in the language of msgs.
+func (msgs Messages) NodesPairedSuccessNotice(device string) string {
+	return Catalog.Format(msgs.locale, "NodesPairedSuccessNotice", map[string]any{"device": device})
+}
+
+// SyncUpToDateCheckedNotice says "Up to date — checked just now."
+// in the language the app shows.
+func SyncUpToDateCheckedNotice() string {
+	return Catalog.Say("SyncUpToDateCheckedNotice", nil)
+}
+
+// SyncUpToDateCheckedNotice says "Up to date — checked just now."
+// in the language of msgs.
+func (msgs Messages) SyncUpToDateCheckedNotice() string {
+	return Catalog.Format(msgs.locale, "SyncUpToDateCheckedNotice", nil)
+}
+
+// SyncRequestSentNotice says "Sync request sent to {device}. Choose a matching library on {device} to start syncing."
+// in the language the app shows.
+func SyncRequestSentNotice(device string) string {
+	return Catalog.Say("SyncRequestSentNotice", map[string]any{"device": device})
+}
+
+// SyncRequestSentNotice says "Sync request sent to {device}. Choose a matching library on {device} to start syncing."
+// in the language of msgs.
+func (msgs Messages) SyncRequestSentNotice(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestSentNotice", map[string]any{"device": device})
+}
+
+// SyncRequestQueuedOfflineNotice says "{device} is currently offline. Sync request saved and will retry automatically when it reconnects."
+// in the language the app shows.
+func SyncRequestQueuedOfflineNotice(device string) string {
+	return Catalog.Say("SyncRequestQueuedOfflineNotice", map[string]any{"device": device})
+}
+
+// SyncRequestQueuedOfflineNotice says "{device} is currently offline. Sync request saved and will retry automatically when it reconnects."
+// in the language of msgs.
+func (msgs Messages) SyncRequestQueuedOfflineNotice(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestQueuedOfflineNotice", map[string]any{"device": device})
+}
+
+// SyncRequestAcceptedNotice says "Accepted sync with {device}."
+// in the language the app shows.
+func SyncRequestAcceptedNotice(device string) string {
+	return Catalog.Say("SyncRequestAcceptedNotice", map[string]any{"device": device})
+}
+
+// SyncRequestAcceptedNotice says "Accepted sync with {device}."
+// in the language of msgs.
+func (msgs Messages) SyncRequestAcceptedNotice(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestAcceptedNotice", map[string]any{"device": device})
+}
+
+// SyncRequestDeclinedNotice says "Declined sync request from {device}."
+// in the language the app shows.
+func SyncRequestDeclinedNotice(device string) string {
+	return Catalog.Say("SyncRequestDeclinedNotice", map[string]any{"device": device})
+}
+
+// SyncRequestDeclinedNotice says "Declined sync request from {device}."
+// in the language of msgs.
+func (msgs Messages) SyncRequestDeclinedNotice(device string) string {
+	return Catalog.Format(msgs.locale, "SyncRequestDeclinedNotice", map[string]any{"device": device})
+}
+
+// SyncRequestCancelledNotice says "Cancelled sync request."
+// in the language the app shows.
+func SyncRequestCancelledNotice() string {
+	return Catalog.Say("SyncRequestCancelledNotice", nil)
+}
+
+// SyncRequestCancelledNotice says "Cancelled sync request."
+// in the language of msgs.
+func (msgs Messages) SyncRequestCancelledNotice() string {
+	return Catalog.Format(msgs.locale, "SyncRequestCancelledNotice", nil)
+}
+
+// SyncDowngradeConfirmTitle says "Stop two-way sync for {library}?"
+// in the language the app shows.
+func SyncDowngradeConfirmTitle(library string) string {
+	return Catalog.Say("SyncDowngradeConfirmTitle", map[string]any{"library": library})
+}
+
+// SyncDowngradeConfirmTitle says "Stop two-way sync for {library}?"
+// in the language of msgs.
+func (msgs Messages) SyncDowngradeConfirmTitle(library string) string {
+	return Catalog.Format(msgs.locale, "SyncDowngradeConfirmTitle", map[string]any{"library": library})
+}
+
+// SyncDowngradeConfirmBody says "Switch {library} with {device} back to Stream only? Your local video files on both computers stay untouched."
+// in the language the app shows.
+func SyncDowngradeConfirmBody(library string, device string) string {
+	return Catalog.Say("SyncDowngradeConfirmBody", map[string]any{"library": library, "device": device})
+}
+
+// SyncDowngradeConfirmBody says "Switch {library} with {device} back to Stream only? Your local video files on both computers stay untouched."
+// in the language of msgs.
+func (msgs Messages) SyncDowngradeConfirmBody(library string, device string) string {
+	return Catalog.Format(msgs.locale, "SyncDowngradeConfirmBody", map[string]any{"library": library, "device": device})
+}
+
+// SyncDowngradeConfirmBtn says "Switch to Stream"
+// in the language the app shows.
+func SyncDowngradeConfirmBtn() string {
+	return Catalog.Say("SyncDowngradeConfirmBtn", nil)
+}
+
+// SyncDowngradeConfirmBtn says "Switch to Stream"
+// in the language of msgs.
+func (msgs Messages) SyncDowngradeConfirmBtn() string {
+	return Catalog.Format(msgs.locale, "SyncDowngradeConfirmBtn", nil)
+}
+
+// SyncDowngradedNotice says "Switched {library} with {device} to Stream only. Local files were kept."
+// in the language the app shows.
+func SyncDowngradedNotice(library string, device string) string {
+	return Catalog.Say("SyncDowngradedNotice", map[string]any{"library": library, "device": device})
+}
+
+// SyncDowngradedNotice says "Switched {library} with {device} to Stream only. Local files were kept."
+// in the language of msgs.
+func (msgs Messages) SyncDowngradedNotice(library string, device string) string {
+	return Catalog.Format(msgs.locale, "SyncDowngradedNotice", map[string]any{"library": library, "device": device})
+}
+
+// SyncResumedNotice says "Resumed sync for {library}."
+// in the language the app shows.
+func SyncResumedNotice(library string) string {
+	return Catalog.Say("SyncResumedNotice", map[string]any{"library": library})
+}
+
+// SyncResumedNotice says "Resumed sync for {library}."
+// in the language of msgs.
+func (msgs Messages) SyncResumedNotice(library string) string {
+	return Catalog.Format(msgs.locale, "SyncResumedNotice", map[string]any{"library": library})
+}
+
+// SyncUnlinkedNotice says "Unlinked {library} from {device}. Local files were kept."
+// in the language the app shows.
+func SyncUnlinkedNotice(library string, device string) string {
+	return Catalog.Say("SyncUnlinkedNotice", map[string]any{"library": library, "device": device})
+}
+
+// SyncUnlinkedNotice says "Unlinked {library} from {device}. Local files were kept."
+// in the language of msgs.
+func (msgs Messages) SyncUnlinkedNotice(library string, device string) string {
+	return Catalog.Format(msgs.locale, "SyncUnlinkedNotice", map[string]any{"library": library, "device": device})
+}
+
+// SyncErrorClearBtn says "Clear error"
+// in the language the app shows.
+func SyncErrorClearBtn() string {
+	return Catalog.Say("SyncErrorClearBtn", nil)
+}
+
+// SyncErrorClearBtn says "Clear error"
+// in the language of msgs.
+func (msgs Messages) SyncErrorClearBtn() string {
+	return Catalog.Format(msgs.locale, "SyncErrorClearBtn", nil)
+}
+
+// SyncErrorClearedNotice says "Cleared sync error for {device}."
+// in the language the app shows.
+func SyncErrorClearedNotice(device string) string {
+	return Catalog.Say("SyncErrorClearedNotice", map[string]any{"device": device})
+}
+
+// SyncErrorClearedNotice says "Cleared sync error for {device}."
+// in the language of msgs.
+func (msgs Messages) SyncErrorClearedNotice(device string) string {
+	return Catalog.Format(msgs.locale, "SyncErrorClearedNotice", map[string]any{"device": device})
+}
+
+// SyncGuardDismissBtn says "Dismiss warning"
+// in the language the app shows.
+func SyncGuardDismissBtn() string {
+	return Catalog.Say("SyncGuardDismissBtn", nil)
+}
+
+// SyncGuardDismissBtn says "Dismiss warning"
+// in the language of msgs.
+func (msgs Messages) SyncGuardDismissBtn() string {
+	return Catalog.Format(msgs.locale, "SyncGuardDismissBtn", nil)
+}
+
+// SyncGuardDismissedNotice says "Dismissed sync warning."
+// in the language the app shows.
+func SyncGuardDismissedNotice() string {
+	return Catalog.Say("SyncGuardDismissedNotice", nil)
+}
+
+// SyncGuardDismissedNotice says "Dismissed sync warning."
+// in the language of msgs.
+func (msgs Messages) SyncGuardDismissedNotice() string {
+	return Catalog.Format(msgs.locale, "SyncGuardDismissedNotice", nil)
+}
+
+// SyncOptionsSavedNotice says "Sync options saved."
+// in the language the app shows.
+func SyncOptionsSavedNotice() string {
+	return Catalog.Say("SyncOptionsSavedNotice", nil)
+}
+
+// SyncOptionsSavedNotice says "Sync options saved."
+// in the language of msgs.
+func (msgs Messages) SyncOptionsSavedNotice() string {
+	return Catalog.Format(msgs.locale, "SyncOptionsSavedNotice", nil)
+}
+
+// SyncRateInvalidNotice says "Enter a whole number in MB/s (or leave blank for unlimited)."
+// in the language the app shows.
+func SyncRateInvalidNotice() string {
+	return Catalog.Say("SyncRateInvalidNotice", nil)
+}
+
+// SyncRateInvalidNotice says "Enter a whole number in MB/s (or leave blank for unlimited)."
+// in the language of msgs.
+func (msgs Messages) SyncRateInvalidNotice() string {
+	return Catalog.Format(msgs.locale, "SyncRateInvalidNotice", nil)
+}
+
+// SyncRecoveryNoExpiredNotice says "No expired files to clean."
+// in the language the app shows.
+func SyncRecoveryNoExpiredNotice() string {
+	return Catalog.Say("SyncRecoveryNoExpiredNotice", nil)
+}
+
+// SyncRecoveryNoExpiredNotice says "No expired files to clean."
+// in the language of msgs.
+func (msgs Messages) SyncRecoveryNoExpiredNotice() string {
+	return Catalog.Format(msgs.locale, "SyncRecoveryNoExpiredNotice", nil)
+}
+
+// TasksClearAttentionBtn says "Clear alerts"
+// in the language the app shows.
+func TasksClearAttentionBtn() string {
+	return Catalog.Say("TasksClearAttentionBtn", nil)
+}
+
+// TasksClearAttentionBtn says "Clear alerts"
+// in the language of msgs.
+func (msgs Messages) TasksClearAttentionBtn() string {
+	return Catalog.Format(msgs.locale, "TasksClearAttentionBtn", nil)
+}
+
+// TasksDismissedNotice says "Dismissed alert."
+// in the language the app shows.
+func TasksDismissedNotice() string {
+	return Catalog.Say("TasksDismissedNotice", nil)
+}
+
+// TasksDismissedNotice says "Dismissed alert."
+// in the language of msgs.
+func (msgs Messages) TasksDismissedNotice() string {
+	return Catalog.Format(msgs.locale, "TasksDismissedNotice", nil)
+}
+
+// TasksClearedAttentionNotice says "{count, plural, =0 {No alerts to clear.} one {Cleared # alert.} other {Cleared # alerts.}}"
+// in the language the app shows.
+func TasksClearedAttentionNotice(count int) string {
+	return Catalog.Say("TasksClearedAttentionNotice", map[string]any{"count": count})
+}
+
+// TasksClearedAttentionNotice says "{count, plural, =0 {No alerts to clear.} one {Cleared # alert.} other {Cleared # alerts.}}"
+// in the language of msgs.
+func (msgs Messages) TasksClearedAttentionNotice(count int) string {
+	return Catalog.Format(msgs.locale, "TasksClearedAttentionNotice", map[string]any{"count": count})
+}
+
+// TasksClearedFinishedNotice says "Cleared finished tasks."
+// in the language the app shows.
+func TasksClearedFinishedNotice() string {
+	return Catalog.Say("TasksClearedFinishedNotice", nil)
+}
+
+// TasksClearedFinishedNotice says "Cleared finished tasks."
+// in the language of msgs.
+func (msgs Messages) TasksClearedFinishedNotice() string {
+	return Catalog.Format(msgs.locale, "TasksClearedFinishedNotice", nil)
+}
+
+// TasksPausedAllNotice says "Paused active tasks."
+// in the language the app shows.
+func TasksPausedAllNotice() string {
+	return Catalog.Say("TasksPausedAllNotice", nil)
+}
+
+// TasksPausedAllNotice says "Paused active tasks."
+// in the language of msgs.
+func (msgs Messages) TasksPausedAllNotice() string {
+	return Catalog.Format(msgs.locale, "TasksPausedAllNotice", nil)
+}
+
+// ErrPeerRevoked says "This device is no longer paired with the other device. Pair again to reconnect."
+// in the language the app shows.
+func ErrPeerRevoked() string {
+	return Catalog.Say("ErrPeerRevoked", nil)
+}
+
+// ErrPeerRevoked says "This device is no longer paired with the other device. Pair again to reconnect."
+// in the language of msgs.
+func (msgs Messages) ErrPeerRevoked() string {
+	return Catalog.Format(msgs.locale, "ErrPeerRevoked", nil)
+}
+
+// ErrCertPinMismatch says "Device security certificate did not match. Check the address or pair again."
+// in the language the app shows.
+func ErrCertPinMismatch() string {
+	return Catalog.Say("ErrCertPinMismatch", nil)
+}
+
+// ErrCertPinMismatch says "Device security certificate did not match. Check the address or pair again."
+// in the language of msgs.
+func (msgs Messages) ErrCertPinMismatch() string {
+	return Catalog.Format(msgs.locale, "ErrCertPinMismatch", nil)
+}
+
+// ErrSyncRootUnhealthy says "The library folder is still unavailable or empty. Check the drive or choose a folder before resuming."
+// in the language the app shows.
+func ErrSyncRootUnhealthy() string {
+	return Catalog.Say("ErrSyncRootUnhealthy", nil)
+}
+
+// ErrSyncRootUnhealthy says "The library folder is still unavailable or empty. Check the drive or choose a folder before resuming."
+// in the language of msgs.
+func (msgs Messages) ErrSyncRootUnhealthy() string {
+	return Catalog.Format(msgs.locale, "ErrSyncRootUnhealthy", nil)
+}
+
+// ErrSyncRootOffline says "The library folder is currently offline or unavailable."
+// in the language the app shows.
+func ErrSyncRootOffline() string {
+	return Catalog.Say("ErrSyncRootOffline", nil)
+}
+
+// ErrSyncRootOffline says "The library folder is currently offline or unavailable."
+// in the language of msgs.
+func (msgs Messages) ErrSyncRootOffline() string {
+	return Catalog.Format(msgs.locale, "ErrSyncRootOffline", nil)
+}
+
+// ErrSyncLibraryPaused says "Sync for this library is paused by a safety guard. Resolve the warning before syncing."
+// in the language the app shows.
+func ErrSyncLibraryPaused() string {
+	return Catalog.Say("ErrSyncLibraryPaused", nil)
+}
+
+// ErrSyncLibraryPaused says "Sync for this library is paused by a safety guard. Resolve the warning before syncing."
+// in the language of msgs.
+func (msgs Messages) ErrSyncLibraryPaused() string {
+	return Catalog.Format(msgs.locale, "ErrSyncLibraryPaused", nil)
+}
+
+// ErrSyncMassDeleteUnconfirmed says "Many files are still missing. Confirm the deletions explicitly before resuming sync."
+// in the language the app shows.
+func ErrSyncMassDeleteUnconfirmed() string {
+	return Catalog.Say("ErrSyncMassDeleteUnconfirmed", nil)
+}
+
+// ErrSyncMassDeleteUnconfirmed says "Many files are still missing. Confirm the deletions explicitly before resuming sync."
+// in the language of msgs.
+func (msgs Messages) ErrSyncMassDeleteUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "ErrSyncMassDeleteUnconfirmed", nil)
+}
+
+// ErrSyncForbidden says "The other device has not enabled two-way sync for this library yet."
+// in the language the app shows.
+func ErrSyncForbidden() string {
+	return Catalog.Say("ErrSyncForbidden", nil)
+}
+
+// ErrSyncForbidden says "The other device has not enabled two-way sync for this library yet."
+// in the language of msgs.
+func (msgs Messages) ErrSyncForbidden() string {
+	return Catalog.Format(msgs.locale, "ErrSyncForbidden", nil)
+}
+
+// ErrSyncMobileUnsupported says "Phones and tablets use Stream mode with offline downloads instead of full two-way sync."
+// in the language the app shows.
+func ErrSyncMobileUnsupported() string {
+	return Catalog.Say("ErrSyncMobileUnsupported", nil)
+}
+
+// ErrSyncMobileUnsupported says "Phones and tablets use Stream mode with offline downloads instead of full two-way sync."
+// in the language of msgs.
+func (msgs Messages) ErrSyncMobileUnsupported() string {
+	return Catalog.Format(msgs.locale, "ErrSyncMobileUnsupported", nil)
+}
+
+// ErrSyncRequestConflict says "This sync request is no longer pending."
+// in the language the app shows.
+func ErrSyncRequestConflict() string {
+	return Catalog.Say("ErrSyncRequestConflict", nil)
+}
+
+// ErrSyncRequestConflict says "This sync request is no longer pending."
+// in the language of msgs.
+func (msgs Messages) ErrSyncRequestConflict() string {
+	return Catalog.Format(msgs.locale, "ErrSyncRequestConflict", nil)
+}
+
+// ErrSyncRequestNotFound says "This sync request could not be found."
+// in the language the app shows.
+func ErrSyncRequestNotFound() string {
+	return Catalog.Say("ErrSyncRequestNotFound", nil)
+}
+
+// ErrSyncRequestNotFound says "This sync request could not be found."
+// in the language of msgs.
+func (msgs Messages) ErrSyncRequestNotFound() string {
+	return Catalog.Format(msgs.locale, "ErrSyncRequestNotFound", nil)
+}

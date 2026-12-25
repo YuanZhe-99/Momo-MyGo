@@ -87,7 +87,7 @@ func (a *App) runningCounts() (tasks, opt int) {
 }
 
 func (a *App) hasOverlayOpen() bool {
-	return a.settingsOpen || a.pairOpen || a.paletteOpen
+	return a.settingsOpen || a.pairOpen || a.paletteOpen || a.removePeerOpen() || a.downgradeConfirmOpen()
 }
 
 func (a *App) remoteAccessEnabled() bool {
@@ -157,6 +157,10 @@ func (a *App) view() {
 		if a.paletteOpen {
 			a.paletteOpen = false
 			a.changed()
+		} else if a.downgradeConfirmOpen() {
+			a.closeDowngradeConfirmModal()
+		} else if a.removePeerOpen() {
+			a.closeRemovePeerModal()
 		} else if a.pairOpen {
 			a.pairOpen = false
 			a.changed()
@@ -267,6 +271,8 @@ func (a *App) view() {
 
 		a.settingsSheet()
 		a.pairModalOverlay()
+		a.removePeerModalOverlay()
+		a.downgradeConfirmModalOverlay()
 		a.commandPaletteOverlay()
 	})
 }
@@ -360,19 +366,34 @@ func (a *App) paneHeader(h paneHead) {
 		s.Padding(0, 12, 0, 14),
 		s.Gap(8), s.Align(s.Center),
 	).DragWindow().Children(func() {
-		if h.lead != nil {
-			ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
-		}
-		ui.Text(h.title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true)).DragWindow()
-		if h.sub != "" {
-			ui.Text(h.sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).DragWindow()
-		}
-		if h.badge != nil {
-			ui.Box().Style(s.NoShrink(true)).Children(h.badge)
-		}
-		ui.Box().Style(s.Grow(1), s.MinWidth(8), s.Height(s.Fill)).DragWindow()
+		// Left flexible cluster: lead + title + subtitle + badge + drag spacer.
+		// Subtitle shrinks first (Shrink(4)), followed by badge (Shrink(2)) and
+		// title (Shrink(1), SingleLine + Ellipsis) so long or codeless titles
+		// never push right-hand actions or window caption controls off screen.
+		ui.Row().Style(
+			s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill),
+			s.Gap(8), s.Align(s.Center), s.Overflow(s.Clip),
+		).DragWindow().Children(func() {
+			if h.lead != nil {
+				ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
+			}
+			ui.Text(h.title).Style(
+				s.FontSize(15), s.FontWeight(600), s.TextColor(p.text),
+				s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
+			).DragWindow()
+			if h.sub != "" {
+				ui.Text(h.sub).Style(
+					s.FontSize(fontSmall), s.TextColor(p.muted),
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(4),
+				).DragWindow()
+			}
+			if h.badge != nil {
+				ui.Box().Style(s.MinWidth(0), s.Shrink(2), s.Overflow(s.Clip)).Children(h.badge)
+			}
+			ui.Box().Style(s.Grow(1), s.Shrink(1), s.MinWidth(4), s.Height(s.Fill)).DragWindow()
+		})
 		if h.actions != nil {
-			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(h.actions)
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(h.actions)
 		}
 		if isTB {
 			ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
@@ -696,21 +717,26 @@ func (a *App) topBar() {
 				ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg))
 			}).OnClick(func() { a.navigateTo(target) })
 		}
-		brandMark(18)
-		tab("tb-home", pageHome, L.NavHome())
-		tab("tb-lib", pageLibrary, L.NavLibrary())
-		tab("tb-fav", pageFavorites, L.NavFavorites())
-		tab("tb-rev", pageReview, L.NavReview())
-		tab("tb-org", pageOrganize, L.NavOrganize())
-		tab("tb-dup", pageDuplicates, L.NavDuplicates())
-		syncTabLabel := L.NavSync()
-		if syncActive, syncPct, syncDet, _ := a.syncAggregateProgress(); syncActive && syncDet {
-			syncTabLabel = fmt.Sprintf("%s · %d%%", L.NavSync(), syncPct)
-		}
-		tab("tb-sync", pageBackup, syncTabLabel)
-		tab("tb-nodes", pageNodes, L.NavDevices())
-		tab("tb-opt", pageOptimizer, L.NavOptimizer())
-		ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+		ui.Row().Style(
+			s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill),
+			s.Gap(4), s.Align(s.Center), s.Overflow(s.Clip),
+		).DragWindow().Children(func() {
+			brandMark(18)
+			tab("tb-home", pageHome, L.NavHome())
+			tab("tb-lib", pageLibrary, L.NavLibrary())
+			tab("tb-fav", pageFavorites, L.NavFavorites())
+			tab("tb-rev", pageReview, L.NavReview())
+			tab("tb-org", pageOrganize, L.NavOrganize())
+			tab("tb-dup", pageDuplicates, L.NavDuplicates())
+			syncTabLabel := L.NavSync()
+			if syncActive, syncPct, syncDet, _ := a.syncAggregateProgress(); syncActive && syncDet {
+				syncTabLabel = fmt.Sprintf("%s · %d%%", L.NavSync(), syncPct)
+			}
+			tab("tb-sync", pageBackup, syncTabLabel)
+			tab("tb-nodes", pageNodes, L.NavDevices())
+			tab("tb-opt", pageOptimizer, L.NavOptimizer())
+			ui.Box().Style(s.Grow(1), s.MinWidth(4), s.Height(s.Fill)).DragWindow()
+		})
 		a.iconBtn("tb-downloads", icDownload, L.DlTitle(), a.page == pageDownloads, func() { a.navigateTo(pageDownloads) })
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {

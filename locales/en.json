@@ -2289,5 +2289,312 @@
   "AddrKindWAN": "Public",
   "AddrStatusActive": "In use",
   "AddrStatusReachable": "Available",
-  "AddrStatusUnreachable": "Unreachable"
+  "AddrStatusUnreachable": "Unreachable",
+  "NodesRemoveTitle": "Remove {device}?",
+  "@NodesRemoveTitle": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesRemoveSubtitleSimple": "This disconnects {device} right away, notifies it to unpair if online, and clears its cached info from this device. Your local media files stay untouched.",
+  "@NodesRemoveSubtitleSimple": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesRemoveSubtitleSynced": "Two-way sync is active with {device}. Removing it immediately disconnects these libraries and resets their sync bindings. Your local video files on both computers stay untouched.",
+  "@NodesRemoveSubtitleSynced": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesRemoveAffectedTitle": "{count, plural, one {Synced library affected (#)} other {Synced libraries affected (#)}}",
+  "@NodesRemoveAffectedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "NodesRemoveActiveTransferNote": "Transfer in progress",
+  "NodesRemoveDowngradeBtn": "Switch all to Stream only (keep paired)",
+  "NodesRemoveDowngradeBusy": "Switching…",
+  "NodesRemoveDowngradeDone": "{count, plural, one {Switched # library with {device} to Stream only. Device remains paired and local files were kept.} other {Switched # libraries with {device} to Stream only. Device remains paired and local files were kept.}}",
+  "@NodesRemoveDowngradeDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesRemoveConfirmCheck": "{count, plural, one {I understand two-way sync for # library with {device} will stop and this device will be removed.} other {I understand two-way sync for # libraries with {device} will stop and this device will be removed.}}",
+  "@NodesRemoveConfirmCheck": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesRemoveConfirmBtn": "Remove device",
+  "NodesRemoveConfirmBtnDanger": "Remove device permanently",
+  "NodesRemovingBusy": "Removing…",
+  "NodesRemovedNotice": "Removed {device}. Local media files were kept.",
+  "@NodesRemovedNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesPeerUnpairedNotice": "{device} removed this device from its paired list. Connection and cached data were cleared; your local files were kept.",
+  "@NodesPeerUnpairedNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "MobRemoveConfirmBody": "Disconnect {device} and clear its cached data? Files on {device} stay untouched.",
+  "@MobRemoveConfirmBody": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "MobRemoveConfirmBodyWithCache": "{count, plural, one {Disconnect {device} and remove # offline cached video from this phone?} other {Disconnect {device} and remove # offline cached videos from this phone?}}",
+  "@MobRemoveConfirmBodyWithCache": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "MobRemoveConfirmBtn": "Confirm remove",
+  "DevicesNoLocalLibsHint": "No local libraries on this device yet. Add a library to set up two-way sync.",
+  "ActionSyncingBusy": "Syncing…",
+  "ActionTestingBusy": "Testing…",
+  "ActionConnectingBusy": "Connecting…",
+  "ActionSavingBusy": "Saving…",
+  "ActionRefreshingBusy": "Refreshing…",
+  "ActionSendingBusy": "Sending…",
+  "ActionClearingBusy": "Clearing…",
+  "ActionDismiss": "Dismiss",
+  "NodesSyncCompleteNotice": "{online, plural, one {Sync finished: # device synced.} other {Sync finished: # devices synced.}}",
+  "@NodesSyncCompleteNotice": {
+    "placeholders": {
+      "online": {
+        "type": "int"
+      }
+    }
+  },
+  "NodesSyncPartialNotice": "Sync finished: {online} online, {offline} offline.",
+  "@NodesSyncPartialNotice": {
+    "placeholders": {
+      "online": {
+        "type": "int"
+      },
+      "offline": {
+        "type": "int"
+      }
+    }
+  },
+  "NodesSyncAllOfflineNotice": "All connected devices are currently offline.",
+  "NodesProbeOnlineNotice": "{device} is online · {ms} ms ({addr})",
+  "@NodesProbeOnlineNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "ms": {
+        "type": "int"
+      },
+      "addr": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesProbeOfflineNotice": "Couldn't reach {device}: {reason}",
+  "@NodesProbeOfflineNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesLocalRefreshedNotice": "{count, plural, =0 {No valid local addresses detected.} one {Refreshed local addresses: # address found.} other {Refreshed local addresses: # addresses found.}}",
+  "@NodesLocalRefreshedNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "NodesLocalManualSavedNotice": "Shared manual addresses saved and pushed to online devices.",
+  "NodesLocalManualClearedNotice": "Cleared shared manual addresses. Only auto-detected addresses will be shared.",
+  "NodesPeerAddrSavedOnline": "Saved addresses for {device} · Online ({ms} ms)",
+  "@NodesPeerAddrSavedOnline": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "NodesPeerAddrSavedOffline": "Saved addresses for {device}, but it is currently offline.",
+  "@NodesPeerAddrSavedOffline": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "NodesPairedSuccessNotice": "Connected to {device}.",
+  "@NodesPairedSuccessNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncUpToDateCheckedNotice": "Up to date — checked just now.",
+  "SyncRequestSentNotice": "Sync request sent to {device}. Choose a matching library on {device} to start syncing.",
+  "@SyncRequestSentNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncRequestQueuedOfflineNotice": "{device} is currently offline. Sync request saved and will retry automatically when it reconnects.",
+  "@SyncRequestQueuedOfflineNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncRequestAcceptedNotice": "Accepted sync with {device}.",
+  "@SyncRequestAcceptedNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncRequestDeclinedNotice": "Declined sync request from {device}.",
+  "@SyncRequestDeclinedNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncRequestCancelledNotice": "Cancelled sync request.",
+  "SyncDowngradeConfirmTitle": "Stop two-way sync for {library}?",
+  "@SyncDowngradeConfirmTitle": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncDowngradeConfirmBody": "Switch {library} with {device} back to Stream only? Your local video files on both computers stay untouched.",
+  "@SyncDowngradeConfirmBody": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncDowngradeConfirmBtn": "Switch to Stream",
+  "SyncDowngradedNotice": "Switched {library} with {device} to Stream only. Local files were kept.",
+  "@SyncDowngradedNotice": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncResumedNotice": "Resumed sync for {library}.",
+  "@SyncResumedNotice": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncUnlinkedNotice": "Unlinked {library} from {device}. Local files were kept.",
+  "@SyncUnlinkedNotice": {
+    "placeholders": {
+      "library": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncErrorClearBtn": "Clear error",
+  "SyncErrorClearedNotice": "Cleared sync error for {device}.",
+  "@SyncErrorClearedNotice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "SyncGuardDismissBtn": "Dismiss warning",
+  "SyncGuardDismissedNotice": "Dismissed sync warning.",
+  "SyncOptionsSavedNotice": "Sync options saved.",
+  "SyncRateInvalidNotice": "Enter a whole number in MB/s (or leave blank for unlimited).",
+  "SyncRecoveryNoExpiredNotice": "No expired files to clean.",
+  "TasksClearAttentionBtn": "Clear alerts",
+  "TasksDismissedNotice": "Dismissed alert.",
+  "TasksClearedAttentionNotice": "{count, plural, =0 {No alerts to clear.} one {Cleared # alert.} other {Cleared # alerts.}}",
+  "@TasksClearedAttentionNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "TasksClearedFinishedNotice": "Cleared finished tasks.",
+  "TasksPausedAllNotice": "Paused active tasks.",
+  "ErrPeerRevoked": "This device is no longer paired with the other device. Pair again to reconnect.",
+  "ErrCertPinMismatch": "Device security certificate did not match. Check the address or pair again.",
+  "ErrSyncRootUnhealthy": "The library folder is still unavailable or empty. Check the drive or choose a folder before resuming.",
+  "ErrSyncRootOffline": "The library folder is currently offline or unavailable.",
+  "ErrSyncLibraryPaused": "Sync for this library is paused by a safety guard. Resolve the warning before syncing.",
+  "ErrSyncMassDeleteUnconfirmed": "Many files are still missing. Confirm the deletions explicitly before resuming sync.",
+  "ErrSyncForbidden": "The other device has not enabled two-way sync for this library yet.",
+  "ErrSyncMobileUnsupported": "Phones and tablets use Stream mode with offline downloads instead of full two-way sync.",
+  "ErrSyncRequestConflict": "This sync request is no longer pending.",
+  "ErrSyncRequestNotFound": "This sync request could not be found."
 }

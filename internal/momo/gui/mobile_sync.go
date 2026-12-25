@@ -2,9 +2,11 @@ package gui
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 )
 
@@ -21,6 +23,13 @@ func (a *App) onMobileForeground() {
 // syncMobileLibrary coalesces launch, network, resume and manual requests. Node events
 // publish each computer's catalog as it arrives, independently of unreachable peers.
 func (a *App) syncMobileLibrary() {
+	a.syncMobileLibraryWithFeedback(false)
+}
+
+// syncMobileLibraryWithFeedback runs the coalesced mobile peer catalog and
+// userdata sync, reflecting live busy state on Devices and posting a concise
+// result notice when initiated manually by the user.
+func (a *App) syncMobileLibraryWithFeedback(manual bool) {
 	ms := a.ensureMobile()
 	if a.node == nil || ms.background {
 		ms.refreshing.Set(false)
@@ -31,8 +40,12 @@ func (a *App) syncMobileLibrary() {
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	ms.syncCancel = cancel
+	ms.mobSyncBusy = true
 	ms.syncGen++
 	gen := ms.syncGen
+	if manual {
+		a.changed()
+	}
 	a.async(func() {
 		defer cancel()
 		a.node.RefreshPeerAddresses(ctx)
@@ -43,6 +56,8 @@ func (a *App) syncMobileLibrary() {
 				ids = append(ids, p.NodeID)
 			}
 		}
+		totalPeers := len(ids)
+		syncedCount := 0
 		for round := 0; round < 2 && len(ids) > 0; round++ {
 			if round > 0 {
 				select {
@@ -76,7 +91,10 @@ func (a *App) syncMobileLibrary() {
 			if ctx.Err() != nil {
 				return
 			}
-			if len(failed) < len(ids) {
+			roundFailed := len(failed)
+			roundSynced := len(ids) - roundFailed
+			syncedCount += roundSynced
+			if roundSynced > 0 {
 				a.laterQuiet(func() {
 					if ms.syncGen == gen {
 						a.clearMissingCovers()
@@ -93,12 +111,62 @@ func (a *App) syncMobileLibrary() {
 				ids = append(ids, id)
 			}
 		}
+		offlineCount := max(0, totalPeers-syncedCount)
 		a.laterQuiet(func() {
 			if ms.syncGen != gen || a.ctx.Err() != nil {
 				return
 			}
 			ms.syncCancel = nil
+			ms.mobSyncBusy = false
 			ms.refreshing.Set(false)
+			if manual && totalPeers > 0 {
+				switch {
+				case syncedCount == 0 && offlineCount > 0:
+					ms.nodesNotice = L.NodesSyncAllOfflineNotice()
+					ms.nodesNoticeTone = "warn"
+				case offlineCount > 0:
+					ms.nodesNotice = L.NodesSyncPartialNotice(syncedCount, offlineCount)
+					ms.nodesNoticeTone = "warn"
+				default:
+					ms.nodesNotice = L.NodesSyncCompleteNotice(syncedCount)
+					ms.nodesNoticeTone = "ok"
+				}
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// mobileProbePeer probes peerID from the Android Devices tab with busy state
+// and explicit latency/reachability feedback.
+func (a *App) mobileProbePeer(peerID identity.NodeID) {
+	ms := a.ensureMobile()
+	if a.node == nil || peerID == "" || ms.probingPeer[peerID] {
+		return
+	}
+	peerName := a.peerNameByID(peerID)
+	ms.probingPeer[peerID] = true
+	a.changed()
+	a.async(func() {
+		rtt, err := a.node.ProbePeer(a.ctx, peerID)
+		var addr string
+		if err == nil {
+			if rec, gerr := a.node.Store().GetPairedPeer(a.ctx, peerID); gerr == nil {
+				addr = rec.Address
+				if strings.TrimSpace(rec.DisplayName) != "" {
+					peerName = rec.DisplayName
+				}
+			}
+		}
+		a.later(func() {
+			delete(ms.probingPeer, peerID)
+			if err != nil {
+				ms.nodesNotice = L.NodesProbeOfflineNotice(peerName, uiErr(err))
+				ms.nodesNoticeTone = "danger"
+			} else {
+				ms.nodesNotice = L.NodesProbeOnlineNotice(peerName, rtt, addr)
+				ms.nodesNoticeTone = "ok"
+			}
 			a.Refresh()
 		})
 	})

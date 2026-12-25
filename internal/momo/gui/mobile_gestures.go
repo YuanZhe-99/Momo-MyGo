@@ -36,12 +36,20 @@ func (a *App) mobileGestureSettings(mc mobileColors) {
 			g.RememberLight = v
 			if !v {
 				g.Brightness = 0
+			} else if g.Brightness <= 0 && a.mobile != nil && a.mobile.brightness > 0 {
+				g.Brightness = min(a.mobile.brightness, 100)
 			}
 		})
 		row("mst-save-volume", icVolume, L.MobRememberVolume(), func(g gesturePrefs) bool { return g.RememberVolume }, func(g *gesturePrefs, v bool) {
 			g.RememberVolume = v
 			if !v {
 				g.Volume = nil
+			} else if g.Volume == nil {
+				cur := 100
+				if a.mobile != nil {
+					cur = min(100, max(0, a.mobile.volume))
+				}
+				g.Volume = &cur
 			}
 		})
 	})
@@ -160,7 +168,7 @@ func (a *App) mobilePlayerPointer(ev ui.PointerEvent, width, height float32) {
 		g.targetMs = min(g.duration, max(0, g.startMs+delta))
 		g.feedback = fmtDurationMs(g.targetMs) + " / " + fmtDurationMs(g.duration)
 		if end && ms.exo != nil {
-			ms.exo.SeekTo(g.targetMs)
+			a.mobileSeekTo(g.targetMs)
 		}
 	case swipeLight, swipeVolume:
 		level := min(100, max(0, g.base+int(math.Round(dy*100/float64(height)))))

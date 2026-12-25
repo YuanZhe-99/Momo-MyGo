@@ -1,8 +1,11 @@
 package gui
 
 import (
+	"context"
 	"fmt"
+	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +40,17 @@ type playerSaveState struct {
 	lastPosMs           int64
 	lastCompleted       bool
 	debounceTimer       *time.Timer
+	volSaveTimer        *time.Timer
 	hudTimer            *time.Timer
+	requestedEdID       identity.EditionID
+	baseStreamURL       string
+	streamOffsetMs      int64
+	pendingSeekMs       int64
+	pendingSeekTarget   *ui.VideoPlayer
+	pendingSeekTries    int
+	lastGoodPosMs       int64
+	sessionGen          uint64
+	autoRetriedGen      uint64
 	fullscreen          bool
 	fullscreenDetached  bool
 	prevWindowFS        bool
@@ -76,6 +89,10 @@ func (a *App) getPlayerState() *playerSaveState {
 				cur.debounceTimer.Stop()
 				cur.debounceTimer = nil
 			}
+			if cur.volSaveTimer != nil {
+				cur.volSaveTimer.Stop()
+				cur.volSaveTimer = nil
+			}
 			if cur.hudTimer != nil {
 				cur.hudTimer.Stop()
 				cur.hudTimer = nil
@@ -110,6 +127,78 @@ func (a *App) openPlayerWithSource(mid identity.MediaID, cand resolver.Candidate
 	a.openPlayerWithPreferred(mid, cand.EditionID, &cp)
 }
 
+// withStreamStartMs appends or clears ?startMs= on a loopback live-stream URL.
+func withStreamStartMs(rawURL string, startMs int64) string {
+	if rawURL == "" {
+		return ""
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	q := u.Query()
+	if startMs > 0 {
+		q.Set("startMs", strconv.FormatInt(startMs, 10))
+	} else {
+		q.Del("startMs")
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func isPipeTranscodeCandidate(cand *resolver.Candidate, streamURL string) bool {
+	return streamURL != "" && cand != nil &&
+		(cand.Mode == resolver.ModeLiveTranscode || cand.Mode == resolver.ModeDirectStream)
+}
+
+// applyDesktopPlayerVolume synchronizes a newly opened or newly ready native
+// VideoPlayer with the user's remembered volume signal and mute preference.
+func (a *App) applyDesktopPlayerVolume(vp *ui.VideoPlayer) {
+	if vp == nil {
+		return
+	}
+	vol := 1.0
+	if a.playerVolSig != nil {
+		vol = min(max(a.playerVolSig.Peek(), 0), 1)
+	}
+	vp.SetVolume(vol)
+	if vp.Muted() != a.prefs.PlayerMuted {
+		vp.SetMuted(a.prefs.PlayerMuted)
+	}
+}
+
+// persistDesktopPlayerVolume updates in-memory preferences immediately and
+// writes gui.json (debounced during slider drags unless immediate is true).
+func (a *App) persistDesktopPlayerVolume(vol float64, muted bool, immediate bool) {
+	v := min(max(vol, 0), 1)
+	a.prefs.PlayerVolume = &v
+	a.prefs.PlayerMuted = muted
+	st := a.getPlayerState()
+	if immediate || playerSaveDebounce <= 0 {
+		st.mu.Lock()
+		if st.volSaveTimer != nil {
+			st.volSaveTimer.Stop()
+			st.volSaveTimer = nil
+		}
+		st.mu.Unlock()
+		a.savePrefs(a.prefs)
+		return
+	}
+	st.mu.Lock()
+	if st.volSaveTimer != nil {
+		st.volSaveTimer.Stop()
+	}
+	st.volSaveTimer = time.AfterFunc(250*time.Millisecond, func() {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		a.laterQuiet(func() {
+			a.savePrefs(a.prefs)
+		})
+	})
+	st.mu.Unlock()
+}
+
 func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.EditionID, preferred *resolver.Candidate) {
 	a.savePlayerProgress()
 	a.closeVideoPlayer()
@@ -125,6 +214,17 @@ func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.Editio
 	a.playerRateIdx = 1
 
 	st := a.getPlayerState()
+	st.mu.Lock()
+	st.requestedEdID = edID
+	st.baseStreamURL = ""
+	st.streamOffsetMs = 0
+	st.pendingSeekMs = 0
+	st.pendingSeekTarget = nil
+	st.pendingSeekTries = 0
+	st.lastGoodPosMs = 0
+	st.sessionGen++
+	st.autoRetriedGen = 0
+	st.mu.Unlock()
 	st.srcMenuOpen.Set(false)
 	st.detachedSrcMenuOpen.Set(false)
 
@@ -170,11 +270,25 @@ func (a *App) startCandidateSession(cand resolver.Candidate) {
 }
 
 func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs int64) {
+	st := a.getPlayerState()
+	st.mu.Lock()
+	st.sessionGen++
+	gen := st.sessionGen
+	reqEdID := st.requestedEdID
+	st.mu.Unlock()
+
 	a.async(func() {
 		sess, err := a.node.OpenPlaybackSession(a.ctx, cand, a.apiAddr)
 		if err != nil {
 			a.later(func() {
-				if !a.tryDesktopFailover(cand, 0) {
+				cur := a.getPlayerState()
+				cur.mu.Lock()
+				stale := cur.sessionGen != gen
+				cur.mu.Unlock()
+				if stale {
+					return
+				}
+				if !a.tryDesktopFailover(cand, max(overrideResumeMs, 0)) {
 					a.playerErr = L.PlayerLoadError()
 				}
 			})
@@ -183,34 +297,54 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 		resumeMs := overrideResumeMs
 		if resumeMs < 0 {
 			resumeMs = 0
-			if prog, err := a.node.Store().GetEditionProgress(a.ctx, cand.EditionID); err == nil && !prog.Completed && prog.PositionMs > 0 {
+			targetEd := identity.Edition{
+				EditionID:  cand.EditionID,
+				MediaID:    cand.MediaID,
+				Label:      cand.EditionLabel,
+				CutKind:    cand.CutKind,
+				DurationMs: cand.DurationMs,
+			}
+			if prog, err := a.node.ResolveEditionProgress(a.ctx, cand.MediaID, targetEd, reqEdID); err == nil && !prog.Completed && prog.PositionMs > 0 {
 				resumeMs = prog.PositionMs
 			}
 		}
 		a.later(func() {
+			cur := a.getPlayerState()
+			cur.mu.Lock()
+			if cur.sessionGen != gen {
+				cur.mu.Unlock()
+				return
+			}
+			cur.mu.Unlock()
+
 			a.closeVideoPlayer()
 			cp := cand
 			a.playerActive = &cp
 			a.playerEdID = cand.EditionID
 			a.playerFilePath = sess.LocalPath
-			a.playerStream = sess.StreamURL
+			pipeMode := isPipeTranscodeCandidate(&cp, sess.StreamURL)
+			openURL := sess.StreamURL
+			if pipeMode && resumeMs > 0 {
+				openURL = withStreamStartMs(sess.StreamURL, resumeMs)
+			}
+			a.playerStream = openURL
 			a.playerErr = ""
 
 			if a.prefs.ExternalPlayerDefault {
-				if sess.LocalPath != "" {
+				if sess.LocalPath != "" && !pipeMode {
 					_ = mygo.Shell.OpenPath(sess.LocalPath)
 					return
 				}
-				if sess.StreamURL != "" {
-					_ = mygo.Shell.OpenExternal(sess.StreamURL)
+				if openURL != "" {
+					_ = mygo.Shell.OpenExternal(openURL)
 					return
 				}
 			}
 
 			var vp *ui.VideoPlayer
 			var openErr error
-			if sess.StreamURL != "" {
-				vp, openErr = video.OpenURL(sess.StreamURL)
+			if openURL != "" {
+				vp, openErr = video.OpenURL(openURL)
 			} else {
 				vp, openErr = video.Open(sess.LocalPath)
 			}
@@ -221,14 +355,291 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				return
 			}
 			a.videoPlayer = vp
-			if resumeMs > 0 {
+			a.applyDesktopPlayerVolume(vp)
+			if len(a.playerRates) > 0 {
+				rate := a.playerRates[a.playerRateIdx%len(a.playerRates)]
+				if rate > 0 && rate != 1 {
+					vp.SetRate(rate)
+				}
+			}
+
+			cur.mu.Lock()
+			cur.baseStreamURL = sess.StreamURL
+			if pipeMode {
+				cur.streamOffsetMs = max(resumeMs, 0)
+				cur.pendingSeekMs = 0
+				cur.pendingSeekTarget = nil
+				cur.pendingSeekTries = 0
+				cur.lastGoodPosMs = max(resumeMs, 0)
+			} else {
+				cur.streamOffsetMs = 0
+				cur.pendingSeekMs = max(resumeMs, 0)
+				if resumeMs > 0 {
+					cur.pendingSeekTarget = vp
+				} else {
+					cur.pendingSeekTarget = nil
+				}
+				cur.pendingSeekTries = 0
+				cur.lastGoodPosMs = max(resumeMs, 0)
+			}
+			cur.mu.Unlock()
+
+			if !pipeMode && resumeMs > 0 {
 				vp.Seek(time.Duration(resumeMs) * time.Millisecond)
+				a.scheduleDesktopInitialSeekCheck(vp, gen, time.Now())
 			}
 			vp.Play()
 			if a.node != nil {
 				a.node.SetPlaybackActive(true)
 			}
 		})
+	})
+}
+
+// scheduleDesktopInitialSeekCheck polls vp briefly after open so asynchronous
+// native media engines (such as Windows Media Foundation IMFMediaEngine and
+// macOS AVURLAsset over HTTP loopback) receive the initial resume seek and
+// volume once HAVE_METADATA / Ready() is reached instead of silently dropping
+// pre-metadata SetCurrentTime calls.
+func (a *App) scheduleDesktopInitialSeekCheck(vp *ui.VideoPlayer, gen uint64, startedAt time.Time) {
+	if vp == nil {
+		return
+	}
+	time.AfterFunc(45*time.Millisecond, func() {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		a.laterQuiet(func() {
+			if a.videoPlayer != vp {
+				return
+			}
+			st := a.getPlayerState()
+			st.mu.Lock()
+			sameGen := st.sessionGen == gen
+			stillPending := st.pendingSeekTarget == vp && st.pendingSeekMs > 0
+			st.mu.Unlock()
+			if !sameGen || !stillPending || vp.Err() != nil {
+				return
+			}
+			if a.tryApplyDesktopPendingSeek(vp) {
+				a.changed()
+				return
+			}
+			if time.Since(startedAt) < 15*time.Second {
+				a.scheduleDesktopInitialSeekCheck(vp, gen, startedAt)
+			} else {
+				st.mu.Lock()
+				if st.pendingSeekTarget == vp {
+					st.pendingSeekMs = 0
+					st.pendingSeekTarget = nil
+				}
+				st.mu.Unlock()
+			}
+		})
+	})
+}
+
+// tryApplyDesktopPendingSeek checks whether vp has loaded metadata/first frame
+// and applies or verifies the pending initial resume seek, returning true once
+// the seek has landed (or retries are exhausted after Ready).
+func (a *App) tryApplyDesktopPendingSeek(vp *ui.VideoPlayer) bool {
+	if vp == nil || a.videoPlayer != vp {
+		return true
+	}
+	a.applyDesktopPlayerVolume(vp)
+	st := a.getPlayerState()
+	st.mu.Lock()
+	if st.pendingSeekTarget != vp || st.pendingSeekMs <= 0 {
+		st.mu.Unlock()
+		return true
+	}
+	targetMs := st.pendingSeekMs
+	tries := st.pendingSeekTries
+	st.mu.Unlock()
+
+	ready := vp.Ready()
+	dur := vp.Duration()
+	if !ready && dur <= 0 {
+		return false
+	}
+	curMs := vp.Position().Milliseconds()
+	diff := curMs - targetMs
+	if diff < 0 {
+		diff = -diff
+	}
+	landed := diff <= 2500 || (targetMs >= 3000 && curMs >= min(targetMs-1500, targetMs/2))
+	if landed || (ready && tries >= 6) {
+		st.mu.Lock()
+		if st.pendingSeekTarget == vp {
+			st.pendingSeekMs = 0
+			st.pendingSeekTarget = nil
+			if curMs > 0 {
+				st.lastGoodPosMs = curMs
+			}
+		}
+		st.mu.Unlock()
+		return true
+	}
+
+	targetDur := time.Duration(targetMs) * time.Millisecond
+	if dur > 0 && targetDur > dur {
+		targetDur = max(dur-time.Second, 0)
+	}
+	vp.Seek(targetDur)
+	st.mu.Lock()
+	if st.pendingSeekTarget == vp {
+		if ready {
+			st.pendingSeekTries++
+		}
+	}
+	st.mu.Unlock()
+	return false
+}
+
+func (a *App) desktopEffectiveDuration(vp *ui.VideoPlayer) time.Duration {
+	if vp == nil {
+		return 0
+	}
+	st := a.getPlayerState()
+	st.mu.Lock()
+	baseURL := st.baseStreamURL
+	st.mu.Unlock()
+	if isPipeTranscodeCandidate(a.playerActive, baseURL) && a.playerActive != nil && a.playerActive.DurationMs > 0 {
+		return time.Duration(a.playerActive.DurationMs) * time.Millisecond
+	}
+	if d := vp.Duration(); d > 0 {
+		return d
+	}
+	if a.playerActive != nil && a.playerActive.DurationMs > 0 {
+		return time.Duration(a.playerActive.DurationMs) * time.Millisecond
+	}
+	return 0
+}
+
+func (a *App) desktopEffectivePosition(vp *ui.VideoPlayer) time.Duration {
+	if vp == nil {
+		return 0
+	}
+	st := a.getPlayerState()
+	st.mu.Lock()
+	if st.pendingSeekTarget == vp && st.pendingSeekMs > 0 {
+		ms := st.pendingSeekMs
+		st.mu.Unlock()
+		return time.Duration(ms) * time.Millisecond
+	}
+	offsetMs := st.streamOffsetMs
+	st.mu.Unlock()
+
+	pos := vp.Position() + time.Duration(offsetMs)*time.Millisecond
+	if dur := a.desktopEffectiveDuration(vp); dur > 0 && pos > dur {
+		pos = dur
+	}
+	if pos > 0 && vp.Err() == nil {
+		st.mu.Lock()
+		st.lastGoodPosMs = pos.Milliseconds()
+		st.mu.Unlock()
+	}
+	return max(pos, 0)
+}
+
+func (a *App) desktopRecoveryResumeMs() int64 {
+	st := a.getPlayerState()
+	st.mu.Lock()
+	best := max(st.lastGoodPosMs, st.pendingSeekMs)
+	offset := st.streamOffsetMs
+	st.mu.Unlock()
+	if a.videoPlayer != nil {
+		if cur := a.videoPlayer.Position().Milliseconds() + offset; cur > best {
+			best = cur
+		}
+	}
+	return max(best, 0)
+}
+
+func (a *App) seekDesktopPlayer(vp *ui.VideoPlayer, target time.Duration, forceSave bool) {
+	if vp == nil {
+		return
+	}
+	if target < 0 {
+		target = 0
+	}
+	if dur := a.desktopEffectiveDuration(vp); dur > 0 && target > dur {
+		target = dur
+	}
+	targetMs := target.Milliseconds()
+	st := a.getPlayerState()
+	st.mu.Lock()
+	baseURL := st.baseStreamURL
+	if st.pendingSeekTarget == vp {
+		st.pendingSeekMs = 0
+		st.pendingSeekTarget = nil
+	}
+	st.lastGoodPosMs = targetMs
+	st.mu.Unlock()
+
+	if isPipeTranscodeCandidate(a.playerActive, baseURL) && a.playerActive != nil {
+		// Pipe-transcoded fragmented MP4 streams cannot byte-range seek; reopen
+		// the loopback pipe at ?startMs=<targetMs> so FFmpeg seeks fast with -ss.
+		openURL := withStreamStartMs(baseURL, targetMs)
+		newVP, openErr := video.OpenURL(openURL)
+		if openErr == nil {
+			vp.Close()
+			a.videoPlayer = newVP
+			a.playerStream = openURL
+			st.mu.Lock()
+			st.streamOffsetMs = targetMs
+			st.mu.Unlock()
+			a.applyDesktopPlayerVolume(newVP)
+			if len(a.playerRates) > 0 {
+				rate := a.playerRates[a.playerRateIdx%len(a.playerRates)]
+				if rate > 0 && rate != 1 {
+					newVP.SetRate(rate)
+				}
+			}
+			newVP.Play()
+			if a.node != nil {
+				a.node.SetPlaybackActive(true)
+			}
+			a.savePlayerProgressAt(targetMs, forceSave)
+			a.changed()
+			return
+		}
+	}
+	vp.Seek(target)
+	a.savePlayerProgressAt(targetMs, forceSave)
+}
+
+// retryDesktopPlayback refreshes remote peer connectivity (when streaming from
+// a paired device), clears failed-node exclusions, and re-opens the active
+// playback session in place at the last known playback position.
+func (a *App) retryDesktopPlayback() {
+	if a.node == nil || a.playerMediaID == "" {
+		return
+	}
+	resumeAt := a.desktopRecoveryResumeMs()
+	a.playerFailedNodes = map[identity.NodeID]bool{}
+	a.playerErr = ""
+	if a.playerActive == nil {
+		st := a.getPlayerState()
+		st.mu.Lock()
+		edID := st.requestedEdID
+		st.mu.Unlock()
+		if edID == "" {
+			edID = a.playerEdID
+		}
+		a.openPlayer(a.playerMediaID, edID)
+		return
+	}
+	cand := *a.playerActive
+	a.closeVideoPlayer()
+	a.changed()
+	a.async(func() {
+		if !cand.IsLocal && cand.NodeID != "" {
+			pctx, cancel := context.WithTimeout(a.ctx, 3*time.Second)
+			_, _ = a.node.ProbePeer(pctx, cand.NodeID)
+			cancel()
+		}
+		a.startCandidateSessionAt(cand, resumeAt)
 	})
 }
 
@@ -293,6 +704,11 @@ func (a *App) closeVideoPlayer() {
 		st.detachedSrcMenuOpen.Set(false)
 	}
 	if a.videoPlayer != nil {
+		st.mu.Lock()
+		if st.pendingSeekTarget == a.videoPlayer {
+			st.pendingSeekTarget = nil
+		}
+		st.mu.Unlock()
 		a.videoPlayer.Close()
 		a.videoPlayer = nil
 	}
@@ -307,7 +723,7 @@ func (a *App) savePlayerProgress() {
 	if a.videoPlayer == nil {
 		return
 	}
-	a.savePlayerProgressAt(a.videoPlayer.Position().Milliseconds(), true)
+	a.savePlayerProgressAt(a.desktopEffectivePosition(a.videoPlayer).Milliseconds(), true)
 }
 
 // savePlayerProgressAt persists posMs for the active (playerMediaID, playerEdID)
@@ -325,7 +741,7 @@ func (a *App) savePlayerProgressAt(posMs int64, force bool) {
 	}
 	var durMs int64
 	if a.videoPlayer != nil {
-		durMs = a.videoPlayer.Duration().Milliseconds()
+		durMs = a.desktopEffectiveDuration(a.videoPlayer).Milliseconds()
 	}
 	if durMs <= 0 && a.playerActive != nil {
 		durMs = a.playerActive.DurationMs
@@ -748,14 +1164,21 @@ func (a *App) detachedPlayerView() {
 				ui.Row().Style(
 					s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Align(s.Center), s.Gap(8),
 				).Children(func() {
-					ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text), s.NoWrap(true), s.NoShrink(true))
+					ui.Text(title).Style(
+						s.FontSize(14), s.FontWeight(600), s.TextColor(p.text),
+						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
+					)
 					if sub != "" {
-						ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-					} else {
-						ui.Box().Style(s.Grow(1))
+						ui.Text(sub).Style(
+							s.FontSize(fontSmall), s.TextColor(p.muted),
+							s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(4),
+						)
 					}
+					ui.Box().Style(s.Grow(1), s.MinWidth(4), s.Shrink(1))
 					if edLabel != "" {
-						statusPill(p, "accent", edLabel)
+						ui.Box().Style(s.MinWidth(0), s.Shrink(2), s.Overflow(s.Clip)).Children(func() {
+							statusPill(p, "accent", edLabel)
+						})
 					}
 					a.playerQualityChip("pl-det-src-menu-btn", st.detachedSrcMenuOpen, true)
 					a.playerExternalHeaderBtn(p, "pl-det-ext")
@@ -987,7 +1410,7 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 					openSig.Set(false)
 					var curPos int64
 					if a.videoPlayer != nil {
-						curPos = a.videoPlayer.Position().Milliseconds()
+						curPos = a.desktopEffectivePosition(a.videoPlayer).Milliseconds()
 					}
 					a.savePlayerProgressAt(curPos, true)
 					next := *a.playerActive
@@ -1101,6 +1524,39 @@ func (a *App) playerSurface(detached bool) {
 					)
 					return
 				}
+				if k.hasErr && a.playerActive != nil {
+					st.mu.Lock()
+					gen := st.sessionGen
+					canAutoRetry := st.autoRetriedGen != gen
+					if canAutoRetry {
+						st.autoRetriedGen = gen
+					}
+					st.mu.Unlock()
+					if canAutoRetry {
+						failedCand := *a.playerActive
+						resumeAt := a.desktopRecoveryResumeMs()
+						a.laterQuiet(func() {
+							cur := a.getPlayerState()
+							cur.mu.Lock()
+							if cur.sessionGen != gen {
+								cur.mu.Unlock()
+								return
+							}
+							cur.mu.Unlock()
+							if a.tryDesktopFailover(failedCand, resumeAt) {
+								return
+							}
+							a.async(func() {
+								if !failedCand.IsLocal && failedCand.NodeID != "" && a.node != nil {
+									pctx, cancel := context.WithTimeout(a.ctx, 3*time.Second)
+									_, _ = a.node.ProbePeer(pctx, failedCand.NodeID)
+									cancel()
+								}
+								a.startCandidateSessionAt(failedCand, resumeAt)
+							})
+						})
+					}
+				}
 				ui.Column().Style(
 					s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
 					s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(24),
@@ -1115,6 +1571,37 @@ func (a *App) playerSurface(detached bool) {
 					}
 					ui.Icon(icAlertTriangle).Style(s.Width(32), s.Height(32), s.TextColor(p.warnDot))
 					ui.Text(msg).Style(s.FontSize(fontBody), s.TextColor(hudFg), s.TextAlign(s.Center), s.MaxWidth(420))
+					if a.node != nil && a.playerMediaID != "" {
+						ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.PaddingTop(4)).Children(func() {
+							btn(p, btnOpts{
+								key:     "pl-retry",
+								icon:    icRefresh,
+								label:   L.ActionRetry(),
+								variant: btnPrimary,
+								small:   true,
+								onClick: func() { a.retryDesktopPlayback() },
+							})
+							if a.playerFilePath != "" || a.playerStream != "" {
+								path := a.playerFilePath
+								streamURL := a.playerStream
+								btn(p, btnOpts{
+									key:     "pl-err-ext",
+									icon:    icExternal,
+									label:   L.PlayerExternal(),
+									variant: btnDefault,
+									small:   true,
+									onClick: func() {
+										a.savePlayerProgress()
+										if path != "" {
+											_ = mygo.Shell.OpenPath(path)
+										} else if streamURL != "" {
+											_ = mygo.Shell.OpenExternal(streamURL)
+										}
+									},
+								})
+							}
+						})
+					}
 				})
 			})
 		})
@@ -1143,12 +1630,19 @@ func (a *App) playerSurface(detached bool) {
 		hud.Children(func() {
 			if a.videoPlayer != nil {
 				vp := a.videoPlayer
+				ui.Watch(func() bool {
+					return vp.Ready() || vp.Duration() > 0
+				}, func(ready, _ bool) {
+					if ready {
+						a.tryApplyDesktopPendingSeek(vp)
+					}
+				})
 				ui.Watch(func() float64 {
-					dur := vp.Duration()
+					dur := a.desktopEffectiveDuration(vp)
 					if dur <= 0 {
 						return 0
 					}
-					frac := float64(vp.Position()) / float64(dur)
+					frac := float64(a.desktopEffectivePosition(vp)) / float64(dur)
 					if frac < 0 {
 						return 0
 					}
@@ -1164,10 +1658,9 @@ func (a *App) playerSurface(detached bool) {
 				ui.Slider(a.playerSeekSig, 0, 1).Key("pl-seek").Label(L.PlayerTitle()).Style(
 					s.Width(s.Fill),
 				).OnChange(func() {
-					if dur := vp.Duration(); dur > 0 {
+					if dur := a.desktopEffectiveDuration(vp); dur > 0 {
 						target := time.Duration(a.playerSeekSig.Peek() * float64(dur))
-						vp.Seek(target)
-						a.savePlayerProgressAt(target.Milliseconds(), false)
+						a.seekDesktopPlayer(vp, target, false)
 					}
 				})
 			}
@@ -1176,9 +1669,8 @@ func (a *App) playerSurface(detached bool) {
 				if a.videoPlayer != nil {
 					vp := a.videoPlayer
 					playerHudIconBtn("pl-back10", icRewind10, L.PlayerRewind10(), 20, hudFg, hudHover, func() {
-						next := max(vp.Position()-10*time.Second, 0)
-						vp.Seek(next)
-						a.savePlayerProgressAt(next.Milliseconds(), true)
+						next := max(a.desktopEffectivePosition(vp)-10*time.Second, 0)
+						a.seekDesktopPlayer(vp, next, true)
 						a.changed()
 					})
 
@@ -1205,6 +1697,10 @@ func (a *App) playerSurface(detached bool) {
 						}).Style(s.Width(20), s.Height(20), s.TextColor(s.Hex("#FFFFFF")))
 					})
 					playBtn.OnClick(func() {
+						if vp.Err() != nil {
+							a.retryDesktopPlayback()
+							return
+						}
 						if vp.IsPlaying() {
 							vp.Pause()
 							a.savePlayerProgress()
@@ -1221,12 +1717,11 @@ func (a *App) playerSurface(detached bool) {
 					})
 
 					playerHudIconBtn("pl-fwd10", icForward10, L.PlayerForward10(), 20, hudFg, hudHover, func() {
-						next := vp.Position() + 10*time.Second
-						if dur := vp.Duration(); dur > 0 && next > dur {
+						next := a.desktopEffectivePosition(vp) + 10*time.Second
+						if dur := a.desktopEffectiveDuration(vp); dur > 0 && next > dur {
 							next = dur
 						}
-						vp.Seek(next)
-						a.savePlayerProgressAt(next.Milliseconds(), true)
+						a.seekDesktopPlayer(vp, next, true)
 						a.changed()
 					})
 
@@ -1235,7 +1730,9 @@ func (a *App) playerSurface(detached bool) {
 						muteIc, muteLbl = icVolumeX, L.PlayerUnmute()
 					}
 					playerHudIconBtn("pl-mute", muteIc, muteLbl, 18, hudFg, hudHover, func() {
-						vp.SetMuted(!vp.Muted())
+						nextMuted := !vp.Muted()
+						vp.SetMuted(nextMuted)
+						a.persistDesktopPlayerVolume(a.playerVolSig.Peek(), nextMuted, true)
 						a.changed()
 					})
 
@@ -1244,14 +1741,17 @@ func (a *App) playerSurface(detached bool) {
 					).OnChange(func() {
 						v := a.playerVolSig.Peek()
 						vp.SetVolume(v)
-						if v > 0 && vp.Muted() {
+						nextMuted := vp.Muted()
+						if v > 0 && nextMuted {
+							nextMuted = false
 							vp.SetMuted(false)
 							a.changed()
 						}
+						a.persistDesktopPlayerVolume(v, nextMuted, false)
 					})
 
 					ui.Text(func() string {
-						return formatClock(vp.Position()) + " / " + formatClock(vp.Duration())
+						return formatClock(a.desktopEffectivePosition(vp)) + " / " + formatClock(a.desktopEffectiveDuration(vp))
 					}).Style(
 						s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(hudMuted),
 						s.PaddingLeft(10), s.NoWrap(true), s.NoShrink(true),
@@ -1356,14 +1856,21 @@ func (a *App) playerSurface(detached bool) {
 						a.revealPlayerHUD()
 					})
 					topBar.Children(func() {
-						ui.Text(title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(hudFg), s.NoWrap(true), s.NoShrink(true))
+						ui.Text(title).Style(
+							s.FontSize(14), s.FontWeight(600), s.TextColor(hudFg),
+							s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
+						)
 						if sub != "" {
-							ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(hudMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-						} else {
-							ui.Box().Style(s.Grow(1))
+							ui.Text(sub).Style(
+								s.FontSize(fontSmall), s.TextColor(hudMuted),
+								s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(4),
+							)
 						}
+						ui.Box().Style(s.Grow(1), s.MinWidth(4), s.Shrink(1))
 						if edLabel != "" {
-							statusPill(p, "accent", edLabel)
+							ui.Box().Style(s.MinWidth(0), s.Shrink(2), s.Overflow(s.Clip)).Children(func() {
+								statusPill(p, "accent", edLabel)
+							})
 						}
 						a.playerQualityChip("pl-fs-src-menu-btn", menuSig, detached)
 						playerHudIconBtn("pl-fs-exit-top", icMinimize, L.PlayerExitFullscreen(), 18, hudFg, hudHover, func() {
@@ -1430,37 +1937,41 @@ func (a *App) bindPlayerShortcuts(vp *ui.VideoPlayer, detached bool) {
 		a.changed()
 	})
 	ui.Shortcut(0, ui.KeyLeft, func() {
-		next := max(vp.Position()-10*time.Second, 0)
-		vp.Seek(next)
-		a.savePlayerProgressAt(next.Milliseconds(), true)
+		next := max(a.desktopEffectivePosition(vp)-10*time.Second, 0)
+		a.seekDesktopPlayer(vp, next, true)
 		a.changed()
 	})
 	ui.Shortcut(0, ui.KeyRight, func() {
-		next := vp.Position() + 10*time.Second
-		if dur := vp.Duration(); dur > 0 && next > dur {
+		next := a.desktopEffectivePosition(vp) + 10*time.Second
+		if dur := a.desktopEffectiveDuration(vp); dur > 0 && next > dur {
 			next = dur
 		}
-		vp.Seek(next)
-		a.savePlayerProgressAt(next.Milliseconds(), true)
+		a.seekDesktopPlayer(vp, next, true)
 		a.changed()
 	})
 	ui.Shortcut(0, ui.KeyUp, func() {
 		v := min(a.playerVolSig.Peek()+0.1, 1)
 		a.playerVolSig.Set(v)
 		vp.SetVolume(v)
-		if v > 0 && vp.Muted() {
+		nextMuted := vp.Muted()
+		if v > 0 && nextMuted {
+			nextMuted = false
 			vp.SetMuted(false)
 		}
+		a.persistDesktopPlayerVolume(v, nextMuted, true)
 		a.changed()
 	})
 	ui.Shortcut(0, ui.KeyDown, func() {
 		v := max(a.playerVolSig.Peek()-0.1, 0)
 		a.playerVolSig.Set(v)
 		vp.SetVolume(v)
+		a.persistDesktopPlayerVolume(v, vp.Muted(), true)
 		a.changed()
 	})
 	ui.Shortcut(0, ui.KeyM, func() {
-		vp.SetMuted(!vp.Muted())
+		nextMuted := !vp.Muted()
+		vp.SetMuted(nextMuted)
+		a.persistDesktopPlayerVolume(a.playerVolSig.Peek(), nextMuted, true)
 		a.changed()
 	})
 	ui.Shortcut(0, ui.KeyBracketLeft, func() {

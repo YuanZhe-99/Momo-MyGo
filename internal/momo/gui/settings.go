@@ -41,30 +41,47 @@ const (
 // library rename/delete confirmation, collapsible Diagnostics disclosure, and
 // inline CRUD feedback) without modifying App's struct layout.
 type settingsViewState struct {
-	diagOpen             bool
-	editingDeviceName    bool
-	editDeviceName       *ui.Signal[string]
-	deviceNameNotice     string
-	deviceNameErr        string
-	editLibID            identity.LibraryID
-	editLibName          *ui.Signal[string]
-	confirmDelID         identity.LibraryID
-	confirmPruneID       identity.LibraryID
-	confirmDelSnap       string
-	confirmPruneSnap     bool
-	libNotice            string
-	libErr               string
-	editPeerAddrID       identity.NodeID
-	editPeerAddrName     string
-	editPeerAddrSig      *ui.Signal[string]
-	editPeerAddrBusy     bool
-	editPeerAddrErr      string
-	pairAdvAddrsSig      *ui.Signal[string]
-	pairAdvBusy          bool
-	pairAdvErr           string
-	pairExpectedFP       string
-	localAddrOpen        bool
-	localAddrRefreshBusy bool
+	diagOpen                bool
+	editingDeviceName       bool
+	editDeviceName          *ui.Signal[string]
+	deviceNameNotice        string
+	deviceNameErr           string
+	editLibID               identity.LibraryID
+	editLibName             *ui.Signal[string]
+	confirmDelID            identity.LibraryID
+	confirmPruneID          identity.LibraryID
+	confirmDelSnap          string
+	confirmPruneSnap        bool
+	libNotice               string
+	libErr                  string
+	editPeerAddrID          identity.NodeID
+	editPeerAddrName        string
+	editPeerAddrSig         *ui.Signal[string]
+	editPeerAddrBusy        bool
+	editPeerAddrErr         string
+	pairAdvAddrsSig         *ui.Signal[string]
+	pairAdvBusy             bool
+	pairAdvErr              string
+	pairExpectedFP          string
+	localAddrOpen           bool
+	localAddrRefreshBusy    bool
+	deviceNameBusy          bool
+	nodesSyncBusy           bool
+	remoteToggleBusy        bool
+	pairSubmitting          bool
+	pairCodeBusy            bool
+	probeBusy               map[identity.NodeID]bool
+	removePeerID            identity.NodeID
+	removePeerConfirmed     bool
+	removePeerBusy          bool
+	removePeerDowngradeBusy bool
+	downgradeLibID          identity.LibraryID
+	downgradePeerID         identity.NodeID
+	downgradeBusy           bool
+	tasksNotice             string
+	tasksNoticeTone         string
+	tasksBusy               bool
+	taskDismissBusy         map[string]bool
 }
 
 var (
@@ -86,6 +103,8 @@ func (a *App) getSettingsState() *settingsViewState {
 		editLibName:     ui.NewSignal(""),
 		editPeerAddrSig: ui.NewSignal(""),
 		pairAdvAddrsSig: ui.NewSignal(""),
+		probeBusy:       map[identity.NodeID]bool{},
+		taskDismissBusy: map[string]bool{},
 	}
 	settingsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -1378,9 +1397,16 @@ func (a *App) saveDeviceName(name string) {
 		return
 	}
 	st := a.getSettingsState()
+	if st.deviceNameBusy {
+		return
+	}
+	st.deviceNameBusy = true
+	st.deviceNameErr = ""
+	a.changed()
 	a.async(func() {
 		err := a.node.SetDisplayName(a.ctx, name)
 		a.later(func() {
+			st.deviceNameBusy = false
 			if err != nil {
 				if errors.Is(err, core.ErrInvalidDisplayName) {
 					st.deviceNameErr = L.SettingsDeviceNameInvalid()
@@ -1392,6 +1418,9 @@ func (a *App) saveDeviceName(name string) {
 			st.editingDeviceName = false
 			st.deviceNameErr = ""
 			st.deviceNameNotice = L.SettingsDeviceNameSaved()
+			if a.page == pageNodes {
+				a.setSyncNotice("ok", L.SettingsDeviceNameSaved())
+			}
 			a.Refresh()
 		})
 	})

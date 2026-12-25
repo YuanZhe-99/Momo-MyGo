@@ -54,69 +54,80 @@ type mobileState struct {
 	posture    androidhost.Posture
 	postureSub io.Closer
 
-	tab               int
-	downloadSettings  bool
-	returnToDownloads bool
-	favSubTab         int
-	selectedLst       string
-	listMembers       map[string][]identity.MediaID
-	filtersOpen       bool
-	detailOpen        bool
-	pairOpen          bool
-	pairBusy          bool
-	playing           bool
-	hudHidden         bool
-	hudHideCancel     func()
-	hudHideGen        uint64
-	hudHideAfter      func(time.Duration, func()) func()
-	landscape         bool
-	orientLocked      bool
-	lastOrient        string
-	immersive         bool
-	streamMode        string // "direct", "720p", "480p"
-	modeOpen          bool
-	lockControl       bool
-	tracksOpen        bool
-	tracks            []androidhost.TrackInfo
-	notice            string
+	tab                 int
+	downloadSettings    bool
+	returnToDownloads   bool
+	favSubTab           int
+	selectedLst         string
+	listMembers         map[string][]identity.MediaID
+	filtersOpen         bool
+	detailOpen          bool
+	pairOpen            bool
+	pairBusy            bool
+	playing             bool
+	hudHidden           bool
+	hudHideCancel       func()
+	hudHideGen          uint64
+	hudHideAfter        func(time.Duration, func()) func()
+	landscape           bool
+	orientLocked        bool
+	lastOrient          string
+	immersive           bool
+	streamMode          string // "direct", "720p", "480p"
+	modeOpen            bool
+	lockControl         bool
+	tracksOpen          bool
+	tracks              []androidhost.TrackInfo
+	notice              string
+	nodesNotice         string
+	nodesNoticeTone     string
+	confirmRemovePeerID identity.NodeID
+	removingPeerID      identity.NodeID
+	probingPeer         map[identity.NodeID]bool
+	mobSyncBusy         bool
 
-	targetPeer     identity.NodeID
-	peerPerms      map[identity.NodeID]peer.PeerSelfPermissions
-	permRev        uint64
-	permGen        uint64
-	refreshing     *ui.Signal[bool]
-	syncCancel     context.CancelFunc
-	syncGen        uint64
-	background     bool
-	workReqSeq     uint64
-	userPickedEd   bool
-	cacheBytes     int64
-	cacheFiles     int
-	exo            androidhost.ExoPlayerView
-	exoSub         io.Closer
-	seekSig        *ui.Signal[float64]
-	playState      androidhost.PlaybackUpdate
-	swipe          playerSwipe
-	brightness     int
-	volume         int
-	loadGen        uint64
-	activeCand     *resolver.Candidate
-	activeURL      string
-	playErr        string
-	lastFailErr    string
-	failedNodes    map[identity.NodeID]bool
-	lastSaveAt     time.Time
-	lastPushAt     time.Time
-	lastSavedEd    identity.EditionID
-	lastSavedPos   int64
-	lastSavedComp  bool
-	hasSavedProg   bool
-	pushDirty      bool
-	wasPlaying     bool
-	nowFn          func() time.Time
-	pushUserdataFn func(context.Context)
-	sources        []resolver.Candidate
-	workLists      map[string]bool
+	targetPeer         identity.NodeID
+	peerPerms          map[identity.NodeID]peer.PeerSelfPermissions
+	permRev            uint64
+	permGen            uint64
+	refreshing         *ui.Signal[bool]
+	syncCancel         context.CancelFunc
+	syncGen            uint64
+	background         bool
+	workReqSeq         uint64
+	userPickedEd       bool
+	cacheBytes         int64
+	cacheFiles         int
+	exo                androidhost.ExoPlayerView
+	exoSub             io.Closer
+	seekSig            *ui.Signal[float64]
+	playState          androidhost.PlaybackUpdate
+	swipe              playerSwipe
+	brightness         int
+	volume             int
+	loadGen            uint64
+	activeCand         *resolver.Candidate
+	activeURL          string
+	baseStreamURL      string
+	streamOffsetMs     int64
+	pendingResumeMs    int64
+	lastGoodPosMs      int64
+	autoRetriedCurrent bool
+	playErr            string
+	lastFailErr        string
+	failedNodes        map[identity.NodeID]bool
+	lastSaveAt         time.Time
+	lastPushAt         time.Time
+	lastSavedEd        identity.EditionID
+	lastSavedPos       int64
+	lastSavedComp      bool
+	hasSavedProg       bool
+	pushDirty          bool
+	wasPlaying         bool
+	nowFn              func() time.Time
+	pushUserdataFn     func(context.Context)
+	sources            []resolver.Candidate
+	workLists          map[string]bool
 }
 
 func (a *App) ensureMobile() *mobileState {
@@ -133,6 +144,7 @@ func (a *App) ensureMobile() *mobileState {
 		listMembers: map[string][]identity.MediaID{},
 		workLists:   map[string]bool{},
 		failedNodes: map[identity.NodeID]bool{},
+		probingPeer: map[identity.NodeID]bool{},
 	}
 	a.mobile = ms
 	if h, err := androidhost.NewHost(); err == nil && h != nil {
@@ -1348,14 +1360,43 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 				// 0. This device name card (editable inline, matching desktop Devices/Settings).
 				a.mobileDeviceNameCard(mc, "mob-nd-dev")
 
+				// 0b. Action feedback banner (sync, probe, address save, remove, remote unpair).
+				a.region(func() any { return [2]string{ms.nodesNoticeTone, ms.nodesNotice} }, func() {
+					if strings.TrimSpace(ms.nodesNotice) == "" {
+						return
+					}
+					bg, fg := mc.SecondaryContainer, mc.OnSecondaryContainer
+					switch ms.nodesNoticeTone {
+					case "danger", "error":
+						bg, fg = mc.ErrorContainer, mc.OnErrorContainer
+					case "ok", "success":
+						bg, fg = mc.PrimaryContainer, mc.OnPrimaryContainer
+					}
+					ui.Row().Key("mob-nodes-notice").Style(
+						s.Width(s.Fill), s.Padding(10, 14), s.Radius(14),
+						s.Background(bg), s.Align(s.Center), s.Gap(8),
+					).Children(func() {
+						ui.Text(ms.nodesNotice).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(fg), s.Grow(1), s.MinWidth(0))
+						m3IconBtn("mob-nodes-notice-close", icClose, L.WindowClose(), fg, s.Transparent).Style(s.Width(32), s.Height(32)).OnClick(a.act(func() {
+							ms.nodesNotice = ""
+							ms.nodesNoticeTone = ""
+						}))
+					})
+				})
+
 				// 1. Sync pause warning banner + connected devices card.
 				type peerListKey struct {
-					paired    int
-					online    int
-					pairedSig uint64
-					perm      uint64
-					warnSig   uint64
-					libsSig   uint64
+					paired        int
+					online        int
+					pairedSig     uint64
+					perm          uint64
+					warnSig       uint64
+					libsSig       uint64
+					syncBusy      bool
+					confirmRemove identity.NodeID
+					removingPeer  identity.NodeID
+					probingCount  int
+					cacheFiles    int
 				}
 				show(a, func() peerListKey {
 					on := 0
@@ -1365,12 +1406,17 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 						}
 					}
 					return peerListKey{
-						paired:    len(a.peerOverview.Paired),
-						online:    on,
-						pairedSig: a.mobPairedSig(),
-						perm:      ms.permRev,
-						warnSig:   a.mobSyncWarningsSig(),
-						libsSig:   a.mobLibrariesSig(),
+						paired:        len(a.peerOverview.Paired),
+						online:        on,
+						pairedSig:     a.mobPairedSig(),
+						perm:          ms.permRev,
+						warnSig:       a.mobSyncWarningsSig(),
+						libsSig:       a.mobLibrariesSig(),
+						syncBusy:      ms.mobSyncBusy,
+						confirmRemove: ms.confirmRemovePeerID,
+						removingPeer:  ms.removingPeerID,
+						probingCount:  len(ms.probingPeer),
+						cacheFiles:    ms.cacheFiles,
 					}
 				}, func(pk peerListKey) {
 					a.mobSyncWarningCard(mc, "mob-nodes-warn", false)
@@ -1391,7 +1437,13 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									})
 								}
 							})
-							m3TonalBtn(mc, "mob-sync-all", icSync, L.SyncNowBtn(), pk.paired == 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(a.syncMobileLibrary)
+							mobSyncLbl := L.SyncNowBtn()
+							if pk.syncBusy {
+								mobSyncLbl = L.ActionSyncingBusy()
+							}
+							m3TonalBtn(mc, "mob-sync-all", icSync, mobSyncLbl, pk.paired == 0 || pk.syncBusy).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
+								a.syncMobileLibraryWithFeedback(true)
+							})
 						})
 
 						if len(a.peerOverview.Paired) == 0 {
@@ -1410,9 +1462,13 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 						} else {
 							for _, pr := range a.peerOverview.Paired {
 								peerNode := pr
+								pid := string(peerNode.NodeID)
+								probing := ms.probingPeer[peerNode.NodeID]
+								confirming := ms.confirmRemovePeerID == peerNode.NodeID
+								removing := ms.removingPeerID == peerNode.NodeID
 								tileBg, tileFg := mc.SurfaceContainerHigh, mc.OnSurfaceVariant
 								rowOpacity := float32(0.72)
-								if peerNode.Online {
+								if peerNode.Online || confirming {
 									tileBg, tileFg = mc.Success.Alpha(0.16), mc.Success
 									rowOpacity = 1
 								}
@@ -1425,7 +1481,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									metaParts = append(metaParts, fmt.Sprintf("%d ms", peerNode.LastRTTMs))
 								}
 								meta := strings.Join(metaParts, " · ")
-								ui.Column().Key("mp-"+string(peerNode.NodeID)).Style(
+								ui.Column().Key("mp-"+pid).Style(
 									s.Width(s.Fill), s.Padding(12), s.Gap(8),
 									s.Radius(16), s.Background(mc.SurfaceContainer), s.Opacity(rowOpacity),
 								).Children(func() {
@@ -1454,7 +1510,19 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 												})
 											}
 										})
-										m3OutlinedBtn(mc, "mp-addr-btn-"+string(peerNode.NodeID), icLink, L.NodesAddressesBtn(), mc.Primary).Style(s.Height(32), s.Padding(0, 10)).OnClick(a.act(func() {
+									})
+									ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+										probeLbl := L.NodesTestConn()
+										if !peerNode.Online {
+											probeLbl = L.DevicesReconnect()
+										}
+										if probing {
+											probeLbl = L.ActionTestingBusy()
+										}
+										m3OutlinedBtn(mc, "mp-probe-"+pid, icRefresh, probeLbl, mc.Primary).Disabled(probing || removing).Style(s.Height(32), s.Padding(0, 10)).OnClick(func() {
+											a.mobileProbePeer(peerNode.NodeID)
+										})
+										m3OutlinedBtn(mc, "mp-addr-btn-"+pid, icLink, L.NodesAddressesBtn(), mc.Primary).Disabled(removing).Style(s.Height(32), s.Padding(0, 10)).OnClick(a.act(func() {
 											sst := a.getSettingsState()
 											if sst.editPeerAddrID == peerNode.NodeID {
 												sst.editPeerAddrID = ""
@@ -1467,25 +1535,66 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											sst.editPeerAddrErr = ""
 											sst.editPeerAddrSig.Set(strings.Join(peerNode.ManualAddresses, ", "))
 										}))
-										m3OutlinedBtn(mc, "mp-rev-"+string(peerNode.NodeID), nil, L.ActionRemove(), mc.Error).Style(s.Height(32), s.Padding(0, 12)).OnClick(func() {
-											a.async(func() {
-												if a.node != nil {
-													_ = a.node.RevokePeer(a.ctx, peerNode.NodeID)
+										ui.Box().Style(s.Grow(1))
+										m3OutlinedBtn(mc, "mp-rev-"+pid, nil, L.ActionRemove(), mc.Error).Disabled(removing).Style(s.Height(32), s.Padding(0, 12)).OnClick(a.act(func() {
+											if ms.confirmRemovePeerID == peerNode.NodeID {
+												ms.confirmRemovePeerID = ""
+											} else {
+												ms.confirmRemovePeerID = peerNode.NodeID
+											}
+										}))
+									})
+									if confirming {
+										confirmBody := L.MobRemoveConfirmBody(peerNode.DisplayName)
+										if pk.cacheFiles > 0 && len(a.peerOverview.Paired) == 1 {
+											confirmBody = L.MobRemoveConfirmBodyWithCache(pk.cacheFiles, peerNode.DisplayName)
+										}
+										ui.Column().Key("mp-rev-box-"+pid).Style(
+											s.Width(s.Fill), s.Padding(10, 12), s.Gap(8),
+											s.Radius(12), s.Background(mc.ErrorContainer),
+										).Children(func() {
+											ui.Text(confirmBody).Style(s.FontSize(12), s.TextColor(mc.OnErrorContainer))
+											ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+												m3OutlinedBtn(mc, "mp-rev-cancel-"+pid, nil, L.ActionCancel(), mc.OnErrorContainer).Disabled(removing).Style(s.Height(32), s.Padding(0, 12)).OnClick(a.act(func() {
+													ms.confirmRemovePeerID = ""
+												}))
+												confirmLbl := L.MobRemoveConfirmBtn()
+												if removing {
+													confirmLbl = L.NodesRemovingBusy()
 												}
-												a.later(func() {
-													delete(ms.peerPerms, peerNode.NodeID)
-													if sst := a.getSettingsState(); sst.editPeerAddrID == peerNode.NodeID {
-														sst.editPeerAddrID = ""
-														sst.editPeerAddrName = ""
-														sst.editPeerAddrErr = ""
+												m3FilledBtn(mc, "mp-rev-confirm-"+pid, icTrash, confirmLbl, removing).Style(s.Height(32), s.Padding(0, 12), s.Background(mc.Error)).OnClick(func() {
+													if a.node == nil || ms.removingPeerID != "" {
+														return
 													}
-													a.coverBitmaps = map[string]*ui.Bitmap{}
-													a.mobileRefreshCacheStats()
-													a.Refresh()
+													ms.removingPeerID = peerNode.NodeID
+													a.changed()
+													a.async(func() {
+														err := a.node.RevokePeer(a.ctx, peerNode.NodeID)
+														a.later(func() {
+															ms.removingPeerID = ""
+															if err != nil {
+																ms.nodesNotice = uiErr(err)
+																ms.nodesNoticeTone = "danger"
+																return
+															}
+															ms.confirmRemovePeerID = ""
+															delete(ms.peerPerms, peerNode.NodeID)
+															if sst := a.getSettingsState(); sst.editPeerAddrID == peerNode.NodeID {
+																sst.editPeerAddrID = ""
+																sst.editPeerAddrName = ""
+																sst.editPeerAddrErr = ""
+															}
+															a.coverBitmaps = map[string]*ui.Bitmap{}
+															ms.nodesNotice = L.NodesRemovedNotice(peerNode.DisplayName)
+															ms.nodesNoticeTone = "ok"
+															a.mobileRefreshCacheStats()
+															a.Refresh()
+														})
+													})
 												})
 											})
 										})
-									})
+									}
 									if sp, ok := ms.peerPerms[peerNode.NodeID]; ok {
 										var badges []string
 										for _, lp := range sp.Libraries {

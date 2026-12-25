@@ -79,6 +79,8 @@ type Prefs struct {
 	SidebarRail           bool              `json:"sidebarRail"`
 	PlayerDetached        bool              `json:"playerDetached"`
 	ExternalPlayerDefault bool              `json:"externalPlayerDefault"`
+	PlayerVolume          *float64          `json:"playerVolume,omitempty"`
+	PlayerMuted           bool              `json:"playerMuted,omitempty"`
 	SourcePolicy          string            `json:"sourcePolicy"` // "", "best", "quality", "fastest"
 	StartMinimized        bool              `json:"startMinimized"`
 	CloseQuits            bool              `json:"closeQuits"`
@@ -106,6 +108,22 @@ func (p Prefs) notificationsRedacted() bool {
 		return true
 	}
 	return *p.RedactedNotifications
+}
+
+// effectivePlayerVolume returns the persisted desktop player volume in [0, 1],
+// defaulting to 1.0 when unset while distinguishing an explicit 0% level.
+func (p Prefs) effectivePlayerVolume() float64 {
+	if p.PlayerVolume == nil {
+		return 1.0
+	}
+	v := *p.PlayerVolume
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
 }
 
 // effectiveSourcePolicy returns a valid resolver source selection policy.
@@ -460,7 +478,7 @@ func New(node *core.Node, apiAddr, dir string) *App {
 		workDetailCustomLists: map[string]bool{},
 		workLabels:            map[identity.MediaID]core.WorkLabel{},
 		playerSeekSig:         ui.NewSignal(0.0),
-		playerVolSig:          ui.NewSignal(1.0),
+		playerVolSig:          ui.NewSignal(p.effectivePlayerVolume()),
 		playerRates:           []float64{0.75, 1.0, 1.25, 1.5, 2.0},
 		playerRateIdx:         1,
 		setupName:             ui.NewSignal(L.SetupLibNameDefault()),
@@ -479,29 +497,50 @@ func (a *App) Prefs() Prefs { return a.prefs }
 // work even when started minimized to the system tray before a window opens.
 func (a *App) SetDesktopRuntime(live bool) { a.liveDesktop = live }
 
-// uiErr formats an error for display in the interface, mapping sentinel lock
-// errors to localized copy and scrubbing any filesystem paths or credentials.
+// uiErr formats an error for display in the interface, mapping sentinel lock,
+// peer, sync, and library move errors to localized copy and scrubbing any
+// filesystem paths or credentials.
 func uiErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	if errors.Is(err, privacy.ErrInvalidPINFormat) {
+	switch {
+	case errors.Is(err, privacy.ErrInvalidPINFormat):
 		return L.LockPINPlaceholder()
-	}
-	if errors.Is(err, privacy.ErrLockCooldown) {
+	case errors.Is(err, privacy.ErrLockCooldown):
 		return L.LockCooldown()
-	}
-	if errors.Is(err, core.ErrMoveLibraryOffline) {
+	case errors.Is(err, core.ErrMoveLibraryOffline):
 		return L.WorkMoveErrOffline()
-	}
-	if errors.Is(err, core.ErrMoveLibraryGuarded) {
+	case errors.Is(err, core.ErrMoveLibraryGuarded):
 		return L.WorkMoveErrGuarded()
-	}
-	if errors.Is(err, core.ErrMoveNothingToMove) {
+	case errors.Is(err, core.ErrMoveNothingToMove):
 		return L.WorkMoveErrEmpty()
-	}
-	if errors.Is(err, core.ErrInvalidMoveTarget) {
+	case errors.Is(err, core.ErrInvalidMoveTarget):
 		return L.WorkMoveErrInvalid()
+	case errors.Is(err, core.ErrInvalidDisplayName):
+		return L.SettingsDeviceNameInvalid()
+	case errors.Is(err, peer.ErrPeerRevoked):
+		return L.ErrPeerRevoked()
+	case errors.Is(err, peer.ErrCertPinMismatch):
+		return L.ErrCertPinMismatch()
+	case errors.Is(err, peersync.ErrRootStillUnhealthy):
+		return L.ErrSyncRootUnhealthy()
+	case errors.Is(err, peersync.ErrRootOffline):
+		return L.ErrSyncRootOffline()
+	case errors.Is(err, peersync.ErrLibraryPaused):
+		return L.ErrSyncLibraryPaused()
+	case errors.Is(err, peersync.ErrMassDeleteUnconfirmed):
+		return L.ErrSyncMassDeleteUnconfirmed()
+	case errors.Is(err, peersync.ErrSyncForbidden):
+		return L.ErrSyncForbidden()
+	case errors.Is(err, peersync.ErrMobileSyncUnsupported):
+		return L.ErrSyncMobileUnsupported()
+	case errors.Is(err, peersync.ErrPlanStale), errors.Is(err, peersync.ErrPlanExpired):
+		return L.SyncInitPlanStale()
+	case errors.Is(err, peersync.ErrSyncRequestConflict):
+		return L.ErrSyncRequestConflict()
+	case errors.Is(err, peersync.ErrSyncRequestNotFound):
+		return L.ErrSyncRequestNotFound()
 	}
 	return storage.RedactLog(err.Error())
 }
@@ -808,6 +847,49 @@ func (a *App) Start() {
 	})
 	a.node.SetTaskNotifier(func(kind, title, status string, count int) {
 		a.sendTaskNotification(kind, title, status, count)
+	})
+	a.node.SetPeerRevokedNotifier(func(nodeID identity.NodeID, displayName string) {
+		handle := func() {
+			name := strings.TrimSpace(displayName)
+			if name == "" {
+				name = L.ScopeAnotherDevice()
+			}
+			msg := L.NodesPeerUnpairedNotice(name)
+			a.setSyncNotice("info", msg)
+			a.coverBitmaps = map[string]*ui.Bitmap{}
+			sst := a.getSettingsState()
+			if sst.removePeerID == nodeID {
+				sst.removePeerID = ""
+				sst.removePeerConfirmed = false
+				sst.removePeerBusy = false
+				sst.removePeerDowngradeBusy = false
+			}
+			if sst.downgradePeerID == nodeID {
+				sst.downgradePeerID = ""
+				sst.downgradeLibID = ""
+				sst.downgradeBusy = false
+			}
+			if sst.editPeerAddrID == nodeID {
+				sst.editPeerAddrID = ""
+				sst.editPeerAddrName = ""
+				sst.editPeerAddrErr = ""
+			}
+			if a.mobile != nil {
+				delete(a.mobile.peerPerms, nodeID)
+				if a.mobile.confirmRemovePeerID == nodeID {
+					a.mobile.confirmRemovePeerID = ""
+				}
+				a.mobile.nodesNotice = msg
+				a.mobile.nodesNoticeTone = "info"
+				a.mobileRefreshCacheStats()
+			}
+			a.Refresh()
+		}
+		if a.later != nil {
+			a.later(handle)
+			return
+		}
+		handle()
 	})
 	a.syncKeepRunning()
 	if a.hasDesktopRuntime() || runtime.GOOS == "android" {
@@ -1672,6 +1754,20 @@ func (a *App) navigateTo(target page) {
 	}
 	if (a.page == pageLibrary || a.page == pageFavorites || a.page == pageHistory) && target != a.page {
 		a.getPagesState().closeFilterPopovers(nil)
+	}
+	if target != a.page {
+		if st := a.getSyncState(); st != nil {
+			st.mu.Lock()
+			tone := st.noticeTone
+			st.mu.Unlock()
+			if tone == "ok" || tone == "info" {
+				a.clearSyncNotice()
+			}
+		}
+		if sst := a.getSettingsState(); sst != nil && (sst.tasksNoticeTone == "ok" || sst.tasksNoticeTone == "info") {
+			sst.tasksNotice = ""
+			sst.tasksNoticeTone = ""
+		}
 	}
 	a.page = target
 	a.changed()

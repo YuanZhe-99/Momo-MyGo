@@ -22,7 +22,7 @@ Momo MyGo 同时提供按“媒体库 × 电脑”配置的对称双向同步（
 - **逻辑同步身份与本地主键解耦**：本机原有的 `library_id` 与 `file_id` 保持不变；配对同步库通过 `sync_group_id` 与 `remote_library_id` 关联，同步文件通过 `media_files.sync_file_id` 关联（存为一等公民 `FileRoleOriginal` 或 `FileRoleAV1Derivative`）。新拉取入库与从恢复区还原的文件均在单个 SQLite 事务中一并提交 `media_files`、`sync_file_id`、修订号与 `sync_seq`（`AddMediaFileWithSyncMeta`）。
 - **分块续传拉取与本机限流**：每台节点仅写入自身磁盘与数据库，缺失文件通过 **8 MiB 分块 `Range` 拉取**（单块超时 `60 秒`）断点续传至 `<媒体库根目录>/.momo-staging/`（`.part` + `.meta`），全量 SHA-256 校验无误后才原子发布。对于快速指纹优先扫描下初始哈希为空的文件，首个分块收到发送端校验过的 SHA-256 后即刻写回 `.meta` 确保中断重启后可无损续传（遇 `HTTP 416` 分段失效自动重置重试）；首次同步在拉取文件前持久化 `initial_dedup_done`，避免中断后退回计划预览或触发过期锁死。本机专属参数保存在 `node.json`（永不同步）：`SyncDeleteRecoveryDays`（`0`、`7`、默认 `14`、`30` 天）、`SyncPauseWhilePlaying`（默认 `true`，本地播放期间在分块间隙自动让路）与 `SyncRateLimitBps`（`0` 表示不限速）。
 - **收发双向实时进度与可恢复停止**：接收（拉取）端与发送（上传）端均在内存中实时追踪文件数、字节进度、滑动速率、断点续传标记及脱敏后的纯文件名（`Node.SyncProgress` / `SubscribeSyncProgress`、`GET /api/v1/sync/progress` 与 `GET /api/v1/sync/overview` 中的 `transfers`）。接收任务同时与任务中心的 `sync` 任务记录保持同步，支持通过 `CancelPeerLibrarySync`（`POST /api/v1/sync/libraries/{libraryID}/peers/{nodeID}/cancel`）或任务中心取消按钮干净停止并保留磁盘上的 `.part` 暂存文件以便自动续传。
-- **降级与撤销安全**：从 `sync` 切回 `stream` 时，已同步落盘的本地媒体文件完整保留并继续支持串流；撤销节点配对（`RevokePeer`）会立即撤销全部访问权限并清理远端缓存、游标、待发下载目标与临时离线副本，同时保持本机媒体文件不受影响。
+- **双向降级、撤销与错误自愈**：从 `sync` 切回 `stream` 会取消在途传输、清空残留错误 / 挂起请求 / 同步游标，并向对端推送 `unlinked` 保护状态变更（`POST /peer/v1/sync/guard`）使双方对称收敛回 `stream` 而不留半开 `awaiting_peer` 僵尸态（离线对端上线后在 `GET /peer/v1/sync/libraries` 对账时自动收敛），同时完整保留双方已同步落盘的本地媒体文件。撤销节点配对（`RevokePeer`）先通过 `POST /peer/v1/unpair` 通知在线对端对称解除配对（离线对端后续收到经证书钉扎校验的 `403 peer_revoked` 后自动清理），立即撤销全部访问权限、裁剪孤立保护并清理远端缓存，同时不触碰本机媒体文件；重新配对时双端均执行 `ResetPeerSessionOnPair`，任意一端均可直接重新发起双向同步。残留的 `SyncStateError` 行支持显式清除（`ClearSyncPeerLibraryError`），已解除的路径冲突会在拉取周期或待审核处理时自动清理对应 `sync_deferred_ops`，陈旧同步任务告警也会在恢复时自动消解或由用户手动清除（`DismissTask` / `ClearAttentionTasks`）。
 
 ## 整理零重传与已有副本去重
 
@@ -33,7 +33,7 @@ Momo MyGo 同时提供按“媒体库 × 电脑”配置的对称双向同步（
 
 - **存储故障零墓碑**：删除已同步媒体库，或遇到根目录缺失、权限 / I/O 报错、`.momo-root-id` 根目录标记不匹配、空挂载点、以及批量消失保护阈值（无子目录读取错误时 `(prior >= 10 && vanished*2 >= prior) || (prior >= 3 && vanished == prior)`），均发出**零条** `sync_file_tombstones`，且绝不删除磁盘上的视频文件。
 - **持久化 `paused_warning` 与 `HTTP 423 Locked`**：保护记录独立持久化在 `sync_library_guards` 中（不依赖 `libraries` 外键级联删除，确保离线节点重连时仍能收到 `library_removed` 通知），立即暂停该库收发同步、通过 `POST /peer/v1/sync/guard` 通知关联节点并返回 `HTTP 423 Locked`；其他健康节点间的同步链路（如 `B ↔ C`）不受影响。
-- **仅允许显式手动恢复**：进程重启、网络重连或重新插盘均**绝不自动解除保护**。用户需显式执行 `ResumeLibrarySync`（重新核验 `CheckRootHealth`，支持指定新路径或显式确认空目录 / 批量删除）、`ResolveRemovedLibrary`（选择 `unlink` 解绑或 `rebind` 重新绑定，均保留已有文件）或单方 `UnlinkPeerLibrary`。
+- **仅允许显式手动恢复与远端镜像对账**：本机触发的存储保护在进程重启、网络重连或重新插盘时**绝不自动解除**。用户需显式执行 `ResumeLibrarySync`（重新核验 `CheckRootHealth`，支持指定新路径或显式确认空目录 / 批量删除）、`ResolveRemovedLibrary`（选择 `unlink` 解绑或 `rebind` 重新绑定，均保留已有文件）、`DismissOrphanedLibraryGuard`（清理已无任何绑定同步节点的孤立保护）或 `UnlinkPeerLibrary`。对于仅镜像对端状态的远端 `paused_warning`（`PauseOriginNodeID == peerID`），`SyncCycle` 与 `SyncPeerLibrary` 在重连后会向来源节点查询 `GET /peer/v1/sync/libraries` 对账，使离线漏收对端恢复或解绑通知的设备自动清除过期警告。
 
 ## 首次同步策略与同剪辑异编码处理
 

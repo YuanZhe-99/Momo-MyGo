@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -211,6 +212,26 @@ func (a *App) ensureMobileExo() androidhost.ExoPlayerView {
 func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 	ms := a.ensureMobile()
 	prevPlaying := ms.wasPlaying
+	if ms.streamOffsetMs > 0 {
+		upd.PositionMs += ms.streamOffsetMs
+		if upd.BufferedMs > 0 {
+			upd.BufferedMs += ms.streamOffsetMs
+		}
+	}
+	if upd.DurationMs <= 0 && ms.activeCand != nil && ms.activeCand.DurationMs > 0 {
+		upd.DurationMs = ms.activeCand.DurationMs
+	}
+	if ms.pendingResumeMs > 0 {
+		if upd.Playing && (upd.PositionMs >= min(ms.pendingResumeMs/2, 1500) || ms.pendingResumeMs < 1500) {
+			ms.pendingResumeMs = 0
+		} else if upd.PositionMs < min(ms.pendingResumeMs/2, 1500) {
+			upd.PositionMs = ms.pendingResumeMs
+		}
+	}
+	if upd.Error == "" && upd.PositionMs > 0 {
+		ms.lastGoodPosMs = upd.PositionMs
+		ms.playErr = ""
+	}
 	ms.playState = upd
 	ms.wasPlaying = upd.Playing
 	a.setPlaybackAwake(ms.playing && !ms.background && upd.Playing && upd.Error == "" && ms.playErr == "")
@@ -236,11 +257,20 @@ func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 	}
 	if ms.playing && upd.Error != "" && upd.Error != ms.lastFailErr && ms.activeCand != nil {
 		ms.lastFailErr = upd.Error
-		if a.tryMobileFailover(*ms.activeCand, upd.PositionMs) {
+		resumeAt := max(ms.lastGoodPosMs, upd.PositionMs)
+		if a.tryMobileFailover(*ms.activeCand, resumeAt) {
+			return
+		}
+		if !ms.autoRetriedCurrent {
+			ms.autoRetriedCurrent = true
+			a.retryMobilePlaybackAt(resumeAt)
 			return
 		}
 	}
 	if a.playerMediaID == "" || a.playerEdID == "" || upd.PositionMs <= 0 {
+		return
+	}
+	if ms.pendingResumeMs > 0 && !upd.Playing {
 		return
 	}
 	completed := upd.DurationMs > 0 && float64(upd.PositionMs)/float64(upd.DurationMs) >= 0.95
@@ -263,10 +293,18 @@ func (a *App) mobileSaveProgressNow() {
 		return
 	}
 	st := a.mobile.playState
-	if st.PositionMs <= 0 {
+	posMs := st.PositionMs
+	if a.mobile.pendingResumeMs > 0 && posMs < min(a.mobile.pendingResumeMs/2, 1500) {
+		posMs = a.mobile.pendingResumeMs
+	}
+	if posMs <= 0 {
 		return
 	}
-	a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, st.PositionMs, st.DurationMs, true)
+	durMs := st.DurationMs
+	if durMs <= 0 && a.mobile.activeCand != nil {
+		durMs = a.mobile.activeCand.DurationMs
+	}
+	a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, posMs, durMs, true)
 }
 
 // mobileSaveProgress persists edition progress via Node.UpdateEditionProgress
@@ -354,6 +392,11 @@ func (a *App) startMobilePlayback(cand resolver.Candidate) {
 	a.beginPlaybackLevels()
 	ms.failedNodes = map[identity.NodeID]bool{}
 	ms.lastFailErr = ""
+	ms.autoRetriedCurrent = false
+	ms.lastGoodPosMs = 0
+	ms.pendingResumeMs = 0
+	ms.streamOffsetMs = 0
+	ms.baseStreamURL = ""
 	ms.tracksOpen = false
 	ms.modeOpen = false
 	ms.hudHidden = false
@@ -364,10 +407,58 @@ func (a *App) startMobilePlayback(cand resolver.Candidate) {
 }
 
 func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs int64) {
+	a.startMobilePlaybackInternal(cand, overrideResumeMs, false)
+}
+
+func (a *App) retryMobilePlayback() {
+	ms := a.ensureMobile()
+	resumeAt := max(ms.lastGoodPosMs, max(ms.pendingResumeMs, ms.playState.PositionMs))
+	ms.failedNodes = map[identity.NodeID]bool{}
+	ms.lastFailErr = ""
+	ms.autoRetriedCurrent = true
+	a.retryMobilePlaybackAt(resumeAt)
+}
+
+func (a *App) retryMobilePlaybackAt(resumeMs int64) {
+	ms := a.ensureMobile()
+	if ms.activeCand == nil {
+		return
+	}
+	a.startMobilePlaybackInternal(*ms.activeCand, max(resumeMs, 0), true)
+}
+
+func (a *App) mobileSeekTo(targetMs int64) {
+	ms := a.ensureMobile()
+	if targetMs < 0 {
+		targetMs = 0
+	}
+	if dur := ms.playState.DurationMs; dur > 0 && targetMs > dur {
+		targetMs = dur
+	}
+	ms.pendingResumeMs = 0
+	ms.lastGoodPosMs = targetMs
+	if ms.exo == nil {
+		return
+	}
+	if isPipeTranscodeCandidate(ms.activeCand, ms.baseStreamURL) {
+		ms.streamOffsetMs = targetMs
+		ms.playErr = ""
+		ms.lastFailErr = ""
+		loadURL := withStreamStartMs(ms.baseStreamURL, targetMs)
+		ms.activeURL = loadURL
+		ms.exo.SetVolume(ms.volume)
+		ms.exo.Load(loadURL, 0)
+		return
+	}
+	ms.exo.SeekTo(targetMs)
+}
+
+func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResumeMs int64, probeBeforeOpen bool) {
 	ms := a.ensureMobile()
 	if a.node == nil {
 		return
 	}
+	reqEdID := a.selectedEd
 	a.playerMediaID = cand.MediaID
 	a.cancelPlayerSwipe()
 	ms.loadGen++
@@ -377,6 +468,9 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 	ms.activeCand = &cp
 	ms.playing = true
 	ms.playErr = ""
+	if !probeBeforeOpen {
+		ms.autoRetriedCurrent = false
+	}
 	ms.hudHidden = false
 	ms.wasPlaying = false
 	a.cancelMobileHUDTimer()
@@ -390,11 +484,23 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 	a.changed()
 
 	a.async(func() {
+		if probeBeforeOpen && !cand.IsLocal && cand.NodeID != "" {
+			pctx, cancel := context.WithTimeout(a.ctx, 3*time.Second)
+			_, _ = a.node.ProbePeer(pctx, cand.NodeID)
+			cancel()
+		}
 		sess, err := a.node.OpenPlaybackSession(a.ctx, cand, a.apiAddr)
 		resumeMs := overrideResumeMs
 		if resumeMs < 0 {
 			resumeMs = 0
-			if prog, pErr := a.node.Store().GetEditionProgress(a.ctx, cand.EditionID); pErr == nil && !prog.Completed {
+			targetEd := identity.Edition{
+				EditionID:  cand.EditionID,
+				MediaID:    cand.MediaID,
+				Label:      cand.EditionLabel,
+				CutKind:    cand.CutKind,
+				DurationMs: cand.DurationMs,
+			}
+			if prog, pErr := a.node.ResolveEditionProgress(a.ctx, cand.MediaID, targetEd, reqEdID); pErr == nil && !prog.Completed && prog.PositionMs > 0 {
 				resumeMs = prog.PositionMs
 			}
 		}
@@ -409,14 +515,31 @@ func (a *App) startMobilePlaybackAt(cand resolver.Candidate, overrideResumeMs in
 				}
 				return
 			}
-			u := sess.StreamURL
+			baseURL := sess.StreamURL
+			u := baseURL
 			if u == "" && sess.LocalPath != "" {
 				u = "file://" + sess.LocalPath
+			}
+			pipeMode := isPipeTranscodeCandidate(&cp, baseURL)
+			loadStartMs := resumeMs
+			ms.baseStreamURL = baseURL
+			ms.lastGoodPosMs = max(resumeMs, 0)
+			if pipeMode {
+				ms.streamOffsetMs = max(resumeMs, 0)
+				ms.pendingResumeMs = 0
+				if resumeMs > 0 {
+					u = withStreamStartMs(baseURL, resumeMs)
+				}
+				loadStartMs = 0
+			} else {
+				ms.streamOffsetMs = 0
+				ms.pendingResumeMs = max(resumeMs, 0)
 			}
 			ms.activeURL = u
 			if exo := a.ensureMobileExo(); exo != nil && u != "" {
 				exo.SetVolume(ms.volume)
-				exo.Load(u, resumeMs)
+				exo.Load(u, loadStartMs)
+				exo.SetVolume(ms.volume)
 				if ms.background || a.locked {
 					exo.Pause()
 				}
@@ -752,13 +875,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), m3Morph(25),
 						).OnClick(func() {
 							a.bumpMobilePlayerHUD()
-							if ms.exo != nil {
-								next := ms.playState.PositionMs - 10_000
-								if next < 0 {
-									next = 0
-								}
-								ms.exo.SeekTo(next)
-							}
+							a.mobileSeekTo(ms.playState.PositionMs - 10_000)
 						})
 						mobile.Ink(rew)
 						rew.Children(func() {
@@ -777,6 +894,10 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							s.Shadow(mobileDockShadow), m3Morph(34),
 						).OnClick(func() {
 							a.bumpMobilePlayerHUD()
+							if ms.playErr != "" || ms.playState.Error != "" {
+								a.retryMobilePlayback()
+								return
+							}
 							if ms.exo != nil {
 								if ms.playState.Playing {
 									ms.exo.Pause()
@@ -797,9 +918,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), m3Morph(25),
 						).OnClick(func() {
 							a.bumpMobilePlayerHUD()
-							if ms.exo != nil {
-								ms.exo.SeekTo(ms.playState.PositionMs + 10_000)
-							}
+							a.mobileSeekTo(ms.playState.PositionMs + 10_000)
 						})
 						mobile.Ink(fwd)
 						fwd.Children(func() {
@@ -825,10 +944,15 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						}
 						ui.Row().Style(
 							s.Width(s.Fill), s.Padding(8, 12), s.Radius(12),
+							s.Align(s.Center), s.Gap(10),
 							s.Background(s.RGBA(220, 38, 38, 0.28)),
 							s.BorderWidth(1), s.BorderColor(s.RGBA(248, 113, 113, 0.45)),
 						).Children(func() {
-							ui.Text(errMsg).Style(s.FontSize(12), s.TextColor(s.Hex("#FECACA")))
+							ui.Text(errMsg).Style(s.FontSize(12), s.TextColor(s.Hex("#FECACA")), s.Grow(1), s.MinWidth(0))
+							playerPill("mpl-retry", L.ActionRetry(), true, mc, func() {
+								a.bumpMobilePlayerHUD()
+								a.retryMobilePlayback()
+							})
 						})
 					}
 
@@ -929,8 +1053,8 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 							s.Width(s.Fill),
 						).OnChange(func() {
 							a.bumpMobilePlayerHUD()
-							if ms.exo != nil && ms.playState.DurationMs > 0 {
-								ms.exo.SeekTo(int64(ms.seekSig.Peek() * float64(ms.playState.DurationMs)))
+							if ms.playState.DurationMs > 0 {
+								a.mobileSeekTo(int64(ms.seekSig.Peek() * float64(ms.playState.DurationMs)))
 							}
 						})
 					}

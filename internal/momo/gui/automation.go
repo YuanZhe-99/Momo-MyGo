@@ -4052,10 +4052,12 @@ func taskKindIcon(kind string) (*ui.SVG, string) {
 
 // tasksPage renders the v0.2 Task Center matching design/Tasks.html with
 // grouped running/paused/attention/finished sections, scanBar progress meters,
-// Pause/Resume/Cancel controls, localized status labels, and emptyBox.
+// Pause/Resume/Cancel controls, per-card Dismiss & Clear alerts for stuck
+// attention/failed items, localized status labels, and emptyBox.
 func (a *App) tasksPage() {
 	p := a.pal()
 	st := a.getManageState()
+	sst := a.getSettingsState()
 
 	groups := mediagui.GroupTasks(a.tasks)
 	running, paused, attention, finished := groups.Running, groups.Paused, groups.Attention, groups.Finished
@@ -4071,22 +4073,70 @@ func (a *App) tasksPage() {
 			}
 		},
 		actions: func() {
+			if len(attention) > 0 {
+				clearAttLbl := L.TasksClearAttentionBtn()
+				if sst.tasksBusy {
+					clearAttLbl = L.ActionClearingBusy()
+				}
+				btn(p, btnOpts{
+					key:      "tasks-clear-attention",
+					icon:     icCheck,
+					label:    clearAttLbl,
+					variant:  btnDefault,
+					small:    true,
+					disabled: a.node == nil,
+					busy:     sst.tasksBusy,
+					onClick: func() {
+						if a.node == nil || sst.tasksBusy {
+							return
+						}
+						attCount := len(attention)
+						sst.tasksBusy = true
+						a.changed()
+						a.async(func() {
+							err := a.node.ClearAttentionTasks(a.ctx)
+							a.later(func() {
+								sst.tasksBusy = false
+								if err != nil {
+									sst.tasksNotice = uiErr(err)
+									sst.tasksNoticeTone = "danger"
+								} else {
+									sst.tasksNotice = L.TasksClearedAttentionNotice(attCount)
+									sst.tasksNoticeTone = "ok"
+								}
+								a.Refresh()
+							})
+						})
+					},
+				})
+			}
 			btn(p, btnOpts{
 				key:      "tasks-pause-all",
 				icon:     icPause,
 				label:    L.TasksPauseAll(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: len(running) == 0 || a.node == nil,
+				disabled: len(running) == 0 || a.node == nil || sst.tasksBusy,
 				onClick: func() {
+					if a.node == nil || sst.tasksBusy {
+						return
+					}
 					ids := make([]string, 0, len(running))
 					for _, t := range running {
 						ids = append(ids, t.TaskID)
 					}
+					sst.tasksBusy = true
+					a.changed()
 					a.async(func() {
 						for _, id := range ids {
 							_ = a.node.PauseTask(a.ctx, id)
 						}
+						a.later(func() {
+							sst.tasksBusy = false
+							sst.tasksNotice = L.TasksPausedAllNotice()
+							sst.tasksNoticeTone = "ok"
+							a.Refresh()
+						})
 					})
 				},
 			})
@@ -4096,9 +4146,27 @@ func (a *App) tasksPage() {
 				label:    L.TasksClearFinished(),
 				variant:  btnDefault,
 				small:    true,
-				disabled: len(finished) == 0 || a.node == nil,
+				disabled: len(finished) == 0 || a.node == nil || sst.tasksBusy,
 				onClick: func() {
-					a.async(func() { _ = a.node.ClearFinishedTasks(a.ctx) })
+					if a.node == nil || sst.tasksBusy {
+						return
+					}
+					sst.tasksBusy = true
+					a.changed()
+					a.async(func() {
+						err := a.node.ClearFinishedTasks(a.ctx)
+						a.later(func() {
+							sst.tasksBusy = false
+							if err != nil {
+								sst.tasksNotice = uiErr(err)
+								sst.tasksNoticeTone = "danger"
+							} else {
+								sst.tasksNotice = L.TasksClearedFinishedNotice()
+								sst.tasksNoticeTone = "ok"
+							}
+							a.Refresh()
+						})
+					})
 				},
 			})
 		},
@@ -4121,6 +4189,13 @@ func (a *App) tasksPage() {
 
 	a.scrollViewScoped("tasks-scroll", a.taskFilter).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		forms.CenteredColumn("tasks-content", 880).Style(s.Padding(20), s.Gap(18)).Children(func() {
+			if sst.tasksNotice != "" {
+				a.renderToneNoticeBanner(p, "tasks-notice", sst.tasksNoticeTone, sst.tasksNotice, a.act(func() {
+					sst.tasksNotice = ""
+					sst.tasksNoticeTone = ""
+				}))
+			}
+
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 				segControl(p, "task-filter-seg", []segOpt{
 					{key: "tf-all", label: L.TasksFilterAll(), count: strconv.Itoa(len(a.tasks)), active: a.taskFilter == "", onClick: a.act(func() { a.taskFilter = "" })},
@@ -4245,13 +4320,14 @@ func (a *App) tasksPage() {
 						if tone == "danger" {
 							borderCol = p.dangerBorder
 						}
+						dismissing := sst.taskDismissBusy[tid]
 						ui.Column().Key("task-att-"+tid).Style(
 							s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
 							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(borderCol), s.Gap(8),
 						).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 								iconTile(p, ic, 34, tone)
-								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Column().Style(s.Grow(1), s.MinWidth(180), s.Gap(2)).Children(func() {
 									ui.Text(t.Title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 									if d := storage.RedactLog(t.Detail); d != "" {
 										ui.Text(d).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
@@ -4275,6 +4351,40 @@ func (a *App) tasksPage() {
 										onClick: func() { a.navigateTo(pageSources) },
 									})
 								}
+								dismissLbl := L.ActionDismiss()
+								if dismissing {
+									dismissLbl = L.ActionClearingBusy()
+								}
+								btn(p, btnOpts{
+									key:      "task-dismiss-" + tid,
+									icon:     icClose,
+									label:    dismissLbl,
+									variant:  btnGhost,
+									small:    true,
+									disabled: a.node == nil || sst.tasksBusy,
+									busy:     dismissing,
+									onClick: func() {
+										if a.node == nil || sst.taskDismissBusy[tid] {
+											return
+										}
+										sst.taskDismissBusy[tid] = true
+										a.changed()
+										a.async(func() {
+											err := a.node.DismissTask(a.ctx, tid)
+											a.later(func() {
+												delete(sst.taskDismissBusy, tid)
+												if err != nil {
+													sst.tasksNotice = uiErr(err)
+													sst.tasksNoticeTone = "danger"
+												} else {
+													sst.tasksNotice = L.TasksDismissedNotice()
+													sst.tasksNoticeTone = "ok"
+												}
+												a.Refresh()
+											})
+										})
+									},
+								})
 							})
 							if strings.TrimSpace(t.RedactedLog) != "" {
 								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {

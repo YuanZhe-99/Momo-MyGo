@@ -71,6 +71,16 @@ type syncViewState struct {
 	confirmDelRecID    string
 	confirmDelAllScope string
 	recBusy            bool
+
+	// Structured notice tone and per-action busy flags for instant UI feedback.
+	noticeTone        string
+	noticeFromSyncErr bool
+	syncNowBusy       map[string]bool
+	reqBusy           map[string]bool
+	guardBusy         map[identity.LibraryID]bool
+	errClearBusy      map[string]bool
+	snapBusy          bool
+	optBusy           bool
 }
 
 var (
@@ -97,6 +107,10 @@ func (a *App) getSyncState() *syncViewState {
 		remoteLoading: map[identity.NodeID]bool{},
 		requestSelect: map[string]identity.LibraryID{},
 		requestSeen:   map[string]bool{},
+		syncNowBusy:   map[string]bool{},
+		reqBusy:       map[string]bool{},
+		guardBusy:     map[identity.LibraryID]bool{},
+		errClearBusy:  map[string]bool{},
 		rateMBInput:   ui.NewSignal(formatRateMBInput(initBps)),
 		rateLastBps:   initBps,
 	}
@@ -235,6 +249,65 @@ func (a *App) applySyncSnapshot(
 		localNodeID = a.node.Config().NodeID
 	}
 	a.syncWarnings = mediagui.SyncWarnings(localNodeID, guards, states, a.libraries, a.peerOverview.Paired, mediagui.WarningText{Peer: L.ScopeAnotherDevice(), Library: L.NavLibrary(), Local: syncReasonText, Remote: L.SyncPausedByPeerBody})
+
+	// Auto-clear stale top-level sync error banners once background or manual
+	// sync recovers cleanly with zero remaining error/paused-warning states.
+	st.mu.Lock()
+	fromSyncErr := st.noticeFromSyncErr
+	st.mu.Unlock()
+	if fromSyncErr && a.backupNotice != "" && len(a.syncWarnings) == 0 {
+		hasErr := false
+		hasIdle := false
+		for _, ps := range states {
+			if ps.State == storage.SyncStateError || ps.State == storage.SyncStatePausedWarning {
+				hasErr = true
+				break
+			}
+			if ps.State == storage.SyncStateIdle {
+				hasIdle = true
+			}
+		}
+		if !hasErr && hasIdle {
+			a.clearSyncNotice()
+		}
+	}
+}
+
+func (a *App) syncNoticeTone() string {
+	st := a.getSyncState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.noticeTone != "" {
+		return st.noticeTone
+	}
+	return "info"
+}
+
+func (a *App) setSyncNotice(tone, msg string) {
+	st := a.getSyncState()
+	st.mu.Lock()
+	st.noticeTone = tone
+	st.noticeFromSyncErr = false
+	st.mu.Unlock()
+	a.backupNotice = msg
+}
+
+func (a *App) setSyncErrorNotice(msg string) {
+	st := a.getSyncState()
+	st.mu.Lock()
+	st.noticeTone = "danger"
+	st.noticeFromSyncErr = true
+	st.mu.Unlock()
+	a.backupNotice = msg
+}
+
+func (a *App) clearSyncNotice() {
+	st := a.getSyncState()
+	st.mu.Lock()
+	st.noticeTone = ""
+	st.noticeFromSyncErr = false
+	st.mu.Unlock()
+	a.backupNotice = ""
 }
 
 // applySyncTransfersQuiet stores the latest live peer-sync transfer snapshot on
@@ -613,6 +686,7 @@ func (a *App) syncPage() {
 	}
 	snapshotLibID := st.snapshotLibID
 	rateSig := st.rateMBInput
+	syncAllBusy := st.syncNowBusy[""]
 	st.mu.Unlock()
 
 	peers := a.peerOverview.Paired
@@ -696,13 +770,18 @@ func (a *App) syncPage() {
 					}
 				},
 				actions: func() {
+					syncAllLbl := L.SyncNowBtn()
+					if syncAllBusy {
+						syncAllLbl = L.ActionSyncingBusy()
+					}
 					btn(p, btnOpts{
 						key:      "sync-now-all",
 						icon:     icRefresh,
-						label:    L.SyncNowBtn(),
+						label:    syncAllLbl,
 						variant:  btnDefault,
 						small:    true,
 						disabled: !hasPeers || !hasActiveSyncPeer || hasLocalPauseForSel,
+						busy:     syncAllBusy,
 						onClick:  func() { a.runSyncNow(selLibID, "") },
 					})
 					btn(p, btnOpts{
@@ -719,15 +798,7 @@ func (a *App) syncPage() {
 			a.scrollView("sync-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				forms.CenteredColumn("sync-content", 920).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
 					if a.backupNotice != "" {
-						ui.Row().Key("sync-notice").Style(
-							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
-							s.Background(p.tint), s.BorderWidth(1), s.BorderColor(p.tintBorder),
-							s.Align(s.Center), s.Gap(10),
-						).Children(func() {
-							ui.Icon(icInfo).Style(s.Width(15), s.Height(15), s.TextColor(p.accentText), s.NoShrink(true))
-							ui.Text(a.backupNotice).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
-							a.iconBtn("sync-notice-close", icClose, L.WindowClose(), false, a.act(func() { a.backupNotice = "" }))
-						})
+						a.renderToneNoticeBanner(p, "sync-notice", a.syncNoticeTone(), a.backupNotice, a.act(func() { a.clearSyncNotice() }))
 					}
 
 					a.renderSyncRequestCards(p, requests)
@@ -920,14 +991,23 @@ func (a *App) renderSyncRequestCards(p *palette, requests []storage.SyncLibraryR
 						}
 					}
 				})
+				reqSt := a.getSyncState()
+				reqSt.mu.Lock()
+				rBusy := reqSt.reqBusy[req.RequestID]
+				reqSt.mu.Unlock()
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
 					btn(p, btnOpts{
 						key: "sync-request-decline-" + req.RequestID, label: L.SyncRequestDecline(), variant: btnGhost, small: true,
-						onClick: func() { a.declineSyncLibraryRequest(req.RequestID) },
+						disabled: rBusy,
+						onClick:  func() { a.declineSyncLibraryRequest(req.RequestID, peerName) },
 					})
+					accLbl := L.SyncRequestAccept()
+					if rBusy {
+						accLbl = L.ActionSavingBusy()
+					}
 					btn(p, btnOpts{
-						key: "sync-request-accept-" + req.RequestID, icon: icCheck, label: L.SyncRequestAccept(), variant: btnPrimary, small: true,
-						disabled: selected == "", onClick: func() { a.acceptSyncLibraryRequest(req.RequestID, selected) },
+						key: "sync-request-accept-" + req.RequestID, icon: icCheck, label: accLbl, variant: btnPrimary, small: true,
+						disabled: selected == "", busy: rBusy, onClick: func() { a.acceptSyncLibraryRequest(req.RequestID, selected, peerName) },
 					})
 				})
 			})
@@ -935,6 +1015,10 @@ func (a *App) renderSyncRequestCards(p *palette, requests []storage.SyncLibraryR
 		for _, request := range outgoing {
 			req := request
 			peerName := a.peerNameByID(req.PeerNodeID)
+			reqSt := a.getSyncState()
+			reqSt.mu.Lock()
+			rBusy := reqSt.reqBusy[req.RequestID]
+			reqSt.mu.Unlock()
 			errMsg := strings.TrimSpace(req.LastError)
 			failed := errMsg != ""
 			bg, border := p.surface, p.border
@@ -964,30 +1048,41 @@ func (a *App) renderSyncRequestCards(p *palette, requests []storage.SyncLibraryR
 				})
 				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true), s.NoShrink(true)).Children(func() {
 					if failed {
+						retryLbl := L.SyncRequestRetryBtn()
+						if rBusy {
+							retryLbl = L.ActionSendingBusy()
+						}
 						btn(p, btnOpts{
 							key:     "sync-request-retry-" + req.RequestID,
 							icon:    icRefresh,
-							label:   L.SyncRequestRetryBtn(),
+							label:   retryLbl,
 							variant: btnPrimary,
 							small:   true,
-							onClick: func() { a.retrySyncLibraryRequest(req.RequestID) },
+							busy:    rBusy,
+							onClick: func() { a.retrySyncLibraryRequest(req.RequestID, peerName) },
 						})
 					} else {
+						resendLbl := L.SyncRequestResendBtn()
+						if rBusy {
+							resendLbl = L.ActionSendingBusy()
+						}
 						btn(p, btnOpts{
 							key:     "sync-request-resend-" + req.RequestID,
 							icon:    icRefresh,
-							label:   L.SyncRequestResendBtn(),
+							label:   resendLbl,
 							variant: btnDefault,
 							small:   true,
-							onClick: func() { a.retrySyncLibraryRequest(req.RequestID) },
+							busy:    rBusy,
+							onClick: func() { a.retrySyncLibraryRequest(req.RequestID, peerName) },
 						})
 					}
 					btn(p, btnOpts{
-						key:     "sync-request-cancel-" + req.RequestID,
-						label:   L.SyncRequestCancelBtn(),
-						variant: btnGhost,
-						small:   true,
-						onClick: func() { a.cancelSyncLibraryRequest(req.RequestID) },
+						key:      "sync-request-cancel-" + req.RequestID,
+						label:    L.SyncRequestCancelBtn(),
+						variant:  btnGhost,
+						small:    true,
+						disabled: rBusy,
+						onClick:  func() { a.cancelSyncLibraryRequest(req.RequestID) },
 					})
 				})
 			})
@@ -1087,6 +1182,10 @@ func (a *App) renderSyncPausedBanners(
 		if libName == "" {
 			libName = L.NavLibrary()
 		}
+		gSt := a.getSyncState()
+		gSt.mu.Lock()
+		unlinking := gSt.guardBusy[ps.LibraryID]
+		gSt.mu.Unlock()
 		ui.Row().Key("sync-warn-peer-"+string(ps.NodeID)+"-"+string(ps.LibraryID)).Style(
 			s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
 			s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
@@ -1105,6 +1204,7 @@ func (a *App) renderSyncPausedBanners(
 				label:   L.SyncKeepUnlinkedBtn(),
 				variant: btnDefault,
 				small:   true,
+				busy:    unlinking,
 				onClick: func() { a.unlinkPeerLibrary(ps.LibraryID, ps.NodeID) },
 			})
 		})
@@ -1153,6 +1253,20 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 	}
 	reasonText := syncReasonText(g.Reason, g.DetailCode, g.ExpectedFiles, g.ObservedMissing)
 	id := string(g.LibraryID)
+	gSt := a.getSyncState()
+	gSt.mu.Lock()
+	gBusy := gSt.guardBusy[g.LibraryID]
+	gSt.mu.Unlock()
+
+	hasActivePeerBinding := len(g.PeerBindings) > 0
+	if !hasActivePeerBinding {
+		for _, pr := range a.peerOverview.Paired {
+			if mediagui.EffectiveSyncMode(mediagui.FindPermission(a.peerOverview.Permissions, pr.NodeID, g.LibraryID)) == storage.SyncModeSync {
+				hasActivePeerBinding = true
+				break
+			}
+		}
+	}
 
 	ui.Column().Key("sync-guard-"+id).Style(
 		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
@@ -1173,14 +1287,26 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
+			if !hasActivePeerBinding {
+				btn(p, btnOpts{
+					key:     "sync-guard-dismiss-" + id,
+					icon:    icClose,
+					label:   L.SyncGuardDismissBtn(),
+					variant: btnDefault,
+					small:   true,
+					busy:    gBusy,
+					onClick: func() { a.dismissOrphanedGuard(g.LibraryID) },
+				})
+			}
 			switch g.Reason {
 			case storage.GuardReasonLibraryRemoved:
 				btn(p, btnOpts{
-					key:     "sync-unlink-rem-" + id,
-					label:   L.SyncKeepUnlinkedBtn(),
-					variant: btnDefault,
-					small:   true,
-					onClick: func() { a.resolveRemovedLibrary(g.LibraryID, g.LibraryName, false) },
+					key:      "sync-unlink-rem-" + id,
+					label:    L.SyncKeepUnlinkedBtn(),
+					variant:  btnDefault,
+					small:    true,
+					disabled: gBusy,
+					onClick:  func() { a.resolveRemovedLibrary(g.LibraryID, g.LibraryName, false) },
 				})
 				btn(p, btnOpts{
 					key:     "sync-rebind-" + id,
@@ -1188,15 +1314,17 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 					label:   L.SyncRebindResumeBtn(),
 					variant: btnPrimary,
 					small:   true,
+					busy:    gBusy,
 					onClick: func() { a.resolveRemovedLibrary(g.LibraryID, g.LibraryName, true) },
 				})
 			case storage.GuardReasonMassDeleteGuard:
 				btn(p, btnOpts{
-					key:     "sync-confirm-mass-" + id,
-					label:   L.SyncConfirmMassDelete(),
-					variant: btnDanger,
-					small:   true,
-					onClick: func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{AcceptMassDelete: true}) },
+					key:      "sync-confirm-mass-" + id,
+					label:    L.SyncConfirmMassDelete(),
+					variant:  btnDanger,
+					small:    true,
+					disabled: gBusy,
+					onClick:  func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{AcceptMassDelete: true}) },
 				})
 				btn(p, btnOpts{
 					key:     "sync-resume-" + id,
@@ -1204,15 +1332,17 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 					label:   L.SyncResumeBtn(),
 					variant: btnPrimary,
 					small:   true,
+					busy:    gBusy,
 					onClick: func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{}) },
 				})
 			case storage.GuardReasonRootEmptyMount:
 				btn(p, btnOpts{
-					key:     "sync-confirm-empty-" + id,
-					label:   L.SyncConfirmEmptyRoot(),
-					variant: btnDanger,
-					small:   true,
-					onClick: func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{AcceptEmptyRoot: true}) },
+					key:      "sync-confirm-empty-" + id,
+					label:    L.SyncConfirmEmptyRoot(),
+					variant:  btnDanger,
+					small:    true,
+					disabled: gBusy,
+					onClick:  func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{AcceptEmptyRoot: true}) },
 				})
 				btn(p, btnOpts{
 					key:     "sync-resume-" + id,
@@ -1220,16 +1350,18 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 					label:   L.SyncResumeBtn(),
 					variant: btnPrimary,
 					small:   true,
+					busy:    gBusy,
 					onClick: func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{}) },
 				})
 			default:
 				btn(p, btnOpts{
-					key:     "sync-rechoose-root-" + id,
-					icon:    icFolderOpen,
-					label:   L.ActionChooseFolder(),
-					variant: btnDefault,
-					small:   true,
-					onClick: func() { a.resumeLibrarySyncWithFolder(g.LibraryID) },
+					key:      "sync-rechoose-root-" + id,
+					icon:     icFolderOpen,
+					label:    L.ActionChooseFolder(),
+					variant:  btnDefault,
+					small:    true,
+					disabled: gBusy,
+					onClick:  func() { a.resumeLibrarySyncWithFolder(g.LibraryID) },
 				})
 				btn(p, btnOpts{
 					key:     "sync-resume-" + id,
@@ -1237,6 +1369,7 @@ func (a *App) renderLocalGuardCard(p *palette, g storage.SyncLibraryGuard, reada
 					label:   L.SyncResumeBtn(),
 					variant: btnPrimary,
 					small:   true,
+					busy:    gBusy,
 					onClick: func() { a.resumeLibrarySync(g.LibraryID, peersync.ResumeOptions{}) },
 				})
 			}
@@ -1458,6 +1591,12 @@ func (a *App) renderSyncLibraryMatrix(
 					parts = append(parts, L.SyncStateStreamOnly())
 				}
 
+				rowSt := a.getSyncState()
+				rowSt.mu.Lock()
+				pairSyncBusy := rowSt.syncNowBusy[rowKey] || rowSt.syncNowBusy[""]
+				errClearing := rowSt.errClearBusy[rowKey]
+				rowSt.mu.Unlock()
+
 				ui.Row().Key("sync-row-"+rowKey).Style(
 					s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center), s.Wrap(true),
 				).Children(func() {
@@ -1468,8 +1607,36 @@ func (a *App) renderSyncLibraryMatrix(
 							statusPill(p, stateTone, stateLabel)
 						})
 						ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-						if hasState && ps.State == storage.SyncStateError && strings.TrimSpace(ps.LastError) != "" {
-							ui.Text(strings.TrimSpace(ps.LastError)).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+						if hasState && ps.State == storage.SyncStateError {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.PaddingTop(2)).Children(func() {
+								if strings.TrimSpace(ps.LastError) != "" {
+									ui.Text(strings.TrimSpace(ps.LastError)).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.Grow(1))
+								}
+								btn(p, btnOpts{
+									key:      "sync-err-retry-" + rowKey,
+									icon:     icRefresh,
+									label:    L.ActionRetry(),
+									variant:  btnDefault,
+									small:    true,
+									disabled: !pr.Online || hasLocalPause || errClearing,
+									busy:     pairSyncBusy,
+									onClick:  func() { a.runSyncNow(lib.LibraryID, pr.NodeID) },
+								})
+								clearErrLbl := L.SyncErrorClearBtn()
+								if errClearing {
+									clearErrLbl = L.ActionClearingBusy()
+								}
+								btn(p, btnOpts{
+									key:      "sync-err-clear-" + rowKey,
+									icon:     icClose,
+									label:    clearErrLbl,
+									variant:  btnGhost,
+									small:    true,
+									disabled: pairSyncBusy,
+									busy:     errClearing,
+									onClick:  func() { a.clearPeerLibraryError(lib.LibraryID, pr.NodeID) },
+								})
+							})
 						}
 						for _, transfer := range pairTransfers {
 							tr := transfer
@@ -1512,13 +1679,18 @@ func (a *App) renderSyncLibraryMatrix(
 								onClick: func() { a.openSyncInitModal(lib.LibraryID, pr.NodeID, remoteLibID) },
 							})
 						} else if mode == storage.SyncModeSync && ps.State != storage.SyncStatePausedWarning {
+							pairSyncLbl := L.SyncNowBtn()
+							if pairSyncBusy {
+								pairSyncLbl = L.ActionSyncingBusy()
+							}
 							btn(p, btnOpts{
 								key:      "sync-pair-now-" + rowKey,
 								icon:     icRefresh,
-								label:    L.SyncNowBtn(),
+								label:    pairSyncLbl,
 								variant:  btnDefault,
 								small:    true,
 								disabled: !pr.Online || hasLocalPause,
+								busy:     pairSyncBusy,
 								onClick:  func() { a.runSyncNow(lib.LibraryID, pr.NodeID) },
 							})
 						}
@@ -1528,8 +1700,8 @@ func (a *App) renderSyncLibraryMatrix(
 								label:  L.SyncModeStream(),
 								active: mode != storage.SyncModeSync,
 								onClick: func() {
-									if mode != storage.SyncModeStream {
-										a.setPeerSyncMode(lib.LibraryID, pr.NodeID, storage.SyncModeStream, "", true, false)
+									if mode == storage.SyncModeSync {
+										a.openDowngradeConfirmModal(lib.LibraryID, pr.NodeID)
 									}
 								},
 							},
@@ -1898,17 +2070,32 @@ func (a *App) renderSyncDeviceOptions(p *palette, rateSig *ui.Signal[string]) {
 							},
 						})
 						if rateSig != nil {
+							optSt := a.getSyncState()
+							optSt.mu.Lock()
+							optBusy := optSt.optBusy
+							optSt.mu.Unlock()
 							ui.TextInput(rateSig).Placeholder("MB/s").Key("sync-rate-input").Style(s.Width(84))
+							rateSaveLbl := L.ActionSave()
+							if optBusy {
+								rateSaveLbl = L.ActionSavingBusy()
+							}
 							btn(p, btnOpts{
 								key:     "sync-rate-save",
-								label:   L.ActionSave(),
+								label:   rateSaveLbl,
 								variant: btnDefault,
 								small:   true,
+								busy:    optBusy,
 								onClick: func() {
 									raw := strings.TrimSpace(rateSig.Peek())
 									var bps int64
 									if raw != "" {
-										if mb, err := strconv.ParseInt(raw, 10, 64); err == nil && mb > 0 {
+										mb, err := strconv.ParseInt(raw, 10, 64)
+										if err != nil || mb < 0 {
+											a.setSyncNotice("warn", L.SyncRateInvalidNotice())
+											a.changed()
+											return
+										}
+										if mb > 0 {
 											bps = mb << 20
 										}
 									}
@@ -2157,6 +2344,10 @@ func (a *App) renderSyncLocalSnapshotCard(p *palette, selLibID, snapshotLibID id
 				})
 			},
 			func() {
+				snapSt := a.getSyncState()
+				snapSt.mu.Lock()
+				sBusy := snapSt.snapBusy
+				snapSt.mu.Unlock()
 				ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Justify(s.End), s.Gap(8)).Children(func() {
 					btn(p, btnOpts{
 						key:     "sync-snap-import",
@@ -2164,6 +2355,7 @@ func (a *App) renderSyncLocalSnapshotCard(p *palette, selLibID, snapshotLibID id
 						label:   L.SyncLocalSnapshotImport(),
 						variant: btnDefault,
 						small:   true,
+						busy:    sBusy,
 						onClick: func() { a.importMetadataArchive() },
 					})
 					btn(p, btnOpts{
@@ -2173,6 +2365,7 @@ func (a *App) renderSyncLocalSnapshotCard(p *palette, selLibID, snapshotLibID id
 						variant:  btnPrimary,
 						small:    true,
 						disabled: len(a.libraries) == 0 || targetID == "",
+						busy:     sBusy,
 						onClick:  func() { a.exportMetadataArchive(targetID) },
 					})
 				})
@@ -2235,13 +2428,17 @@ func (a *App) requestPeerLibrarySync(libID identity.LibraryID, peerID identity.N
 	if a.node == nil || libID == "" || peerID == "" {
 		return
 	}
+	peerName := a.peerNameByID(peerID)
 	a.async(func() {
 		req, err := a.node.RequestPeerLibrarySync(a.ctx, libID, peerID)
 		a.later(func() {
-			if err != nil && req.RequestID == "" {
-				a.backupNotice = uiErr(err)
-			} else {
-				a.backupNotice = ""
+			switch {
+			case err != nil && req.RequestID == "":
+				a.setSyncErrorNotice(uiErr(err))
+			case err != nil:
+				a.setSyncNotice("warn", L.SyncRequestQueuedOfflineNotice(peerName))
+			default:
+				a.setSyncNotice("ok", L.SyncRequestSentNotice(peerName))
 			}
 			a.Refresh()
 		})
@@ -2250,17 +2447,29 @@ func (a *App) requestPeerLibrarySync(libID identity.LibraryID, peerID identity.N
 
 // acceptSyncLibraryRequest applies the recipient's explicit local-library
 // choice and refreshes both the request card and library permission matrix.
-func (a *App) acceptSyncLibraryRequest(requestID string, localLibraryID identity.LibraryID) {
+func (a *App) acceptSyncLibraryRequest(requestID string, localLibraryID identity.LibraryID, peerName string) {
 	if a.node == nil || strings.TrimSpace(requestID) == "" || localLibraryID == "" {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.reqBusy[requestID] {
+		st.mu.Unlock()
+		return
+	}
+	st.reqBusy[requestID] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		_, err := a.node.AcceptSyncLibraryRequest(a.ctx, requestID, localLibraryID)
 		a.later(func() {
+			st.mu.Lock()
+			delete(st.reqBusy, requestID)
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncRequestAcceptedNotice(peerName))
 			}
 			a.Refresh()
 		})
@@ -2269,17 +2478,29 @@ func (a *App) acceptSyncLibraryRequest(requestID string, localLibraryID identity
 
 // declineSyncLibraryRequest rejects an incoming request and removes it from
 // the active choice queue after the peer has been informed.
-func (a *App) declineSyncLibraryRequest(requestID string) {
+func (a *App) declineSyncLibraryRequest(requestID, peerName string) {
 	if a.node == nil || strings.TrimSpace(requestID) == "" {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.reqBusy[requestID] {
+		st.mu.Unlock()
+		return
+	}
+	st.reqBusy[requestID] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		_, err := a.node.DeclineSyncLibraryRequest(a.ctx, requestID)
 		a.later(func() {
+			st.mu.Lock()
+			delete(st.reqBusy, requestID)
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncRequestDeclinedNotice(peerName))
 			}
 			a.Refresh()
 		})
@@ -2288,17 +2509,32 @@ func (a *App) declineSyncLibraryRequest(requestID string) {
 
 // retrySyncLibraryRequest re-sends a pending outgoing library sync request
 // using the same idempotent request ID and multi-address failover.
-func (a *App) retrySyncLibraryRequest(requestID string) {
+func (a *App) retrySyncLibraryRequest(requestID, peerName string) {
 	if a.node == nil || strings.TrimSpace(requestID) == "" {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.reqBusy[requestID] {
+		st.mu.Unlock()
+		return
+	}
+	st.reqBusy[requestID] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		req, err := a.node.RetrySyncLibraryRequest(a.ctx, requestID)
 		a.later(func() {
-			if err != nil && req.RequestID == "" {
-				a.backupNotice = uiErr(err)
-			} else {
-				a.backupNotice = ""
+			st.mu.Lock()
+			delete(st.reqBusy, requestID)
+			st.mu.Unlock()
+			switch {
+			case err != nil && req.RequestID == "":
+				a.setSyncErrorNotice(uiErr(err))
+			case err != nil:
+				a.setSyncNotice("warn", L.SyncRequestQueuedOfflineNotice(peerName))
+			default:
+				a.setSyncNotice("ok", L.SyncRequestSentNotice(peerName))
 			}
 			a.Refresh()
 		})
@@ -2311,13 +2547,25 @@ func (a *App) cancelSyncLibraryRequest(requestID string) {
 	if a.node == nil || strings.TrimSpace(requestID) == "" {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.reqBusy[requestID] {
+		st.mu.Unlock()
+		return
+	}
+	st.reqBusy[requestID] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		_, err := a.node.CancelSyncLibraryRequest(a.ctx, requestID)
 		a.later(func() {
+			st.mu.Lock()
+			delete(st.reqBusy, requestID)
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncRequestCancelledNotice())
 			}
 			a.Refresh()
 		})
@@ -2510,18 +2758,101 @@ func (a *App) startInitialSync(libID identity.LibraryID, peerID identity.NodeID,
 	})
 }
 
-// runSyncNow triggers SyncPeerLibraryNow off the UI thread.
+// runSyncNow triggers SyncPeerLibraryNow off the UI thread with busy state and
+// explicit feedback even when both computers are already up to date.
 func (a *App) runSyncNow(libID identity.LibraryID, peerID identity.NodeID) {
 	if a.node == nil {
 		return
 	}
+	busyKey := ""
+	if libID != "" && peerID != "" {
+		busyKey = string(libID) + "-" + string(peerID)
+	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.syncNowBusy[busyKey] {
+		st.mu.Unlock()
+		return
+	}
+	st.syncNowBusy[busyKey] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		err := a.node.SyncPeerLibraryNow(a.ctx, libID, peerID)
 		a.later(func() {
+			st.mu.Lock()
+			delete(st.syncNowBusy, busyKey)
+			st.mu.Unlock()
 			if err != nil && !errors.Is(err, context.Canceled) {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
+			} else if len(a.syncTransfersSnapshot()) == 0 {
+				a.setSyncNotice("ok", L.SyncUpToDateCheckedNotice())
 			} else {
-				a.backupNotice = ""
+				a.clearSyncNotice()
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// clearPeerLibraryError resets a stuck SyncStateError for (libID, peerID),
+// reconciles resolved conflict records, and clears stale sync tasks.
+func (a *App) clearPeerLibraryError(libID identity.LibraryID, peerID identity.NodeID) {
+	if a.node == nil || libID == "" || peerID == "" {
+		return
+	}
+	rowKey := string(libID) + "-" + string(peerID)
+	peerName := a.peerNameByID(peerID)
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.errClearBusy[rowKey] {
+		st.mu.Unlock()
+		return
+	}
+	st.errClearBusy[rowKey] = true
+	st.mu.Unlock()
+	a.changed()
+	a.async(func() {
+		err := a.node.ClearSyncPeerLibraryError(a.ctx, libID, peerID)
+		a.later(func() {
+			st.mu.Lock()
+			delete(st.errClearBusy, rowKey)
+			st.mu.Unlock()
+			if err != nil {
+				a.setSyncNotice("danger", uiErr(err))
+			} else {
+				a.setSyncNotice("ok", L.SyncErrorClearedNotice(peerName))
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// dismissOrphanedGuard deletes a local sync guard that no longer has any
+// paired sync peers bound to it.
+func (a *App) dismissOrphanedGuard(libID identity.LibraryID) {
+	if a.node == nil || libID == "" {
+		return
+	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.guardBusy[libID] {
+		st.mu.Unlock()
+		return
+	}
+	st.guardBusy[libID] = true
+	st.mu.Unlock()
+	a.changed()
+	a.async(func() {
+		err := a.node.DismissOrphanedLibraryGuard(a.ctx, libID)
+		a.later(func() {
+			st.mu.Lock()
+			delete(st.guardBusy, libID)
+			st.mu.Unlock()
+			if err != nil {
+				a.setSyncNotice("danger", uiErr(err))
+			} else {
+				a.setSyncNotice("ok", L.SyncGuardDismissedNotice())
 			}
 			a.Refresh()
 		})
@@ -2547,13 +2878,29 @@ func (a *App) resumeLibrarySync(libID identity.LibraryID, opts peersync.ResumeOp
 	if a.node == nil || libID == "" {
 		return
 	}
+	libName := a.libraryNameByID(libID)
+	if libName == "" {
+		libName = L.NavLibrary()
+	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.guardBusy[libID] {
+		st.mu.Unlock()
+		return
+	}
+	st.guardBusy[libID] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		err := a.node.ResumeLibrarySync(a.ctx, libID, opts)
 		a.later(func() {
+			st.mu.Lock()
+			delete(st.guardBusy, libID)
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncResumedNotice(libName))
 			}
 			a.Refresh()
 		})
@@ -2565,6 +2912,10 @@ func (a *App) resumeLibrarySync(libID identity.LibraryID, opts peersync.ResumeOp
 func (a *App) resumeLibrarySyncWithFolder(libID identity.LibraryID) {
 	if a.node == nil || libID == "" || a.window == nil {
 		return
+	}
+	libName := a.libraryNameByID(libID)
+	if libName == "" {
+		libName = L.NavLibrary()
 	}
 	win := a.window
 	a.async(func() {
@@ -2579,9 +2930,9 @@ func (a *App) resumeLibrarySyncWithFolder(libID identity.LibraryID) {
 		err = a.node.ResumeLibrarySync(a.ctx, libID, peersync.ResumeOptions{NewRootPath: roots[0]})
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncResumedNotice(libName))
 			}
 			a.Refresh()
 		})
@@ -2594,14 +2945,30 @@ func (a *App) resolveRemovedLibrary(libID identity.LibraryID, name string, rebin
 	if a.node == nil || libID == "" {
 		return
 	}
+	libName := strings.TrimSpace(name)
+	if libName == "" {
+		libName = L.NavLibrary()
+	}
 	if !rebind {
+		st := a.getSyncState()
+		st.mu.Lock()
+		if st.guardBusy[libID] {
+			st.mu.Unlock()
+			return
+		}
+		st.guardBusy[libID] = true
+		st.mu.Unlock()
+		a.changed()
 		a.async(func() {
 			err := a.node.ResolveRemovedLibrary(a.ctx, libID, peersync.ResolveRemovedOptions{Action: "unlink"})
 			a.later(func() {
+				st.mu.Lock()
+				delete(st.guardBusy, libID)
+				st.mu.Unlock()
 				if err != nil {
-					a.backupNotice = uiErr(err)
+					a.setSyncErrorNotice(uiErr(err))
 				} else {
-					a.backupNotice = ""
+					a.setSyncNotice("ok", L.SyncGuardDismissedNotice())
 				}
 				a.Refresh()
 			})
@@ -2628,9 +2995,9 @@ func (a *App) resolveRemovedLibrary(libID identity.LibraryID, name string, rebin
 		})
 		a.later(func() {
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncResumedNotice(libName))
 			}
 			a.Refresh()
 		})
@@ -2643,13 +3010,30 @@ func (a *App) unlinkPeerLibrary(libID identity.LibraryID, peerID identity.NodeID
 	if a.node == nil || libID == "" || peerID == "" {
 		return
 	}
+	libName := a.libraryNameByID(libID)
+	if libName == "" {
+		libName = L.NavLibrary()
+	}
+	peerName := a.peerNameByID(peerID)
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.guardBusy[libID] {
+		st.mu.Unlock()
+		return
+	}
+	st.guardBusy[libID] = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		err := a.node.UnlinkPeerLibrary(a.ctx, libID, peerID)
 		a.later(func() {
+			st.mu.Lock()
+			delete(st.guardBusy, libID)
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncErrorNotice(uiErr(err))
 			} else {
-				a.backupNotice = ""
+				a.setSyncNotice("ok", L.SyncUnlinkedNotice(libName, peerName))
 			}
 			a.Refresh()
 		})
@@ -2661,20 +3045,28 @@ func (a *App) updateDeviceSyncSettings(in core.DeviceSyncSettings) {
 	if a.node == nil {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	st.optBusy = true
+	st.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		cfg, err := a.node.UpdateDeviceSyncSettings(in)
 		a.later(func() {
+			st.mu.Lock()
+			st.optBusy = false
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncNotice("danger", uiErr(err))
 				return
 			}
-			st := a.getSyncState()
 			st.mu.Lock()
 			st.rateLastBps = cfg.EffectiveSyncRateLimitBps()
 			if st.rateMBInput != nil {
 				st.rateMBInput.Set(formatRateMBInput(st.rateLastBps))
 			}
 			st.mu.Unlock()
+			a.setSyncNotice("ok", L.SyncOptionsSavedNotice())
 			a.Refresh()
 		})
 	})
@@ -2807,13 +3199,27 @@ func (a *App) purgeExpiredSyncRecoveries() {
 	if a.node == nil {
 		return
 	}
+	sst := a.getSyncState()
+	sst.mu.Lock()
+	if sst.recBusy {
+		sst.mu.Unlock()
+		return
+	}
+	sst.recBusy = true
+	sst.mu.Unlock()
+	a.changed()
 	a.async(func() {
 		purged, _, err := a.node.PurgeExpiredSyncRecoveries(a.ctx)
 		a.later(func() {
+			sst.mu.Lock()
+			sst.recBusy = false
+			sst.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncNotice("danger", uiErr(err))
 			} else if purged > 0 {
-				a.backupNotice = fmt.Sprintf("%s (%d)", L.SyncRecoveryClearExpired(), purged)
+				a.setSyncNotice("ok", fmt.Sprintf("%s (%d)", L.SyncRecoveryClearExpired(), purged))
+			} else {
+				a.setSyncNotice("info", L.SyncRecoveryNoExpiredNotice())
 			}
 			a.Refresh()
 			if a.page == pageDuplicates && (err != nil || purged > 0) {
@@ -2836,6 +3242,15 @@ func (a *App) exportMetadataArchive(libID identity.LibraryID) {
 	if a.node == nil || libID == "" || a.window == nil {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.snapBusy {
+		st.mu.Unlock()
+		return
+	}
+	st.snapBusy = true
+	st.mu.Unlock()
+	a.changed()
 	pass := strings.TrimSpace(a.bkPassphrase.Peek())
 	incUD := a.bkIncUD
 	defName := "momo-library-snapshot.tar.gz"
@@ -2850,14 +3265,22 @@ func (a *App) exportMetadataArchive(libID identity.LibraryID) {
 			DefaultPath: defName,
 		})
 		if err != nil || strings.TrimSpace(dest) == "" {
+			a.later(func() {
+				st.mu.Lock()
+				st.snapBusy = false
+				st.mu.Unlock()
+			})
 			return
 		}
 		rep, err := a.node.ExportMetadataBundle(a.ctx, libID, dest, incUD, pass, false)
 		a.later(func() {
+			st.mu.Lock()
+			st.snapBusy = false
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncNotice("danger", uiErr(err))
 			} else {
-				a.backupNotice = L.BackupExportedNotice(filepath.Base(rep.Path))
+				a.setSyncNotice("ok", L.BackupExportedNotice(filepath.Base(rep.Path)))
 			}
 		})
 	})
@@ -2869,6 +3292,15 @@ func (a *App) importMetadataArchive() {
 	if a.node == nil || a.window == nil {
 		return
 	}
+	st := a.getSyncState()
+	st.mu.Lock()
+	if st.snapBusy {
+		st.mu.Unlock()
+		return
+	}
+	st.snapBusy = true
+	st.mu.Unlock()
+	a.changed()
 	pass := strings.TrimSpace(a.bkPassphrase.Peek())
 	incUD := a.bkIncUD
 	win := a.window
@@ -2878,6 +3310,11 @@ func (a *App) importMetadataArchive() {
 			Title:  L.SyncLocalSnapshotImport(),
 		})
 		if err != nil || len(files) == 0 || strings.TrimSpace(files[0]) == "" {
+			a.later(func() {
+				st.mu.Lock()
+				st.snapBusy = false
+				st.mu.Unlock()
+			})
 			return
 		}
 		roots, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -2887,14 +3324,22 @@ func (a *App) importMetadataArchive() {
 			CreateDirectories: true,
 		})
 		if err != nil || len(roots) == 0 || strings.TrimSpace(roots[0]) == "" {
+			a.later(func() {
+				st.mu.Lock()
+				st.snapBusy = false
+				st.mu.Unlock()
+			})
 			return
 		}
 		rep, err := a.node.ImportMetadataBundle(a.ctx, files[0], roots[0], incUD, pass)
 		a.later(func() {
+			st.mu.Lock()
+			st.snapBusy = false
+			st.mu.Unlock()
 			if err != nil {
-				a.backupNotice = uiErr(err)
+				a.setSyncNotice("danger", uiErr(err))
 			} else {
-				a.backupNotice = L.BackupImportedNotice(strconv.Itoa(rep.WorksRestored), strconv.Itoa(rep.AssetsRestored))
+				a.setSyncNotice("ok", L.BackupImportedNotice(strconv.Itoa(rep.WorksRestored), strconv.Itoa(rep.AssetsRestored)))
 			}
 			a.Refresh()
 		})

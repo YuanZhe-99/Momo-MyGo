@@ -484,11 +484,13 @@ type btnOpts struct {
 	small     bool
 	wide      bool
 	disabled  bool
+	busy      bool
 	onClick   func()
 }
 
-// btn renders a v0.2 desktop button with disabled support, optional leading and
-// trailing icons, and consistent hover states matching design/momo.css.
+// btn renders a v0.2 desktop button with disabled and busy-spinner support,
+// optional leading and trailing icons, and consistent hover states matching
+// design/momo.css.
 func btn(p *palette, o btnOpts) ui.Element {
 	bg, fg, border, hoverBg, hoverBorder := p.surface, p.text, p.border, p.surface2, p.borderStrong
 	weight := s.Weight(500)
@@ -512,7 +514,8 @@ func btn(p *palette, o btnOpts) ui.Element {
 	if border.IsSet() && border != s.Transparent {
 		bw = 1
 	}
-	el := ui.ButtonBase().Key(o.key).Label(o.label).Disabled(o.disabled)
+	effDisabled := o.disabled || o.busy
+	el := ui.ButtonBase().Key(o.key).Label(o.label).Disabled(effDisabled)
 	st := []s.Attr{
 		s.Height(h), s.Radius(radiusCtl), s.Background(bg),
 		s.BorderWidth(bw), s.BorderColor(border),
@@ -528,7 +531,7 @@ func btn(p *palette, o btnOpts) ui.Element {
 			st = append(st, s.NoShrink(true))
 		}
 	}
-	if !o.disabled {
+	if !effDisabled {
 		if o.variant == btnGhost {
 			st = append(st, s.Hover(s.Background(hoverBg)))
 		} else {
@@ -537,21 +540,55 @@ func btn(p *palette, o btnOpts) ui.Element {
 	}
 	el.Style(st...).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(7)).Children(func() {
-			if o.icon != nil {
+			if o.busy {
+				ui.Spinner().Style(s.Width(14), s.Height(14), s.TextColor(fg), s.NoShrink(true))
+			} else if o.icon != nil {
 				ui.Icon(o.icon).Style(s.Width(15), s.Height(15), s.TextColor(fg), s.NoShrink(true))
 			}
 			if o.label != "" {
 				ui.Text(o.label).Style(s.FontSize(fs), s.FontWeight(weight), s.TextColor(fg), s.NoWrap(true))
 			}
-			if o.trailIcon != nil {
+			if !o.busy && o.trailIcon != nil {
 				ui.Icon(o.trailIcon).Style(s.Width(15), s.Height(15), s.TextColor(fg), s.NoShrink(true))
 			}
 		})
 	})
 	if o.onClick != nil {
-		el.OnClick(o.onClick)
+		el.OnClick(func() {
+			if !effDisabled {
+				o.onClick()
+			}
+		})
 	}
 	return el
+}
+
+// renderToneNoticeBanner renders a semantic dismissible feedback banner
+// (tones: "ok", "warn", "danger", or default "info").
+func (a *App) renderToneNoticeBanner(p *palette, key, tone, msg string, onClose func()) {
+	if strings.TrimSpace(msg) == "" {
+		return
+	}
+	bg, border, fg, ic := p.tint, p.tintBorder, p.accentText, icInfo
+	switch tone {
+	case "ok", "success":
+		bg, border, fg, ic = p.successBg, p.successDot.Alpha(0.35), p.success, icCircleCheck
+	case "warn", "warning":
+		bg, border, fg, ic = p.warnBg, p.warnBorder, p.warn, icAlertTriangle
+	case "danger", "error":
+		bg, border, fg, ic = p.dangerBg, p.dangerBorder, p.danger, icAlertTriangle
+	}
+	ui.Row().Key(key).Style(
+		s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+		s.Align(s.Center), s.Gap(10),
+	).Children(func() {
+		ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(fg), s.NoShrink(true))
+		ui.Text(msg).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
+		if onClose != nil {
+			a.iconBtn(key+"-close", icClose, L.WindowClose(), false, onClose)
+		}
+	})
 }
 
 // btnDis renders a compact desktop button with explicit colors and disabled

@@ -13,7 +13,7 @@
 - **单次多地址配对、无效 TUN 过滤、组网/mDNS 域名识别与三层优先选路**：`CreatePairingInvite` 生成 5 分钟有效、最多允许 5 次失败尝试的单次 6 位配对码，以及受二维码字节上限保护（`<= 340` 字节）的 `momo://pair?addr=...&addrs=...&node=...&fp=...&code=...` 配对链接；`POST /peer/v1/pair`、`GET /peer/v1/ping`、`GET /peer/v1/catalog/manifest` 与 `POST /peer/v1/device/endpoints` 持续同步完整的结构化 `AdvertisedEndpoints`。本机网卡采集直接剔除本地代理 TUN、`198.18.0.0/15` Fake-IP 段、组网内置 DNS 地址（`100.100.100.100`、`100.100.100.101`）、微小点对点代理子网（`/30`–`/32`）以及本机容器 / 虚拟机隔离网桥，同时自动识别经本机核验的 mDNS（`<hostname>.local`）、Tailscale MagicDNS（经本机 `100.100.100.100:53` PTR 或 CLI 获取 `*.ts.net`）及 EasyTier MagicDNS（经本机 `100.100.100.101:53` PTR、CLI 或接收端本地 PTR 补全获取 `*.et.net` / 自定义后缀）。双向 TLS 拨号器会自动拒绝 Fake-IP 解析结果，并对 `.ts.net` / `.et.net` 域名透明回退直查本机 MagicDNS。对端地址同时启用手动与自动并严格按三层优先级裁决——**第一梯队**为访问方本地手动指定地址（`paired_peers.manual_addresses_json`，可通过 `PUT /api/v1/peers/{nodeID}/addresses` 的 `manualAddresses` 字段编辑）、**第二梯队**为对端设备自己分享的手动地址（`node.json` `PeerAdvertiseAddrs`，以 `peer_manual` 主动推送同步）、**第三梯队**为自动识别同步地址（`remote_endpoints_json`）——跨梯队无缝故障切换，并直接剔除本机 IP 碰撞或证书指纹不匹配的自动地址。
 - **协议版本协商与长流超时控制**：`/pair` 与 `/ping` 协商 `PeerProtocolVersion = 2`、`deviceKind` 与首选 AV1 编码器（遇到旧版 v1 节点时自动将同步模式上限收敛为 `stream`）。媒体串流与分块文件拉取统一使用 `NewPinnedStreamingHTTPClient`（`http.Client.Timeout = 0`，仅限制 `TLSHandshakeTimeout` 与 `ResponseHeaderTimeout`，并对分块下载叠加单块上下文超时），避免长视频播放或大文件传输中途断流。
 - **设备显示名称双向同步**：已鉴权的 `/peer/v1` 请求通过 `X-Momo-Display-Name` 请求头、`/ping`、目录清单以及 `POST /peer/v1/device/name` 双向同步经校验的 UTF-8 设备名称（1–64 个字符、无控制字符，使无监听端口的 Android 客户端也能在改名后即时推送给配对电脑）。未鉴权的局域网 UDP 广播包绝不会直接覆盖本地存储的设备名，仅在检测到名称变化时触发一次经双向 TLS 认证的 `ProbePeer` 复核。
-- **撤销配对**：`RevokePeer` 删除信任记录与按库授权、立即中断在途串流与传输、彻底清空该节点的远端索引、元数据缓存、封面缓存、待发送下载目标与离线缓存文件，并对后续连接直接返回 `HTTP 403`。
+- **对称解绑、撤销配对与重配对会话重置**：`RevokePeer` 先通过固定指纹双向 TLS 向在线对端发送尽力而为的 `POST /peer/v1/unpair` 通知以实现双端对称解绑，随后删除本机信任与按库授权、立即中断在途串流与传输、彻底清空该节点的远端索引、元数据缓存、封面缓存、待发送下载目标与离线缓存文件、裁剪孤立的 `sync_library_guards` 并消解陈旧同步任务，同时完整保留本机媒体库文件。已撤销节点的后续请求会收到结构化 `HTTP 403 {"error":"peer_revoked"}`；曾离线的对端在通过证书指纹钉扎校验的连接上收到 `peer_revoked` 后会自动清理失效配对并温和提示用户。重新配对（`POST /peer/v1/pair`）在双端均执行 `ResetPeerSessionOnPair`，强制重置残留同步权限与目录 / 同步 / 用户数据游标，确保双方对称回到干净的 `stream` 状态，同时保留本机手动覆盖地址。
 
 ## 按库权限隔离与 `/peer/v1` 路由
 
@@ -24,6 +24,7 @@
 
 | 路由 | 权限要求 | 用途 |
 |---|---|---|
+| `POST /peer/v1/unpair` | 已配对 | 通知在线对端对称解除配对并清理缓存，同时完整保留双方本地媒体文件 |
 | `GET /peer/v1/sync/libraries` | 已配对 | 列出当前节点已获授权的媒体库、`deleteRecoveryDays` 及关联的 `library_removed` 保护状态 |
 | `POST /peer/v1/sync/libraries/{libraryID}/bind` | `sync` | 绑定 `sync_group_id` 与 `remoteLibraryId`（支持空库一侧自动进入合并） |
 | `GET /peer/v1/sync/libraries/{libraryID}/policy` | `sync` | 获取剔除凭据后的按库 Fetch 覆盖规则、整理模板设置与媒体库级 AV1 策略 |

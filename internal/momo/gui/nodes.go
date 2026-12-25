@@ -127,76 +127,160 @@ func (a *App) nodesPage() {
 				})
 			}
 
-			// This device card with Allow connections switch matching design/Nodes.html.
+			// This device card with Allow connections switch and expandable local
+			// auto/manual address panel matching design/Nodes.html.
 			localIcon := icMonitor
 			if runtime.GOOS == "darwin" {
 				localIcon = icLaptop
 			}
 			localDesc := L.NodesLocalCard()
-			if remoteOn && ov.PeerListenAddr != "" {
-				localDesc += " · " + ov.PeerListenAddr
+			if remoteOn {
+				if len(ov.LocalEndpoints) > 0 {
+					addrSummary := ov.LocalEndpoints[0].Addr
+					if len(ov.LocalEndpoints) > 1 {
+						addrSummary += fmt.Sprintf(" (+%d)", len(ov.LocalEndpoints)-1)
+					}
+					localDesc += " · " + addrSummary
+				} else if ov.PeerListenAddr != "" {
+					localDesc += " · " + ov.PeerListenAddr
+				}
 			}
-			ui.Row().Key("nodes-local-card").Style(
+			localSt := a.getSettingsState()
+			ui.Column().Key("nodes-local-card").Style(
 				s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
 				s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-				s.Align(s.Center), s.Gap(14), s.Wrap(true),
+				s.Gap(12),
 			).Children(func() {
-				tone := ""
-				if remoteOn {
-					tone = "ok"
-				}
-				iconTile(p, localIcon, 40, tone)
-				ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(4)).Children(func() {
-					st := a.getSettingsState()
-					if st.editingDeviceName && a.node != nil {
-						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-							ui.TextInput(st.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("nodes-dev-name-in").Style(s.Width(220))
-							btn(p, btnOpts{
-								key:     "nodes-dev-name-save",
-								label:   L.ActionSave(),
-								variant: btnPrimary,
-								small:   true,
-								onClick: func() { a.saveDeviceName(st.editDeviceName.Peek()) },
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.Wrap(true)).Children(func() {
+					tone := ""
+					if remoteOn {
+						tone = "ok"
+					}
+					iconTile(p, localIcon, 40, tone)
+					ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(4)).Children(func() {
+						if localSt.editingDeviceName && a.node != nil {
+							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+								ui.TextInput(localSt.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("nodes-dev-name-in").Style(s.Width(220))
+								btn(p, btnOpts{
+									key:     "nodes-dev-name-save",
+									label:   L.ActionSave(),
+									variant: btnPrimary,
+									small:   true,
+									onClick: func() { a.saveDeviceName(localSt.editDeviceName.Peek()) },
+								})
+								btn(p, btnOpts{
+									key:     "nodes-dev-name-cancel",
+									label:   L.ActionCancel(),
+									variant: btnDefault,
+									small:   true,
+									onClick: a.act(func() {
+										localSt.editingDeviceName = false
+										localSt.deviceNameErr = ""
+									}),
+								})
 							})
+							if localSt.deviceNameErr != "" {
+								ui.Text(localSt.deviceNameErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
+							}
+						} else {
+							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+								ui.Text(a.machineName()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.text))
+								scopeTag(p, L.ScopeThisDevice())
+								if a.node != nil {
+									a.iconBtn("nodes-dev-name-edit", icPencil, L.SettingsDeviceName(), false, a.act(func() {
+										localSt.editingDeviceName = true
+										localSt.deviceNameErr = ""
+										localSt.deviceNameNotice = ""
+										localSt.editDeviceName.Set(a.machineName())
+									}))
+								}
+							})
+						}
+						ui.Text(localDesc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					})
+					ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+						if a.node != nil {
 							btn(p, btnOpts{
-								key:     "nodes-dev-name-cancel",
-								label:   L.ActionCancel(),
+								key:     "nodes-local-addrs-btn",
+								icon:    icLink,
+								label:   L.NodesLocalAddrsBtn(),
 								variant: btnDefault,
 								small:   true,
 								onClick: a.act(func() {
-									st.editingDeviceName = false
-									st.deviceNameErr = ""
+									localSt.localAddrOpen = !localSt.localAddrOpen
+									localSt.pairAdvErr = ""
+									if localSt.localAddrOpen {
+										localSt.pairAdvAddrsSig.Set(strings.Join(a.peerOverview.PeerAdvertiseAddrs, ", "))
+									}
 								}),
 							})
-						})
-						if st.deviceNameErr != "" {
-							ui.Text(st.deviceNameErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
 						}
-					} else {
-						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-							ui.Text(a.machineName()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.text))
-							scopeTag(p, L.ScopeThisDevice())
-							if a.node != nil {
-								a.iconBtn("nodes-dev-name-edit", icPencil, L.SettingsDeviceName(), false, a.act(func() {
-									st.editingDeviceName = true
-									st.deviceNameErr = ""
-									st.deviceNameNotice = ""
-									st.editDeviceName.Set(a.machineName())
-								}))
+						ui.Text(L.DevicesAllowConn()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						toggleSwitch("nodes-remote-toggle", remoteOn, false, func(next bool) {
+							if a.node == nil {
+								return
+							}
+							a.async(func() { _ = a.node.SetRemoteAccess(a.ctx, next, "") })
+						}).Label(L.DevicesAllowConn())
+					})
+				})
+
+				if localSt.localAddrOpen && a.node != nil {
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					ui.Column().Key("nodes-local-addrs-panel").Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						// 1. Auto-detected endpoints (read-only, proxy TUNs already excluded).
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Text(L.NodesLocalAutoTitle()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text))
+							ui.Box().Style(s.Grow(1))
+							if remoteOn {
+								btn(p, btnOpts{
+									key:      "nodes-local-addrs-refresh",
+									icon:     icRefresh,
+									label:    L.NodesLocalRefreshBtn(),
+									variant:  btnGhost,
+									small:    true,
+									disabled: localSt.localAddrRefreshBusy,
+									onClick:  func() { a.refreshLocalEndpoints() },
+								})
 							}
 						})
-					}
-					ui.Text(localDesc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				})
-				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
-					ui.Text(L.DevicesAllowConn()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-					toggleSwitch("nodes-remote-toggle", remoteOn, false, func(next bool) {
-						if a.node == nil {
-							return
+						var autoEps []peer.AdvertisedEndpoint
+						for _, ep := range ov.LocalEndpoints {
+							if !ep.Manual {
+								autoEps = append(autoEps, ep)
+							}
 						}
-						a.async(func() { _ = a.node.SetRemoteAccess(a.ctx, next, "") })
-					}).Label(L.DevicesAllowConn())
-				})
+						if !remoteOn || len(autoEps) == 0 {
+							ui.Text(L.NodesLocalAutoEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.faint))
+						} else {
+							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+								for i, ep := range autoEps {
+									renderLocalEndpointChip(p, fmt.Sprintf("loc-auto-%d", i), ep)
+								}
+							})
+						}
+
+						// 2. Host-shared manual addresses (Tier 2 on peers).
+						ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+							ui.Text(L.NodesLocalManualTitle()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text))
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+								ui.TextInput(localSt.pairAdvAddrsSig).Placeholder(L.PairAdvertiseAddrsPlaceholder()).Key("local-adv-addrs-in").Style(s.Grow(1), s.MinWidth(220))
+								btn(p, btnOpts{
+									key:      "local-adv-addrs-save",
+									label:    L.ActionSave(),
+									variant:  btnPrimary,
+									small:    true,
+									disabled: localSt.pairAdvBusy,
+									onClick:  func() { a.savePeerAdvertiseAddrs(localSt.pairAdvAddrsSig.Peek()) },
+								})
+							})
+							ui.Text(L.NodesLocalManualHint()).Style(s.FontSize(11), s.TextColor(p.faint))
+							if localSt.pairAdvErr != "" {
+								ui.Text(localSt.pairAdvErr).Style(s.FontSize(11), s.TextColor(p.danger))
+							}
+						})
+					})
+				}
 			})
 
 			// Connected devices heading.
@@ -309,14 +393,56 @@ func (a *App) nodesPage() {
 							if len(effAddrs) > 1 {
 								addrLine += fmt.Sprintf(" (+%d)", len(effAddrs)-1)
 							}
-							ui.Text(addrLine).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+							tier, kind, src := pr.EndpointInfo(effAddrs[0])
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+								ui.Text(addrLine).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+								specChip(p, endpointKindLabel(tier, kind, src))
+							})
 						}
 
 						sst := a.getSettingsState()
 						if sst.editPeerAddrID == pr.NodeID && a.node != nil {
-							ui.Column().Key("peer-addr-ed-"+pid).Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+							ui.Column().Key("peer-addr-ed-"+pid).Style(
+								s.Width(s.Fill), s.Padding(10), s.Radius(radiusCtl),
+								s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+							).Children(func() {
+								// Section 1: Peer-shared manual (Tier 2) & auto-detected endpoints (Tier 3).
+								ui.Text(L.NodesPeerSyncedTitle()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.text))
+								synced := orderedPeerRemoteEndpoints(pr)
+								if len(synced) == 0 {
+									ui.Text(L.NodesPeerSyncedEmpty()).Style(s.FontSize(11), s.TextColor(p.faint))
+								} else {
+									ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+										for i, ep := range synced {
+											tier := 3
+											if ep.Source == storage.EndpointSourcePeerManual {
+												tier = 2
+											}
+											badge := endpointKindLabel(tier, ep.Kind, ep.Source)
+											stLabel, stColor := peerEndpointStatusText(p, pr, ep)
+											ui.Column().Key(fmt.Sprintf("peer-ep-%s-%d", pid, i)).Style(
+												s.Width(s.Fill), s.Padding(5, 8), s.Radius(radiusCtl),
+												s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.hairline), s.Gap(3),
+											).Children(func() {
+												ui.Text(ep.Addr).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
+												ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+													specChip(p, badge)
+													ui.Box().Style(s.Grow(1))
+													if stLabel != "" {
+														ui.Text(stLabel).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(stColor), s.NoWrap(true))
+													}
+												})
+											})
+										}
+									})
+								}
+
+								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+
+								// Section 2: Tier 1 manual override addresses from this device.
+								ui.Text(L.NodesPeerManualTitle()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.text))
 								ui.TextInput(sst.editPeerAddrSig).Placeholder(L.NodesAddressesPlaceholder()).Key("peer-addr-in-" + pid).Style(s.Width(s.Fill))
-								ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11), s.TextColor(p.faint))
+								ui.Text(L.NodesPeerManualHint()).Style(s.FontSize(11), s.TextColor(p.faint))
 								if sst.editPeerAddrErr != "" {
 									ui.Text(sst.editPeerAddrErr).Style(s.FontSize(11), s.TextColor(p.danger))
 								}
@@ -390,7 +516,7 @@ func (a *App) nodesPage() {
 										sst.editPeerAddrID = pr.NodeID
 										sst.editPeerAddrName = pr.DisplayName
 										sst.editPeerAddrErr = ""
-										sst.editPeerAddrSig.Set(strings.Join(pr.EffectiveAddresses(), ", "))
+										sst.editPeerAddrSig.Set(strings.Join(pr.ManualAddresses, ", "))
 									}),
 								})
 							}
@@ -752,16 +878,24 @@ func (a *App) pairShowQRTab() {
 			ui.Text(L.DevicesScanHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			ui.Text(codeFmt).Style(s.FontSize(28), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.accentText))
 			ui.Text(L.PairExpiresIn(remStr)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-			advList := inv.PeerAddrs
-			if len(advList) == 0 && inv.PeerAddr != "" {
-				advList = []string{inv.PeerAddr}
-			}
-			if len(advList) > 0 {
+			if len(inv.PeerEndpoints) > 0 {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
-					for _, ep := range advList {
-						specChip(p, ep)
+					for i, ep := range inv.PeerEndpoints {
+						renderLocalEndpointChip(p, fmt.Sprintf("pair-ep-%d", i), ep)
 					}
 				})
+			} else {
+				advList := inv.PeerAddrs
+				if len(advList) == 0 && inv.PeerAddr != "" {
+					advList = []string{inv.PeerAddr}
+				}
+				if len(advList) > 0 {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
+						for _, ep := range advList {
+							specChip(p, ep)
+						}
+					})
+				}
 			}
 			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 				copyLbl := L.PairCopyURI()
@@ -920,24 +1054,139 @@ func relativeTimeLabel(t time.Time) string {
 	return L.TimeDaysAgo(strconv.Itoa(int(d.Hours() / 24)))
 }
 
-// savePeerAddresses persists a comma/semicolon/newline-separated address list
-// for peerID and triggers a reachability probe (shared by desktop and mobile).
+// endpointKindLabel returns the localized short network/tier badge for a peer endpoint.
+func endpointKindLabel(tier int, kind, source string) string {
+	if tier == 1 || source == storage.EndpointSourceLocalManual {
+		return L.AddrKindManual()
+	}
+	if tier == 2 || source == storage.EndpointSourcePeerManual {
+		return L.AddrKindPeerManual()
+	}
+	switch kind {
+	case storage.EndpointKindLAN:
+		return L.AddrKindLAN()
+	case storage.EndpointKindMDNS:
+		return L.AddrKindMDNS()
+	case storage.EndpointKindTailscale:
+		return L.AddrKindTailscale()
+	case storage.EndpointKindEasyTier:
+		return L.AddrKindEasyTier()
+	case storage.EndpointKindMesh:
+		return L.AddrKindMesh()
+	case storage.EndpointKindWAN:
+		return L.AddrKindWAN()
+	default:
+		return L.AddrKindManual()
+	}
+}
+
+func localEndpointKindLabel(ep peer.AdvertisedEndpoint) string {
+	if ep.Manual {
+		return L.AddrKindManual()
+	}
+	return endpointKindLabel(3, ep.Kind, storage.EndpointSourcePeerAuto)
+}
+
+func renderLocalEndpointChip(p *palette, key string, ep peer.AdvertisedEndpoint) {
+	ui.Row().Key(key).Style(
+		s.Padding(3, 8), s.Radius(radiusCtl), s.Align(s.Center), s.Gap(6),
+		s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
+	).Children(func() {
+		ui.Text(ep.Addr).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.text))
+		ui.Text(localEndpointKindLabel(ep)).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(p.accentText))
+	})
+}
+
+func orderedPeerRemoteEndpoints(pr storage.PairedPeer) []storage.PeerEndpoint {
+	var t2, t3 []storage.PeerEndpoint
+	for _, ep := range pr.RemoteEndpoints {
+		if ep.Source == storage.EndpointSourcePeerManual {
+			t2 = append(t2, ep)
+		} else {
+			t3 = append(t3, ep)
+		}
+	}
+	return append(t2, t3...)
+}
+
+func peerEndpointStatusText(p *palette, pr storage.PairedPeer, ep storage.PeerEndpoint) (string, s.Color) {
+	if pr.Online && strings.EqualFold(storage.NormalizePeerAddress(pr.Address), storage.NormalizePeerAddress(ep.Addr)) {
+		rtt := ep.RTTMs
+		if rtt <= 0 {
+			rtt = pr.LastRTTMs
+		}
+		if rtt > 0 {
+			return fmt.Sprintf("%s · %d ms", L.AddrStatusActive(), rtt), p.success
+		}
+		return L.AddrStatusActive(), p.success
+	}
+	if ep.Reachable {
+		if ep.RTTMs > 0 {
+			return fmt.Sprintf("%s · %d ms", L.AddrStatusReachable(), ep.RTTMs), p.success
+		}
+		return L.AddrStatusReachable(), p.success
+	}
+	if ep.LastVerifiedAt > 0 {
+		return L.AddrStatusUnreachable(), p.faint
+	}
+	return "", p.faint
+}
+
+// refreshLocalEndpoints invalidates the local interface/domain cache and
+// re-detects valid LAN, mDNS, Tailscale, EasyTier, and WAN endpoints.
+func (a *App) refreshLocalEndpoints() {
+	if a.node == nil {
+		return
+	}
+	sst := a.getSettingsState()
+	if sst.localAddrRefreshBusy {
+		return
+	}
+	sst.localAddrRefreshBusy = true
+	a.changed()
+	a.async(func() {
+		_ = a.node.RefreshLocalEndpoints()
+		a.later(func() {
+			sst.localAddrRefreshBusy = false
+			a.Refresh()
+		})
+	})
+}
+
+// savePeerAddresses persists Tier 1 local manual override addresses for peerID
+// without modifying peer-shared or auto-detected endpoints, then probes under
+// Tier 1 > Tier 2 > Tier 3 precedence (shared by desktop and mobile).
 func (a *App) savePeerAddresses(peerID identity.NodeID, raw string) {
 	if a.node == nil || peerID == "" {
 		return
 	}
 	sst := a.getSettingsState()
-	parsed := storage.ParsePeerAddresses(raw)
-	if len(parsed) == 0 {
+	trimmed := strings.TrimSpace(raw)
+	parsed := storage.ParsePeerAddresses(trimmed)
+	if trimmed != "" && len(parsed) == 0 {
 		sst.editPeerAddrErr = L.NodesAddressesInvalid()
 		a.changed()
 		return
+	}
+	if trimmed == "" {
+		hasRemote := false
+		for _, pr := range a.peerOverview.Paired {
+			if pr.NodeID == peerID && len(pr.RemoteEndpoints) > 0 {
+				hasRemote = true
+				break
+			}
+		}
+		if !hasRemote {
+			sst.editPeerAddrErr = L.NodesAddressesInvalid()
+			a.changed()
+			return
+		}
 	}
 	sst.editPeerAddrBusy = true
 	sst.editPeerAddrErr = ""
 	a.changed()
 	a.async(func() {
-		_, err := a.node.SetPeerAddresses(a.ctx, peerID, parsed)
+		_, err := a.node.SetPeerManualAddresses(a.ctx, peerID, parsed)
 		a.later(func() {
 			sst.editPeerAddrBusy = false
 			if err != nil {
@@ -952,14 +1201,21 @@ func (a *App) savePeerAddresses(peerID identity.NodeID, raw string) {
 	})
 }
 
-// savePeerAdvertiseAddrs saves optional custom advertised addresses (e.g.
-// Tailscale/EasyTier/DDNS) in node.json and refreshes the active pairing QR.
+// savePeerAdvertiseAddrs saves optional host-shared manual addresses (e.g.
+// DDNS, Tailscale, EasyTier) in node.json, pushes them to online paired peers,
+// and refreshes the active pairing QR when the pairing dialog is open.
 func (a *App) savePeerAdvertiseAddrs(raw string) {
 	if a.node == nil {
 		return
 	}
 	sst := a.getSettingsState()
-	parsed := storage.ParsePeerAddresses(raw)
+	trimmed := strings.TrimSpace(raw)
+	parsed := storage.ParsePeerAddresses(trimmed)
+	if trimmed != "" && len(parsed) == 0 {
+		sst.pairAdvErr = L.NodesAddressesInvalid()
+		a.changed()
+		return
+	}
 	sst.pairAdvBusy = true
 	sst.pairAdvErr = ""
 	a.changed()
@@ -974,7 +1230,9 @@ func (a *App) savePeerAdvertiseAddrs(raw string) {
 			sst.pairAdvErr = ""
 			sst.pairAdvAddrsSig.Set(strings.Join(saved, ", "))
 			a.pairCopied = false
-			a.issuePairingCode()
+			if a.pairOpen && a.remoteAccessEnabled() {
+				a.issuePairingCode()
+			}
 			a.Refresh()
 		})
 	})

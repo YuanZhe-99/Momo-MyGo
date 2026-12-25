@@ -8,7 +8,7 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 |---|---|---|---|
 | `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.6`) | AGPL-3.0-only | 共享节点核心、三库存储、双向 TLS 节点网络、同步、下载引擎、串流、FFmpeg 管理、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 保留版权声明与 MIT 许可文本 |
-| `github.com/egoist/mygo` (`v1.0.0-beta.15`) | MIT | 跨平台原生应用框架、UI 组件库、视频播放器、多语言生成器、自动更新器与构建工具 | 保留版权声明与 MIT 许可文本 |
+| `github.com/egoist/mygo` (`v1.0.0-beta.16`) | MIT | 跨平台原生应用框架、UI 组件库、视频播放器、多语言生成器、自动更新器与构建工具 | 保留版权声明与 MIT 许可文本 |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | 纯 Go SQLite + FTS5 数据库引擎（`CGO_ENABLED=0`） | 保留版权声明、许可条款与免责声明 |
 | `golang.org/x/image` (`v0.49.0`)、`golang.org/x/text` (`v0.45.0`)、`golang.org/x/sys` (`v0.51.0`)、`github.com/ulikunitz/xz` (`v0.5.15`) | BSD-3-Clause | WebP 图像解码（`internal/momo/gui/app.go`）、Unicode 文本归一化、系统底层调用及 Linux 托管 FFmpeg `.tar.xz` 解压 | 保留版权声明、许可条款与免责声明 |
 | `aria2` (`1.37.0` / `1.37.0-motrix.28`) | GPL-2.0-or-later（含 OpenSSL 例外条款） | Android **Full** 渠道内置 `libaria2c.so`（`-store` 渠道不包含）；桌面端按用户请求下载的 Motrix 构建版本 | 随 Android Full 发行版一并分发对应的引擎源码包（`-sources.tar`）、构建脚本及 GPL / OpenSSL 例外声明 |

@@ -2268,5 +2268,26 @@
       }
     }
   },
-  "SettingsDiagFFmpegMissing": "FFmpeg: Not installed"
+  "SettingsDiagFFmpegMissing": "FFmpeg: Not installed",
+  "NodesLocalAddrsBtn": "This device's addresses",
+  "NodesLocalAutoTitle": "Auto-detected addresses",
+  "NodesLocalAutoEmpty": "Turn on Allow connections to detect reachable addresses.",
+  "NodesLocalManualTitle": "Manual addresses shared with other devices",
+  "NodesLocalManualHint": "Shared automatically with connected devices ahead of auto-detected addresses (e.g. DDNS, port forwarding, or fixed domains). Leave blank to share auto-detected addresses only.",
+  "NodesLocalRefreshBtn": "Refresh",
+  "NodesPeerSyncedTitle": "Shared & auto-detected addresses",
+  "NodesPeerSyncedEmpty": "No auto-synced addresses yet.",
+  "NodesPeerManualTitle": "Manual addresses from this device",
+  "NodesPeerManualHint": "Takes priority over synced addresses on this device; falls back automatically if unreachable. Leave blank and save to use synced addresses only.",
+  "AddrKindManual": "Manual",
+  "AddrKindPeerManual": "Shared",
+  "AddrKindLAN": "LAN",
+  "AddrKindMDNS": "mDNS",
+  "AddrKindTailscale": "Tailscale",
+  "AddrKindEasyTier": "EasyTier",
+  "AddrKindMesh": "Mesh",
+  "AddrKindWAN": "Public",
+  "AddrStatusActive": "In use",
+  "AddrStatusReachable": "Available",
+  "AddrStatusUnreachable": "Unreachable"
 }

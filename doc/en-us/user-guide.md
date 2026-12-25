@@ -92,7 +92,7 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
 
 ### Enabling Remote Access and Pairing (`Devices`)
 
-1. On your computer, open **Devices** and turn on **Remote access**. Momo MyGo starts its mutual-TLS 1.3 peer listener (`42891/tcp`) and optional local-network discovery (`42890/udp`). If you connect across virtual networks (such as EasyTier or Tailscale) or custom ports, you can list advertised addresses in the pairing dialog or edit a paired device's saved addresses later.
+1. On your computer, open **Devices** and turn on **Remote access**. Momo MyGo starts its mutual-TLS 1.3 peer listener (`42891/tcp`) and optional local-network discovery (`42890/udp`), automatically filtering out local proxy TUN and container/VM adapters while detecting reachable LAN IPs, verified `.local` (mDNS) hostnames, Tailscale (`*.ts.net`), and EasyTier (`*.et.net`) endpoints. Click **This device's addresses** to inspect auto-detected addresses or share custom manual addresses (such as DDNS or port-forwarded endpoints) with connected devices, or click **Addresses** on any paired device to inspect synced endpoints and set device-local manual overrides (manual addresses take priority while automatically falling back to synced addresses when unreachable).
 2. Click **Pair device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes).
 3. On your second computer or Android device, open **Devices → Pair device**, scan the QR code (or paste the `momo://pair?...` link / `host:port` + 6-digit code), and confirm.
 

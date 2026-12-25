@@ -1444,7 +1444,14 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 												if len(effAddrs) > 1 {
 													addrLine += fmt.Sprintf(" (+%d)", len(effAddrs)-1)
 												}
-												ui.Text(addrLine).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
+												tier, kind, src := peerNode.EndpointInfo(effAddrs[0])
+												ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+													ui.Text(addrLine).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+													ui.Text(endpointKindLabel(tier, kind, src)).Style(
+														s.FontSize(10), s.FontWeight(600), s.TextColor(mc.Primary),
+														s.Background(mc.SurfaceContainerHigh), s.Padding(1, 6), s.Radius(mobilePillRadius), s.NoShrink(true),
+													)
+												})
 											}
 										})
 										m3OutlinedBtn(mc, "mp-addr-btn-"+string(peerNode.NodeID), icLink, L.NodesAddressesBtn(), mc.Primary).Style(s.Height(32), s.Padding(0, 10)).OnClick(a.act(func() {
@@ -1458,7 +1465,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 											sst.editPeerAddrID = peerNode.NodeID
 											sst.editPeerAddrName = peerNode.DisplayName
 											sst.editPeerAddrErr = ""
-											sst.editPeerAddrSig.Set(strings.Join(peerNode.EffectiveAddresses(), ", "))
+											sst.editPeerAddrSig.Set(strings.Join(peerNode.ManualAddresses, ", "))
 										}))
 										m3OutlinedBtn(mc, "mp-rev-"+string(peerNode.NodeID), nil, L.ActionRemove(), mc.Error).Style(s.Height(32), s.Padding(0, 12)).OnClick(func() {
 											a.async(func() {
@@ -1533,12 +1540,46 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 							title = sst.editPeerAddrName + " · " + title
 						}
 						ui.Text(title).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
+
+						// Section 1: Peer-shared manual (Tier 2) & auto-detected endpoints (Tier 3).
+						var activePeer *storage.PairedPeer
+						for i := range a.peerOverview.Paired {
+							if a.peerOverview.Paired[i].NodeID == sst.editPeerAddrID {
+								activePeer = &a.peerOverview.Paired[i]
+								break
+							}
+						}
+						ui.Text(L.NodesPeerSyncedTitle()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(mc.OnSurface))
+						if activePeer == nil || len(activePeer.RemoteEndpoints) == 0 {
+							ui.Text(L.NodesPeerSyncedEmpty()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
+						} else {
+							synced := orderedPeerRemoteEndpoints(*activePeer)
+							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+								for i, ep := range synced {
+									tier := 3
+									if ep.Source == storage.EndpointSourcePeerManual {
+										tier = 2
+									}
+									badge := endpointKindLabel(tier, ep.Kind, ep.Source)
+									ui.Row().Key(fmt.Sprintf("mob-ep-%d", i)).Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+										ui.Text(ep.Addr).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(140))
+										ui.Text(badge).Style(
+											s.FontSize(10.5), s.FontWeight(600), s.TextColor(mc.Primary),
+											s.Background(mc.SurfaceContainerHigh), s.Padding(2, 7), s.Radius(mobilePillRadius),
+										)
+									})
+								}
+							})
+						}
+
+						// Section 2: Tier 1 manual override addresses from this device.
+						ui.Text(L.NodesPeerManualTitle()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(mc.OnSurface), s.PaddingTop(4))
 						m3TextField(mc, "mp-edit-addr", sst.editPeerAddrSig, icLink, L.NodesAddressesPlaceholder(), false, false, func() {
 							if !sst.editPeerAddrBusy && sst.editPeerAddrID != "" {
 								a.savePeerAddresses(sst.editPeerAddrID, sst.editPeerAddrSig.Peek())
 							}
 						})
-						ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
+						ui.Text(L.NodesPeerManualHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
 						a.region(func() any { return [2]any{sst.editPeerAddrBusy, sst.editPeerAddrErr} }, func() {
 							if sst.editPeerAddrErr != "" {
 								ui.Text(sst.editPeerAddrErr).Style(s.FontSize(12), s.TextColor(mc.Error))

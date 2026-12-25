@@ -17952,3 +17952,255 @@ func SettingsDiagFFmpegMissing() string {
 func (msgs Messages) SettingsDiagFFmpegMissing() string {
 	return Catalog.Format(msgs.locale, "SettingsDiagFFmpegMissing", nil)
 }
+
+// NodesLocalAddrsBtn says "This device's addresses"
+// in the language the app shows.
+func NodesLocalAddrsBtn() string {
+	return Catalog.Say("NodesLocalAddrsBtn", nil)
+}
+
+// NodesLocalAddrsBtn says "This device's addresses"
+// in the language of msgs.
+func (msgs Messages) NodesLocalAddrsBtn() string {
+	return Catalog.Format(msgs.locale, "NodesLocalAddrsBtn", nil)
+}
+
+// NodesLocalAutoTitle says "Auto-detected addresses"
+// in the language the app shows.
+func NodesLocalAutoTitle() string {
+	return Catalog.Say("NodesLocalAutoTitle", nil)
+}
+
+// NodesLocalAutoTitle says "Auto-detected addresses"
+// in the language of msgs.
+func (msgs Messages) NodesLocalAutoTitle() string {
+	return Catalog.Format(msgs.locale, "NodesLocalAutoTitle", nil)
+}
+
+// NodesLocalAutoEmpty says "Turn on Allow connections to detect reachable addresses."
+// in the language the app shows.
+func NodesLocalAutoEmpty() string {
+	return Catalog.Say("NodesLocalAutoEmpty", nil)
+}
+
+// NodesLocalAutoEmpty says "Turn on Allow connections to detect reachable addresses."
+// in the language of msgs.
+func (msgs Messages) NodesLocalAutoEmpty() string {
+	return Catalog.Format(msgs.locale, "NodesLocalAutoEmpty", nil)
+}
+
+// NodesLocalManualTitle says "Manual addresses shared with other devices"
+// in the language the app shows.
+func NodesLocalManualTitle() string {
+	return Catalog.Say("NodesLocalManualTitle", nil)
+}
+
+// NodesLocalManualTitle says "Manual addresses shared with other devices"
+// in the language of msgs.
+func (msgs Messages) NodesLocalManualTitle() string {
+	return Catalog.Format(msgs.locale, "NodesLocalManualTitle", nil)
+}
+
+// NodesLocalManualHint says "Shared automatically with connected devices ahead of auto-detected addresses (e.g. DDNS, port forwarding, or fixed do…"
+// in the language the app shows.
+func NodesLocalManualHint() string {
+	return Catalog.Say("NodesLocalManualHint", nil)
+}
+
+// NodesLocalManualHint says "Shared automatically with connected devices ahead of auto-detected addresses (e.g. DDNS, port forwarding, or fixed do…"
+// in the language of msgs.
+func (msgs Messages) NodesLocalManualHint() string {
+	return Catalog.Format(msgs.locale, "NodesLocalManualHint", nil)
+}
+
+// NodesLocalRefreshBtn says "Refresh"
+// in the language the app shows.
+func NodesLocalRefreshBtn() string {
+	return Catalog.Say("NodesLocalRefreshBtn", nil)
+}
+
+// NodesLocalRefreshBtn says "Refresh"
+// in the language of msgs.
+func (msgs Messages) NodesLocalRefreshBtn() string {
+	return Catalog.Format(msgs.locale, "NodesLocalRefreshBtn", nil)
+}
+
+// NodesPeerSyncedTitle says "Shared & auto-detected addresses"
+// in the language the app shows.
+func NodesPeerSyncedTitle() string {
+	return Catalog.Say("NodesPeerSyncedTitle", nil)
+}
+
+// NodesPeerSyncedTitle says "Shared & auto-detected addresses"
+// in the language of msgs.
+func (msgs Messages) NodesPeerSyncedTitle() string {
+	return Catalog.Format(msgs.locale, "NodesPeerSyncedTitle", nil)
+}
+
+// NodesPeerSyncedEmpty says "No auto-synced addresses yet."
+// in the language the app shows.
+func NodesPeerSyncedEmpty() string {
+	return Catalog.Say("NodesPeerSyncedEmpty", nil)
+}
+
+// NodesPeerSyncedEmpty says "No auto-synced addresses yet."
+// in the language of msgs.
+func (msgs Messages) NodesPeerSyncedEmpty() string {
+	return Catalog.Format(msgs.locale, "NodesPeerSyncedEmpty", nil)
+}
+
+// NodesPeerManualTitle says "Manual addresses from this device"
+// in the language the app shows.
+func NodesPeerManualTitle() string {
+	return Catalog.Say("NodesPeerManualTitle", nil)
+}
+
+// NodesPeerManualTitle says "Manual addresses from this device"
+// in the language of msgs.
+func (msgs Messages) NodesPeerManualTitle() string {
+	return Catalog.Format(msgs.locale, "NodesPeerManualTitle", nil)
+}
+
+// NodesPeerManualHint says "Takes priority over synced addresses on this device; falls back automatically if unreachable. Leave blank and save to…"
+// in the language the app shows.
+func NodesPeerManualHint() string {
+	return Catalog.Say("NodesPeerManualHint", nil)
+}
+
+// NodesPeerManualHint says "Takes priority over synced addresses on this device; falls back automatically if unreachable. Leave blank and save to…"
+// in the language of msgs.
+func (msgs Messages) NodesPeerManualHint() string {
+	return Catalog.Format(msgs.locale, "NodesPeerManualHint", nil)
+}
+
+// AddrKindManual says "Manual"
+// in the language the app shows.
+func AddrKindManual() string {
+	return Catalog.Say("AddrKindManual", nil)
+}
+
+// AddrKindManual says "Manual"
+// in the language of msgs.
+func (msgs Messages) AddrKindManual() string {
+	return Catalog.Format(msgs.locale, "AddrKindManual", nil)
+}
+
+// AddrKindPeerManual says "Shared"
+// in the language the app shows.
+func AddrKindPeerManual() string {
+	return Catalog.Say("AddrKindPeerManual", nil)
+}
+
+// AddrKindPeerManual says "Shared"
+// in the language of msgs.
+func (msgs Messages) AddrKindPeerManual() string {
+	return Catalog.Format(msgs.locale, "AddrKindPeerManual", nil)
+}
+
+// AddrKindLAN says "LAN"
+// in the language the app shows.
+func AddrKindLAN() string {
+	return Catalog.Say("AddrKindLAN", nil)
+}
+
+// AddrKindLAN says "LAN"
+// in the language of msgs.
+func (msgs Messages) AddrKindLAN() string {
+	return Catalog.Format(msgs.locale, "AddrKindLAN", nil)
+}
+
+// AddrKindMDNS says "mDNS"
+// in the language the app shows.
+func AddrKindMDNS() string {
+	return Catalog.Say("AddrKindMDNS", nil)
+}
+
+// AddrKindMDNS says "mDNS"
+// in the language of msgs.
+func (msgs Messages) AddrKindMDNS() string {
+	return Catalog.Format(msgs.locale, "AddrKindMDNS", nil)
+}
+
+// AddrKindTailscale says "Tailscale"
+// in the language the app shows.
+func AddrKindTailscale() string {
+	return Catalog.Say("AddrKindTailscale", nil)
+}
+
+// AddrKindTailscale says "Tailscale"
+// in the language of msgs.
+func (msgs Messages) AddrKindTailscale() string {
+	return Catalog.Format(msgs.locale, "AddrKindTailscale", nil)
+}
+
+// AddrKindEasyTier says "EasyTier"
+// in the language the app shows.
+func AddrKindEasyTier() string {
+	return Catalog.Say("AddrKindEasyTier", nil)
+}
+
+// AddrKindEasyTier says "EasyTier"
+// in the language of msgs.
+func (msgs Messages) AddrKindEasyTier() string {
+	return Catalog.Format(msgs.locale, "AddrKindEasyTier", nil)
+}
+
+// AddrKindMesh says "Mesh"
+// in the language the app shows.
+func AddrKindMesh() string {
+	return Catalog.Say("AddrKindMesh", nil)
+}
+
+// AddrKindMesh says "Mesh"
+// in the language of msgs.
+func (msgs Messages) AddrKindMesh() string {
+	return Catalog.Format(msgs.locale, "AddrKindMesh", nil)
+}
+
+// AddrKindWAN says "Public"
+// in the language the app shows.
+func AddrKindWAN() string {
+	return Catalog.Say("AddrKindWAN", nil)
+}
+
+// AddrKindWAN says "Public"
+// in the language of msgs.
+func (msgs Messages) AddrKindWAN() string {
+	return Catalog.Format(msgs.locale, "AddrKindWAN", nil)
+}
+
+// AddrStatusActive says "In use"
+// in the language the app shows.
+func AddrStatusActive() string {
+	return Catalog.Say("AddrStatusActive", nil)
+}
+
+// AddrStatusActive says "In use"
+// in the language of msgs.
+func (msgs Messages) AddrStatusActive() string {
+	return Catalog.Format(msgs.locale, "AddrStatusActive", nil)
+}
+
+// AddrStatusReachable says "Available"
+// in the language the app shows.
+func AddrStatusReachable() string {
+	return Catalog.Say("AddrStatusReachable", nil)
+}
+
+// AddrStatusReachable says "Available"
+// in the language of msgs.
+func (msgs Messages) AddrStatusReachable() string {
+	return Catalog.Format(msgs.locale, "AddrStatusReachable", nil)
+}
+
+// AddrStatusUnreachable says "Unreachable"
+// in the language the app shows.
+func AddrStatusUnreachable() string {
+	return Catalog.Say("AddrStatusUnreachable", nil)
+}
+
+// AddrStatusUnreachable says "Unreachable"
+// in the language of msgs.
+func (msgs Messages) AddrStatusUnreachable() string {
+	return Catalog.Format(msgs.locale, "AddrStatusUnreachable", nil)
+}

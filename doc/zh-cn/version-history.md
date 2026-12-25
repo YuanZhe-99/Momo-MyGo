@@ -1,5 +1,17 @@
 # 版本历史
 
+## 0.2.8 · 2026-12-24
+
+全面升级节点地址识别、无效代理 TUN 过滤、mDNS/Tailscale/EasyTier 域名自动识别以及手动与自动三层优先同步（`MyGo-MediaCore v0.1.7`；`media.db` 增量迁移 v21）。
+
+本机网卡采集现会直接剔除代理 TUN 网卡（`Meta`、`Mihomo`、`Clash`、`sing-box`、`Surge` 及 `/30`–`/32` 点对点代理子网）、RFC 2544 Fake-IP 网段（`198.18.0.0/15`）、组网内置 DNS 地址（`100.100.100.100` / `100.100.100.101`）与容器/虚拟机隔离网桥（`docker0`、`br-<hex>`、`veth*`、`WSL`、`Default Switch`、`VMnet*`、`bridge100`、`vmenet*`），同时保留物理局域网与有效组网网段（含 macOS `utun` 上的 Tailscale 与 EasyTier 网段）。节点现可自动识别经本机核验的 mDNS（`<hostname>.local`）、Tailscale MagicDNS（经本机 `100.100.100.100:53` PTR 及 CLI 兜底获取 `*.ts.net`）与 EasyTier MagicDNS（经本机 `100.100.100.101:53` PTR、`easytier-cli` 兜底及接收端本地 PTR 补全获取 `*.et.net` / 自定义后缀），并在双向 TLS 拨号器中内置 Fake-IP 穿透解析，确保本地代理返回 `198.18.0.0/15` 时 `.ts.net` 与 `.et.net` 仍可直接连通。
+
+在 `media.db` 第 21 步迁移中分离手动与自动地址（升级时自动清理旧库中的 Fake-IP 与保留段，并将历史手填域名无损保留为本机手动覆盖），实现三层严格优先级且全层互为故障切换：**第一梯队**为访问方本机手动地址（`manual_addresses_json`）、**第二梯队**为对端设备自己对外分享的手动地址（`node.json` `PeerAdvertiseAddrs`，修改后通过 `POST /peer/v1/device/endpoints` 立即主动推送给在线已配对设备）、**第三梯队**为自动识别同步地址（`remote_endpoints_json`）。配对二维码 URI 严格限长 `<= 340` 字节，同时通过 `/pair`、`/ping`、`/catalog/manifest` 与 `/device/endpoints` 完整同步结构化端点、整表刷新淘汰失效旧 IP，并直接剔除本机 IP 碰撞与证书冲突的自动地址。
+
+升级桌面端与 Android 端**设备**页：本机卡片新增内联**本机地址**面板（展示已过滤自动识别地址、刷新按钮及可编辑的本机对外分享手动地址），已连接设备卡片展示网络/层级徽章，展开**地址**改为只读**对方分享与自动识别地址**（含状态与实测延迟）+ 独立**本机访问它的手动地址**双区面板。四语言 ARB 目录新增 21 条文案（每语种 `1,514` 条），并同步更新 `design/Nodes.html`。
+
+已将 MyGo 从 `v1.0.0-beta.15` 升级至 `v1.0.0-beta.16`，`MyGo-MediaCore` 升级至 `v0.1.7`。已核对 Go `1.27.5` 与 `MyGo-UI v0.1.1`，版本未变。
+
 ## 0.2.7 · 2026-12-24
 
 新增桌面端一键托管安装 FFmpeg、跨平台智能路径发现、应用内缺失 FFmpeg 指引以及完整的脱敏诊断导出（`MyGo-MediaCore v0.1.6`；无需数据库迁移）。

@@ -41,28 +41,30 @@ const (
 // library rename/delete confirmation, collapsible Diagnostics disclosure, and
 // inline CRUD feedback) without modifying App's struct layout.
 type settingsViewState struct {
-	diagOpen          bool
-	editingDeviceName bool
-	editDeviceName    *ui.Signal[string]
-	deviceNameNotice  string
-	deviceNameErr     string
-	editLibID         identity.LibraryID
-	editLibName       *ui.Signal[string]
-	confirmDelID      identity.LibraryID
-	confirmPruneID    identity.LibraryID
-	confirmDelSnap    string
-	confirmPruneSnap  bool
-	libNotice         string
-	libErr            string
-	editPeerAddrID    identity.NodeID
-	editPeerAddrName  string
-	editPeerAddrSig   *ui.Signal[string]
-	editPeerAddrBusy  bool
-	editPeerAddrErr   string
-	pairAdvAddrsSig   *ui.Signal[string]
-	pairAdvBusy       bool
-	pairAdvErr        string
-	pairExpectedFP    string
+	diagOpen             bool
+	editingDeviceName    bool
+	editDeviceName       *ui.Signal[string]
+	deviceNameNotice     string
+	deviceNameErr        string
+	editLibID            identity.LibraryID
+	editLibName          *ui.Signal[string]
+	confirmDelID         identity.LibraryID
+	confirmPruneID       identity.LibraryID
+	confirmDelSnap       string
+	confirmPruneSnap     bool
+	libNotice            string
+	libErr               string
+	editPeerAddrID       identity.NodeID
+	editPeerAddrName     string
+	editPeerAddrSig      *ui.Signal[string]
+	editPeerAddrBusy     bool
+	editPeerAddrErr      string
+	pairAdvAddrsSig      *ui.Signal[string]
+	pairAdvBusy          bool
+	pairAdvErr           string
+	pairExpectedFP       string
+	localAddrOpen        bool
+	localAddrRefreshBusy bool
 }
 
 var (

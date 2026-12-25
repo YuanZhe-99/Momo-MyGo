@@ -1,5 +1,17 @@
 # Version history
 
+## 0.2.8 · 2026-12-24
+
+Upgraded peer address recognition, invalid TUN filtering, MagicDNS/mDNS domain auto-discovery, and three-tier manual-plus-auto endpoint synchronization (`MyGo-MediaCore v0.1.7`; `media.db` additive migration 21).
+
+Local interface enumeration now directly excludes proxy TUN adapters (`Meta`, `Mihomo`, `Clash`, `sing-box`, `Surge`, tiny `/30`–`/32` point-to-point proxy links), RFC 2544 Fake-IP ranges (`198.18.0.0/15`), overlay DNS service IPs (`100.100.100.100` / `100.100.100.101`), and container/VM bridges (`docker0`, `br-<hex>`, `veth*`, `WSL`, `Default Switch`, `VMnet*`, `bridge100`, `vmenet*`) while preserving physical LAN adapters and valid overlay mesh subnets (including macOS `utun` Tailscale and EasyTier subnets). Nodes now automatically detect verified mDNS (`<hostname>.local`), Tailscale MagicDNS (`*.ts.net` via local `100.100.100.100:53` PTR + CLI fallback), and EasyTier MagicDNS (`*.et.net` / custom TLD via local `100.100.100.101:53` PTR, `easytier-cli` fallback, and receiver-side PTR enrichment), with Fake-IP-bypassing pinned mTLS dialing so `.ts.net` and `.et.net` connect cleanly even when a local proxy intercepts DNS with `198.18.0.0/15`.
+
+Separated manual and automatic endpoints in `media.db` migration 21 (automatically dropping legacy Fake-IP/reserved IPs while preserving legacy user hostnames as manual overrides) and implemented strict three-tier priority with full cross-tier failover: **Tier 1** device-local manual overrides (`manual_addresses_json`), **Tier 2** host-shared manual addresses (`node.json` `PeerAdvertiseAddrs`, actively pushed to online peers via `POST /peer/v1/device/endpoints`), and **Tier 3** auto-detected endpoints (`remote_endpoints_json`). Pairing QR URIs are budgeted to `<= 340` bytes while `/pair`, `/ping`, `/catalog/manifest`, and `/device/endpoints` sync full endpoint lists, refresh retired IPs automatically, and directly purge self-IP collisions and certificate-mismatched auto endpoints.
+
+Updated the desktop and Android **Devices** views with a **This device's addresses** panel (filtered auto-detected endpoints, refresh action, and editable host-shared manual addresses), network/tier badges on paired device cards, and a two-section peer address editor separating read-only shared/auto endpoints (with per-endpoint status and latency) from device-local manual overrides. Added 21 localized messages across all four ARB catalogs (`1,514` messages/locale) and updated `design/Nodes.html`.
+
+Upgraded MyGo from `v1.0.0-beta.15` to `v1.0.0-beta.16` and moved `MyGo-MediaCore` to `v0.1.7`. Go `1.27.5` and `MyGo-UI v0.1.1` were checked and remain unchanged.
+
 ## 0.2.7 · 2026-12-24
 
 Added one-click managed desktop FFmpeg installation, smart cross-platform FFmpeg discovery, in-app missing-FFmpeg guidance, and rich redacted diagnostics exports (`MyGo-MediaCore v0.1.6`; zero database schema migrations).

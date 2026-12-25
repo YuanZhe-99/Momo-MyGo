@@ -643,8 +643,8 @@ func TestMobilePlayerHUDTapToggleAutoHideDeviceNameAndPeerAddrs(t *testing.T) {
 	if sst := a.getSettingsState(); sst.editPeerAddrID != pid {
 		t.Fatalf("expected editPeerAddrID=%s, got %s", pid, sst.editPeerAddrID)
 	}
-	if !tt.HasText(en.PairJoinAddrHint()) {
-		t.Fatal("expected multi-address hint inside mobile peer address editor")
+	if !tt.HasText(en.NodesPeerManualHint()) {
+		t.Fatal("expected manual-priority address hint inside mobile peer address editor")
 	}
 
 	ms.tab = mobTabSettings

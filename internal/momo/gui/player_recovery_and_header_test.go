@@ -16,6 +16,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-UI/chrome"
 )
 
 type recoveryExoMock struct {
@@ -121,17 +122,28 @@ func TestPlayerHeaderNeverClipsWindowButtonsWhenCrowded(t *testing.T) {
 
 	shoot(t, tt, "player-header-crowded-900")
 
-	closeRect, ok := tt.Find(L.In("zh-Hans").WindowClose())
+	zh := L.In("zh-Hans")
+	extRect, ok := tt.Find(zh.PlayerExternal())
 	if !ok {
-		t.Fatal("expected Close window button to be rendered in paneHeader")
+		t.Fatal("expected External player button to be rendered in paneHeader")
 	}
-	if closeRect.W <= 0 || closeRect.X < 0 || closeRect.X+closeRect.W > float32(winW) {
-		t.Fatalf("paneHeader Close button clipped/overflowed at width %d: bounds=%+v (right=%.1f > %d)",
-			winW, closeRect, closeRect.X+closeRect.W, winW)
+	if extRect.W <= 0 || extRect.X < 0 || extRect.X+extRect.W > float32(winW) {
+		t.Fatalf("paneHeader External button clipped/overflowed at width %d: bounds=%+v (right=%.1f > %d)",
+			winW, extRect, extRect.X+extRect.W, winW)
+	}
+	if chrome.OwnWindowButtons {
+		closeRect, ok := tt.Find(zh.WindowClose())
+		if !ok {
+			t.Fatal("expected Close window button to be rendered in paneHeader")
+		}
+		if closeRect.W <= 0 || closeRect.X < 0 || closeRect.X+closeRect.W > float32(winW) {
+			t.Fatalf("paneHeader Close button clipped/overflowed at width %d: bounds=%+v (right=%.1f > %d)",
+				winW, closeRect, closeRect.X+closeRect.W, winW)
+		}
 	}
 
 	// Switch to top-tabs layout at minimum 900px width in English (longest labels)
-	// and verify topbar Close button also stays strictly inside the window.
+	// and verify topbar right-hand controls stay strictly inside the window.
 	a.prefs.NavLayout = navTabs
 	a.prefs.Language = "en"
 	tt.SetLocale("en")
@@ -139,13 +151,24 @@ func TestPlayerHeaderNeverClipsWindowButtonsWhenCrowded(t *testing.T) {
 	a.changed()
 	tt.Frame()
 
-	tbClose, ok := tt.Find(L.In("en").WindowClose())
+	en := L.In("en")
+	setRect, ok := tt.Find(en.NavSettings())
 	if !ok {
-		t.Fatal("expected Close window button in top-tabs layout")
+		t.Fatal("expected Settings button in top-tabs layout")
 	}
-	if tbClose.W <= 0 || tbClose.X < 0 || tbClose.X+tbClose.W > float32(winW) {
-		t.Fatalf("topBar Close button clipped/overflowed at width %d: bounds=%+v (right=%.1f > %d)",
-			winW, tbClose, tbClose.X+tbClose.W, winW)
+	if setRect.W <= 0 || setRect.X < 0 || setRect.X+setRect.W > float32(winW) {
+		t.Fatalf("topBar Settings button clipped/overflowed at width %d: bounds=%+v (right=%.1f > %d)",
+			winW, setRect, setRect.X+setRect.W, winW)
+	}
+	if chrome.OwnWindowButtons {
+		tbClose, ok := tt.Find(en.WindowClose())
+		if !ok {
+			t.Fatal("expected Close window button in top-tabs layout")
+		}
+		if tbClose.W <= 0 || tbClose.X < 0 || tbClose.X+tbClose.W > float32(winW) {
+			t.Fatalf("topBar Close button clipped/overflowed at width %d: bounds=%+v (right=%.1f > %d)",
+				winW, tbClose, tbClose.X+tbClose.W, winW)
+		}
 	}
 }
 

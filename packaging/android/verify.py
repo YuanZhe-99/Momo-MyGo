@@ -1,9 +1,11 @@
-"""Check the exact channel, ABI, PIE and ELF page alignment in an Android APK or bundle."""
+"""Check the exact channel, ABI, PIE, ELF page alignment, and merged manifest in an Android APK or bundle."""
 
 import argparse
 import os
 from pathlib import Path
+import re
 import struct
+import sys
 import zipfile
 
 
@@ -29,6 +31,55 @@ def check_elf(data, executable):
     return loads
 
 
+def check_manifest_tree(xmltree, app_id):
+    """Verify merged aapt2 dump xmltree output exports MyGoIdentityProvider and declares sibling <queries>."""
+    if not app_id:
+        raise ValueError("app_id is required")
+    want_authority = f"{app_id}.mygo.netid"
+    if f'"{want_authority}"' not in xmltree:
+        raise ValueError(f"merged AndroidManifest.xml missing provider authority {want_authority}")
+    if "MyGoIdentityProvider" not in xmltree:
+        raise ValueError("merged AndroidManifest.xml missing MyGoIdentityProvider")
+
+    # Verify the provider element hosting MyGoIdentityProvider is exported=true
+    # (scoping strictly to that <provider> subtree so sibling elements never bleed in).
+    lines = xmltree.splitlines()
+    matched_provider = None
+    for idx, line in enumerate(lines):
+        m = re.match(r"^(\s*)E:\s+provider\b", line)
+        if not m:
+            continue
+        indent = len(m.group(1))
+        end = idx + 1
+        while end < len(lines):
+            nxt = re.match(r"^(\s*)E:\s+", lines[end])
+            if nxt and len(nxt.group(1)) <= indent:
+                break
+            end += 1
+        block = "\n".join(lines[idx:end])
+        if "MyGoIdentityProvider" in block and f'"{want_authority}"' in block:
+            matched_provider = block
+            break
+    if matched_provider is None:
+        raise ValueError(f"provider block for MyGoIdentityProvider with authority {want_authority} not found")
+    if not re.search(r":exported\([^)]*\)\s*=\s*(?:true|\(type 0x12\)0xffffffff)", matched_provider, re.IGNORECASE):
+        raise ValueError("MyGoIdentityProvider must have android:exported=\"true\"")
+
+    # Verify <queries> contains EasyTier MyGo package, LAUNCHER fallback, and MyGo actions.
+    if not re.search(r"(?m)^\s*E:\s+queries\b", xmltree):
+        raise ValueError("merged AndroidManifest.xml missing <queries> block")
+    required_tokens = [
+        "com.yuanzhe.easytiermygo",
+        "android.intent.action.MAIN",
+        "android.intent.category.LAUNCHER",
+        "com.yuanzhe.mygo.action.IDENTITY_PROVIDER",
+        "com.yuanzhe.easytiermygo.action.MYGO_NETBRIDGE",
+    ]
+    for token in required_tokens:
+        if f'"{token}"' not in xmltree:
+            raise ValueError(f"merged AndroidManifest.xml missing required query/action token {token}")
+
+
 def verify(path, full):
     """Check the channel and compare the packaged engine with the build's JNI input when supplied."""
     base = "base/" if path.suffix == ".aab" else ""
@@ -51,8 +102,15 @@ def verify(path, full):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("channel", choices=["full", "store"])
-    parser.add_argument("packages", nargs="+", type=Path)
+    parser.add_argument("--check-manifest", metavar="APP_ID", help="verify aapt2 dump xmltree AndroidManifest output from stdin")
+    parser.add_argument("channel", nargs="?", choices=["full", "store"])
+    parser.add_argument("packages", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.check_manifest:
+        check_manifest_tree(sys.stdin.read(), args.check_manifest)
+        print("AndroidManifest.xml verified for", args.check_manifest)
+        sys.exit(0)
+    if not args.channel or not args.packages:
+        parser.error("channel and at least one package are required unless --check-manifest is passed")
     for package in args.packages:
         verify(package, args.channel == "full")

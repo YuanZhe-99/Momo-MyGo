@@ -90,11 +90,14 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
 
 ## 4. Pairing Devices, Global Library, and Sync
 
-### Enabling Remote Access and Pairing (`Devices`)
+### Enabling Remote Access, Unified Networking, and Pairing (`Devices`)
 
-1. On your computer, open **Devices** and turn on **Remote access**. Momo MyGo starts its mutual-TLS 1.3 peer listener (`42891/tcp`) and optional local-network discovery (`42890/udp`), automatically filtering out local proxy TUN and container/VM adapters while detecting reachable LAN IPs, verified `.local` (mDNS) hostnames, Tailscale (`*.ts.net`), and EasyTier (`*.et.net`) endpoints. Click **This device's addresses** to inspect auto-detected addresses or share custom manual addresses (such as DDNS or port-forwarded endpoints) with connected devices, or click **Addresses** on any paired device to inspect synced endpoints and set device-local manual overrides (manual addresses take priority while automatically falling back to synced addresses when unreachable).
-2. Click **Pair device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes).
-3. On your second computer or Android device, open **Devices → Pair device**, scan the QR code (or paste the `momo://pair?...` link / `host:port` + 6-digit code), and confirm.
+1. On your computer, open **Devices** to view this device's unified **`4×4` Node ID** (`e4a9 1c08 7b3d 2f10`, with one-click copy) and turn on **Remote access**. Momo MyGo starts its mutual-TLS 1.3 peer listener (`42891/tcp`), optional local-network discovery (`42890/udp`), and coordinated 3-way networking:
+   - **Connect via EasyTier MyGo App Network Assistant** (enabled by default): Reuses EasyTier and Tailscale networks already running in EasyTier MyGo with zero duplicate tunnels (including Android non-VPN coexistence alongside Clash or other VPN apps).
+   - **Built-in EasyTier Networks** (desktop & headless): Add, edit, join, or remove standalone userspace (`--no-tun`) EasyTier networks with automatic on-demand `easytier-core` download (no admin rights or TUN adapter required). Any profile whose network is already active in EasyTier MyGo pauses automatically with a **Managed by EasyTier MyGo** badge. On Android, overlay networking runs zero-duplicate via the EasyTier MyGo App Network Assistant.
+   - **Direct addresses & LAN discovery**: Automatically filters proxy TUNs, Fusion sentinels, localized Hyper-V/VM virtual switches, cellular CGNAT, and bare DNS zones while detecting and sharing reachable LAN IPs, `.local` (mDNS) hostnames, Tailscale (`*.ts.net`), and EasyTier (`*.et.net`) host FQDNs — even when EasyTier MyGo is active locally so standalone peers still connect directly. Click **This device's addresses** to inspect auto-detected addresses or share custom manual addresses (such as DDNS or port-forwarded URLs), or click **Addresses** on any paired device to inspect Tier 2/3 routes with live status/RTT and configure Tier 1 manual overrides.
+2. Click **Connect device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes) alongside your `4×4` Node ID.
+3. On your second computer or Android device, open **Devices → Connect device**, scan the QR code (or enter a `4×4` Node ID, `host:port`, `http(s)://` URL, or `momo://pair?...` link with the 6-digit code), and confirm. Existing paired devices keep their pinned certificates and auto-populate `4×4` Node IDs automatically upon connecting.
 
 ### Sharing Modes (`Stream` and `Sync`)
 

@@ -65,6 +65,19 @@ type settingsViewState struct {
 	pairExpectedFP          string
 	localAddrOpen           bool
 	localAddrRefreshBusy    bool
+	nodeIDCopied            bool
+	assistantToggleBusy     bool
+	etFormOpen              bool
+	etEditID                string
+	etNameSig               *ui.Signal[string]
+	etSecretSig             *ui.Signal[string]
+	etPeersSig              *ui.Signal[string]
+	etEditHasSecret         bool
+	etJoinEnabled           bool
+	etFormBusy              bool
+	etFormErr               string
+	etToggleBusy            map[string]bool
+	etDeleteBusy            map[string]bool
 	deviceNameBusy          bool
 	nodesSyncBusy           bool
 	remoteToggleBusy        bool
@@ -103,6 +116,12 @@ func (a *App) getSettingsState() *settingsViewState {
 		editLibName:     ui.NewSignal(""),
 		editPeerAddrSig: ui.NewSignal(""),
 		pairAdvAddrsSig: ui.NewSignal(""),
+		etNameSig:       ui.NewSignal(""),
+		etSecretSig:     ui.NewSignal(""),
+		etPeersSig:      ui.NewSignal(""),
+		etJoinEnabled:   true,
+		etToggleBusy:    map[string]bool{},
+		etDeleteBusy:    map[string]bool{},
 		probeBusy:       map[identity.NodeID]bool{},
 		taskDismissBusy: map[string]bool{},
 	}

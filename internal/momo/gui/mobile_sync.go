@@ -10,12 +10,18 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 )
 
-// onMobileForeground reconnects even when Android reports no change to the current network.
+// onMobileForeground reconnects even when Android reports no change to the current network,
+// and refreshes Android sibling NodeID consensus so live updates take effect immediately.
 func (a *App) onMobileForeground() {
 	ms := a.ensureMobile()
 	ms.background = false
 	if ms.playing && ms.host != nil && ms.brightness > 0 && !a.locked {
 		ms.host.SetWindowBrightness(ms.brightness)
+	}
+	if a.node != nil {
+		a.async(func() {
+			a.node.RefreshMyGoNodeID()
+		})
 	}
 	a.syncMobileLibrary()
 }

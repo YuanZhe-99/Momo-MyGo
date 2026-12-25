@@ -10,7 +10,7 @@
 
 ## 3. 保持原样不翻译的内容
 
-源代码、命令行参数与命令、文件路径、JSON/TOML 配置键名、Go 包名与函数 / 类型标识符、核心 ID 类型名（`MediaID`、`EditionID`、`FileID`、`NodeID`、`SyncFileID`）、版本号、产品与项目名称（`Momo MyGo`、`MyGo`、`MyGo-MediaCore`、`MyGo-UI`、`Peach`、`Jellyfin`、`Kyokai`、`FFmpeg`、`aria2`）、编码与格式名称（`AV1`、`HEVC`、`H.264`、`NFO`、`VMAF`、`SSIM`）以及协议枚举值（`HTTP Range`、`mTLS`、`index_only`、`stream`、`sync`、`paused_warning`）一律保留英文原样。
+源代码、命令行参数与命令、文件路径、JSON/TOML 配置键名、Go 包名与函数 / 类型标识符、核心 ID 类型名（`MediaID`、`EditionID`、`FileID`、`NodeID`、`SyncFileID`）、版本号、产品与项目名称（`Momo MyGo`、`MyGo`、`MyGo-MediaCore`、`MyGo-Network`、`MyGo-UI`、`EasyTier MyGo`、`EasyTier`、`Tailscale`、`Peach`、`Jellyfin`、`Kyokai`、`FFmpeg`、`aria2`）、编码与格式名称（`AV1`、`HEVC`、`H.264`、`NFO`、`VMAF`、`SSIM`）以及协议枚举值（`HTTP Range`、`mTLS`、`index_only`、`stream`、`sync`、`paused_warning`）一律保留英文原样。
 
 ## 4. 行文风格
 
@@ -82,6 +82,11 @@
 | archive original | 归档原文件 | 封存原始檔 |
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
+| Node ID | 节点 ID | 節點 ID |
+| Connect via EasyTier MyGo App Network Assistant | 通过 EasyTier MyGo 组网助手接入 | 透過 EasyTier MyGo 組網助手接入 |
+| Built-in EasyTier Networks | 内置 EasyTier 网络 | 內建 EasyTier 網路 |
+| Managed by EasyTier MyGo | 已由 EasyTier MyGo 接管 | 已由 EasyTier MyGo 接管 |
+| Non-VPN coexistence | 非 VPN 共存模式 | 非 VPN 共存模式 |
 
 ## 6. 自检清单
 

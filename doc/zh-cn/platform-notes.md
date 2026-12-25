@@ -31,9 +31,9 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## Android
 
-- **自适应交互与前后台生命周期**：支持 Android 8.0+（API 26+）ARM64 设备，手机端采用底部悬浮导航岛，展开态折叠屏与平板自动切换为左侧导航栏加双栏主从分栏（基于 `androidx.window` `FoldingFeature`），支持 Android 12+ Material You 动态取色、启动与回前台并发自动重连配对电脑及下拉刷新，并在退入后台（`OnHide`）时自动保存播放进度、暂停播放及按设置上锁。
+- **自适应交互、统一网络桥接与前后台生命周期**：支持 Android 8.0+（API 26+）ARM64 设备，手机端采用底部悬浮导航岛，展开态折叠屏与平板自动切换为左侧导航栏加双栏主从分栏（基于 `androidx.window` `FoldingFeature`），支持 Android 12+ Material You 动态取色、启动时注册 `androidhost.RegisterNetworkBridge`（涵盖 `${applicationId}.mygo.netid` `MyGoIdentityProvider` 双向 `NodeID` 共识与运行时热更新、面向 `EasyTier MyGo` 组网助手及非 VPN Clash 共存模式的 `BridgeService` `Os.socketpair` 文件描述符，以及剔除蜂窝 CGNAT 与代理 TUN 的 `ConnectivityManager` 链路快照）、启动与回前台并发自动重连配对电脑及下拉刷新，并在退入后台（`OnHide`）时自动保存播放进度、暂停播放及按设置上锁。
 - **Media3 播放、手势与防息屏**：内嵌 AndroidX Media3 / ExoPlayer（`1.5.1`），通过仅允许回环明文（`localhost` / `127.0.0.1` / `::1`）的票据代理解封装远端双向 TLS 1.3 Range 流与实时转码流，支持应用内多音轨与字幕轨切换、按视频比例自动旋转与挖孔屏全屏延展、横向拖动预览跳转、可选左半屏窗口亮度与右半屏播放器音量上下滑动手势，以及活跃播放期间的 `FLAG_KEEP_SCREEN_ON` 屏幕常亮。
-- **16 KB 页对齐双发行渠道**：`packaging/android/build.sh` 与 `verify.py` 构建并严格校验 **Full** 完整版（内置 `libaria2c.so` `1.37.0` 并附带对应开源源码包，支持本机直接下载 HTTP(S) / 种子 / 磁力）与 **Store**（`-store`）商店版（仅含应用自身原生库，支持本机 HTTP(S) 直链下载及向配对电脑委托种子 / 磁力下载），全面满足 Android 15+ 的 16 KB ELF 段对齐与 `zipalign -P 16` 要求。
+- **16 KB 页对齐双发行渠道**：`packaging/android/build.sh` 与 `verify.py` 构建并严格校验 **Full** 完整版（内置 `libaria2c.so` `1.37.0` 并附带对应开源源码包，支持本机直接下载 HTTP(S) / 种子 / 磁力）与 **Store**（`-store`）商店版（仅含应用自身原生库，支持本机 HTTP(S) 直链下载及向配对电脑委托种子 / 磁力下载），全面满足 Android 15+ 的 16 KB ELF 段对齐与 `zipalign -P 16` 要求，并通过 `aapt2 dump xmltree` 在双渠道上同步校验合并后的 `AndroidManifest.xml` `<provider android:authorities="com.yuanzhe.momomygo.mygo.netid">` 与 `<queries>` 清单条目。
 
 ## 自动化验证覆盖范围
 
@@ -48,5 +48,5 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 - **桌面内置播放器多音轨 / 字幕切换**：上游 MyGo `ui/video`（`v1.0.0-beta.16`）在桌面端尚未提供多音轨与内封字幕轨枚举及切换接口。桌面端可在应用内切换版本与转码画质，并通过一键**外部播放器打开**将多轨道影片交给 MPV、VLC 等外部播放器；Android 端已通过 Media3 原生支持应用内音轨与字幕轨切换。
 - **Windows 首帧缩略图读取偏移**：在 Windows Media Foundation（`IMFSourceReader`）下，带 MPEG-4 编辑列表的 H.264 视频通过 `ui/video.NewReader` 读取首帧时可能受 B 帧重排影响返回后续帧；Momo MyGo 不依赖该接口做精确首帧校验。
 - **桌面与无界面主机的外部 `ffmpeg` / `ffprobe` 依赖**：桌面安装包不内置 FFmpeg 二进制（官方 `Dockerfile` 已包含 Debian `ffmpeg`）。桌面端在 **AV1 优化**页会自动检测缺失状态并提供一键下载校验安装至 `<dataDir>/bin`（GPL-3.0 FFmpeg `9.1`）、手动选择自定义路径，或自动探测 `PATH`、Windows 最新注册表 `Path` / WinGet / Scoop / Chocolatey 与 macOS/Linux Homebrew 目录；硬件 AV1 编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）仍需主机具备对应显卡驱动并通过实时合成编码探测后方可启用（Windows NVENC/AMF 探测参数与并发检测已通过模拟 FFmpeg 单元测试验证，实体 NVIDIA/AMD 独立显卡硬件有待对应设备实测）。
-- **Android Store 渠道种子委托机制**：按渠道定位，`-store` 安装包不包含独立的 `libaria2c.so` 可执行文件；在 Store 版上提交的 `.torrent` 与 `magnet:` 任务需发送至已开启下载授权的配对电脑执行。
+- **Android 独立 EasyTier 与 Store 渠道种子委托机制**：Android 端不单独拉起独立 `easytier-core` 子进程，覆盖网络统一通过 `EasyTier MyGo` 组网助手零重复运行并结合局域网发现与直连地址。按渠道定位，`-store` 安装包不包含独立的 `libaria2c.so` 可执行文件；在 Store 版上提交的 `.torrent` 与 `magnet:` 任务需发送至已开启下载授权的配对电脑执行。
 - **桌面系统公证与 Authenticode 签名**：macOS 发行包使用 Apple Development 证书签名而未经 Apple 公证（浏览器下载后需执行一次 `xattr -dr com.apple.quarantine`），Windows 安装包未附加 Authenticode 证书签名（首次运行会显示常规 SmartScreen 提示）。

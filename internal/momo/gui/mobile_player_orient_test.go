@@ -18,7 +18,14 @@ type fakeAndroidHost struct {
 	orientations []string
 	immersive    []bool
 	brightness   []int
+	nodeID       string
+	onConverged  func(string)
+	linksJSON    string
 }
+
+type noopCloser struct{}
+
+func (noopCloser) Close() error { return nil }
 
 // SystemBrightness supplies a mid-range start for vertical swipes.
 func (f *fakeAndroidHost) SystemBrightness() int { return 50 }
@@ -41,6 +48,13 @@ func (f *fakeAndroidHost) AuthenticateDevice(context.Context, string, string) (b
 func (f *fakeAndroidHost) ScanQRCode(context.Context, string) (string, error) { return "", nil }
 func (f *fakeAndroidHost) SetOrientation(mode string)                         { f.orientations = append(f.orientations, mode) }
 func (f *fakeAndroidHost) SetImmersive(enabled bool)                          { f.immersive = append(f.immersive, enabled) }
+func (f *fakeAndroidHost) ResolveNodeID() (string, error)                     { return f.nodeID, nil }
+func (f *fakeAndroidHost) WatchNodeID(fn func(string)) io.Closer {
+	f.onConverged = fn
+	return noopCloser{}
+}
+func (f *fakeAndroidHost) OpenBridgeFD(int) (int, error) { return -1, io.EOF }
+func (f *fakeAndroidHost) LinkSnapshotsJSON() string     { return f.linksJSON }
 
 func TestMobilePlayerAutoOrientationAndCutoutBleed(t *testing.T) {
 	i18n.SetLocaleFunc(func() string { return "en" })

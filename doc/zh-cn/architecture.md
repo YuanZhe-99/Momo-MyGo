@@ -57,7 +57,7 @@ cmd/momo (desktop / Android / --headless)
 | `/api/v1/sources/*` 与 `/api/v1/fetch/*` | 来源健康检查、凭据配置、自定义 JSON API、限速档位、人机验证处理、执行 Fetch 与撤销 | 凭据仅存系统钥匙串或内存，不落库不入日志 |
 | `/api/v1/downloads/*` | 本机 HTTP(S) / 种子 / 磁力队列、跨设备委托下载、下载设置与引擎状态 | 必须携带 Bearer 令牌；下载链接不进入 `catalog.db` |
 | `/api/v1/review/*`、`/organize/*`、`/tasks/*`、`/import/*`、`/migrate/*` | 冲突待审核、整理预演 / 应用 / 撤销、任务中心控制及只读 Peach / Jellyfin 导入 | 默认禁止覆盖；任务日志落盘前自动脱敏 |
-| `/api/v1/peers/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对、多地址管理、显式同步请求（含重试与取消）、接收方媒体库选择、`stream\|sync` 矩阵、首次同步计划、异常熔断与恢复区管理 | 远程访问默认关闭；固定指纹双向 TLS 1.3；配对即默认串流、下载、个人资料同步与 AV1 协助；双向 `sync` 必须由接收方接受；熔断需手动恢复 |
+| `/api/v1/peers/*`、`/api/v1/network/*`、`/api/v1/sync/*`、`/api/v1/userdata/sync` | 远程访问开关、配对（二维码 / 6 位码 / `4×4` 节点 ID / URL）、EasyTier MyGo 组网助手状态与开关、桌面端内置 EasyTier 网络（仅写入密钥）、显式同步请求（含重试与取消）、接收方媒体库选择、`stream\|sync` 矩阵、首次同步计划、异常熔断与恢复区管理 | 远程访问默认关闭；固定指纹双向 TLS 1.3；EasyTier 密钥仅写入绝不回显或进入诊断；配对即默认串流、下载、个人资料同步与 AV1 协助；双向 `sync` 必须由接收方接受；熔断需手动恢复 |
 | `/api/v1/backup/*` | 选择性备份规则、`.tar.gz` 加密单库元数据归档、三库快照导出与恢复、恢复演练 | 默认不覆盖；严格限制 `upgrade-backup-*` 目录边界 |
 | `/api/v1/optimizer/*` | 编码器实时探测、远端工作节点、媒体库规则、本机资源限制、任务与原文件 SHA-256 校验恢复 | 必须通过完整解码与画质 / 空间门槛后才提交 |
 | `GET /api/v1/diagnostics` 与 `GET /api/v1/events` | 脱敏 JSON 诊断包导出与 SSE 实时事件流 | 必须携带 Bearer 令牌；自动剥离令牌、路径与标题 |

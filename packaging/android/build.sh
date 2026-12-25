@@ -34,6 +34,7 @@ for attempt in 1 2 3; do
 done
 prefix="build/android/momo-mygo-$version"
 python3 packaging/android/verify.py "$channel" "$prefix.apk" "$prefix.aab"
+"$bt/aapt2" dump xmltree "$prefix.apk" --file AndroidManifest.xml | python3 packaging/android/verify.py --check-manifest com.yuanzhe.momomygo
 "$bt/zipalign" -c -P 16 4 "$prefix.apk"
 "$bt/apksigner" verify "$prefix.apk"
 cp "$prefix.apk" "$out/$name.apk"

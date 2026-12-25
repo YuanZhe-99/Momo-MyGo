@@ -193,6 +193,7 @@ func (a *App) nodesPage() {
 								}
 							})
 						}
+						a.renderNodeIDInlineBadge(p, "nodes-local")
 						ui.Text(localDesc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 					})
 					ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
@@ -222,6 +223,7 @@ func (a *App) nodesPage() {
 				if localSt.localAddrOpen && a.node != nil {
 					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 					ui.Column().Key("nodes-local-addrs-panel").Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.Text(L.NetDirectTitle()).Style(s.FontSize(12.5), s.FontWeight(700), s.TextColor(p.text))
 						// 1. Auto-detected endpoints (read-only, proxy TUNs already excluded).
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 							ui.Text(L.NodesLocalAutoTitle()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text))
@@ -284,6 +286,10 @@ func (a *App) nodesPage() {
 					})
 				}
 			})
+
+			// Unified MyGo Networking: EasyTier MyGo App Network Assistant & Built-in EasyTier Networks.
+			a.renderDesktopAssistantCard(p)
+			a.renderDesktopEasyTierCard(p)
 
 			// Connected devices heading.
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -395,6 +401,12 @@ func (a *App) nodesPage() {
 
 						meta := mobPlatformLabel(pr.Platform) + " · " + L.ExploreWorksCount(pr.SyncedWorks)
 						ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(p.faint))
+						if peerMyGoID := pr.MyGoNodeIDFormatted(); peerMyGoID != "" {
+							ui.Row().Key("peer-mygo-id-"+pid).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+								ui.Text(L.NetNodeIDLabel()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.faint), s.NoWrap(true))
+								ui.Text(peerMyGoID).Style(s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true))
+							})
+						}
 						if effAddrs := pr.EffectiveAddresses(); len(effAddrs) > 0 {
 							addrLine := effAddrs[0]
 							if len(effAddrs) > 1 {
@@ -910,6 +922,7 @@ func (a *App) pairShowQRTab() {
 
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(10)).Children(func() {
 			ui.Text(L.DevicesScanHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			a.renderNodeIDInlineBadge(p, "pair-qr")
 			ui.Text(codeFmt).Style(s.FontSize(28), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.accentText))
 			ui.Text(L.PairExpiresIn(remStr)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
 			if len(inv.PeerEndpoints) > 0 {
@@ -1036,8 +1049,8 @@ func (a *App) pairManualTab() {
 	p := a.pal()
 	sst := a.getSettingsState()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.TextInput(a.pairJoinAddr).Placeholder(L.PairJoinAddr()).Key("pair-addr").Disabled(sst.pairSubmitting).Style(s.Width(s.Fill))
-		ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11.5), s.TextColor(p.faint))
+		ui.TextInput(a.pairJoinAddr).Placeholder(L.NetPairNodeIDPlaceholder()).Key("pair-addr").Disabled(sst.pairSubmitting).Style(s.Width(s.Fill))
+		ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(p.faint))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.TextInput(a.pairJoinCode).Placeholder(L.PairJoinCode()).Key("pair-code").Disabled(sst.pairSubmitting).Style(s.Grow(1))
 			joinLbl := L.PairJoinBtn()
@@ -1117,6 +1130,9 @@ func endpointKindLabel(tier int, kind, source string) string {
 	}
 	if tier == 2 || source == storage.EndpointSourcePeerManual {
 		return L.AddrKindPeerManual()
+	}
+	if source == storage.EndpointSourceBridge {
+		return L.AddrKindAssistant()
 	}
 	switch kind {
 	case storage.EndpointKindLAN:

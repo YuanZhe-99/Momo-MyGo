@@ -19044,3 +19044,663 @@ func ErrSyncRequestNotFound() string {
 func (msgs Messages) ErrSyncRequestNotFound() string {
 	return Catalog.Format(msgs.locale, "ErrSyncRequestNotFound", nil)
 }
+
+// AddrKindAssistant says "EasyTier MyGo"
+// in the language the app shows.
+func AddrKindAssistant() string {
+	return Catalog.Say("AddrKindAssistant", nil)
+}
+
+// AddrKindAssistant says "EasyTier MyGo"
+// in the language of msgs.
+func (msgs Messages) AddrKindAssistant() string {
+	return Catalog.Format(msgs.locale, "AddrKindAssistant", nil)
+}
+
+// NetNodeIDLabel says "Node ID"
+// in the language the app shows.
+func NetNodeIDLabel() string {
+	return Catalog.Say("NetNodeIDLabel", nil)
+}
+
+// NetNodeIDLabel says "Node ID"
+// in the language of msgs.
+func (msgs Messages) NetNodeIDLabel() string {
+	return Catalog.Format(msgs.locale, "NetNodeIDLabel", nil)
+}
+
+// NetCopyNodeID says "Copy ID"
+// in the language the app shows.
+func NetCopyNodeID() string {
+	return Catalog.Say("NetCopyNodeID", nil)
+}
+
+// NetCopyNodeID says "Copy ID"
+// in the language of msgs.
+func (msgs Messages) NetCopyNodeID() string {
+	return Catalog.Format(msgs.locale, "NetCopyNodeID", nil)
+}
+
+// NetNodeIDCopied says "Copied"
+// in the language the app shows.
+func NetNodeIDCopied() string {
+	return Catalog.Say("NetNodeIDCopied", nil)
+}
+
+// NetNodeIDCopied says "Copied"
+// in the language of msgs.
+func (msgs Messages) NetNodeIDCopied() string {
+	return Catalog.Format(msgs.locale, "NetNodeIDCopied", nil)
+}
+
+// NetPairNodeIDPlaceholder says "4×4 Node ID, device address, or pairing link"
+// in the language the app shows.
+func NetPairNodeIDPlaceholder() string {
+	return Catalog.Say("NetPairNodeIDPlaceholder", nil)
+}
+
+// NetPairNodeIDPlaceholder says "4×4 Node ID, device address, or pairing link"
+// in the language of msgs.
+func (msgs Messages) NetPairNodeIDPlaceholder() string {
+	return Catalog.Format(msgs.locale, "NetPairNodeIDPlaceholder", nil)
+}
+
+// NetPairNodeIDHint says "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link. Default port…"
+// in the language the app shows.
+func NetPairNodeIDHint() string {
+	return Catalog.Say("NetPairNodeIDHint", nil)
+}
+
+// NetPairNodeIDHint says "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link. Default port…"
+// in the language of msgs.
+func (msgs Messages) NetPairNodeIDHint() string {
+	return Catalog.Format(msgs.locale, "NetPairNodeIDHint", nil)
+}
+
+// NetAssistantTitle says "Connect via EasyTier MyGo App Network Assistant"
+// in the language the app shows.
+func NetAssistantTitle() string {
+	return Catalog.Say("NetAssistantTitle", nil)
+}
+
+// NetAssistantTitle says "Connect via EasyTier MyGo App Network Assistant"
+// in the language of msgs.
+func (msgs Messages) NetAssistantTitle() string {
+	return Catalog.Format(msgs.locale, "NetAssistantTitle", nil)
+}
+
+// NetAssistantDesc says "Reuse EasyTier and Tailscale networks already running in EasyTier MyGo without duplicate tunnels."
+// in the language the app shows.
+func NetAssistantDesc() string {
+	return Catalog.Say("NetAssistantDesc", nil)
+}
+
+// NetAssistantDesc says "Reuse EasyTier and Tailscale networks already running in EasyTier MyGo without duplicate tunnels."
+// in the language of msgs.
+func (msgs Messages) NetAssistantDesc() string {
+	return Catalog.Format(msgs.locale, "NetAssistantDesc", nil)
+}
+
+// NetAssistantStatusConnected says "{count, plural, =0 {Connected} one {Connected · # shared network} other {Connected · # shared networks}}"
+// in the language the app shows.
+func NetAssistantStatusConnected(count int) string {
+	return Catalog.Say("NetAssistantStatusConnected", map[string]any{"count": count})
+}
+
+// NetAssistantStatusConnected says "{count, plural, =0 {Connected} one {Connected · # shared network} other {Connected · # shared networks}}"
+// in the language of msgs.
+func (msgs Messages) NetAssistantStatusConnected(count int) string {
+	return Catalog.Format(msgs.locale, "NetAssistantStatusConnected", map[string]any{"count": count})
+}
+
+// NetAssistantStatusNotDetected says "Not detected"
+// in the language the app shows.
+func NetAssistantStatusNotDetected() string {
+	return Catalog.Say("NetAssistantStatusNotDetected", nil)
+}
+
+// NetAssistantStatusNotDetected says "Not detected"
+// in the language of msgs.
+func (msgs Messages) NetAssistantStatusNotDetected() string {
+	return Catalog.Format(msgs.locale, "NetAssistantStatusNotDetected", nil)
+}
+
+// NetAssistantStatusOff says "Off"
+// in the language the app shows.
+func NetAssistantStatusOff() string {
+	return Catalog.Say("NetAssistantStatusOff", nil)
+}
+
+// NetAssistantStatusOff says "Off"
+// in the language of msgs.
+func (msgs Messages) NetAssistantStatusOff() string {
+	return Catalog.Format(msgs.locale, "NetAssistantStatusOff", nil)
+}
+
+// NetAssistantNotDetectedHint says "Open EasyTier MyGo on this device to share its EasyTier and Tailscale networks automatically."
+// in the language the app shows.
+func NetAssistantNotDetectedHint() string {
+	return Catalog.Say("NetAssistantNotDetectedHint", nil)
+}
+
+// NetAssistantNotDetectedHint says "Open EasyTier MyGo on this device to share its EasyTier and Tailscale networks automatically."
+// in the language of msgs.
+func (msgs Messages) NetAssistantNotDetectedHint() string {
+	return Catalog.Format(msgs.locale, "NetAssistantNotDetectedHint", nil)
+}
+
+// NetAssistantCoexistBadge says "Non-VPN coexistence"
+// in the language the app shows.
+func NetAssistantCoexistBadge() string {
+	return Catalog.Say("NetAssistantCoexistBadge", nil)
+}
+
+// NetAssistantCoexistBadge says "Non-VPN coexistence"
+// in the language of msgs.
+func (msgs Messages) NetAssistantCoexistBadge() string {
+	return Catalog.Format(msgs.locale, "NetAssistantCoexistBadge", nil)
+}
+
+// NetAssistantCoexistHint says "Runs alongside Clash and other third-party VPNs via local proxy without occupying Android's VPN slot."
+// in the language the app shows.
+func NetAssistantCoexistHint() string {
+	return Catalog.Say("NetAssistantCoexistHint", nil)
+}
+
+// NetAssistantCoexistHint says "Runs alongside Clash and other third-party VPNs via local proxy without occupying Android's VPN slot."
+// in the language of msgs.
+func (msgs Messages) NetAssistantCoexistHint() string {
+	return Catalog.Format(msgs.locale, "NetAssistantCoexistHint", nil)
+}
+
+// NetAssistantSharedNetworksTitle says "Shared networks from EasyTier MyGo"
+// in the language the app shows.
+func NetAssistantSharedNetworksTitle() string {
+	return Catalog.Say("NetAssistantSharedNetworksTitle", nil)
+}
+
+// NetAssistantSharedNetworksTitle says "Shared networks from EasyTier MyGo"
+// in the language of msgs.
+func (msgs Messages) NetAssistantSharedNetworksTitle() string {
+	return Catalog.Format(msgs.locale, "NetAssistantSharedNetworksTitle", nil)
+}
+
+// NetAssistantSharedEmpty says "Connected to EasyTier MyGo. Join an EasyTier or Tailscale network there to share it automatically."
+// in the language the app shows.
+func NetAssistantSharedEmpty() string {
+	return Catalog.Say("NetAssistantSharedEmpty", nil)
+}
+
+// NetAssistantSharedEmpty says "Connected to EasyTier MyGo. Join an EasyTier or Tailscale network there to share it automatically."
+// in the language of msgs.
+func (msgs Messages) NetAssistantSharedEmpty() string {
+	return Catalog.Format(msgs.locale, "NetAssistantSharedEmpty", nil)
+}
+
+// NetAssistantServiceRegistered says "Peer service published"
+// in the language the app shows.
+func NetAssistantServiceRegistered() string {
+	return Catalog.Say("NetAssistantServiceRegistered", nil)
+}
+
+// NetAssistantServiceRegistered says "Peer service published"
+// in the language of msgs.
+func (msgs Messages) NetAssistantServiceRegistered() string {
+	return Catalog.Format(msgs.locale, "NetAssistantServiceRegistered", nil)
+}
+
+// NetAssistantActiveLease says "Transfer lease active"
+// in the language the app shows.
+func NetAssistantActiveLease() string {
+	return Catalog.Say("NetAssistantActiveLease", nil)
+}
+
+// NetAssistantActiveLease says "Transfer lease active"
+// in the language of msgs.
+func (msgs Messages) NetAssistantActiveLease() string {
+	return Catalog.Format(msgs.locale, "NetAssistantActiveLease", nil)
+}
+
+// NetAssistantPeersCount says "{count, plural, =0 {No peers} one {# peer} other {# peers}}"
+// in the language the app shows.
+func NetAssistantPeersCount(count int) string {
+	return Catalog.Say("NetAssistantPeersCount", map[string]any{"count": count})
+}
+
+// NetAssistantPeersCount says "{count, plural, =0 {No peers} one {# peer} other {# peers}}"
+// in the language of msgs.
+func (msgs Messages) NetAssistantPeersCount(count int) string {
+	return Catalog.Format(msgs.locale, "NetAssistantPeersCount", map[string]any{"count": count})
+}
+
+// NetAssistantEngineEasyTier says "EasyTier"
+// in the language the app shows.
+func NetAssistantEngineEasyTier() string {
+	return Catalog.Say("NetAssistantEngineEasyTier", nil)
+}
+
+// NetAssistantEngineEasyTier says "EasyTier"
+// in the language of msgs.
+func (msgs Messages) NetAssistantEngineEasyTier() string {
+	return Catalog.Format(msgs.locale, "NetAssistantEngineEasyTier", nil)
+}
+
+// NetAssistantEngineTailscale says "Tailscale"
+// in the language the app shows.
+func NetAssistantEngineTailscale() string {
+	return Catalog.Say("NetAssistantEngineTailscale", nil)
+}
+
+// NetAssistantEngineTailscale says "Tailscale"
+// in the language of msgs.
+func (msgs Messages) NetAssistantEngineTailscale() string {
+	return Catalog.Format(msgs.locale, "NetAssistantEngineTailscale", nil)
+}
+
+// NetAssistantToggledOnNotice says "Enabled EasyTier MyGo App Network Assistant."
+// in the language the app shows.
+func NetAssistantToggledOnNotice() string {
+	return Catalog.Say("NetAssistantToggledOnNotice", nil)
+}
+
+// NetAssistantToggledOnNotice says "Enabled EasyTier MyGo App Network Assistant."
+// in the language of msgs.
+func (msgs Messages) NetAssistantToggledOnNotice() string {
+	return Catalog.Format(msgs.locale, "NetAssistantToggledOnNotice", nil)
+}
+
+// NetAssistantToggledOffNotice says "Disabled EasyTier MyGo App Network Assistant."
+// in the language the app shows.
+func NetAssistantToggledOffNotice() string {
+	return Catalog.Say("NetAssistantToggledOffNotice", nil)
+}
+
+// NetAssistantToggledOffNotice says "Disabled EasyTier MyGo App Network Assistant."
+// in the language of msgs.
+func (msgs Messages) NetAssistantToggledOffNotice() string {
+	return Catalog.Format(msgs.locale, "NetAssistantToggledOffNotice", nil)
+}
+
+// NetEasyTierTitle says "Built-in EasyTier Networks"
+// in the language the app shows.
+func NetEasyTierTitle() string {
+	return Catalog.Say("NetEasyTierTitle", nil)
+}
+
+// NetEasyTierTitle says "Built-in EasyTier Networks"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierTitle() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierTitle", nil)
+}
+
+// NetEasyTierDesc says "Standalone userspace EasyTier (no TUN or admin rights needed) with automatic on-demand core download."
+// in the language the app shows.
+func NetEasyTierDesc() string {
+	return Catalog.Say("NetEasyTierDesc", nil)
+}
+
+// NetEasyTierDesc says "Standalone userspace EasyTier (no TUN or admin rights needed) with automatic on-demand core download."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierDesc() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierDesc", nil)
+}
+
+// NetEasyTierCoreReady says "Core {version} ready"
+// in the language the app shows.
+func NetEasyTierCoreReady(version string) string {
+	return Catalog.Say("NetEasyTierCoreReady", map[string]any{"version": version})
+}
+
+// NetEasyTierCoreReady says "Core {version} ready"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierCoreReady(version string) string {
+	return Catalog.Format(msgs.locale, "NetEasyTierCoreReady", map[string]any{"version": version})
+}
+
+// NetEasyTierCoreOnDemand says "Auto-downloads on join"
+// in the language the app shows.
+func NetEasyTierCoreOnDemand() string {
+	return Catalog.Say("NetEasyTierCoreOnDemand", nil)
+}
+
+// NetEasyTierCoreOnDemand says "Auto-downloads on join"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierCoreOnDemand() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierCoreOnDemand", nil)
+}
+
+// NetEasyTierCoreDownloading says "Downloading core…"
+// in the language the app shows.
+func NetEasyTierCoreDownloading() string {
+	return Catalog.Say("NetEasyTierCoreDownloading", nil)
+}
+
+// NetEasyTierCoreDownloading says "Downloading core…"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierCoreDownloading() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierCoreDownloading", nil)
+}
+
+// NetEasyTierCoreDownloadingPct says "Downloading core · {pct}%"
+// in the language the app shows.
+func NetEasyTierCoreDownloadingPct(pct int) string {
+	return Catalog.Say("NetEasyTierCoreDownloadingPct", map[string]any{"pct": pct})
+}
+
+// NetEasyTierCoreDownloadingPct says "Downloading core · {pct}%"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierCoreDownloadingPct(pct int) string {
+	return Catalog.Format(msgs.locale, "NetEasyTierCoreDownloadingPct", map[string]any{"pct": pct})
+}
+
+// NetEasyTierAddBtn says "Add network"
+// in the language the app shows.
+func NetEasyTierAddBtn() string {
+	return Catalog.Say("NetEasyTierAddBtn", nil)
+}
+
+// NetEasyTierAddBtn says "Add network"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierAddBtn() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierAddBtn", nil)
+}
+
+// NetEasyTierEmpty says "No built-in EasyTier networks configured. Add one to reach paired devices across NAT without extra apps."
+// in the language the app shows.
+func NetEasyTierEmpty() string {
+	return Catalog.Say("NetEasyTierEmpty", nil)
+}
+
+// NetEasyTierEmpty says "No built-in EasyTier networks configured. Add one to reach paired devices across NAT without extra apps."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierEmpty() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierEmpty", nil)
+}
+
+// NetEasyTierAndroidHint says "Overlay networking on Android runs zero-duplicate via the EasyTier MyGo App Network Assistant above, alongside LAN di…"
+// in the language the app shows.
+func NetEasyTierAndroidHint() string {
+	return Catalog.Say("NetEasyTierAndroidHint", nil)
+}
+
+// NetEasyTierAndroidHint says "Overlay networking on Android runs zero-duplicate via the EasyTier MyGo App Network Assistant above, alongside LAN di…"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierAndroidHint() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierAndroidHint", nil)
+}
+
+// NetEasyTierDelegatedBadge says "Managed by EasyTier MyGo"
+// in the language the app shows.
+func NetEasyTierDelegatedBadge() string {
+	return Catalog.Say("NetEasyTierDelegatedBadge", nil)
+}
+
+// NetEasyTierDelegatedBadge says "Managed by EasyTier MyGo"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierDelegatedBadge() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierDelegatedBadge", nil)
+}
+
+// NetEasyTierDelegatedHint says "This network is already active in EasyTier MyGo. Built-in EasyTier paused automatically to avoid duplicate meshes."
+// in the language the app shows.
+func NetEasyTierDelegatedHint() string {
+	return Catalog.Say("NetEasyTierDelegatedHint", nil)
+}
+
+// NetEasyTierDelegatedHint says "This network is already active in EasyTier MyGo. Built-in EasyTier paused automatically to avoid duplicate meshes."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierDelegatedHint() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierDelegatedHint", nil)
+}
+
+// NetEasyTierStateRunning says "Running"
+// in the language the app shows.
+func NetEasyTierStateRunning() string {
+	return Catalog.Say("NetEasyTierStateRunning", nil)
+}
+
+// NetEasyTierStateRunning says "Running"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierStateRunning() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierStateRunning", nil)
+}
+
+// NetEasyTierStateStarting says "Starting…"
+// in the language the app shows.
+func NetEasyTierStateStarting() string {
+	return Catalog.Say("NetEasyTierStateStarting", nil)
+}
+
+// NetEasyTierStateStarting says "Starting…"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierStateStarting() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierStateStarting", nil)
+}
+
+// NetEasyTierStateStopped says "Stopped"
+// in the language the app shows.
+func NetEasyTierStateStopped() string {
+	return Catalog.Say("NetEasyTierStateStopped", nil)
+}
+
+// NetEasyTierStateStopped says "Stopped"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierStateStopped() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierStateStopped", nil)
+}
+
+// NetEasyTierStateError says "Error"
+// in the language the app shows.
+func NetEasyTierStateError() string {
+	return Catalog.Say("NetEasyTierStateError", nil)
+}
+
+// NetEasyTierStateError says "Error"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierStateError() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierStateError", nil)
+}
+
+// NetEasyTierStateStandingBy says "Standing by…"
+// in the language the app shows.
+func NetEasyTierStateStandingBy() string {
+	return Catalog.Say("NetEasyTierStateStandingBy", nil)
+}
+
+// NetEasyTierStateStandingBy says "Standing by…"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierStateStandingBy() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierStateStandingBy", nil)
+}
+
+// NetEasyTierFormAddTitle says "Add EasyTier network"
+// in the language the app shows.
+func NetEasyTierFormAddTitle() string {
+	return Catalog.Say("NetEasyTierFormAddTitle", nil)
+}
+
+// NetEasyTierFormAddTitle says "Add EasyTier network"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierFormAddTitle() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierFormAddTitle", nil)
+}
+
+// NetEasyTierFormEditTitle says "Edit EasyTier network"
+// in the language the app shows.
+func NetEasyTierFormEditTitle() string {
+	return Catalog.Say("NetEasyTierFormEditTitle", nil)
+}
+
+// NetEasyTierFormEditTitle says "Edit EasyTier network"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierFormEditTitle() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierFormEditTitle", nil)
+}
+
+// NetEasyTierNameLabel says "Network name"
+// in the language the app shows.
+func NetEasyTierNameLabel() string {
+	return Catalog.Say("NetEasyTierNameLabel", nil)
+}
+
+// NetEasyTierNameLabel says "Network name"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierNameLabel() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierNameLabel", nil)
+}
+
+// NetEasyTierNamePlaceholder says "my-media-mesh"
+// in the language the app shows.
+func NetEasyTierNamePlaceholder() string {
+	return Catalog.Say("NetEasyTierNamePlaceholder", nil)
+}
+
+// NetEasyTierNamePlaceholder says "my-media-mesh"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierNamePlaceholder", nil)
+}
+
+// NetEasyTierSecretLabel says "Network secret"
+// in the language the app shows.
+func NetEasyTierSecretLabel() string {
+	return Catalog.Say("NetEasyTierSecretLabel", nil)
+}
+
+// NetEasyTierSecretLabel says "Network secret"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierSecretLabel() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierSecretLabel", nil)
+}
+
+// NetEasyTierSecretPlaceholder says "Write-only secret (stored securely)"
+// in the language the app shows.
+func NetEasyTierSecretPlaceholder() string {
+	return Catalog.Say("NetEasyTierSecretPlaceholder", nil)
+}
+
+// NetEasyTierSecretPlaceholder says "Write-only secret (stored securely)"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierSecretPlaceholder() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierSecretPlaceholder", nil)
+}
+
+// NetEasyTierSecretKeepPlaceholder says "Leave blank to keep saved secret"
+// in the language the app shows.
+func NetEasyTierSecretKeepPlaceholder() string {
+	return Catalog.Say("NetEasyTierSecretKeepPlaceholder", nil)
+}
+
+// NetEasyTierSecretKeepPlaceholder says "Leave blank to keep saved secret"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierSecretKeepPlaceholder() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierSecretKeepPlaceholder", nil)
+}
+
+// NetEasyTierSecretSaved says "Secret saved"
+// in the language the app shows.
+func NetEasyTierSecretSaved() string {
+	return Catalog.Say("NetEasyTierSecretSaved", nil)
+}
+
+// NetEasyTierSecretSaved says "Secret saved"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierSecretSaved() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierSecretSaved", nil)
+}
+
+// NetEasyTierPeersLabel says "Public or custom servers"
+// in the language the app shows.
+func NetEasyTierPeersLabel() string {
+	return Catalog.Say("NetEasyTierPeersLabel", nil)
+}
+
+// NetEasyTierPeersLabel says "Public or custom servers"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierPeersLabel() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierPeersLabel", nil)
+}
+
+// NetEasyTierPeersPlaceholder says "tcp://public.easytier.top:11010"
+// in the language the app shows.
+func NetEasyTierPeersPlaceholder() string {
+	return Catalog.Say("NetEasyTierPeersPlaceholder", nil)
+}
+
+// NetEasyTierPeersPlaceholder says "tcp://public.easytier.top:11010"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierPeersPlaceholder() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierPeersPlaceholder", nil)
+}
+
+// NetEasyTierPeersHint says "Separate multiple server URLs with commas or new lines. Leave blank to use default public servers."
+// in the language the app shows.
+func NetEasyTierPeersHint() string {
+	return Catalog.Say("NetEasyTierPeersHint", nil)
+}
+
+// NetEasyTierPeersHint says "Separate multiple server URLs with commas or new lines. Leave blank to use default public servers."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierPeersHint() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierPeersHint", nil)
+}
+
+// NetEasyTierJoinToggle says "Join this network"
+// in the language the app shows.
+func NetEasyTierJoinToggle() string {
+	return Catalog.Say("NetEasyTierJoinToggle", nil)
+}
+
+// NetEasyTierJoinToggle says "Join this network"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierJoinToggle() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierJoinToggle", nil)
+}
+
+// NetEasyTierNameRequired says "Enter a network name."
+// in the language the app shows.
+func NetEasyTierNameRequired() string {
+	return Catalog.Say("NetEasyTierNameRequired", nil)
+}
+
+// NetEasyTierNameRequired says "Enter a network name."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierNameRequired() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierNameRequired", nil)
+}
+
+// NetEasyTierSavedNotice says "Saved EasyTier network {name}."
+// in the language the app shows.
+func NetEasyTierSavedNotice(name string) string {
+	return Catalog.Say("NetEasyTierSavedNotice", map[string]any{"name": name})
+}
+
+// NetEasyTierSavedNotice says "Saved EasyTier network {name}."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierSavedNotice(name string) string {
+	return Catalog.Format(msgs.locale, "NetEasyTierSavedNotice", map[string]any{"name": name})
+}
+
+// NetEasyTierDeletedNotice says "Removed EasyTier network {name}."
+// in the language the app shows.
+func NetEasyTierDeletedNotice(name string) string {
+	return Catalog.Say("NetEasyTierDeletedNotice", map[string]any{"name": name})
+}
+
+// NetEasyTierDeletedNotice says "Removed EasyTier network {name}."
+// in the language of msgs.
+func (msgs Messages) NetEasyTierDeletedNotice(name string) string {
+	return Catalog.Format(msgs.locale, "NetEasyTierDeletedNotice", map[string]any{"name": name})
+}
+
+// NetDirectTitle says "Direct addresses & LAN discovery"
+// in the language the app shows.
+func NetDirectTitle() string {
+	return Catalog.Say("NetDirectTitle", nil)
+}
+
+// NetDirectTitle says "Direct addresses & LAN discovery"
+// in the language of msgs.
+func (msgs Messages) NetDirectTitle() string {
+	return Catalog.Format(msgs.locale, "NetDirectTitle", nil)
+}

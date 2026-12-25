@@ -8,7 +8,36 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from verify import verify
+from verify import check_manifest_tree, verify
+
+
+SAMPLE_MANIFEST_TREE = """\
+N: android=http://schemas.android.com/apk/res/android
+  E: manifest (line=2)
+    A: package="com.yuanzhe.momomygo" (Raw: "com.yuanzhe.momomygo")
+    E: queries (line=10)
+      E: package (line=11)
+        A: android:name(0x01010003)="com.yuanzhe.easytiermygo" (Raw: "com.yuanzhe.easytiermygo")
+      E: intent (line=12)
+        E: action (line=13)
+          A: android:name(0x01010003)="android.intent.action.MAIN" (Raw: "android.intent.action.MAIN")
+        E: category (line=14)
+          A: android:name(0x01010003)="android.intent.category.LAUNCHER" (Raw: "android.intent.category.LAUNCHER")
+      E: intent (line=16)
+        E: action (line=17)
+          A: android:name(0x01010003)="com.yuanzhe.mygo.action.IDENTITY_PROVIDER" (Raw: "com.yuanzhe.mygo.action.IDENTITY_PROVIDER")
+      E: intent (line=19)
+        E: action (line=20)
+          A: android:name(0x01010003)="com.yuanzhe.easytiermygo.action.MYGO_NETBRIDGE" (Raw: "com.yuanzhe.easytiermygo.action.MYGO_NETBRIDGE")
+    E: application (line=25)
+      E: provider (line=30)
+        A: android:name(0x01010003)="com.github.yuanzhe_99.mygo_mediacore.androidhost.MyGoIdentityProvider" (Raw: "com.github.yuanzhe_99.mygo_mediacore.androidhost.MyGoIdentityProvider")
+        A: android:exported(0x01010010)=(type 0x12)0xffffffff
+        A: android:authorities(0x01010018)="com.yuanzhe.momomygo.mygo.netid" (Raw: "com.yuanzhe.momomygo.mygo.netid")
+        E: intent-filter (line=34)
+          E: action (line=35)
+            A: android:name(0x01010003)="com.yuanzhe.mygo.action.IDENTITY_PROVIDER" (Raw: "com.yuanzhe.mygo.action.IDENTITY_PROVIDER")
+"""
 
 
 class ChannelTest(unittest.TestCase):
@@ -43,3 +72,15 @@ class ChannelTest(unittest.TestCase):
                     engine.write_bytes(elf + b"other")
                     with self.assertRaises(ValueError):
                         verify(package, True)
+
+    def test_merged_manifest_provider_and_queries(self):
+        """Merged AndroidManifest.xml must export MyGoIdentityProvider and declare sibling queries."""
+        check_manifest_tree(SAMPLE_MANIFEST_TREE, "com.yuanzhe.momomygo")
+        with self.assertRaises(ValueError):
+            check_manifest_tree(SAMPLE_MANIFEST_TREE.replace("com.yuanzhe.momomygo.mygo.netid", "other.netid"), "com.yuanzhe.momomygo")
+        with self.assertRaises(ValueError):
+            check_manifest_tree(SAMPLE_MANIFEST_TREE.replace("0xffffffff", "0x0"), "com.yuanzhe.momomygo")
+        with self.assertRaises(ValueError):
+            check_manifest_tree(SAMPLE_MANIFEST_TREE.replace("com.yuanzhe.easytiermygo.action.MYGO_NETBRIDGE", "other.action"), "com.yuanzhe.momomygo")
+        with self.assertRaises(ValueError):
+            check_manifest_tree(SAMPLE_MANIFEST_TREE.replace("E: queries", "E: other"), "com.yuanzhe.momomygo")

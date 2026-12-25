@@ -24,16 +24,85 @@
           <div class="row" style="gap:14px">
             <span class="node-ic"><i data-icon="laptop" class="mac-only"></i><i data-icon="monitor" class="win-only"></i><i class="corner-dot c-ok"></i></span>
             <div class="col grow" style="gap:2px">
-              <div class="row" style="gap:8px">
+              <div class="row" style="gap:8px;flex-wrap:wrap">
                 <span style="font-size:15.5px;font-weight:700" data-mac="This Mac">This PC</span>
                 <span class="scope-tag">This device</span>
+                <span class="capsule num">Node ID · e4a9 1c08 7b3d 2f10</span>
+                <button class="btn sm ghost"><i data-icon="copy"></i>Copy ID</button>
               </div>
-              <span class="small muted">Local network · 192.168.1.24 · 3 libraries · 0 active streams</span>
+              <span class="small muted">Local network · 192.168.1.24:42891 · 3 libraries · 0 active streams</span>
             </div>
             <div class="row" style="gap:10px">
               <button class="btn sm"><i data-icon="link"></i>This device's addresses</button>
               <span class="small muted">Allow connections</span>
               <span class="switch on"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unified Networking: EasyTier MyGo Assistant & Built-in EasyTier -->
+        <div class="col" style="gap:12px">
+          <div class="card">
+            <div class="row" style="gap:12px">
+              <span class="tile ok"><i data-icon="globe"></i></span>
+              <div class="col grow" style="gap:2px">
+                <div class="row" style="gap:8px;flex-wrap:wrap">
+                  <span class="bold">Connect via EasyTier MyGo App Network Assistant</span>
+                  <span class="pill ok"><span class="dot"></span>Connected · 2 shared networks</span>
+                </div>
+                <span class="small muted">Reuse EasyTier and Tailscale networks already running in EasyTier MyGo without duplicate tunnels.</span>
+              </div>
+              <span class="switch on"></span>
+            </div>
+            <div class="list">
+              <div class="srow">
+                <span class="tile accent"><i data-icon="layers"></i></span>
+                <div class="col grow"><span class="t">studio-mesh</span><span class="s">EasyTier · 10.144.0.12 · 4 peers</span></div>
+                <span class="pill ok"><span class="dot"></span>Online</span>
+              </div>
+              <div class="srow">
+                <span class="tile accent"><i data-icon="globe"></i></span>
+                <div class="col grow"><span class="t">home-tailnet</span><span class="s">Tailscale · 100.88.12.5 · 6 peers</span></div>
+                <span class="pill ok"><span class="dot"></span>Online</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row" style="gap:12px">
+              <span class="tile accent"><i data-icon="layers"></i></span>
+              <div class="col grow" style="gap:2px">
+                <div class="row" style="gap:8px;flex-wrap:wrap">
+                  <span class="bold">Built-in EasyTier Networks</span>
+                  <span class="capsule">Core v2.7.2 ready</span>
+                </div>
+                <span class="small muted">Standalone userspace EasyTier (no TUN or admin rights needed) with automatic on-demand core download.</span>
+              </div>
+              <button class="btn sm"><i data-icon="plus"></i>Add network</button>
+            </div>
+            <div class="list">
+              <div class="srow">
+                <span class="tile accent"><i data-icon="globe"></i></span>
+                <div class="col grow">
+                  <div class="row" style="gap:8px;flex-wrap:wrap">
+                    <span class="t">studio-mesh</span>
+                    <span class="capsule accent">Managed by EasyTier MyGo</span>
+                  </div>
+                  <span class="s">This network is already active in EasyTier MyGo. Built-in EasyTier paused automatically to avoid duplicate meshes.</span>
+                </div>
+                <span class="switch on"></span>
+              </div>
+              <div class="srow">
+                <span class="tile ok"><i data-icon="globe"></i></span>
+                <div class="col grow">
+                  <div class="row" style="gap:8px;flex-wrap:wrap">
+                    <span class="t">nas-backup-mesh</span>
+                    <span class="pill ok"><span class="dot"></span>Running</span>
+                  </div>
+                  <span class="s">10.156.0.4 · 2 peers · Secret saved</span>
+                </div>
+                <span class="switch on"></span>
+              </div>
             </div>
           </div>
         </div>
@@ -52,7 +121,7 @@
                 <span class="capsule accent">Selected</span>
               </div>
               <div class="small muted">2 libraries synced · up to date 2 min ago</div>
-              <div class="spec"><span>Windows</span><span>NVIDIA AV1</span></div>
+              <div class="spec"><span class="num">a1b2 3c4d 5e6f 7081</span><span>EasyTier MyGo</span><span>NVIDIA AV1</span></div>
               <div class="row" style="margin-top:auto">
                 <a class="btn sm grow" href="Library.html">Browse</a>
                 <button class="btn sm danger">Remove</button>
@@ -68,7 +137,7 @@
                 </div>
               </div>
               <div class="small muted">1 library synced · resumes when back online</div>
-              <div class="spec"><span>Linux</span></div>
+              <div class="spec"><span class="num">9f8e 7d6c 5b4a 3210</span><span>EasyTier</span></div>
               <div class="row" style="margin-top:auto">
                 <button class="btn sm grow">Reconnect</button>
                 <button class="btn sm danger">Remove</button>
@@ -84,7 +153,7 @@
                 </div>
               </div>
               <div class="small muted">1 library · streams &amp; offline downloads</div>
-              <div class="spec"><span>Android</span></div>
+              <div class="spec"><span class="num">4c3b 2a10 f9e8 d7c6</span><span>Tailscale</span></div>
               <div class="row" style="margin-top:auto">
                 <a class="btn sm grow" href="Mobile.html">Mobile view</a>
                 <button class="btn sm danger">Remove</button>

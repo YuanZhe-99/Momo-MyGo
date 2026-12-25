@@ -10,7 +10,7 @@ Every language directory under `doc/` must contain the exact same Markdown files
 
 ## 3. Never translated
 
-Source code, CLI flags and commands, file paths, JSON/TOML configuration keys, Go package and declaration identifiers, primary ID types (`MediaID`, `EditionID`, `FileID`, `NodeID`, `SyncFileID`), version numbers, product and project names (`Momo MyGo`, `MyGo`, `MyGo-MediaCore`, `MyGo-UI`, `Peach`, `Jellyfin`, `Kyokai`, `FFmpeg`, `aria2`), codec and format names (`AV1`, `HEVC`, `H.264`, `NFO`, `VMAF`, `SSIM`), and protocol/wire values (`HTTP Range`, `mTLS`, `index_only`, `stream`, `sync`, `paused_warning`) always remain in their original form.
+Source code, CLI flags and commands, file paths, JSON/TOML configuration keys, Go package and declaration identifiers, primary ID types (`MediaID`, `EditionID`, `FileID`, `NodeID`, `SyncFileID`), version numbers, product and project names (`Momo MyGo`, `MyGo`, `MyGo-MediaCore`, `MyGo-Network`, `MyGo-UI`, `EasyTier MyGo`, `EasyTier`, `Tailscale`, `Peach`, `Jellyfin`, `Kyokai`, `FFmpeg`, `aria2`), codec and format names (`AV1`, `HEVC`, `H.264`, `NFO`, `VMAF`, `SSIM`), and protocol/wire values (`HTTP Range`, `mTLS`, `index_only`, `stream`, `sync`, `paused_warning`) always remain in their original form.
 
 ## 4. Style
 
@@ -82,6 +82,11 @@ Write clear, natural, idiomatic prose aimed at users and external developers rat
 | archive original | 归档原文件 | 封存原始檔 |
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
+| Node ID | 节点 ID | 節點 ID |
+| Connect via EasyTier MyGo App Network Assistant | 通过 EasyTier MyGo 组网助手接入 | 透過 EasyTier MyGo 組網助手接入 |
+| Built-in EasyTier Networks | 内置 EasyTier 网络 | 內建 EasyTier 網路 |
+| Managed by EasyTier MyGo | 已由 EasyTier MyGo 接管 | 已由 EasyTier MyGo 接管 |
+| Non-VPN coexistence | 非 VPN 共存模式 | 非 VPN 共存模式 |
 
 ## 6. Review checklist
 

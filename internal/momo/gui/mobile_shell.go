@@ -1357,8 +1357,8 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
-				// 0. This device name card (editable inline, matching desktop Devices/Settings).
-				a.mobileDeviceNameCard(mc, "mob-nd-dev")
+				// 0. This device name & unified 4x4 NodeID card (editable inline, matching desktop Devices/Settings).
+				a.mobileDeviceNameCard(mc, "mob-nd-dev", true)
 
 				// 0b. Action feedback banner (sync, probe, address save, remove, remote unpair).
 				a.region(func() any { return [2]string{ms.nodesNoticeTone, ms.nodesNotice} }, func() {
@@ -1495,6 +1495,12 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 											ui.Text(peerNode.DisplayName).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
 											ui.Text(meta).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
+											if peerMyGoID := peerNode.MyGoNodeIDFormatted(); peerMyGoID != "" {
+												ui.Row().Key("mp-mygo-"+pid).Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+													ui.Text(L.NetNodeIDLabel()).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(mc.OnSurfaceVariant))
+													ui.Text(peerMyGoID).Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(mc.Primary))
+												})
+											}
 											if effAddrs := peerNode.EffectiveAddresses(); len(effAddrs) > 0 {
 												addrLine := effAddrs[0]
 												if len(effAddrs) > 1 {
@@ -1661,19 +1667,29 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 							ui.Text(L.NodesPeerSyncedEmpty()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
 						} else {
 							synced := orderedPeerRemoteEndpoints(*activePeer)
-							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 								for i, ep := range synced {
 									tier := 3
 									if ep.Source == storage.EndpointSourcePeerManual {
 										tier = 2
 									}
 									badge := endpointKindLabel(tier, ep.Kind, ep.Source)
-									ui.Row().Key(fmt.Sprintf("mob-ep-%d", i)).Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-										ui.Text(ep.Addr).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(140))
-										ui.Text(badge).Style(
-											s.FontSize(10.5), s.FontWeight(600), s.TextColor(mc.Primary),
-											s.Background(mc.SurfaceContainerHigh), s.Padding(2, 7), s.Radius(mobilePillRadius),
-										)
+									stLabel, stColor := mobEndpointStatusText(mc, *activePeer, ep)
+									ui.Column().Key(fmt.Sprintf("mob-ep-%d", i)).Style(
+										s.Width(s.Fill), s.Padding(6, 10), s.Gap(3),
+										s.Radius(12), s.Background(mc.SurfaceContainer),
+									).Children(func() {
+										ui.Text(ep.Addr).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
+										ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+											ui.Text(badge).Style(
+												s.FontSize(10.5), s.FontWeight(600), s.TextColor(mc.Primary),
+												s.Background(mc.SurfaceContainerHigh), s.Padding(2, 7), s.Radius(mobilePillRadius),
+											)
+											ui.Box().Style(s.Grow(1))
+											if stLabel != "" {
+												ui.Text(stLabel).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(stColor), s.NoWrap(true))
+											}
+										})
 									})
 								}
 							})
@@ -1719,15 +1735,34 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					return ms.pairOpen
 				}, func() {
 					m3Card(mc, "mob-pair-form").Children(func() {
+						if localNodeID := a.mygoNodeIDFormatted(); localNodeID != "" {
+							sst := a.getSettingsState()
+							copyLbl := L.NetCopyNodeID()
+							if sst.nodeIDCopied {
+								copyLbl = L.NetNodeIDCopied()
+							}
+							ui.Row().Key("mob-pair-nodeid").Style(
+								s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Align(s.Center),
+								s.Radius(14), s.Background(mc.SurfaceContainer),
+							).Children(func() {
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+									ui.Text(L.NetNodeIDLabel()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(mc.OnSurfaceVariant))
+									ui.Text(localNodeID).Style(s.FontSize(13), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface))
+								})
+								m3TonalBtn(mc, "mob-pair-copy-id", icCopy, copyLbl, false).Style(s.Height(32), s.Padding(0, 10)).OnClick(func() {
+									a.copyMyGoNodeID()
+								})
+							})
+						}
 						if ms.host != nil {
 							m3TonalBtn(mc, "mp-scan-qr", icQrCode, L.MobScanQRBtn(), false).Style(s.Width(s.Fill), s.Height(46)).OnClick(a.mobileStartQRScan)
 						}
-						m3TextField(mc, "mp-addr", a.pairJoinAddr, icLink, L.PairJoinAddr(), false, false, func() {
+						m3TextField(mc, "mp-addr", a.pairJoinAddr, icLink, L.NetPairNodeIDPlaceholder(), false, false, func() {
 							if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.pairJoinAddr.Peek())), "momo://") && !ms.pairBusy {
 								a.mobileSubmitPair()
 							}
 						})
-						ui.Text(L.PairJoinAddrHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
+						ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
 						m3TextField(mc, "mp-code", a.pairJoinCode, icKey, L.PairJoinCode(), false, false, func() {
 							if !ms.pairBusy {
 								a.mobileSubmitPair()
@@ -1754,6 +1789,9 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 						})
 					})
 				})
+
+				// 2b. EasyTier MyGo App Network Assistant, Android coexistence & overlay guidance.
+				a.mobileAssistantAndOverlaySection(mc)
 
 				// 3. Discovered LAN devices.
 				a.region(func() any { return a.mobDiscoveredSig() }, func() {
@@ -1829,12 +1867,12 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 	})
 }
 
-func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string) {
+func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string, showCopyRow bool) {
 	st := a.getSettingsState()
 	a.region(func() any {
-		return [4]any{a.machineName(), st.editingDeviceName, st.deviceNameErr, st.deviceNameNotice}
+		return [6]any{a.machineName(), st.editingDeviceName, st.deviceNameErr, st.deviceNameNotice, a.mygoNodeIDFormatted(), st.nodeIDCopied}
 	}, func() {
-		m3Card(mc, keyPrefix+"-card").Children(func() {
+		m3Card(mc, keyPrefix+"-card").Style(s.Padding(12, 14), s.Gap(8)).Children(func() {
 			if st.editingDeviceName && a.node != nil {
 				ui.Text(L.SettingsDeviceName()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
 				m3TextField(mc, keyPrefix+"-in", st.editDeviceName, icSmartphone, L.SettingsDeviceNameHint(), false, false, func() {
@@ -1854,6 +1892,7 @@ func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string) {
 				})
 				return
 			}
+			nodeID := a.mygoNodeIDFormatted()
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 				ui.Box().Style(
 					s.Width(38), s.Height(38), s.Radius(12), s.NoShrink(true),
@@ -1864,6 +1903,9 @@ func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string) {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Text(L.SettingsDeviceName()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(mc.OnSurfaceVariant))
 					ui.Text(a.machineName()).Style(s.FontSize(14.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
+					if !showCopyRow && nodeID != "" {
+						ui.Text(L.NetNodeIDLabel()+" · "+nodeID).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true))
+					}
 					if st.deviceNameNotice != "" {
 						ui.Text(st.deviceNameNotice).Style(s.FontSize(11.5), s.TextColor(mc.Success))
 					}
@@ -1877,6 +1919,22 @@ func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string) {
 					}))
 				}
 			})
+			if showCopyRow && nodeID != "" {
+				copyLbl := L.NetCopyNodeID()
+				if st.nodeIDCopied {
+					copyLbl = L.NetNodeIDCopied()
+				}
+				ui.Row().Key(keyPrefix+"-nodeid-row").Style(
+					s.Width(s.Fill), s.Padding(6, 10), s.Radius(12),
+					s.Background(mc.SurfaceContainer), s.Align(s.Center), s.Gap(8),
+				).Children(func() {
+					ui.Text(L.NetNodeIDLabel()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(mc.OnSurfaceVariant), s.NoWrap(true))
+					ui.Text(nodeID).Style(s.FontSize(12.5), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface), s.Grow(1), s.SingleLine(true))
+					m3TonalBtn(mc, keyPrefix+"-copy-id", icCopy, copyLbl, false).Style(s.Height(28), s.Padding(0, 10)).OnClick(func() {
+						a.copyMyGoNodeID()
+					})
+				})
+			}
 		})
 	})
 }
@@ -1920,7 +1978,7 @@ func (a *App) mobileSettingsList(mc mobileColors, split bool) {
 			).Children(func() {
 				// Appearance & device name cards (mobile-only: no desktop sidebar/detached-window/autostart).
 				m3SectionLabel(mc, L.SettingsGeneral())
-				a.mobileDeviceNameCard(mc, "mob-set-dev")
+				a.mobileDeviceNameCard(mc, "mob-set-dev", false)
 				if a.node != nil && a.node.Downloads != nil {
 					m3Card(mc, "mob-download-settings").Role(ui.RoleButton).Label(L.DlSettings()).OnClick(a.act(func() {
 						ms.downloadSettings = true
@@ -3203,10 +3261,21 @@ func (a *App) mobPairedSig() uint64 {
 	h := fnv.New64a()
 	for _, p := range a.peerOverview.Paired {
 		mobHashStr(h, string(p.NodeID))
+		mobHashStr(h, p.MyGoNodeID)
 		mobHashStr(h, p.DisplayName)
 		mobHashStr(h, p.Address)
 		for _, a := range p.Addresses {
 			mobHashStr(h, a)
+		}
+		for _, m := range p.ManualAddresses {
+			mobHashStr(h, m)
+		}
+		for _, ep := range p.RemoteEndpoints {
+			mobHashStr(h, ep.Addr)
+			mobHashStr(h, ep.Kind)
+			mobHashStr(h, ep.Source)
+			mobHashBool(h, ep.Reachable)
+			mobHashInt(h, int64(ep.RTTMs))
 		}
 		mobHashStr(h, p.DeviceKind)
 		mobHashStr(h, p.Platform)

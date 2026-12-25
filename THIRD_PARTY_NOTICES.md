@@ -5,8 +5,10 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 
 | Component | License | Use |
 |---|---|---|
-| [MyGo-MediaCore v0.1.6](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.1.6) | AGPL-3.0-only | Media services, storage, playback, FFmpeg manager, Android bridge and workflow views |
-| [MyGo-UI v0.1.1](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.1.1) | MIT | Window, mobile, reactive and theme components |
+| [MyGo-MediaCore v0.2.1](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.2.1) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking, playback, FFmpeg manager, Android bridge and workflow views |
+| [MyGo-Network v0.1.4](https://github.com/YuanZhe-99/MyGo-Network/tree/v0.1.4) | MIT | Shared 4×4 `NodeID` consensus, EasyTier MyGo App Network Assistant bridge, duplicate-mesh arbitration, `netaddr` filtering, and on-demand `easytier-core` downloader |
+| [MyGo-UI v0.1.2](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.1.2) | MIT | Window, mobile, reactive and theme components |
+| [EasyTier (`easytier-core` v2.7.2)](https://github.com/EasyTier/EasyTier) | LGPL-3.0-only | Optional on-demand desktop standalone `--no-tun` userspace mesh core downloaded on user join (never bundled in release installers) |
 | [aria2 1.37.0](https://github.com/aria2/aria2/releases/tag/release-1.37.0) | GPL-2.0-or-later with source-specific OpenSSL exceptions | Separate Android full executable, desktop [Motrix build](https://github.com/motrixapp/aria2/releases/tag/v1.37.0-motrix.28) installed on request |
 | [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) | Apache-2.0 | TLS in the Android full executable |
 | [zlib 1.3.1](https://github.com/madler/zlib/releases/tag/v1.3.1) | zlib | Compression in the Android full executable |

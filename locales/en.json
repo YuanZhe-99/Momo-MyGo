@@ -2595,5 +2595,102 @@
   "ErrSyncForbidden": "The other device has not enabled two-way sync for this library yet.",
   "ErrSyncMobileUnsupported": "Phones and tablets use Stream mode with offline downloads instead of full two-way sync.",
   "ErrSyncRequestConflict": "This sync request is no longer pending.",
-  "ErrSyncRequestNotFound": "This sync request could not be found."
+  "ErrSyncRequestNotFound": "This sync request could not be found.",
+  "AddrKindAssistant": "EasyTier MyGo",
+  "NetNodeIDLabel": "Node ID",
+  "NetCopyNodeID": "Copy ID",
+  "NetNodeIDCopied": "Copied",
+  "NetPairNodeIDPlaceholder": "4×4 Node ID, device address, or pairing link",
+  "NetPairNodeIDHint": "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link. Default port is 42891.",
+  "NetAssistantTitle": "Connect via EasyTier MyGo App Network Assistant",
+  "NetAssistantDesc": "Reuse EasyTier and Tailscale networks already running in EasyTier MyGo without duplicate tunnels.",
+  "NetAssistantStatusConnected": "{count, plural, =0 {Connected} one {Connected · # shared network} other {Connected · # shared networks}}",
+  "@NetAssistantStatusConnected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "NetAssistantStatusNotDetected": "Not detected",
+  "NetAssistantStatusOff": "Off",
+  "NetAssistantNotDetectedHint": "Open EasyTier MyGo on this device to share its EasyTier and Tailscale networks automatically.",
+  "NetAssistantCoexistBadge": "Non-VPN coexistence",
+  "NetAssistantCoexistHint": "Runs alongside Clash and other third-party VPNs via local proxy without occupying Android's VPN slot.",
+  "NetAssistantSharedNetworksTitle": "Shared networks from EasyTier MyGo",
+  "NetAssistantSharedEmpty": "Connected to EasyTier MyGo. Join an EasyTier or Tailscale network there to share it automatically.",
+  "NetAssistantServiceRegistered": "Peer service published",
+  "NetAssistantActiveLease": "Transfer lease active",
+  "NetAssistantPeersCount": "{count, plural, =0 {No peers} one {# peer} other {# peers}}",
+  "@NetAssistantPeersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "NetAssistantEngineEasyTier": "EasyTier",
+  "NetAssistantEngineTailscale": "Tailscale",
+  "NetAssistantToggledOnNotice": "Enabled EasyTier MyGo App Network Assistant.",
+  "NetAssistantToggledOffNotice": "Disabled EasyTier MyGo App Network Assistant.",
+  "NetEasyTierTitle": "Built-in EasyTier Networks",
+  "NetEasyTierDesc": "Standalone userspace EasyTier (no TUN or admin rights needed) with automatic on-demand core download.",
+  "NetEasyTierCoreReady": "Core {version} ready",
+  "@NetEasyTierCoreReady": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "NetEasyTierCoreOnDemand": "Auto-downloads on join",
+  "NetEasyTierCoreDownloading": "Downloading core…",
+  "NetEasyTierCoreDownloadingPct": "Downloading core · {pct}%",
+  "@NetEasyTierCoreDownloadingPct": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "NetEasyTierAddBtn": "Add network",
+  "NetEasyTierEmpty": "No built-in EasyTier networks configured. Add one to reach paired devices across NAT without extra apps.",
+  "NetEasyTierAndroidHint": "Overlay networking on Android runs zero-duplicate via the EasyTier MyGo App Network Assistant above, alongside LAN discovery and direct addresses.",
+  "NetEasyTierDelegatedBadge": "Managed by EasyTier MyGo",
+  "NetEasyTierDelegatedHint": "This network is already active in EasyTier MyGo. Built-in EasyTier paused automatically to avoid duplicate meshes.",
+  "NetEasyTierStateRunning": "Running",
+  "NetEasyTierStateStarting": "Starting…",
+  "NetEasyTierStateStopped": "Stopped",
+  "NetEasyTierStateError": "Error",
+  "NetEasyTierStateStandingBy": "Standing by…",
+  "NetEasyTierFormAddTitle": "Add EasyTier network",
+  "NetEasyTierFormEditTitle": "Edit EasyTier network",
+  "NetEasyTierNameLabel": "Network name",
+  "NetEasyTierNamePlaceholder": "my-media-mesh",
+  "NetEasyTierSecretLabel": "Network secret",
+  "NetEasyTierSecretPlaceholder": "Write-only secret (stored securely)",
+  "NetEasyTierSecretKeepPlaceholder": "Leave blank to keep saved secret",
+  "NetEasyTierSecretSaved": "Secret saved",
+  "NetEasyTierPeersLabel": "Public or custom servers",
+  "NetEasyTierPeersPlaceholder": "tcp://public.easytier.top:11010",
+  "NetEasyTierPeersHint": "Separate multiple server URLs with commas or new lines. Leave blank to use default public servers.",
+  "NetEasyTierJoinToggle": "Join this network",
+  "NetEasyTierNameRequired": "Enter a network name.",
+  "NetEasyTierSavedNotice": "Saved EasyTier network {name}.",
+  "@NetEasyTierSavedNotice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "NetEasyTierDeletedNotice": "Removed EasyTier network {name}.",
+  "@NetEasyTierDeletedNotice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "NetDirectTitle": "Direct addresses & LAN discovery"
 }

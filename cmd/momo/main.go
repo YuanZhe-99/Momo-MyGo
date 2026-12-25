@@ -8,12 +8,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/gui"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	_ "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/androidhost"
 	"github.com/YuanZhe-99/MyGo-MediaCore/config"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/platform"
@@ -94,11 +97,49 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	// Wire the Android native network bridge BEFORE core.Open so MyGo-Network
+	// uses MyGoIdentityProvider consensus, BridgeService Os.socketpair FDs, and
+	// ConnectivityManager link snapshots from initial startup, and hot-updates
+	// the node live whenever sibling NodeID consensus converges.
+	var activeNode atomic.Pointer[core.Node]
+	var pendingNodeID atomic.Value
+	var androidBridgeCloser io.Closer
+	registerAndroidBridge := func() bool {
+		if androidBridgeCloser != nil {
+			return true
+		}
+		h, herr := androidhost.NewHost()
+		if herr != nil || h == nil {
+			return false
+		}
+		androidBridgeCloser = androidhost.RegisterNetworkBridge(h, func(convergedID string) {
+			if n := activeNode.Load(); n != nil {
+				n.UpdateMyGoNodeID(convergedID)
+			} else {
+				pendingNodeID.Store(convergedID)
+			}
+		})
+		return true
+	}
+	registerAndroidBridge()
+	defer func() {
+		if androidBridgeCloser != nil {
+			_ = androidBridgeCloser.Close()
+		}
+	}()
+
 	node, err := core.Open(ctx, dir, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer node.Close()
+	activeNode.Store(node)
+	if converged, ok := pendingNodeID.Load().(string); ok && converged != "" {
+		node.UpdateMyGoNodeID(converged)
+	}
+	if runtime.GOOS == "android" && androidBridgeCloser != nil {
+		node.RefreshMyGoNodeID()
+	}
 
 	if *remoteAccess || strings.TrimSpace(*peerListen) != "" {
 		wantRemote := node.Config().RemoteAccessEnabled || *remoteAccess
@@ -117,6 +158,15 @@ func main() {
 	if ss.IsAvailable() {
 		node.SetSecretStore(&ss)
 		node.LoadSavedFetchCredentials(ctx)
+	}
+
+	netOpts := core.NetworkOptions{
+		AppID:       "com.yuanzhe.momomygo",
+		AppName:     "Momo MyGo",
+		ServiceName: "momo",
+	}
+	if err := node.StartNetwork(netOpts); err != nil {
+		log.Printf("momo: network manager startup warning: %s", storage.RedactLog(err.Error()))
 	}
 
 	addr := node.Config().ListenAddr
@@ -152,8 +202,8 @@ func main() {
 			log.Fatal("momo: download service unavailable")
 		}
 		startAutoPair()
-		fmt.Printf("momo %s headless ready addr=%s remoteAccess=%v peerAddr=%s\n",
-			version.Version, srv.Addr(), node.Config().RemoteAccessEnabled, node.PeerListenAddr())
+		fmt.Printf("momo %s headless ready addr=%s remoteAccess=%v peerAddr=%s nodeId=%q\n",
+			version.Version, srv.Addr(), node.Config().RemoteAccessEnabled, node.PeerListenAddr(), node.MyGoNodeIDFormatted())
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 		<-sigCh
@@ -166,6 +216,9 @@ func main() {
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer shutCancel()
 		_ = srv.Shutdown(shutCtx)
+		if androidBridgeCloser != nil {
+			_ = androidBridgeCloser.Close()
+		}
 		_ = node.Close()
 		_ = unlockDir()
 	})
@@ -204,6 +257,18 @@ func main() {
 		app.OpenDeepLink(uri)
 	})
 	mygo.App.WhenReady(func() {
+		if runtime.GOOS == "android" {
+			if androidBridgeCloser == nil && registerAndroidBridge() {
+				go func() {
+					node.RefreshMyGoNodeID()
+					if err := node.StartNetwork(netOpts); err != nil {
+						log.Printf("momo: network manager restart warning: %s", storage.RedactLog(err.Error()))
+					}
+				}()
+			} else {
+				go node.RefreshMyGoNodeID()
+			}
+		}
 		app.OnLocaleChanged()
 		app.StartDownloads()
 		if runtime.GOOS != "android" {

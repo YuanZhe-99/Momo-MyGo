@@ -1,5 +1,15 @@
 # 版本历史
 
+## 0.3.0 · 2026-12-25
+
+引入统一的 MyGo 三通道组网体验（`EasyTier MyGo` 组网助手、桌面端按需下载核心的独立 `--no-tun` 内置 EasyTier 网络，以及始终共存的直连 / 局域网发现）、支持 Android 同系应用实时共识热更新的统一 `4×4` MyGo `NodeID`，以及 Android 双渠道合并清单自动校验（`MyGo-MediaCore v0.2.1`、`MyGo-Network v0.1.4`；零破坏增量迁移 `media.db` v22）。
+
+- **统一 `4×4` MyGo `NodeID` 与 Android 实时共识热更新**：在 `cmd/momo/main.go` 启动流程与 `mobile_sync.go` 切回前台逻辑中接入 `androidhost.RegisterNetworkBridge`，使 Android 端启用 `MyGoIdentityProvider`（`${applicationId}.mygo.netid`）、`BridgeService` `Os.socketpair` 文件描述符与 `ConnectivityManager` 链路快照，在同系应用共识收敛后无需重启即可实时更新界面展示的 `4×4` `NodeID`（`e4a9 1c08 7b3d 2f10`）与节点状态。以 `AppID: "com.yuanzhe.momomygo"`、`AppName: "Momo MyGo"`、`ServiceName: "momo"` 及默认开启 `UseAppAssistant: true` 启动 `Node.StartNetwork`；在桌面端与 Android **设备** / **配对** / 设备卡片、`--headless` 启动输出及 `/api/v1/{status,network/status}` 中醒目展示 `4×4` `NodeID`（支持一键复制），同时 100% 完整保留既有 SQLite `identity.NodeID` 主键与 Ed25519 TLS 1.3 `CertSHA256` 证书钉扎，并在连线时自动补全已配对节点的 `4×4` `NodeID`（`media.db` 迁移 v22 同时自动清理历史残留的 Fusion 哨兵、Fake-IP、链路本地 IP 与裸 DNS 后缀缓存）。
+- **桌面端与 Android Material 3 三通道组网界面**：新增**通过 EasyTier MyGo 组网助手接入**卡片（总开关、`已连接 · X 个共享网络` / `未检测到` / `已关闭` 状态徽章、与 Clash 等第三方 VPN 共存时的**非 VPN 共存模式**徽章，以及共享 EasyTier 与 Tailscale 网络列表）、**内置 EasyTier 网络**卡片（桌面端独立 `--no-tun` 网络添加 / 编辑 / 加入 / 移除、仅写入安全密钥、`easytier-core` `v2.7.2` 按需下载状态，以及由 `arbitrator` 自动触发的**已由 EasyTier MyGo 接管**徽章；Android 端展示清晰零重复覆盖网络引导）以及**直连地址与局域网发现**（与通道 1 始终共存，确保未安装 EasyTier MyGo 的独立 Tailscale / EasyTier 对端依然接收干净的 `LAN`、`.local`、`*.ts.net`、`*.et.net` 与虚拟 IP 端点；桌面与 Android 端均展示逐条路由状态与延迟，并支持 `4×4` `NodeID` 与 `http(s)://` URL 配对）。四语种 ARB 目录新增 55 条文案（每语种 `1,639` 条），并同步更新 `design/{Nodes,NodesPair,Mobile}.html`。
+- **Android 双渠道合并清单校验**：扩展 `packaging/android/verify.py`、`test_verify.py` 与 `build.sh`，在 **Full** 与 **Store** 两个渠道构建产物上均通过 `aapt2 dump xmltree` 严格校验 `MyGo-MediaCore/androidhost` 的 `MyGoIdentityProvider`（`com.yuanzhe.momomygo.mygo.netid`、`exported=true`）与 `<queries>`（`com.yuanzhe.easytiermygo`、`MAIN`/`LAUNCHER`、`IDENTITY_PROVIDER`、`MYGO_NETBRIDGE`）正确合并。
+
+已将 `MyGo-MediaCore` 升级至 `v0.2.1`，并引入直接依赖 `MyGo-Network v0.1.4`。已核对 Go `1.27.5`、MyGo `v1.0.0-beta.16` 与 `MyGo-UI v0.1.2`，版本未变。
+
 ## 0.2.10 · 2026-12-25
 
 彻底修复桌面端与跨设备播放进度保存及续播定位（涵盖未开启双向媒体库同步的纯串流 `Stream` 设备），并移除多余的个人数据开关，使个人资料与播放进度始终默认自动同步与纳入备份（`MyGo-MediaCore v0.1.12`、`MyGo-UI v0.1.2`；无需数据库架构迁移）。

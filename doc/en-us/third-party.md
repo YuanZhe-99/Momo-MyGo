@@ -6,8 +6,10 @@ Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependen
 
 | Component | License | Role | Obligations |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.1.6`) | AGPL-3.0-only | Shared node core, three-database storage, mTLS peer networking, sync, downloads, streaming, FFmpeg manager, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
-| `github.com/YuanZhe-99/MyGo-UI` (`v0.1.1`) | MIT | Shared frameless desktop shell, reactive signals, centered forms, setup tour primitives, tray helpers, and mobile navigation | Retain copyright and MIT permission notice |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.2.1`) | AGPL-3.0-only | Shared node core, three-database storage, unified 3-way mTLS peer networking, sync, downloads, streaming, FFmpeg manager, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
+| `github.com/YuanZhe-99/MyGo-Network` (`v0.1.4`) | MIT | Shared 4×4 `NodeID` consensus, EasyTier MyGo App Network Assistant bridge, duplicate-mesh arbitration, `netaddr` interface/DNS filtering, and on-demand `easytier-core` downloader | Retain copyright and MIT permission notice |
+| `github.com/YuanZhe-99/MyGo-UI` (`v0.1.2`) | MIT | Shared frameless desktop shell, reactive signals, centered forms, setup tour primitives, tray helpers, and mobile navigation | Retain copyright and MIT permission notice |
+| `easytier-core` (`v2.7.2`, desktop on-demand) | LGPL-3.0-only | Optional desktop standalone `--no-tun` userspace mesh engine downloaded and verified on demand when a user joins a built-in EasyTier network (never bundled in installers) | Retain LGPL-3.0-only notice; downloaded dynamically on user request rather than bundled |
 | `github.com/egoist/mygo` (`v1.0.0-beta.16`) | MIT | Native cross-platform application framework, UI toolkit, video player, localization generator, updater, and build tool | Retain copyright and MIT permission notice |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | Pure-Go SQLite + FTS5 database engine (`CGO_ENABLED=0`) | Retain copyright notice, conditions, and disclaimer |
 | `golang.org/x/image` (`v0.49.0`), `golang.org/x/text` (`v0.45.0`), `golang.org/x/sys` (`v0.51.0`), `github.com/ulikunitz/xz` (`v0.5.15`) | BSD-3-Clause | WebP image decoding (`internal/momo/gui/app.go`), Unicode/text normalization, OS integration, and `.tar.xz` decompression for Linux managed FFmpeg installs | Retain copyright notice, conditions, and disclaimer |

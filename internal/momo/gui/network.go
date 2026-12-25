@@ -1,0 +1,711 @@
+package gui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/core"
+	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+)
+
+// mygoNodeIDFormatted returns this device's unified 4x4 formatted MyGo NodeID
+// ("xxxx xxxx xxxx xxxx") from the freshest available snapshot or live node.
+func (a *App) mygoNodeIDFormatted() string {
+	for _, cand := range []string{
+		a.networkStatus.MyGoNodeIDFormatted,
+		identity.FormatMyGoNodeID(a.networkStatus.MyGoNodeID),
+		a.peerOverview.MyGoNodeIDFormatted,
+		identity.FormatMyGoNodeID(a.peerOverview.MyGoNodeID),
+		a.status.MyGoNodeIDFormatted,
+		identity.FormatMyGoNodeID(a.status.MyGoNodeID),
+	} {
+		if t := strings.TrimSpace(cand); t != "" {
+			return t
+		}
+	}
+	if a.node != nil {
+		return strings.TrimSpace(a.node.MyGoNodeIDFormatted())
+	}
+	return ""
+}
+
+// copyMyGoNodeID copies the formatted 4x4 MyGo NodeID to the OS clipboard and
+// updates inline copied state for immediate user feedback.
+func (a *App) copyMyGoNodeID() {
+	id := a.mygoNodeIDFormatted()
+	if id == "" {
+		return
+	}
+	if mygo.App.IsReady() {
+		mygo.Clipboard.WriteText(id)
+	}
+	sst := a.getSettingsState()
+	sst.nodeIDCopied = true
+	a.changed()
+}
+
+// toggleAppAssistant enables or disables EasyTier MyGo App Network Assistant
+// integration with busy guarding and live UI status updates across desktop and mobile.
+func (a *App) toggleAppAssistant(enabled bool) {
+	if a.node == nil {
+		return
+	}
+	sst := a.getSettingsState()
+	if sst.assistantToggleBusy {
+		return
+	}
+	sst.assistantToggleBusy = true
+	a.changed()
+	a.async(func() {
+		st, err := a.node.SetUseAppAssistant(a.ctx, enabled)
+		a.later(func() {
+			sst.assistantToggleBusy = false
+			if err != nil {
+				msg := uiErr(err)
+				a.setSyncNotice("danger", msg)
+				if a.mobile != nil {
+					a.mobile.nodesNotice = msg
+					a.mobile.nodesNoticeTone = "danger"
+				}
+				return
+			}
+			a.networkStatus = st
+			msg := L.NetAssistantToggledOffNotice()
+			if enabled {
+				msg = L.NetAssistantToggledOnNotice()
+			}
+			a.setSyncNotice("ok", msg)
+			if a.mobile != nil {
+				a.mobile.nodesNotice = msg
+				a.mobile.nodesNoticeTone = "ok"
+			}
+			a.Refresh()
+		})
+	})
+}
+
+// openAddEasyTierForm opens the inline form to create a new standalone EasyTier
+// network profile on desktop.
+func (a *App) openAddEasyTierForm() {
+	sst := a.getSettingsState()
+	sst.etFormOpen = true
+	sst.etEditID = ""
+	sst.etEditHasSecret = false
+	sst.etJoinEnabled = true
+	sst.etFormErr = ""
+	sst.etNameSig.Set("")
+	sst.etSecretSig.Set("")
+	sst.etPeersSig.Set("")
+	a.changed()
+}
+
+// openEditEasyTierForm pre-fills the inline standalone EasyTier form for prof,
+// keeping its saved secret write-only (empty input retains the saved secret).
+func (a *App) openEditEasyTierForm(prof peer.EasyTierProfileStatus) {
+	sst := a.getSettingsState()
+	sst.etFormOpen = true
+	sst.etEditID = prof.ID
+	sst.etEditHasSecret = prof.HasSecret
+	sst.etJoinEnabled = prof.Enabled
+	sst.etFormErr = ""
+	sst.etNameSig.Set(prof.Name)
+	sst.etSecretSig.Set("")
+	sst.etPeersSig.Set(strings.Join(prof.Peers, ", "))
+	a.changed()
+}
+
+// closeEasyTierForm closes the standalone EasyTier form and clears any unsaved
+// secret from memory immediately.
+func (a *App) closeEasyTierForm() {
+	sst := a.getSettingsState()
+	if sst.etFormBusy {
+		return
+	}
+	sst.etFormOpen = false
+	sst.etEditID = ""
+	sst.etEditHasSecret = false
+	sst.etFormErr = ""
+	sst.etSecretSig.Set("")
+	a.changed()
+}
+
+// parseEasyTierPeerURLs splits comma/newline/semicolon-separated EasyTier
+// public or custom relay server URLs into a cleaned slice.
+func parseEasyTierPeerURLs(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == ';'
+	})
+	var out []string
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// saveEasyTierProfile validates and persists a standalone EasyTier network
+// profile through Node.UpsertEasyTierProfile, scrubbing the secret signal right away.
+func (a *App) saveEasyTierProfile() {
+	if a.node == nil {
+		return
+	}
+	sst := a.getSettingsState()
+	if sst.etFormBusy {
+		return
+	}
+	name := strings.TrimSpace(sst.etNameSig.Peek())
+	if name == "" {
+		sst.etFormErr = L.NetEasyTierNameRequired()
+		a.changed()
+		return
+	}
+	secret := sst.etSecretSig.Peek()
+	sst.etSecretSig.Set("")
+	peers := parseEasyTierPeerURLs(sst.etPeersSig.Peek())
+	in := core.EasyTierProfileInput{
+		ID:         sst.etEditID,
+		Name:       name,
+		Secret:     secret,
+		KeepSecret: sst.etEditID != "" && sst.etEditHasSecret && secret == "",
+		Peers:      peers,
+		Enabled:    sst.etJoinEnabled,
+	}
+	sst.etFormBusy = true
+	sst.etFormErr = ""
+	a.changed()
+	a.async(func() {
+		_, err := a.node.UpsertEasyTierProfile(a.ctx, in)
+		netSt := a.node.NetworkStatus()
+		a.later(func() {
+			sst.etFormBusy = false
+			if err != nil {
+				sst.etFormErr = uiErr(err)
+				return
+			}
+			a.networkStatus = netSt
+			sst.etFormOpen = false
+			sst.etEditID = ""
+			sst.etEditHasSecret = false
+			sst.etFormErr = ""
+			a.setSyncNotice("ok", L.NetEasyTierSavedNotice(name))
+			a.Refresh()
+		})
+	})
+}
+
+// toggleEasyTierProfile joins or leaves a configured standalone EasyTier
+// network profile via Node.SetEasyTierProfileEnabled.
+func (a *App) toggleEasyTierProfile(profileID string, enabled bool) {
+	if a.node == nil || profileID == "" {
+		return
+	}
+	sst := a.getSettingsState()
+	if sst.etToggleBusy[profileID] {
+		return
+	}
+	sst.etToggleBusy[profileID] = true
+	a.changed()
+	a.async(func() {
+		_, err := a.node.SetEasyTierProfileEnabled(a.ctx, profileID, enabled)
+		netSt := a.node.NetworkStatus()
+		a.later(func() {
+			delete(sst.etToggleBusy, profileID)
+			if err != nil {
+				a.setSyncNotice("danger", uiErr(err))
+				return
+			}
+			a.networkStatus = netSt
+			a.Refresh()
+		})
+	})
+}
+
+// deleteEasyTierProfile removes profileID and wipes its write-only secret via
+// Node.DeleteEasyTierProfile.
+func (a *App) deleteEasyTierProfile(profileID, name string) {
+	if a.node == nil || profileID == "" {
+		return
+	}
+	sst := a.getSettingsState()
+	if sst.etDeleteBusy[profileID] {
+		return
+	}
+	sst.etDeleteBusy[profileID] = true
+	a.changed()
+	a.async(func() {
+		err := a.node.DeleteEasyTierProfile(a.ctx, profileID)
+		netSt := a.node.NetworkStatus()
+		a.later(func() {
+			delete(sst.etDeleteBusy, profileID)
+			if err != nil {
+				a.setSyncNotice("danger", uiErr(err))
+				return
+			}
+			if sst.etEditID == profileID {
+				sst.etFormOpen = false
+				sst.etEditID = ""
+				sst.etEditHasSecret = false
+			}
+			a.networkStatus = netSt
+			a.setSyncNotice("ok", L.NetEasyTierDeletedNotice(name))
+			a.Refresh()
+		})
+	})
+}
+
+// assistantStatusBadge maps live AssistantStatus into a semantic tone and
+// localized status label ("Connected · X shared networks" / "Not detected" / "Off").
+func assistantStatusBadge(as peer.AssistantStatus) (tone, label string) {
+	if !as.Enabled {
+		return "muted", L.NetAssistantStatusOff()
+	}
+	if as.Connected {
+		return "ok", L.NetAssistantStatusConnected(as.SharedNetworkCount)
+	}
+	return "warn", L.NetAssistantStatusNotDetected()
+}
+
+// assistantNetworkKindLabel formats an assistant network engine identifier
+// ("easytier" / "tailscale") for display.
+func assistantNetworkKindLabel(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "tailscale":
+		return L.NetAssistantEngineTailscale()
+	case "easytier":
+		return L.NetAssistantEngineEasyTier()
+	default:
+		return humanizeToken(kind)
+	}
+}
+
+// easyTierCoreBadge maps EasyTierCoreStatus to a semantic tone and concise
+// localized label showing ready version, live download progress, or on-demand status.
+func easyTierCoreBadge(cs peer.EasyTierCoreStatus) (tone, label string) {
+	if cs.Downloading {
+		if cs.TotalBytes > 0 {
+			pct := int(cs.DownloadedBytes * 100 / cs.TotalBytes)
+			if pct < 0 {
+				pct = 0
+			}
+			if pct > 100 {
+				pct = 100
+			}
+			return "sync", L.NetEasyTierCoreDownloadingPct(pct)
+		}
+		return "sync", L.NetEasyTierCoreDownloading()
+	}
+	if cs.Installed {
+		ver := strings.TrimSpace(cs.Version)
+		if ver == "" {
+			ver = "v2.7.2"
+		}
+		return "ok", L.NetEasyTierCoreReady(ver)
+	}
+	if strings.TrimSpace(cs.LastError) != "" {
+		return "danger", L.NetEasyTierStateError()
+	}
+	return "muted", L.NetEasyTierCoreOnDemand()
+}
+
+// easyTierProfileBadge resolves the semantic tone and label for one standalone
+// EasyTier profile, surfacing "Managed by EasyTier MyGo" when delegated.
+func easyTierProfileBadge(ps peer.EasyTierProfileStatus) (tone, label string) {
+	if ps.DelegatedToAssistant || strings.EqualFold(ps.State, "delegated") {
+		return "accent", L.NetEasyTierDelegatedBadge()
+	}
+	if ps.DebouncePending {
+		return "warn", L.NetEasyTierStateStandingBy()
+	}
+	if !ps.Enabled || strings.EqualFold(ps.State, "disabled") {
+		return "muted", L.NetEasyTierStateStopped()
+	}
+	switch strings.ToLower(strings.TrimSpace(ps.State)) {
+	case "running", "connected":
+		return "ok", L.NetEasyTierStateRunning()
+	case "downloading":
+		return "sync", L.NetEasyTierCoreDownloading()
+	case "starting":
+		return "sync", L.NetEasyTierStateStarting()
+	case "error":
+		return "danger", L.NetEasyTierStateError()
+	default:
+		return "muted", humanizeToken(ps.State)
+	}
+}
+
+// renderNodeIDInlineBadge renders this device's unified 4x4 MyGo NodeID with a
+// one-click Copy button on desktop Devices and Pairing views.
+func (a *App) renderNodeIDInlineBadge(p *palette, keyPrefix string) {
+	nodeID := a.mygoNodeIDFormatted()
+	if nodeID == "" {
+		return
+	}
+	sst := a.getSettingsState()
+	copyLbl := L.NetCopyNodeID()
+	if sst.nodeIDCopied {
+		copyLbl = L.NetNodeIDCopied()
+	}
+	ui.Row().Key(keyPrefix+"-nodeid-row").Style(
+		s.Align(s.Center), s.Gap(6), s.Wrap(true),
+	).Children(func() {
+		ui.Row().Style(
+			s.Padding(3, 8), s.Radius(radiusCtl), s.Align(s.Center), s.Gap(6),
+			s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
+		).Children(func() {
+			ui.Text(L.NetNodeIDLabel()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.NoWrap(true))
+			ui.Text(nodeID).Style(s.FontSize(12), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.text), s.NoWrap(true))
+		})
+		btn(p, btnOpts{
+			key:     keyPrefix + "-copy-nodeid",
+			icon:    icCopy,
+			label:   copyLbl,
+			variant: btnGhost,
+			small:   true,
+			onClick: func() { a.copyMyGoNodeID() },
+		})
+	})
+}
+
+// renderDesktopAssistantCard renders the EasyTier MyGo App Network Assistant
+// card on desktop Devices with master toggle, live status badge, non-VPN
+// coexistence badge when active, and shared EasyTier & Tailscale networks.
+func (a *App) renderDesktopAssistantCard(p *palette) {
+	as := a.networkStatus.Assistant
+	sst := a.getSettingsState()
+	stTone, stLabel := assistantStatusBadge(as)
+	tileTone := ""
+	if as.Enabled && as.Connected {
+		tileTone = "ok"
+	}
+
+	ui.Column().Key("nodes-assistant-card").Style(
+		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+		s.Gap(12),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Wrap(true)).Children(func() {
+			iconTile(p, icGlobe, 36, tileTone)
+			ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.NetAssistantTitle()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(p.text))
+					statusPill(p, stTone, stLabel)
+					if as.AndroidUserspaceMode {
+						statusPill(p, "sync", L.NetAssistantCoexistBadge())
+					}
+				})
+				desc := L.NetAssistantDesc()
+				if as.Enabled && !as.Connected {
+					desc = L.NetAssistantNotDetectedHint()
+				} else if as.AndroidUserspaceMode {
+					desc = L.NetAssistantCoexistHint()
+				}
+				ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			})
+			toggleSwitch("nodes-assistant-toggle", as.Enabled, sst.assistantToggleBusy || a.node == nil, func(next bool) {
+				a.toggleAppAssistant(next)
+			}).Label(L.NetAssistantTitle())
+		})
+
+		if as.Connected && (as.ServiceRegistered || as.ActiveLease) {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+				if as.ServiceRegistered {
+					specChip(p, L.NetAssistantServiceRegistered())
+				}
+				if as.ActiveLease {
+					specChip(p, L.NetAssistantActiveLease())
+				}
+			})
+		}
+
+		if errMsg := strings.TrimSpace(storage.RedactLog(as.LastError)); errMsg != "" && as.Enabled && !as.Connected {
+			ui.Text(errMsg).Style(s.FontSize(11.5), s.TextColor(p.warn))
+		}
+
+		if as.Enabled && as.Connected {
+			if len(as.Networks) == 0 {
+				ui.Text(L.NetAssistantSharedEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.faint))
+			} else {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					ui.Text(L.NetAssistantSharedNetworksTitle()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+					rows := make([]func(), 0, len(as.Networks))
+					for i, netRec := range as.Networks {
+						n := netRec
+						idx := i
+						rows = append(rows, func() {
+							netName := strings.TrimSpace(n.Name)
+							if netName == "" {
+								netName = n.ID
+							}
+							var parts []string
+							if k := assistantNetworkKindLabel(n.Kind); k != "" {
+								parts = append(parts, k)
+							}
+							if n.SelfIPv4 != "" {
+								parts = append(parts, n.SelfIPv4)
+							}
+							if n.MagicDNSDomain != "" {
+								parts = append(parts, n.MagicDNSDomain)
+							} else if n.ScopedDomain != "" {
+								parts = append(parts, n.ScopedDomain)
+							}
+							if n.PeerCount > 0 {
+								parts = append(parts, L.NetAssistantPeersCount(n.PeerCount))
+							}
+							netTone := "muted"
+							netStatus := L.BadgeOffline()
+							if n.Connected {
+								netTone = "ok"
+								netStatus = L.StatusOnline()
+							}
+							ic := icLayers
+							if strings.EqualFold(n.Kind, "tailscale") {
+								ic = icGlobe
+							}
+							ui.Row().Key(fmt.Sprintf("ast-net-%d-%s", idx, n.ID)).Style(
+								s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.Wrap(true),
+							).Children(func() {
+								iconTile(p, ic, 30, "accent")
+								ui.Column().Style(s.Grow(1), s.MinWidth(180), s.Gap(2)).Children(func() {
+									ui.Text(netName).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+									if len(parts) > 0 {
+										ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+									}
+								})
+								statusPill(p, netTone, netStatus)
+							})
+						})
+					}
+					insetList(p, true, rows...)
+				})
+			}
+		}
+	})
+}
+
+// renderDesktopEasyTierCard renders the Desktop standalone no_tun Built-in
+// EasyTier Networks card with on-demand core download status, add/edit/join/remove
+// profile management, and automatic "Managed by EasyTier MyGo" delegation badges.
+func (a *App) renderDesktopEasyTierCard(p *palette) {
+	cs := a.networkStatus.EasyTierCore
+	profs := a.networkStatus.EasyTierProfiles
+	sst := a.getSettingsState()
+
+	anyActive := false
+	for _, pr := range profs {
+		if pr.Enabled {
+			anyActive = true
+			break
+		}
+	}
+	tileTone := ""
+	if anyActive {
+		tileTone = "accent"
+	}
+	coreTone, coreLbl := easyTierCoreBadge(cs)
+
+	ui.Column().Key("nodes-easytier-card").Style(
+		s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
+		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+		s.Gap(12),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Wrap(true)).Children(func() {
+			iconTile(p, icLayers, 36, tileTone)
+			ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Text(L.NetEasyTierTitle()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(p.text))
+					statusPill(p, coreTone, coreLbl)
+				})
+				ui.Text(L.NetEasyTierDesc()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			})
+			if a.node != nil {
+				btn(p, btnOpts{
+					key:     "et-add-btn",
+					icon:    icPlus,
+					label:   L.NetEasyTierAddBtn(),
+					variant: btnDefault,
+					small:   true,
+					onClick: func() {
+						if sst.etFormOpen && sst.etEditID == "" {
+							a.closeEasyTierForm()
+						} else {
+							a.openAddEasyTierForm()
+						}
+					},
+				})
+			}
+		})
+
+		if errMsg := strings.TrimSpace(storage.RedactLog(cs.LastError)); errMsg != "" {
+			ui.Text(errMsg).Style(s.FontSize(11.5), s.TextColor(p.danger))
+		}
+
+		// Inline Add / Edit EasyTier profile form.
+		if sst.etFormOpen && a.node != nil {
+			formTitle := L.NetEasyTierFormAddTitle()
+			secretPH := L.NetEasyTierSecretPlaceholder()
+			if sst.etEditID != "" {
+				formTitle = L.NetEasyTierFormEditTitle()
+				if sst.etEditHasSecret {
+					secretPH = L.NetEasyTierSecretKeepPlaceholder()
+				}
+			}
+			ui.Column().Key("et-profile-form").Style(
+				s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCtl),
+				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
+				s.Gap(10),
+			).Children(func() {
+				ui.Text(formTitle).Style(s.FontSize(13), s.FontWeight(700), s.TextColor(p.text))
+
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					ui.Text(L.NetEasyTierNameLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted))
+					ui.TextInput(sst.etNameSig).Placeholder(L.NetEasyTierNamePlaceholder()).Key("et-prof-name").Disabled(sst.etFormBusy).Style(s.Width(s.Fill))
+				})
+
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					ui.Text(L.NetEasyTierSecretLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted))
+					ui.TextInput(sst.etSecretSig).Placeholder(secretPH).Password(true).Key("et-prof-secret").Disabled(sst.etFormBusy).Style(s.Width(s.Fill))
+				})
+
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					ui.Text(L.NetEasyTierPeersLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.muted))
+					ui.TextInput(sst.etPeersSig).Placeholder(L.NetEasyTierPeersPlaceholder()).Key("et-prof-peers").Disabled(sst.etFormBusy).Style(s.Width(s.Fill))
+					ui.Text(L.NetEasyTierPeersHint()).Style(s.FontSize(11), s.TextColor(p.faint))
+				})
+
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Text(L.NetEasyTierJoinToggle()).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+					toggleSwitch("et-prof-join-sw", sst.etJoinEnabled, sst.etFormBusy, func(next bool) {
+						sst.etJoinEnabled = next
+						a.changed()
+					}).Label(L.NetEasyTierJoinToggle())
+				})
+
+				if sst.etFormErr != "" {
+					ui.Text(sst.etFormErr).Style(s.FontSize(11.5), s.TextColor(p.danger))
+				}
+
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+					btn(p, btnOpts{
+						key:      "et-form-cancel",
+						label:    L.ActionCancel(),
+						variant:  btnDefault,
+						small:    true,
+						disabled: sst.etFormBusy,
+						onClick:  func() { a.closeEasyTierForm() },
+					})
+					saveLbl := L.ActionSave()
+					if sst.etFormBusy {
+						saveLbl = L.ActionSavingBusy()
+					}
+					btn(p, btnOpts{
+						key:     "et-form-save",
+						label:   saveLbl,
+						variant: btnPrimary,
+						small:   true,
+						busy:    sst.etFormBusy,
+						onClick: func() { a.saveEasyTierProfile() },
+					})
+				})
+			})
+		}
+
+		if len(profs) == 0 {
+			ui.Text(L.NetEasyTierEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.faint))
+			return
+		}
+
+		rows := make([]func(), 0, len(profs))
+		for _, profRec := range profs {
+			pr := profRec
+			pid := pr.ID
+			pTone, pLabel := easyTierProfileBadge(pr)
+			rowTone := ""
+			if pr.DelegatedToAssistant {
+				rowTone = "accent"
+			} else if strings.EqualFold(pr.State, "running") || strings.EqualFold(pr.State, "connected") {
+				rowTone = "ok"
+			} else if strings.EqualFold(pr.State, "error") {
+				rowTone = "danger"
+			}
+
+			var metaParts []string
+			if pr.DelegatedToAssistant {
+				metaParts = append(metaParts, L.NetEasyTierDelegatedHint())
+			} else {
+				if pr.VirtualIPv4 != "" {
+					metaParts = append(metaParts, pr.VirtualIPv4)
+				}
+				if pr.VirtualDomain != "" {
+					metaParts = append(metaParts, pr.VirtualDomain)
+				}
+				if pr.PeerCount > 0 {
+					metaParts = append(metaParts, L.NetAssistantPeersCount(pr.PeerCount))
+				}
+				if len(pr.Peers) > 0 {
+					metaParts = append(metaParts, pr.Peers[0])
+				}
+				if pr.HasSecret {
+					metaParts = append(metaParts, L.NetEasyTierSecretSaved())
+				}
+			}
+			metaLine := strings.Join(metaParts, " · ")
+			errLine := strings.TrimSpace(storage.RedactLog(pr.LastError))
+
+			rows = append(rows, func() {
+				tBusy := sst.etToggleBusy[pid]
+				dBusy := sst.etDeleteBusy[pid]
+				ui.Row().Key("et-prof-row-"+pid).Style(
+					s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Align(s.Center), s.Wrap(true),
+				).Children(func() {
+					iconTile(p, icGlobe, 32, rowTone)
+					ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(3)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(pr.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+							statusPill(p, pTone, pLabel)
+						})
+						if metaLine != "" {
+							ui.Text(metaLine).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+						}
+						if errLine != "" && !pr.DelegatedToAssistant {
+							ui.Text(errLine).Style(s.FontSize(11.5), s.TextColor(p.danger))
+						}
+					})
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+						toggleSwitch("et-prof-toggle-"+pid, pr.Enabled, tBusy || dBusy || a.node == nil, func(next bool) {
+							a.toggleEasyTierProfile(pid, next)
+						}).Label(pr.Name)
+						if a.node != nil {
+							btn(p, btnOpts{
+								key:      "et-prof-edit-" + pid,
+								icon:     icPencil,
+								label:    L.ActionEdit(),
+								variant:  btnDefault,
+								small:    true,
+								disabled: dBusy,
+								onClick:  func() { a.openEditEasyTierForm(pr) },
+							})
+							btn(p, btnOpts{
+								key:     "et-prof-del-" + pid,
+								icon:    icTrash,
+								label:   L.ActionRemove(),
+								variant: btnDanger,
+								small:   true,
+								busy:    dBusy,
+								onClick: func() { a.deleteEasyTierProfile(pid, pr.Name) },
+							})
+						}
+					})
+				})
+			})
+		}
+		insetList(p, true, rows...)
+	})
+}

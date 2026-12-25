@@ -264,6 +264,7 @@ type App struct {
 	importBatches   []storage.ImportBatch
 
 	peerOverview        core.PeerOverview
+	networkStatus       peer.NetworkStatus
 	selectedPeer        identity.NodeID
 	pairOpen            bool
 	pairTab             int // 0: Show QR & code, 1: Join LAN, 2: Manual URI
@@ -1168,6 +1169,7 @@ func (a *App) Refresh() {
 		tasks, _ := a.node.ListTasks(ctx, 50)
 		impBatches, _ := a.node.ListImportBatches(ctx, 20)
 		peerOv, _ := a.node.ListPeers(ctx)
+		netSt := a.node.NetworkStatus()
 		syncGuards, _ := a.node.ListSyncLibraryGuards(ctx, true)
 		syncStates, _ := a.node.ListSyncPeerLibraryStates(ctx, "")
 		syncRequests, _ := a.node.ListSyncLibraryRequests(ctx, "")
@@ -1374,6 +1376,7 @@ func (a *App) Refresh() {
 				pst.histFilterState.nodeID = ""
 			}
 			a.peerOverview = peerOv
+			a.networkStatus = netSt
 			a.applySyncRequests(syncRequests)
 			a.applySyncSnapshot(syncGuards, syncStates, syncRecs, syncReadable)
 			a.applySyncTransfersQuiet(syncTransfers)

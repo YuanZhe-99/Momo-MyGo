@@ -10957,13 +10957,13 @@ func (msgs Messages) SyncTitle() string {
 	return Catalog.Format(msgs.locale, "SyncTitle", nil)
 }
 
-// SyncLead says "Pick which devices sync each library. Synced computers stay identical — videos, folder organization, deletions, inf…"
+// SyncLead says "Favorites, ratings, lists, and watch progress sync automatically across connected devices. Turn on Sync for a library…"
 // in the language the app shows.
 func SyncLead() string {
 	return Catalog.Say("SyncLead", nil)
 }
 
-// SyncLead says "Pick which devices sync each library. Synced computers stay identical — videos, folder organization, deletions, inf…"
+// SyncLead says "Favorites, ratings, lists, and watch progress sync automatically across connected devices. Turn on Sync for a library…"
 // in the language of msgs.
 func (msgs Messages) SyncLead() string {
 	return Catalog.Format(msgs.locale, "SyncLead", nil)
@@ -11413,6 +11413,18 @@ func (msgs Messages) SyncModeSync() string {
 	return Catalog.Format(msgs.locale, "SyncModeSync", nil)
 }
 
+// SyncDesktopStreamHint says "Info & progress synced · videos stream on demand"
+// in the language the app shows.
+func SyncDesktopStreamHint() string {
+	return Catalog.Say("SyncDesktopStreamHint", nil)
+}
+
+// SyncDesktopStreamHint says "Info & progress synced · videos stream on demand"
+// in the language of msgs.
+func (msgs Messages) SyncDesktopStreamHint() string {
+	return Catalog.Format(msgs.locale, "SyncDesktopStreamHint", nil)
+}
+
 // SyncPhoneHint says "Info & history synced · videos stream or save offline on demand"
 // in the language the app shows.
 func SyncPhoneHint() string {
@@ -11737,40 +11749,16 @@ func (msgs Messages) SyncLocalSnapshotTitle() string {
 	return Catalog.Format(msgs.locale, "SyncLocalSnapshotTitle", nil)
 }
 
-// SyncLocalSnapshotDesc says "Export info, covers, and lists for a single library to move offline or keep a copy."
+// SyncLocalSnapshotDesc says "Export info, covers, favorites, lists, and watch progress for a single library to move offline or keep a copy."
 // in the language the app shows.
 func SyncLocalSnapshotDesc() string {
 	return Catalog.Say("SyncLocalSnapshotDesc", nil)
 }
 
-// SyncLocalSnapshotDesc says "Export info, covers, and lists for a single library to move offline or keep a copy."
+// SyncLocalSnapshotDesc says "Export info, covers, favorites, lists, and watch progress for a single library to move offline or keep a copy."
 // in the language of msgs.
 func (msgs Messages) SyncLocalSnapshotDesc() string {
 	return Catalog.Format(msgs.locale, "SyncLocalSnapshotDesc", nil)
-}
-
-// SyncLocalSnapshotIncludePersonal says "Include personal data"
-// in the language the app shows.
-func SyncLocalSnapshotIncludePersonal() string {
-	return Catalog.Say("SyncLocalSnapshotIncludePersonal", nil)
-}
-
-// SyncLocalSnapshotIncludePersonal says "Include personal data"
-// in the language of msgs.
-func (msgs Messages) SyncLocalSnapshotIncludePersonal() string {
-	return Catalog.Format(msgs.locale, "SyncLocalSnapshotIncludePersonal", nil)
-}
-
-// SyncLocalSnapshotIncludePersonalDesc says "Favorites, ratings, custom lists, and watch progress."
-// in the language the app shows.
-func SyncLocalSnapshotIncludePersonalDesc() string {
-	return Catalog.Say("SyncLocalSnapshotIncludePersonalDesc", nil)
-}
-
-// SyncLocalSnapshotIncludePersonalDesc says "Favorites, ratings, custom lists, and watch progress."
-// in the language of msgs.
-func (msgs Messages) SyncLocalSnapshotIncludePersonalDesc() string {
-	return Catalog.Format(msgs.locale, "SyncLocalSnapshotIncludePersonalDesc", nil)
 }
 
 // SyncLocalSnapshotPassword says "Password (optional)"

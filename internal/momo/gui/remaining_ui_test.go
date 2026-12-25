@@ -77,7 +77,7 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	}
 	a.settingsSearch.Set("")
 
-	// Sync page renders local library snapshot card with library picker (2 libs) & include-personal-data toggle.
+	// Sync page renders local library snapshot card with library picker (2 libs) and no personal-data toggle.
 	a.settingsOpen = false
 	a.page = pageBackup
 	a.changed()
@@ -85,8 +85,8 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	if !tt.HasText(L.In("en").SyncLocalSnapshotTitle()) || !tt.HasText(L.In("en").SyncLocalSnapshotExport()) {
 		t.Fatal("Sync page missing local library snapshot export/import card")
 	}
-	if !tt.HasText("Archive Lib") || !tt.HasText(L.In("en").SyncLocalSnapshotIncludePersonal()) {
-		t.Fatal("Sync local snapshot card missing library selector or include-personal-data toggle")
+	if !tt.HasText("Archive Lib") {
+		t.Fatal("Sync local snapshot card missing library selector")
 	}
 	shoot(t, tt, "refined-backup")
 

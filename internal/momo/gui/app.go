@@ -290,7 +290,6 @@ type App struct {
 	bkEdition          *ui.Signal[string]
 	bkRateKB           *ui.Signal[string]
 	bkQuotaGB          *ui.Signal[string]
-	bkIncUD            bool
 	bkScheduleHours    int
 	bkMirrorDelete     bool
 	bkManualIDs        []identity.MediaID
@@ -897,6 +896,11 @@ func (a *App) Start() {
 	}
 	if a.hasDesktopRuntime() {
 		go a.appUpdateLoop()
+		a.async(func() {
+			if a.ctx.Err() == nil && a.node != nil {
+				a.node.SyncCycle(a.ctx)
+			}
+		})
 	}
 	a.Refresh()
 	if runtime.GOOS == "android" {
@@ -964,9 +968,10 @@ func (a *App) checkIdleLock(now time.Time) bool {
 	return false
 }
 
-// Stop unsubscribes from node events, closes any active video player, and
-// cancels background work.
+// Stop unsubscribes from node events, flushes any active playback progress,
+// closes video players, and cancels background work.
 func (a *App) Stop() {
+	a.savePlayerProgressSync()
 	if a.unsub != nil {
 		a.unsub()
 		a.unsub = nil
@@ -989,7 +994,7 @@ func (a *App) Stop() {
 // active players and auxiliary windows cleanly.
 func (a *App) BeforeQuit() {
 	a.quitting = true
-	a.savePlayerProgress()
+	a.savePlayerProgressSync()
 	a.closeVideoPlayer()
 	if a.playerW != nil {
 		a.playerW.Close()
@@ -1660,7 +1665,7 @@ func (a *App) flushDockedPlayer() {
 		if a.isPlayerFullscreen() {
 			a.setPlayerFullscreen(false, false)
 		}
-		a.savePlayerProgress()
+		a.savePlayerProgressSync()
 		a.closeVideoPlayer()
 	}
 }
@@ -1702,7 +1707,7 @@ func (a *App) onMobileBackground() {
 // Quit closes all windows, releases the video player, and exits the application.
 func (a *App) Quit() {
 	a.quitting = true
-	a.savePlayerProgress()
+	a.savePlayerProgressSync()
 	a.closeVideoPlayer()
 	if a.playerW != nil {
 		a.playerW.Close()
@@ -1749,7 +1754,7 @@ func (a *App) navigateTo(target page) {
 		if a.isPlayerFullscreen() {
 			a.setPlayerFullscreen(false, false)
 		}
-		a.savePlayerProgress()
+		a.savePlayerProgressSync()
 		a.closeVideoPlayer()
 	}
 	if (a.page == pageLibrary || a.page == pageFavorites || a.page == pageHistory) && target != a.page {

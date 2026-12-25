@@ -1614,9 +1614,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 												badges = appendUniqueStr(badges, L.NodesPermAV1())
 											}
 										}
-										if sp.CanSyncUserdata {
-											badges = appendUniqueStr(badges, L.NodesPermUserdata())
-										}
+										badges = appendUniqueStr(badges, L.NodesPermUserdata())
 										if len(badges) > 0 {
 											ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Wrap(true)).Children(func() {
 												for _, b := range badges {

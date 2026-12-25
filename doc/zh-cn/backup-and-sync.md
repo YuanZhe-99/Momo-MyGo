@@ -50,12 +50,12 @@ Momo MyGo 同时提供按“媒体库 × 电脑”配置的对称双向同步（
 
 ## 本地快照归档与旧版选择性备份
 
-- **单媒体库 `.tar.gz` 元数据归档与流式加密（`MOMOENC1`）**：`ExportMetadataBundle` 与 `ImportMetadataBundle`（`/api/v1/backup/metadata/{export,import}`）通过 `VACUUM INTO` 及外键与完整性校验生成单个媒体库的定向元数据快照，将宿主机根目录替换为可移植的 `root://N` 槽位并打包引用的封面、人物头像与厂家标志（严格剔除未选媒体库、节点凭据与本机下载队列；当重新导出不含用户数据的归档时，仅在导出成功后清理旧的私有数据库副本）。导入恢复尊重本地 `field_locks` 与已审核的非空元数据且默认绝不覆盖已有文件；设置密码后采用分块流式 AES-256-GCM 加密（`MOMOENC1`，16 字节盐、210,000 轮 PBKDF2-HMAC-SHA256、1 MiB 分帧）。
+- **单媒体库 `.tar.gz` 元数据归档与流式加密（`MOMOENC1`）**：`ExportMetadataBundle` 与 `ImportMetadataBundle`（`/api/v1/backup/metadata/{export,import}`）通过 `VACUUM INTO` 及外键与完整性校验生成单个媒体库的定向快照，将宿主机根目录替换为可移植的 `root://N` 槽位，打包引用的封面、人物头像、厂家标志以及该库作用域内的个人数据（收藏、评分、自定义列表与观看进度——在**同步**页本地快照界面中始终自动一并导出与恢复，无需额外开关；同时严格剔除未选媒体库、节点凭据与本机下载队列）。导入恢复尊重本地 `field_locks` 与已审核的非空元数据且默认绝不覆盖已有文件；设置密码后采用分块流式 AES-256-GCM 加密（`MOMOENC1`，16 字节盐、210,000 轮 PBKDF2-HMAC-SHA256、1 MiB 分帧）。
 - **选择性备份规则（`backup_*`）**：支持向授予 `can_backup` 权限的节点执行 `index_only`、`metadata_only`、`favorites`、`full` 与 `rule` 五种备份，具备 SHA-256 接收校验、防环路来源标记、非镜像删除保护（仅在显式开启并确认 `mirror_delete` 时才将目标副本移入可恢复的 `.momo-trash/`）、AV1 原片远端归档（`ArchiveFileToPeer`）以及无损恢复演练（`RunRestoreDrill`）。
 
 ## 用户数据操作日志同步
 
 私有用户状态（`userdata.db`）通过增量逻辑操作日志（`userdata_oplog`）与按节点游标（`userdata_peer_cursors`）在电脑与 Android 设备间同步：
 
-- **收发双向按库权限过滤**：发送端与接收端在序列化和应用前均独立校验每条操作——仅当作品属于已向该节点开放访问（`stream` 或 `sync`）的本地非缓存媒体库，或由该节点当前在 `catalog_entries` 中通告时才允许同步。
+- **收发双向按库权限过滤与无开关多地址即时同步**：已配对设备无论处于 `stream` 还是 `sync` 模式均自动同步个人数据，无需用户手动开启开关。发送端与接收端在序列化和应用前均独立校验每条操作（`favorite`、`edition_progress`、`watch_history`、`custom_list` 与 `custom_list_item`）——仅当作品属于已向该节点开放访问（`stream` 或 `sync`）的本地非缓存媒体库，或由该节点当前在 `catalog_entries` 中通告时才允许同步。显式播放进度保存（暂停、跳转、离开播放页、关闭窗口）会立即强制落盘 `userdata_oplog`，推送与拉取自动跨 `第一梯队 > 第二梯队 > 第三梯队` 地址故障切换，入站推送即时唤醒订阅界面刷新，打开作品详情或起播时也会按需从通告该作品的在线对端拉取最新增量进度。
 - **多设备传递收敛**：`ApplyPeerUserdataOps` 按 `(logical_rev, device_id)` 与重看纪元合并续播进度与观看历史（独立事件 ID 让迟到的旧观看记录只入库一次而不倒退当前续播位置，且进度更新绝不复活已删除历史墓碑），并将胜出的远端操作保留原始来源写入本地日志以支持 `A ↔ B ↔ C` 传递同步，同时由 `UserdataOpsSinceExcluding` 在分页发送时抑制回声。

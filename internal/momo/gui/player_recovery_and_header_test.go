@@ -3,6 +3,8 @@ package gui
 import (
 	"context"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -399,4 +401,255 @@ func TestProgressPendingSeekGuardLiveOffsetAndDisconnectRetry(t *testing.T) {
 	if len(exo.volumes) == 0 || exo.volumes[len(exo.volumes)-1] != 40 {
 		t.Fatalf("expected mobile Retry to preserve volume=40, got %v", exo.volumes)
 	}
+}
+
+// TestDesktopPostReadyResumeSeekTwoNodeStreamProgressAndNoPersonalToggle verifies:
+//  1. Desktop resume waits strictly for vp.Ready() (even if Position() optimistically
+//     reports the target before Ready(), as Windows mfEngine does when seekSince is set),
+//     restores saved volume on seek, and re-applies seek if playback resets near 00:00;
+//  2. Navigating back from Player to WorkDetail flushes progress synchronously and pushes
+//     immediately to paired Stream-mode peers without requiring two-way library Sync;
+//  3. The Sync page never renders an "Include personal data" switch and clearly states
+//     that info and progress sync automatically on desktop Stream rows.
+func TestDesktopPostReadyResumeSeekTwoNodeStreamProgressAndNoPersonalToggle(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	defer i18n.SetLocaleFunc(nil)
+	zh := L.In("zh-Hans")
+
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 1, 0, 0, 0, time.UTC)
+	clk := func() time.Time { return now }
+
+	// Set up two real Stream-mode nodes: hostNode owns the media library; clientNode has 0 local libraries.
+	hostNode, err := core.Open(ctx, t.TempDir(), clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hostNode.Close() })
+	clientNode, err := core.Open(ctx, t.TempDir(), clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = clientNode.Close() })
+
+	if err := hostNode.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := clientNode.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+
+	hostRoot := t.TempDir()
+	hostLib, err := hostNode.CreateLibrary(ctx, core.CreateLibraryInput{Name: "MacMini库", Roots: []string{hostRoot}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hostRoot, "RSM-902.mp4"), []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wk, ed, _, err := hostNode.RegisterWork(ctx, core.RegisterWorkInput{
+		LibraryID:    hostLib.LibraryID,
+		RawCode:      "RSM-902",
+		Title:        "Cross-Device Stream Resume",
+		EditionLabel: "Standard",
+		CutKind:      identity.CutStandard,
+		DurationMs:   180_000,
+		RootPath:     hostRoot,
+		RelPath:      "RSM-902.mp4",
+		VideoCodec:   "h264",
+		AudioCodec:   "aac",
+		Container:    "mp4",
+		SizeBytes:    9,
+		Source:       storage.SourceUser,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := clientNode.Store().UpsertPairedPeer(ctx, storage.PairedPeer{
+		NodeID:          hostNode.Config().NodeID,
+		DisplayName:     "Mac mini (2024)",
+		Address:         hostNode.PeerServer().Addr(),
+		Addresses:       []string{hostNode.PeerServer().Addr()},
+		CertSHA256:      hostNode.PeerIdentity().CertSHA256,
+		Platform:        "darwin/arm64",
+		DeviceKind:      storage.DeviceKindDesktop,
+		CanSyncUserdata: true,
+		Online:          true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := hostNode.Store().UpsertPairedPeer(ctx, storage.PairedPeer{
+		NodeID:          clientNode.Config().NodeID,
+		DisplayName:     "Windows Dev Kit 2023",
+		Address:         clientNode.PeerServer().Addr(),
+		Addresses:       []string{clientNode.PeerServer().Addr()},
+		CertSHA256:      clientNode.PeerIdentity().CertSHA256,
+		Platform:        "windows/arm64",
+		DeviceKind:      storage.DeviceKindDesktop,
+		CanSyncUserdata: true,
+		Online:          true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clientNode.SyncPeer(ctx, hostNode.Config().NodeID); err != nil {
+		t.Fatal(err)
+	}
+
+	clientApp := New(clientNode, "", t.TempDir())
+	clientApp.later = func(fn func()) {
+		fn()
+		clientApp.changed()
+	}
+	clientApp.async = func(fn func()) { fn() }
+	clientApp.prefs.Language = "zh-Hans"
+	clientApp.prefs.SkippedSetup = true
+	savedVol := 0.42
+	clientApp.prefs.PlayerVolume = &savedVol
+	clientApp.playerVolSig.Set(savedVol)
+	clientApp.Start()
+	t.Cleanup(func() { clientApp.Stop() })
+
+	// 1. Verify post-Ready() seek guard & post-start 00:00 reset recovery.
+	vp, err := ui.NewVideoPlayer(&stubVideoDecoder{dur: 180 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vp.Close()
+	vp.Pause()
+	vp.SetVolume(0)
+
+	isReady := false
+	fakePos := 48 * time.Second // simulates pre-ready optimistic seekTo reading
+	var issuedSeeks []time.Duration
+
+	clientApp.videoPlayer = vp
+	clientApp.playerMediaID = wk.MediaID
+	clientApp.playerEdID = ed.EditionID
+	clientApp.playerActive = &resolver.Candidate{
+		MediaID:        wk.MediaID,
+		EditionID:      ed.EditionID,
+		NodeID:         hostNode.Config().NodeID,
+		NodeName:       "Mac mini (2024)",
+		IsLocal:        false,
+		Online:         true,
+		AuthorizedPlay: true,
+		Mode:           resolver.ModeDirectPlay,
+		DurationMs:     180_000,
+	}
+
+	st := clientApp.getPlayerState()
+	st.mu.Lock()
+	st.pendingSeekTarget = vp
+	st.pendingSeekMs = 48_000
+	st.pendingSeekOpenedAt = time.Now()
+	st.pendingSeekIssued = false
+	st.pendingSeekTries = 0
+	st.lastGoodPosMs = 48_000
+	st.pendingSeekReadyFn = func() bool { return isReady }
+	st.pendingSeekPosFn = func() time.Duration { return fakePos }
+	st.pendingSeekHook = func(d time.Duration) { issuedSeeks = append(issuedSeeks, d) }
+	st.mu.Unlock()
+	defer func() {
+		st.mu.Lock()
+		st.pendingSeekReadyFn = nil
+		st.pendingSeekPosFn = nil
+		st.pendingSeekHook = nil
+		st.mu.Unlock()
+	}()
+
+	// Before Ready(): must NOT seek and must NOT clear pendingSeekMs despite fakePos == 48s!
+	if done := clientApp.tryApplyDesktopPendingSeek(vp); done {
+		t.Fatal("tryApplyDesktopPendingSeek must not complete before Ready()")
+	}
+	if len(issuedSeeks) != 0 {
+		t.Fatalf("expected 0 seeks before Ready(), got %v", issuedSeeks)
+	}
+	if vp.Volume() != 0 {
+		t.Fatalf("expected pre-Ready volume held at 0, got %v", vp.Volume())
+	}
+
+	// Engine reaches Ready(): issues first seek(48s) and restores remembered volume (0.42).
+	isReady = true
+	if done := clientApp.tryApplyDesktopPendingSeek(vp); done {
+		t.Fatal("first post-Ready seek must wait for settle confirmation before completing")
+	}
+	if len(issuedSeeks) != 1 || issuedSeeks[0] != 48*time.Second {
+		t.Fatalf("expected 1 post-Ready seek to 48s, got %v", issuedSeeks)
+	}
+	if math.Abs(vp.Volume()-savedVol) > 0.001 {
+		t.Fatalf("expected remembered volume %.2f restored on post-Ready seek, got %.2f", savedVol, vp.Volume())
+	}
+
+	// Simulate Media Foundation 1-in-10 post-start reset back to 00:00 after settle window -> must re-seek!
+	fakePos = 250 * time.Millisecond
+	st.mu.Lock()
+	st.pendingSeekIssuedAt = time.Now().Add(-300 * time.Millisecond)
+	st.mu.Unlock()
+	if done := clientApp.tryApplyDesktopPendingSeek(vp); done {
+		t.Fatal("expected reset-to-zero after Ready() to trigger re-seek rather than finishing")
+	}
+	if len(issuedSeeks) != 2 || issuedSeeks[1] != 48*time.Second {
+		t.Fatalf("expected second corrective seek to 48s after reset, got %v", issuedSeeks)
+	}
+
+	// Engine settles at 48.4s -> pending seek completes cleanly.
+	fakePos = 48400 * time.Millisecond
+	st.mu.Lock()
+	st.pendingSeekIssuedAt = time.Now().Add(-400 * time.Millisecond)
+	st.mu.Unlock()
+	if done := clientApp.tryApplyDesktopPendingSeek(vp); !done {
+		t.Fatal("expected pending seek to complete once position settled at 48.4s")
+	}
+
+	// 2. Advance playback by +16s (48s + 16s = 64s) on clientApp and click Back (openWork) ->
+	// WorkDetail immediately displays "继续播放 · 01:04" AND hostNode receives 64s automatically in Stream mode!
+	clientApp.page = pagePlayer
+	st.mu.Lock()
+	st.streamOffsetMs = 16_000
+	st.mu.Unlock()
+	clientApp.openWork(wk.MediaID)
+
+	tt := ui.NewTester(clientApp.view, 1120, 720)
+	defer tt.Close()
+	tt.SetLocale("zh-Hans")
+	tt.SetDark(true)
+	tt.Frame()
+
+	wantResumeBtn := zh.HistResume() + " · " + fmtDurationMs(64_000)
+	if !tt.HasText(wantResumeBtn) {
+		t.Fatalf("WorkDetail after Back from Player missing %q; texts=%v", wantResumeBtn, tt.Texts())
+	}
+	hostProg, err := hostNode.ResolveEditionProgress(ctx, wk.MediaID, ed, ed.EditionID)
+	if err != nil || hostProg.PositionMs != 64_000 {
+		t.Fatalf("expected hostNode in Stream mode to receive 64000ms immediately on player exit, got %+v err=%v", hostProg, err)
+	}
+
+	// 3. Render Sync page with a local library + paired desktop peer in Stream mode:
+	// must NOT render any "包含个人数据" switch, and must show automatic progress sync caption.
+	hostApp := New(hostNode, "", t.TempDir())
+	hostApp.later = func(fn func()) {
+		fn()
+		hostApp.changed()
+	}
+	hostApp.async = func(fn func()) { fn() }
+	hostApp.prefs.Language = "zh-Hans"
+	hostApp.prefs.SkippedSetup = true
+	hostApp.Start()
+	t.Cleanup(func() { hostApp.Stop() })
+	hostApp.page = pageBackup
+
+	ttSync := ui.NewTester(hostApp.view, 1120, 760)
+	defer ttSync.Close()
+	ttSync.SetLocale("zh-Hans")
+	ttSync.SetDark(true)
+	ttSync.Frame()
+
+	if _, hasOldSwitch := ttSync.Find("sync-snap-ud"); hasOldSwitch {
+		t.Fatal("Sync page still rendered removed sync-snap-ud personal-data toggle")
+	}
+	if !ttSync.HasText(zh.SyncDesktopStreamHint()) {
+		t.Fatalf("Sync page desktop Stream row missing %q; texts=%v", zh.SyncDesktopStreamHint(), ttSync.Texts())
+	}
+	shoot(t, ttSync, "sync-no-personal-toggle")
 }

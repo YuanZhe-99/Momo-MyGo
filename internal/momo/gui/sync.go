@@ -748,7 +748,6 @@ func (a *App) syncPage() {
 			a.paneHeader(paneHead{
 				lead:  func() { ui.Icon(icSync).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
 				title: L.SyncTitle(),
-				sub:   L.SyncLead(),
 				badge: func() {
 					switch {
 					case len(a.syncWarnings) > 0:
@@ -766,7 +765,7 @@ func (a *App) syncPage() {
 					case hasActiveSyncPeer:
 						statusPill(p, "ok", L.StatusSynced())
 					default:
-						statusPill(p, "muted", L.TrayStatusLocalOnly())
+						statusPill(p, "ok", L.SyncStateStreamOnly())
 					}
 				},
 				actions: func() {
@@ -780,7 +779,7 @@ func (a *App) syncPage() {
 						label:    syncAllLbl,
 						variant:  btnDefault,
 						small:    true,
-						disabled: !hasPeers || !hasActiveSyncPeer || hasLocalPauseForSel,
+						disabled: !hasPeers || (hasActiveSyncPeer && hasLocalPauseForSel),
 						busy:     syncAllBusy,
 						onClick:  func() { a.runSyncNow(selLibID, "") },
 					})
@@ -831,7 +830,7 @@ func (a *App) syncPage() {
 						// Calm scope intro line matching design/Sync.html.
 						ui.Row().Key("sync-lead-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 							scopeTag(p, L.ScopeLibraryDevice())
-							ui.Text(L.BackupBannerTitle()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text))
+							ui.Text(L.SyncLead()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1), s.MinWidth(220))
 						})
 
 						// Explicit library scope bar (never hidden when 1 library exists).
@@ -1588,7 +1587,7 @@ func (a *App) renderSyncLibraryMatrix(
 						}
 					}
 				} else {
-					parts = append(parts, L.SyncStateStreamOnly())
+					parts = append(parts, L.SyncDesktopStreamHint())
 				}
 
 				rowSt := a.getSyncState()
@@ -2331,14 +2330,6 @@ func (a *App) renderSyncLocalSnapshotCard(p *palette, selLibID, snapshotLibID id
 				})
 			},
 			func() {
-				insetRow(p, nil, L.SyncLocalSnapshotIncludePersonal(), L.SyncLocalSnapshotIncludePersonalDesc(), func() {
-					toggleSwitch("sync-snap-ud", a.bkIncUD, false, func(next bool) {
-						a.bkIncUD = next
-						a.changed()
-					}).Label(L.SyncLocalSnapshotIncludePersonal())
-				})
-			},
-			func() {
 				insetRow(p, nil, L.SyncLocalSnapshotPassword(), L.SyncLocalSnapshotPasswordDesc(), func() {
 					ui.TextInput(a.bkPassphrase).Placeholder(L.SyncLocalSnapshotPasswordHint()).Password(true).Key("sync-snap-pass").Style(s.Width(220))
 				})
@@ -2778,7 +2769,19 @@ func (a *App) runSyncNow(libID identity.LibraryID, peerID identity.NodeID) {
 	st.mu.Unlock()
 	a.changed()
 	a.async(func() {
-		err := a.node.SyncPeerLibraryNow(a.ctx, libID, peerID)
+		var err error
+		if peerID == "" {
+			sum, serr := a.node.SyncAllNow(a.ctx)
+			err = serr
+			if err == nil && sum.SyncErr != nil {
+				err = sum.SyncErr
+			}
+			if err == nil && libID != "" {
+				err = a.node.SyncPeerLibraryNow(a.ctx, libID, "")
+			}
+		} else {
+			err = a.node.SyncPeerLibraryNow(a.ctx, libID, peerID)
+		}
 		a.later(func() {
 			st.mu.Lock()
 			delete(st.syncNowBusy, busyKey)
@@ -3252,7 +3255,6 @@ func (a *App) exportMetadataArchive(libID identity.LibraryID) {
 	st.mu.Unlock()
 	a.changed()
 	pass := strings.TrimSpace(a.bkPassphrase.Peek())
-	incUD := a.bkIncUD
 	defName := "momo-library-snapshot.tar.gz"
 	if pass != "" {
 		defName = "momo-library-snapshot.momo-enc"
@@ -3272,7 +3274,7 @@ func (a *App) exportMetadataArchive(libID identity.LibraryID) {
 			})
 			return
 		}
-		rep, err := a.node.ExportMetadataBundle(a.ctx, libID, dest, incUD, pass, false)
+		rep, err := a.node.ExportMetadataBundle(a.ctx, libID, dest, true, pass, false)
 		a.later(func() {
 			st.mu.Lock()
 			st.snapBusy = false
@@ -3302,7 +3304,6 @@ func (a *App) importMetadataArchive() {
 	st.mu.Unlock()
 	a.changed()
 	pass := strings.TrimSpace(a.bkPassphrase.Peek())
-	incUD := a.bkIncUD
 	win := a.window
 	a.async(func() {
 		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -3331,7 +3332,7 @@ func (a *App) importMetadataArchive() {
 			})
 			return
 		}
-		rep, err := a.node.ImportMetadataBundle(a.ctx, files[0], roots[0], incUD, pass)
+		rep, err := a.node.ImportMetadataBundle(a.ctx, files[0], roots[0], true, pass)
 		a.later(func() {
 			st.mu.Lock()
 			st.snapBusy = false

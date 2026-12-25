@@ -432,7 +432,11 @@ func (a *App) mobileSeekTo(targetMs int64) {
 	if targetMs < 0 {
 		targetMs = 0
 	}
-	if dur := ms.playState.DurationMs; dur > 0 && targetMs > dur {
+	dur := ms.playState.DurationMs
+	if dur <= 0 && ms.activeCand != nil {
+		dur = ms.activeCand.DurationMs
+	}
+	if dur > 0 && targetMs > dur {
 		targetMs = dur
 	}
 	ms.pendingResumeMs = 0
@@ -448,9 +452,15 @@ func (a *App) mobileSeekTo(targetMs int64) {
 		ms.activeURL = loadURL
 		ms.exo.SetVolume(ms.volume)
 		ms.exo.Load(loadURL, 0)
+		if a.playerMediaID != "" && a.playerEdID != "" && targetMs > 0 {
+			a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, targetMs, dur, true)
+		}
 		return
 	}
 	ms.exo.SeekTo(targetMs)
+	if a.playerMediaID != "" && a.playerEdID != "" && targetMs > 0 {
+		a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, targetMs, dur, true)
+	}
 }
 
 func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResumeMs int64, probeBeforeOpen bool) {

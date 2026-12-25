@@ -21,7 +21,11 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 )
 
-const playerSaveDebounceDefault = 350 * time.Millisecond
+const (
+	playerSaveDebounceDefault = 350 * time.Millisecond
+	desktopAutoSaveInterval   = 20 * time.Second
+	desktopPeerPushInterval   = 60 * time.Second
+)
 
 // playerSaveDebounce controls the delay before persisting a continuous slider
 // seek position so scrubbing emits one write instead of one per pointer frame.
@@ -39,7 +43,10 @@ type playerSaveState struct {
 	lastEdID            identity.EditionID
 	lastPosMs           int64
 	lastCompleted       bool
+	lastPushAt          time.Time
+	pushDirty           bool
 	debounceTimer       *time.Timer
+	autoSaveTimer       *time.Timer
 	volSaveTimer        *time.Timer
 	hudTimer            *time.Timer
 	requestedEdID       identity.EditionID
@@ -47,7 +54,13 @@ type playerSaveState struct {
 	streamOffsetMs      int64
 	pendingSeekMs       int64
 	pendingSeekTarget   *ui.VideoPlayer
+	pendingSeekOpenedAt time.Time
+	pendingSeekIssued   bool
+	pendingSeekIssuedAt time.Time
 	pendingSeekTries    int
+	pendingSeekReadyFn  func() bool
+	pendingSeekPosFn    func() time.Duration
+	pendingSeekHook     func(time.Duration)
 	lastGoodPosMs       int64
 	sessionGen          uint64
 	autoRetriedGen      uint64
@@ -88,6 +101,10 @@ func (a *App) getPlayerState() *playerSaveState {
 			if cur.debounceTimer != nil {
 				cur.debounceTimer.Stop()
 				cur.debounceTimer = nil
+			}
+			if cur.autoSaveTimer != nil {
+				cur.autoSaveTimer.Stop()
+				cur.autoSaveTimer = nil
 			}
 			if cur.volSaveTimer != nil {
 				cur.volSaveTimer.Stop()
@@ -200,7 +217,7 @@ func (a *App) persistDesktopPlayerVolume(vol float64, muted bool, immediate bool
 }
 
 func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.EditionID, preferred *resolver.Candidate) {
-	a.savePlayerProgress()
+	a.savePlayerProgressSync()
 	a.closeVideoPlayer()
 
 	a.playerMediaID = mid
@@ -220,6 +237,9 @@ func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.Editio
 	st.streamOffsetMs = 0
 	st.pendingSeekMs = 0
 	st.pendingSeekTarget = nil
+	st.pendingSeekOpenedAt = time.Time{}
+	st.pendingSeekIssued = false
+	st.pendingSeekIssuedAt = time.Time{}
 	st.pendingSeekTries = 0
 	st.lastGoodPosMs = 0
 	st.sessionGen++
@@ -355,7 +375,18 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				return
 			}
 			a.videoPlayer = vp
-			a.applyDesktopPlayerVolume(vp)
+			needDeferredSeek := !pipeMode && resumeMs > 0
+			if needDeferredSeek {
+				// Hold audio at 0 until Ready() applies the resume seek so frames
+				// at 00:00 never blip sound; avoid SetMuted(true) here because
+				// MyGo holds muted videos paused under OS reduce-motion settings.
+				vp.SetVolume(0)
+				if vp.Muted() != a.prefs.PlayerMuted {
+					vp.SetMuted(a.prefs.PlayerMuted)
+				}
+			} else {
+				a.applyDesktopPlayerVolume(vp)
+			}
 			if len(a.playerRates) > 0 {
 				rate := a.playerRates[a.playerRateIdx%len(a.playerRates)]
 				if rate > 0 && rate != 1 {
@@ -363,13 +394,17 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				}
 			}
 
+			openedAt := time.Now()
 			cur.mu.Lock()
 			cur.baseStreamURL = sess.StreamURL
+			cur.pendingSeekOpenedAt = openedAt
+			cur.pendingSeekIssued = false
+			cur.pendingSeekIssuedAt = time.Time{}
+			cur.pendingSeekTries = 0
 			if pipeMode {
 				cur.streamOffsetMs = max(resumeMs, 0)
 				cur.pendingSeekMs = 0
 				cur.pendingSeekTarget = nil
-				cur.pendingSeekTries = 0
 				cur.lastGoodPosMs = max(resumeMs, 0)
 			} else {
 				cur.streamOffsetMs = 0
@@ -379,21 +414,63 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				} else {
 					cur.pendingSeekTarget = nil
 				}
-				cur.pendingSeekTries = 0
 				cur.lastGoodPosMs = max(resumeMs, 0)
 			}
 			cur.mu.Unlock()
 
-			if !pipeMode && resumeMs > 0 {
-				vp.Seek(time.Duration(resumeMs) * time.Millisecond)
-				a.scheduleDesktopInitialSeekCheck(vp, gen, time.Now())
-			}
+			// Never call vp.Seek before vp.Ready(): on Windows IMFMediaEngine,
+			// SetCurrentTime before HAVE_METADATA is dropped without firing
+			// eventSeeked, leaving mfEngine.seekSince non-zero so Position()
+			// reports the fake seek target while video plays from 00:00.
 			vp.Play()
+			if needDeferredSeek {
+				if !a.tryApplyDesktopPendingSeek(vp) {
+					a.scheduleDesktopInitialSeekCheck(vp, gen, openedAt)
+				}
+			}
+			a.scheduleDesktopAutoSave(vp, gen)
 			if a.node != nil {
 				a.node.SetPlaybackActive(true)
 			}
 		})
 	})
+}
+
+func (a *App) scheduleDesktopAutoSave(vp *ui.VideoPlayer, gen uint64) {
+	if vp == nil {
+		return
+	}
+	st := a.getPlayerState()
+	st.mu.Lock()
+	if st.autoSaveTimer != nil {
+		st.autoSaveTimer.Stop()
+	}
+	st.autoSaveTimer = time.AfterFunc(desktopAutoSaveInterval, func() {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		a.laterQuiet(func() {
+			if a.videoPlayer != vp {
+				return
+			}
+			cur := a.getPlayerState()
+			cur.mu.Lock()
+			sameGen := cur.sessionGen == gen
+			stillPendingSeek := cur.pendingSeekTarget == vp && cur.pendingSeekMs > 0
+			cur.mu.Unlock()
+			if !sameGen {
+				return
+			}
+			if vp.Err() == nil && vp.Ready() && vp.IsPlaying() && !stillPendingSeek {
+				posMs := a.desktopEffectivePosition(vp).Milliseconds()
+				if posMs > 0 {
+					a.savePlayerProgressPeriodic(posMs)
+				}
+			}
+			a.scheduleDesktopAutoSave(vp, gen)
+		})
+	})
+	st.mu.Unlock()
 }
 
 // scheduleDesktopInitialSeekCheck polls vp briefly after open so asynchronous
@@ -439,61 +516,124 @@ func (a *App) scheduleDesktopInitialSeekCheck(vp *ui.VideoPlayer, gen uint64, st
 	})
 }
 
-// tryApplyDesktopPendingSeek checks whether vp has loaded metadata/first frame
-// and applies or verifies the pending initial resume seek, returning true once
-// the seek has landed (or retries are exhausted after Ready).
+// tryApplyDesktopPendingSeek waits until vp has decoded its first picture
+// (Ready()) — avoiding pre-metadata SetCurrentTime drops and fake optimistic
+// seekSince positions on Windows Media Foundation and macOS AVFoundation —
+// issues the resume seek, restores player volume, and verifies after settle
+// delay that playback did not reset back to 00:00.
 func (a *App) tryApplyDesktopPendingSeek(vp *ui.VideoPlayer) bool {
 	if vp == nil || a.videoPlayer != vp {
 		return true
 	}
-	a.applyDesktopPlayerVolume(vp)
 	st := a.getPlayerState()
 	st.mu.Lock()
 	if st.pendingSeekTarget != vp || st.pendingSeekMs <= 0 {
 		st.mu.Unlock()
+		a.applyDesktopPlayerVolume(vp)
 		return true
 	}
 	targetMs := st.pendingSeekMs
+	openedAt := st.pendingSeekOpenedAt
+	issued := st.pendingSeekIssued
+	issuedAt := st.pendingSeekIssuedAt
 	tries := st.pendingSeekTries
+	readyFn := st.pendingSeekReadyFn
+	posFn := st.pendingSeekPosFn
+	seekHook := st.pendingSeekHook
 	st.mu.Unlock()
 
 	ready := vp.Ready()
+	if readyFn != nil {
+		ready = readyFn()
+	}
 	dur := vp.Duration()
-	if !ready && dur <= 0 {
+	// Wait strictly for Ready() (first frame decoded & attached), falling back
+	// to Duration() > 0 after 800ms only for audio-only media without video frames.
+	canSeek := ready || (dur > 0 && !openedAt.IsZero() && time.Since(openedAt) >= 800*time.Millisecond)
+	if !canSeek {
 		return false
 	}
-	curMs := vp.Position().Milliseconds()
+
+	targetDur := time.Duration(targetMs) * time.Millisecond
+	if dur > 0 && targetDur >= dur {
+		targetDur = max(dur-time.Second, 0)
+		targetMs = targetDur.Milliseconds()
+	}
+	issueSeek := func() {
+		if seekHook != nil {
+			seekHook(targetDur)
+		}
+		vp.Seek(targetDur)
+		a.applyDesktopPlayerVolume(vp)
+	}
+
+	if !issued {
+		issueSeek()
+		now := time.Now()
+		st.mu.Lock()
+		if st.pendingSeekTarget == vp {
+			st.pendingSeekIssued = true
+			st.pendingSeekIssuedAt = now
+			st.pendingSeekTries = 1
+		}
+		st.mu.Unlock()
+		return false
+	}
+
+	a.applyDesktopPlayerVolume(vp)
+	elapsed := time.Since(issuedAt)
+	// Allow async HTTP Range / IMFMediaEngine eventSeeked to settle before
+	// trusting Position() (mfEngine returns seekTo optimistically while seeking).
+	if elapsed < 220*time.Millisecond {
+		return false
+	}
+
+	curPos := vp.Position()
+	if posFn != nil {
+		curPos = posFn()
+	}
+	curMs := curPos.Milliseconds()
 	diff := curMs - targetMs
 	if diff < 0 {
 		diff = -diff
 	}
-	landed := diff <= 2500 || (targetMs >= 3000 && curMs >= min(targetMs-1500, targetMs/2))
-	if landed || (ready && tries >= 6) {
+	onTarget := diff <= 3000 || (targetMs >= 3000 && curMs >= min(targetMs-1500, targetMs*3/4))
+	if !onTarget {
+		if tries < 8 {
+			issueSeek()
+			now := time.Now()
+			st.mu.Lock()
+			if st.pendingSeekTarget == vp {
+				st.pendingSeekIssuedAt = now
+				st.pendingSeekTries = tries + 1
+			}
+			st.mu.Unlock()
+			return false
+		}
 		st.mu.Lock()
 		if st.pendingSeekTarget == vp {
 			st.pendingSeekMs = 0
 			st.pendingSeekTarget = nil
-			if curMs > 0 {
-				st.lastGoodPosMs = curMs
-			}
+			st.pendingSeekIssued = false
 		}
 		st.mu.Unlock()
 		return true
 	}
 
-	targetDur := time.Duration(targetMs) * time.Millisecond
-	if dur > 0 && targetDur > dur {
-		targetDur = max(dur-time.Second, 0)
+	if elapsed < 360*time.Millisecond && vp.IsPlaying() && posFn == nil {
+		return false
 	}
-	vp.Seek(targetDur)
 	st.mu.Lock()
 	if st.pendingSeekTarget == vp {
-		if ready {
-			st.pendingSeekTries++
+		st.pendingSeekMs = 0
+		st.pendingSeekTarget = nil
+		st.pendingSeekIssued = false
+		if curMs > 0 {
+			st.lastGoodPosMs = curMs
 		}
 	}
 	st.mu.Unlock()
-	return false
+	return true
 }
 
 func (a *App) desktopEffectiveDuration(vp *ui.VideoPlayer) time.Duration {
@@ -573,9 +713,11 @@ func (a *App) seekDesktopPlayer(vp *ui.VideoPlayer, target time.Duration, forceS
 	if st.pendingSeekTarget == vp {
 		st.pendingSeekMs = 0
 		st.pendingSeekTarget = nil
+		st.pendingSeekIssued = false
 	}
 	st.lastGoodPosMs = targetMs
 	st.mu.Unlock()
+	a.applyDesktopPlayerVolume(vp)
 
 	if isPipeTranscodeCandidate(a.playerActive, baseURL) && a.playerActive != nil {
 		// Pipe-transcoded fragmented MP4 streams cannot byte-range seek; reopen
@@ -692,6 +834,10 @@ func (a *App) closeVideoPlayer() {
 		st.debounceTimer.Stop()
 		st.debounceTimer = nil
 	}
+	if st.autoSaveTimer != nil {
+		st.autoSaveTimer.Stop()
+		st.autoSaveTimer = nil
+	}
 	if st.hudTimer != nil {
 		st.hudTimer.Stop()
 		st.hudTimer = nil
@@ -707,6 +853,7 @@ func (a *App) closeVideoPlayer() {
 		st.mu.Lock()
 		if st.pendingSeekTarget == a.videoPlayer {
 			st.pendingSeekTarget = nil
+			st.pendingSeekIssued = false
 		}
 		st.mu.Unlock()
 		a.videoPlayer.Close()
@@ -715,6 +862,24 @@ func (a *App) closeVideoPlayer() {
 	if a.node != nil {
 		a.node.SetPlaybackActive(false)
 	}
+}
+
+// pushUserdataToPeersAsync pushes pending local userdata_oplog operations to
+// all online paired peers in the background without blocking UI rendering.
+func (a *App) pushUserdataToPeersAsync() {
+	if a.node == nil || (a.ctx != nil && a.ctx.Err() != nil) {
+		return
+	}
+	node := a.node
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	a.async(func() {
+		pctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
+		defer cancel()
+		_, _ = node.PushUserdataAllPeers(pctx)
+	})
 }
 
 // savePlayerProgress persists the active edition's current playback position
@@ -726,16 +891,42 @@ func (a *App) savePlayerProgress() {
 	a.savePlayerProgressAt(a.desktopEffectivePosition(a.videoPlayer).Milliseconds(), true)
 }
 
+// savePlayerProgressSync flushes the active desktop playback position to
+// userdata.db synchronously (used when leaving the player page, closing a
+// player window, or quitting the app so subsequent detail refreshes and
+// shutdown never race an unfinished async write).
+func (a *App) savePlayerProgressSync() {
+	if a.videoPlayer == nil {
+		return
+	}
+	posMs := a.desktopEffectivePosition(a.videoPlayer).Milliseconds()
+	a.savePlayerProgressInternal(posMs, true, true, true)
+}
+
+func (a *App) savePlayerProgressPeriodic(posMs int64) {
+	now := time.Now()
+	st := a.getPlayerState()
+	st.mu.Lock()
+	shouldPush := st.lastPushAt.IsZero() || now.Sub(st.lastPushAt) >= desktopPeerPushInterval
+	st.mu.Unlock()
+	a.savePlayerProgressInternal(posMs, true, false, shouldPush)
+}
+
 // savePlayerProgressAt persists posMs for the active (playerMediaID, playerEdID)
 // to userdata.db, marking the edition completed at >= 95%.
 // Inputs: posMs target timestamp in milliseconds (clamped to duration when known);
 // force=true writes immediately and cancels any pending debounce, while
 // force=false debounces continuous slider drags.
 // Side effects: calls node.UpdateEditionProgress asynchronously when the
-// (editionID, posMs, completed) tuple differs from the last saved tuple.
+// (editionID, posMs, completed) tuple differs from the last saved tuple and
+// pushes userdata to online paired peers.
 // Notes: omits a redundant App.Refresh because UpdateEditionProgress already
 // notifies node subscribers.
 func (a *App) savePlayerProgressAt(posMs int64, force bool) {
+	a.savePlayerProgressInternal(posMs, force, false, true)
+}
+
+func (a *App) savePlayerProgressInternal(posMs int64, force, syncWrite, pushPeers bool) {
 	if a.node == nil || a.playerMediaID == "" || a.playerEdID == "" || posMs <= 0 {
 		return
 	}
@@ -757,6 +948,7 @@ func (a *App) savePlayerProgressAt(posMs int64, force bool) {
 	}
 
 	completed := durMs > 0 && float64(posMs)/float64(durMs) >= 0.95
+	now := time.Now()
 	st := a.getPlayerState()
 	st.mu.Lock()
 	if st.debounceTimer != nil {
@@ -764,25 +956,89 @@ func (a *App) savePlayerProgressAt(posMs int64, force bool) {
 		st.debounceTimer = nil
 	}
 	if st.hasSaved && st.lastEdID == edID && st.lastPosMs == posMs && st.lastCompleted == completed {
+		needPush := pushPeers && st.pushDirty
+		if needPush {
+			st.lastPushAt = now
+			st.pushDirty = false
+		}
 		st.mu.Unlock()
+		if needPush {
+			if a.quitting {
+				pctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+				_, _ = a.node.PushUserdataAllPeers(pctx)
+				cancel()
+			} else {
+				a.pushUserdataToPeersAsync()
+			}
+		}
 		return
 	}
 	st.hasSaved = true
 	st.lastEdID = edID
 	st.lastPosMs = posMs
 	st.lastCompleted = completed
+	doPush := pushPeers || completed
+	if doPush {
+		st.lastPushAt = now
+		st.pushDirty = false
+	} else {
+		st.pushDirty = true
+	}
 	st.mu.Unlock()
 
 	node := a.node
-	ctx := a.ctx
-	a.async(func() {
-		if _, err := node.UpdateEditionProgress(ctx, mid, edID, posMs, durMs, completed); err != nil {
+	writeAndPush := func(wctx context.Context, syncPush bool) {
+		if _, err := node.UpdateEditionProgress(wctx, mid, edID, posMs, durMs, completed); err != nil {
 			st.mu.Lock()
 			if st.lastEdID == edID && st.lastPosMs == posMs && st.lastCompleted == completed {
 				st.hasSaved = false
 			}
 			st.mu.Unlock()
+			return
 		}
+		if doPush {
+			if syncPush {
+				pctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+				_, _ = node.PushUserdataAllPeers(pctx)
+				cancel()
+			} else if wctx.Err() == nil {
+				pctx, cancel := context.WithTimeout(wctx, 10*time.Second)
+				_, _ = node.PushUserdataAllPeers(pctx)
+				cancel()
+			}
+		}
+	}
+
+	if syncWrite {
+		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, err := node.UpdateEditionProgress(sctx, mid, edID, posMs, durMs, completed)
+		cancel()
+		if err != nil {
+			st.mu.Lock()
+			if st.lastEdID == edID && st.lastPosMs == posMs && st.lastCompleted == completed {
+				st.hasSaved = false
+			}
+			st.mu.Unlock()
+			return
+		}
+		if doPush {
+			if a.quitting {
+				pctx, pcancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+				_, _ = node.PushUserdataAllPeers(pctx)
+				pcancel()
+			} else {
+				a.pushUserdataToPeersAsync()
+			}
+		}
+		return
+	}
+
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a.async(func() {
+		writeAndPush(ctx, false)
 	})
 }
 
@@ -1010,7 +1266,7 @@ func (a *App) popOutPlayer() {
 					st.prevWindowFS = false
 				}
 				st.mu.Unlock()
-				a.savePlayerProgress()
+				a.savePlayerProgressSync()
 				a.closeVideoPlayer()
 				a.playerW = nil
 				a.playerPopped = false
@@ -1631,7 +1887,7 @@ func (a *App) playerSurface(detached bool) {
 			if a.videoPlayer != nil {
 				vp := a.videoPlayer
 				ui.Watch(func() bool {
-					return vp.Ready() || vp.Duration() > 0
+					return vp.Ready()
 				}, func(ready, _ bool) {
 					if ready {
 						a.tryApplyDesktopPendingSeek(vp)

@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -377,10 +378,17 @@ func (a *App) paneHeader(h paneHead) {
 			if h.lead != nil {
 				ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
 			}
-			ui.Text(h.title).Style(
-				s.FontSize(15), s.FontWeight(600), s.TextColor(p.text),
-				s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
-			).DragWindow()
+			if utf8.RuneCountInString(h.title) <= 18 {
+				ui.Text(h.title).Style(
+					s.FontSize(15), s.FontWeight(600), s.TextColor(p.text),
+					s.NoWrap(true), s.NoShrink(true),
+				).DragWindow()
+			} else {
+				ui.Text(h.title).Style(
+					s.FontSize(15), s.FontWeight(600), s.TextColor(p.text),
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
+				).DragWindow()
+			}
 			if h.sub != "" {
 				ui.Text(h.sub).Style(
 					s.FontSize(fontSmall), s.TextColor(p.muted),

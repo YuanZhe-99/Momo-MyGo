@@ -2889,7 +2889,10 @@ func (a *App) workDetailPage() {
 											mid := d.Work.MediaID
 											favored := d.Favorite.Favored
 											note := d.Favorite.Note
-											a.async(func() { _, _ = a.node.SetFavorite(a.ctx, mid, favored, val, note) })
+											a.async(func() {
+												_, _ = a.node.SetFavorite(a.ctx, mid, favored, val, note)
+												a.pushUserdataToPeersAsync()
+											})
 										})
 									}
 								})
@@ -2901,7 +2904,10 @@ func (a *App) workDetailPage() {
 								btnDis("wd-fav", favIcon, favLbl, favBg, favFg, favBorder, a.node == nil, func() {
 									mid := d.Work.MediaID
 									next := !d.Favorite.Favored
-									a.async(func() { _, _ = a.node.SetFavorite(a.ctx, mid, next, d.Favorite.Rating, d.Favorite.Note) })
+									a.async(func() {
+										_, _ = a.node.SetFavorite(a.ctx, mid, next, d.Favorite.Rating, d.Favorite.Note)
+										a.pushUserdataToPeersAsync()
+									})
 								})
 							})
 
@@ -3262,6 +3268,7 @@ func (a *App) renderWorkListPicker(p *palette, d *core.WorkDetail) {
 					next := !member
 					a.async(func() {
 						_ = a.node.Store().SetCustomListItem(a.ctx, lid, mid, next)
+						a.pushUserdataToPeersAsync()
 						a.later(func() { a.Refresh() })
 					})
 				})
@@ -3285,6 +3292,7 @@ func (a *App) renderWorkListPicker(p *palette, d *core.WorkDetail) {
 					a.async(func() {
 						if cl, err := a.node.Store().CreateCustomList(a.ctx, nm); err == nil {
 							_ = a.node.Store().SetCustomListItem(a.ctx, cl.ListID, mid, true)
+							a.pushUserdataToPeersAsync()
 						}
 						a.later(func() { a.Refresh() })
 					})
@@ -5057,6 +5065,7 @@ func (a *App) favoritesPage() {
 									a.changed()
 									a.async(func() {
 										_, _ = a.node.Store().CreateCustomList(a.ctx, nm)
+										a.pushUserdataToPeersAsync()
 										a.later(func() { a.Refresh() })
 									})
 								},
@@ -5431,6 +5440,7 @@ func (a *App) historyPage() {
 				onClick: func() {
 					a.async(func() {
 						_ = a.node.Store().ClearWatchHistory(a.ctx)
+						a.pushUserdataToPeersAsync()
 						a.later(func() { a.Refresh() })
 					})
 				},
@@ -5635,6 +5645,7 @@ func (a *App) historyPage() {
 										a.iconBtn("hist-rm-"+rowKey, icClose, L.ActionRemove(), false, func() {
 											a.async(func() {
 												_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
+												a.pushUserdataToPeersAsync()
 												a.later(func() { a.Refresh() })
 											})
 										})
@@ -5766,6 +5777,7 @@ func (a *App) histWorkCard(key string, item core.HistoryWorkItem, rowKey string,
 				a.iconBtn("hist-rm-"+rowKey, icClose, L.ActionRemove(), false, func() {
 					a.async(func() {
 						_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
+						a.pushUserdataToPeersAsync()
 						a.later(func() { a.Refresh() })
 					})
 				})

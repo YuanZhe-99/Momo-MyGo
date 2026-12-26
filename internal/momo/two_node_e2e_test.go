@@ -10,7 +10,6 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	. "github.com/YuanZhe-99/MyGo-MediaCore/core"
@@ -37,6 +36,8 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/probe"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/YuanZhe-99/MyGo-Network/landisc"
+	"github.com/YuanZhe-99/MyGo-Network/netaddr"
 )
 
 func genSyntheticMedia(t *testing.T, dst, vcodec, size string, durationSec int) {
@@ -160,6 +161,92 @@ func freeLoopbackTCPAddr(t *testing.T) string {
 	addr := ln.Addr().String()
 	_ = ln.Close()
 	return addr
+}
+
+func assertLoopbackMDNSDiscovery(t *testing.T, ctx context.Context, nodeA, nodeB *Node) {
+	t.Helper()
+	mcastAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(freeLoopbackUDPPort(t)))
+	loopSnaps := func() ([]netaddr.InterfaceSnapshot, error) {
+		return []netaddr.InterfaceSnapshot{{
+			Name:  "lo",
+			Flags: net.FlagUp | net.FlagLoopback | net.FlagMulticast,
+			Addrs: []net.IPNet{{IP: net.IPv4(127, 0, 0, 1).To4(), Mask: net.CIDRMask(8, 32)}},
+		}}, nil
+	}
+	discIDA := nodeA.PeerIdentity()
+	discIDA.MyGoNodeID = "1111aaaa2222bbbb"
+	discIDB := nodeB.PeerIdentity()
+	discIDB.MyGoNodeID = "3333cccc4444dddd"
+
+	discA := peer.NewDiscoveryWithConfig(discIDA, "Node-A", "momo", "com.yuanzhe.momomygo", nodeA.PeerListenAddr, &landisc.Config{
+		MulticastAddr:      mcastAddr,
+		AllowLoopback:      true,
+		InterfaceSnapshots: loopSnaps,
+		QueryWindow:        150 * time.Millisecond,
+	})
+	defer discA.Close()
+	if err := discA.Start(ctx); err != nil {
+		t.Fatalf("discA.Start: %v", err)
+	}
+	discB := peer.NewDiscoveryWithConfig(discIDB, "Node-B", "momo", "com.yuanzhe.momomygo", func() string { return "" }, &landisc.Config{
+		MulticastAddr:      mcastAddr,
+		AllowLoopback:      true,
+		InterfaceSnapshots: loopSnaps,
+		QueryWindow:        200 * time.Millisecond,
+	})
+	defer discB.Close()
+	discovered, err := discB.Query(ctx)
+	if err != nil {
+		t.Fatalf("discB.Query: %v", err)
+	}
+	if len(discovered) != 1 || discovered[0].NodeID != nodeA.Config().NodeID ||
+		discovered[0].MyGoNodeID != discIDA.MyGoNodeID ||
+		discovered[0].PeerAddr != nodeA.PeerListenAddr() ||
+		discovered[0].CertSHA256 != nodeA.PeerIdentity().CertSHA256 {
+		t.Fatalf("LAN mDNS discovery expected only nodeA (%s @ %s), got %+v", nodeA.Config().NodeID, nodeA.PeerListenAddr(), discovered)
+	}
+	cached := discB.List()
+	if len(cached) != 1 || cached[0].NodeID != nodeA.Config().NodeID || cached[0].PeerAddr != nodeA.PeerListenAddr() {
+		t.Fatalf("LAN mDNS discovery cache expected only nodeA, got %+v", cached)
+	}
+	// Self-exclusion: a querier sharing Node A's identity MUST ignore its own advertisement.
+	discSelf := peer.NewDiscoveryWithConfig(discIDA, "Node-A", "momo", "com.yuanzhe.momomygo", func() string { return "" }, &landisc.Config{
+		MulticastAddr:      mcastAddr,
+		AllowLoopback:      true,
+		InterfaceSnapshots: loopSnaps,
+		QueryWindow:        120 * time.Millisecond,
+	})
+	defer discSelf.Close()
+	selfDiscovered, err := discSelf.Query(ctx)
+	if err != nil {
+		t.Fatalf("discSelf.Query: %v", err)
+	}
+	if len(selfDiscovered) != 0 {
+		t.Fatalf("LAN mDNS discovery must ignore self advertisement, got %+v", selfDiscovered)
+	}
+}
+
+// TestLANDiscoveryMDNSLoopbackAndSelfExclusion verifies _mygo._tcp.local. mDNS
+// discovery of a node's dynamic port and self-exclusion without requiring ffmpeg.
+func TestLANDiscoveryMDNSLoopbackAndSelfExclusion(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	nodeA, err := Open(ctx, t.TempDir(), clock)
+	if err != nil {
+		t.Fatalf("Open nodeA: %v", err)
+	}
+	t.Cleanup(func() { _ = nodeA.Close() })
+	nodeB, err := Open(ctx, t.TempDir(), clock)
+	if err != nil {
+		t.Fatalf("Open nodeB: %v", err)
+	}
+	t.Cleanup(func() { _ = nodeB.Close() })
+	if err := nodeA.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
+		t.Fatalf("nodeA SetRemoteAccess: %v", err)
+	}
+	assertLoopbackMDNSDiscovery(t, ctx, nodeA, nodeB)
 }
 
 // TestTwoNodeMTLSFullMatrix exercises the full Phase 4 two-node mTLS 1.3
@@ -412,43 +499,8 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 		t.Fatal("MITM mismatched certificate pin was accepted")
 	}
 
-	// 6. Isolated UDP LAN Discovery + spoofed fingerprint rejection on RefreshPeerAddresses.
-	discPort := freeLoopbackUDPPort(t)
-	disc := peer.NewDiscovery(nodeB.PeerIdentity(), "Node-B", discPort, nodeB.PeerListenAddr)
-	if err := disc.Start(ctx); err != nil {
-		t.Fatalf("Discovery.Start: %v", err)
-	}
-	defer disc.Stop()
-	udpConn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: discPort})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Send self-packet (must be ignored) + spoofed fingerprint packet + legitimate Node A beacon.
-	selfPkt, _ := json.Marshal(peer.DiscoveredPeer{
-		ProtocolVersion: peer.PeerProtocolVersion, NodeID: nodeB.Config().NodeID,
-		DisplayName: "Self", PeerAddr: "127.0.0.1:11111", CertSHA256: nodeB.PeerIdentity().CertSHA256,
-	})
-	_, _ = udpConn.Write(selfPkt)
-	legitPkt, _ := json.Marshal(peer.DiscoveredPeer{
-		ProtocolVersion: peer.PeerProtocolVersion, NodeID: nodeA.Config().NodeID,
-		DisplayName: "Node-A", PeerAddr: nodeA.PeerListenAddr(), CertSHA256: nodeA.PeerIdentity().CertSHA256,
-		Platform: runtime.GOOS + "/" + runtime.GOARCH,
-	})
-	_, _ = udpConn.Write(legitPkt)
-	_ = udpConn.Close()
-
-	deadline := time.Now().Add(3 * time.Second)
-	var discovered []peer.DiscoveredPeer
-	for time.Now().Before(deadline) {
-		discovered = disc.List()
-		if len(discovered) > 0 {
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if len(discovered) != 1 || discovered[0].NodeID != nodeA.Config().NodeID {
-		t.Fatalf("LAN discovery expected only nodeA, got %+v", discovered)
-	}
+	// 6. Isolated _mygo._tcp.local. mDNS LAN Discovery (dynamic port + self-exclusion).
+	assertLoopbackMDNSDiscovery(t, ctx, nodeA, nodeB)
 
 	// 7. Paired default authorization: regular libraries automatically grant
 	// Stream (Browse + Play), Download, desktop AV1 assist, and personal-data

@@ -15,12 +15,13 @@ import (
 )
 
 type fakeAndroidHost struct {
-	orientations []string
-	immersive    []bool
-	brightness   []int
-	nodeID       string
-	onConverged  func(string)
-	linksJSON    string
+	orientations     []string
+	immersive        []bool
+	brightness       []int
+	nodeID           string
+	onConverged      func(string)
+	linksJSON        string
+	closeBridgeCalls int
 }
 
 type noopCloser struct{}
@@ -54,6 +55,7 @@ func (f *fakeAndroidHost) WatchNodeID(fn func(string)) io.Closer {
 	return noopCloser{}
 }
 func (f *fakeAndroidHost) OpenBridgeFD(int) (int, error) { return -1, io.EOF }
+func (f *fakeAndroidHost) CloseBridge()                  { f.closeBridgeCalls++ }
 func (f *fakeAndroidHost) LinkSnapshotsJSON() string     { return f.linksJSON }
 
 func TestMobilePlayerAutoOrientationAndCutoutBleed(t *testing.T) {

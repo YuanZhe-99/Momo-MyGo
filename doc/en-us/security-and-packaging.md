@@ -1,6 +1,6 @@
 # Security, privacy, updates, and packaging
 
-Momo MyGo is private by default: zero telemetry, local App Lock, instant Privacy Blur, header- and path-redacted logs and diagnostics, unprivileged login autostart, verified Android channel builds, and Ed25519-signed desktop updates with integrity-checked SQLite rollback.
+Momo MyGo is private by default: zero telemetry, local App Lock, instant Privacy Blur, header- and path-redacted logs and diagnostics, unprivileged login autostart, verified unified Android builds, and Ed25519-signed desktop updates with integrity-checked SQLite rollback.
 
 ## Privacy and App Lock
 
@@ -22,18 +22,17 @@ Momo MyGo is private by default: zero telemetry, local App Lock, instant Privacy
 ## Packaging, brand icons, and headless deployment
 
 - **Unified desktop & headless binary**: `cmd/momo` builds cleanly across `windows/{amd64,arm64}`, `darwin/{arm64,amd64}`, and `linux/{amd64,arm64}`, running either the native desktop GUI or `--headless` daemon (including inside the unprivileged multi-stage `Dockerfile` on `debian:bookworm-slim` with `ffmpeg` and `UID/GID 10001`).
-- **Two verified Android channels (`packaging/android/`)**:
-  - **Full** (`Momo-MyGo-<version>-android-arm64.{apk,aab}`): Bundles `libaria2c.so` (`aria2 1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`) and emits a matching `-sources.tar` source bundle (`sources.sh`).
-  - **Store** (`Momo-MyGo-<version>-android-arm64-store.{apk,aab}`): Built with `-tags=store`, containing only the application's own native library.
-  - `verify.py` inspects both the APK and AAB directly: verifying 16 KB ELF `PT_LOAD` segment alignment across all ARM64 `.so` entries, confirming `libaria2c.so` matches `MEDIA_ARIA_JNI` byte-for-byte in Full builds and is completely absent in Store builds, and running `zipalign -c -P 16 4` plus `apksigner verify`.
+- **Unified verified Android build (`packaging/android/`)**:
+  - Produces a single ARM64 package (`Momo-MyGo-<version>-android-arm64.{apk,aab}`) bundling `libmygoapp.so`, `libaria2c.so` (`aria2 1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`), and `libeasytier_ffi.so` (`EasyTier v2.7.2`), together with a matching `-sources.tar` open-source bundle (`sources.sh`).
+  - `verify.py` inspects both the APK and AAB directly: verifying 16 KB ELF `PT_LOAD` segment alignment across all three ARM64 `.so` entries, confirming `libaria2c.so` and `libeasytier_ffi.so` match `MEDIA_JNI_LIBS` byte-for-byte, checking the merged `AndroidManifest.xml` (`MyGoIdentityProvider` + `<queries>`) via `aapt2 dump xmltree`, and running `zipalign -c -P 16 4` plus `apksigner verify`.
 - **Brand icons & tray templates**: `packaging/icon.png` (`1024×1024`), `packaging/android/foreground.png` (`432×432`, centered inside the `66/108` adaptive safe zone over `#161213`), and in-app brand marks share the twin-leaf peach emblem; desktop tray icons (`tray-darwin.png` `36×36`, `tray.png` `48×48`) use pure-black alpha templates (`IconIsTemplate: true`) for automatic light/dark menu-bar tinting.
 
 ## CI and release signing
 
-- **Continuous integration (`.github/workflows/ci.yml`)**: Runs `gofmt`, cross-OS `go vet` (`windows`, `darwin`, `linux`), four-locale ARB verification (`mygo i18n check -generated`), `tools/checkdocs`, `govulncheck`, `gitleaks`, unit tests (`default`, `CGO_ENABLED=0`, `-race`, and `mygo vet`) across Linux, macOS, and Windows (`x64` and `ARM64`), real FFmpeg `MyGo-MediaCore` streaming/optimizer suites on Linux and macOS, ad-hoc macOS `.dmg`/`.app` architecture and `codesign --strict` checks, and 16 KB verification of both Android channels.
+- **Continuous integration (`.github/workflows/ci.yml`)**: Runs `gofmt`, cross-OS `go vet` (`windows`, `darwin`, `linux`), four-locale ARB verification (`mygo i18n check -generated`), `tools/checkdocs`, `govulncheck`, `gitleaks`, unit tests (`default`, `CGO_ENABLED=0`, `-race`, and `mygo vet`) across Linux, macOS, and Windows (`x64` and `ARM64`), real FFmpeg `MyGo-MediaCore` streaming/optimizer suites on Linux and macOS, ad-hoc macOS `.dmg`/`.app` architecture and `codesign --strict` checks, and 16 KB + manifest verification of the unified Android package.
 - **Release signing (`.github/workflows/release.yml`)**:
   - **Desktop updates (Ed25519)**: Signs update archives, binary deltas, and `update-<target>.json` manifests when `MYGO_UPDATER_PRIVATE_KEY` is configured.
   - **macOS**: Signs `.app` bundles and `.dmg` images with an Apple Development certificate (`MOMO_MYGO_MACOS_CERT_P12` and `MOMO_MYGO_MACOS_CERT_PASSWORD`; not Apple-notarized, falling back to ad-hoc signing when unset).
-  - **Android**: Signs Full and Store APKs and AABs with `MOMO_MYGO_ANDROID_KEYSTORE`, `MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`, `MOMO_MYGO_ANDROID_KEY_ALIAS`, and `MOMO_MYGO_ANDROID_KEY_PASSWORD`, publishing corresponding engine sources and `SHA256SUMS.txt`.
+  - **Android**: Signs the unified APK and AAB with `MOMO_MYGO_ANDROID_KEYSTORE`, `MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`, `MOMO_MYGO_ANDROID_KEY_ALIAS`, and `MOMO_MYGO_ANDROID_KEY_PASSWORD`, publishing corresponding engine sources (`-sources.tar`) and `SHA256SUMS.txt`.
   - **Windows**: Ships per-user NSIS `.exe` installers and portable `.zip` archives (not Authenticode-signed).
   - **Key custody**: Private keys, certificates, and passwords are never stored in the repository; they reside exclusively in GitHub Secrets and offline maintainer backups.

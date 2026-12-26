@@ -9,7 +9,7 @@ Momo MyGo 是面向 **Windows、macOS、Linux、无界面 NAS / Docker 与 Andro
 | 文档 | 面向读者 | 内容概览 |
 |---|---|---|
 | [user-guide.md](user-guide.md) | 一般用户 | 下载安装、添加媒体库、Fetch 与待审核、预演（Dry Run）/ 撤销整理、设备配对与同步、下载中心、数据迁移、播放、AV1 优化、无界面 CLI |
-| [downloads.md](downloads.md) | 用户与开发者 | 本机 HTTP(S) 与 BitTorrent / 磁力下载、跨设备按库允许下载授权、内置与外部 `aria2`、Android Full 与 Store 渠道及归档副本 |
+| [downloads.md](downloads.md) | 用户与开发者 | 本机 HTTP(S) 与 BitTorrent / 磁力下载、跨设备按库允许下载授权、内置与外部 `aria2`、Android 统一包内置引擎及归档副本 |
 | [migration.md](migration.md) | 用户与开发者 | 只读且幂等的 `Peach Data` 目录与 Jellyfin REST 导入器、目标库在线文件匹配、时间轴保护与预览决策说明 |
 | [backup-and-sync.md](backup-and-sync.md) | 用户与开发者 | 按库 × 按设备 `Stream \| Sync`、同步请求重试/取消、零重传去重、存储异常保护、首次同步策略、恢复区、本地快照与 `userdata_oplog` 用户数据同步 |
 | [optimizer.md](optimizer.md) | 用户与开发者 | 永久 AV1 优化器：实时合成编码探测、五阶段校验流水线、VMAF/SSIM 与空间节省门槛、恢复区还原与跨节点算力协作 |
@@ -21,11 +21,11 @@ Momo MyGo 是面向 **Windows、macOS、Linux、无界面 NAS / Docker 与 Andro
 | [peer-network.md](peer-network.md) | 开发者 | 固定指纹 Ed25519 双向 TLS 1.3 协议 v2、多地址配对与自动故障切换、设备名称双向同步与按库 `/peer/v1` 授权 |
 | [global-catalog.md](global-catalog.md) | 开发者 | 轻量增量索引同步、远端筛选 / 排序 / 分面查询、按页元数据水合与 TTL 缓存、分布式 FTS5 全文搜索及撤销清理 |
 | [interface.md](interface.md) | 开发者 | 原生无边框 MyGo 桌面外壳、设计令牌、宽窗页面居中、网格 / 列表 / 随机打乱控件、纯图标播放 HUD 与四语种 ARB 目录 |
-| [security-and-packaging.md](security-and-packaging.md) | 开发者 | 应用锁、模糊封面、日志与请求头脱敏、系统凭据库与登录自启、Ed25519 签名更新与数据库回退、Android 双渠道校验及 CI/CD 签名 |
+| [security-and-packaging.md](security-and-packaging.md) | 开发者 | 应用锁、模糊封面、日志与请求头脱敏、系统凭据库与登录自启、Ed25519 签名更新与数据库回退、Android 统一包校验及 CI/CD 签名 |
 | [platform-notes.md](platform-notes.md) | 用户与开发者 | Windows、macOS、Linux、无界面 / Docker 与 Android 各平台系统集成机制、自动化验证覆盖范围与已知限制 |
 | [upstream.md](upstream.md) | 开发者 | 参考项目契约（Peach、amane、Jellyfin、Kyokai、MyAnime、MyVidComp）与运行时媒体引擎 / 数据库行为规范 |
 | [third-party.md](third-party.md) | 用户与开发者 | 直接依赖、内置引擎许可证、商标声明与开源分发合规要求 |
-| [development.md](development.md) | 开发者 | 构建环境要求、本地验证门禁、`MyGo-MediaCore` / `MyGo-UI` 共享模块协作、Android 双渠道打包与测试原则 |
+| [development.md](development.md) | 开发者 | 构建环境要求、本地验证门禁、`MyGo-MediaCore` / `MyGo-UI` 共享模块协作、Android 统一打包与测试原则 |
 | [translation-guide.md](translation-guide.md) | 贡献者 | `doc/en-us/` 与 `doc/zh-cn/` 的结构镜像规范、行文风格与中英术语对照表 |
 | [version-history.md](version-history.md) | 用户与开发者 | 版本发布记录与历次核验的上游依赖版本 |
 | [functions/INDEX.md](functions/INDEX.md) | 开发者 | 按包组织的职责说明与核心入口声明索引 |
@@ -38,11 +38,12 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.16` | `go.mod` |
-| MyGo-MediaCore | `v0.2.1` | `go.mod` |
-| MyGo-Network | `v0.1.4` | `go.mod` |
-| MyGo-UI | `v0.1.2` | `go.mod` |
+| MyGo-MediaCore | `v0.2.2` | `go.mod` |
+| MyGo-Network | `v0.2.1` | `go.mod` |
+| MyGo-UI | `v0.1.3` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | 内置视频播放器 | MyGo `ui/video`（`Media Foundation` / `AVFoundation` / `GStreamer`）与 AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
-| 传输引擎（`aria2`） | `1.37.0`（Android Full `libaria2c.so`）/ `1.37.0-motrix.28`（桌面按需托管安装） | `MyGo-MediaCore/download` |
+| 覆盖组网引擎（`EasyTier`） | `v2.7.2`（Android 内置 `libeasytier_ffi.so` / 桌面按需 `easytier-core`） | `MyGo-MediaCore/peer` 与 `MyGo-Network/etcores` |
+| 传输引擎（`aria2`） | `1.37.0`（Android 内置 `libaria2c.so`）/ `1.37.0-motrix.28`（桌面按需托管安装） | `MyGo-MediaCore/download` |
 | FFmpeg 与 AV1 编码器 | 外部 / 自定义 / 系统路径自动发现或桌面端可选一键托管安装 FFmpeg `9.1` + 实时合成编码探针 | [optimizer.md](optimizer.md)、[upstream.md](upstream.md) |
 | Peach 参考基线 | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0`） | [upstream.md](upstream.md) |

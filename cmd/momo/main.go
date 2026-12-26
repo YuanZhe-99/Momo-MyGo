@@ -40,8 +40,8 @@ func main() {
 	dataDir := flag.String("data-dir", os.Getenv("MOMO_DATA_DIR"), "override node data directory (e.g. /data in Docker)")
 	profile := flag.String("profile", os.Getenv("MOMO_MYGO_PROFILE"), "isolated config/data profile name")
 	listen := flag.String("listen", "", "override local API listen address (e.g. 127.0.0.1:0)")
-	remoteAccess := flag.Bool("remote-access", false, "enable mTLS 1.3 peer listener and LAN discovery on startup")
-	peerListen := flag.String("peer-listen", "", "override mTLS 1.3 peer listen address (e.g. 0.0.0.0:42891)")
+	remoteAccess := flag.Bool("remote-access", false, "enable mTLS 1.3 peer listener and LAN mDNS discovery on startup")
+	peerListen := flag.String("peer-listen", "", "override mTLS 1.3 peer listen address (default dynamic free port :0; e.g. 0.0.0.0:42891)")
 	flag.Parse()
 
 	var (
@@ -168,6 +168,9 @@ func main() {
 	if err := node.StartNetwork(netOpts); err != nil {
 		log.Printf("momo: network manager startup warning: %s", storage.RedactLog(err.Error()))
 	}
+	if runtime.GOOS == "android" && !*headless {
+		node.SetForeground(true)
+	}
 
 	addr := node.Config().ListenAddr
 	if *listen != "" {
@@ -258,6 +261,7 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		if runtime.GOOS == "android" {
+			node.SetForeground(true)
 			if androidBridgeCloser == nil && registerAndroidBridge() {
 				go func() {
 					node.RefreshMyGoNodeID()

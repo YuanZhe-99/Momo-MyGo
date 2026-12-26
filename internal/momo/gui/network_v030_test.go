@@ -223,7 +223,8 @@ func TestMobileUnifiedNetworkingCoexistenceAndLiveNodeIDConvergence(t *testing.T
 	ms.tab = mobTabNodes
 	app.Refresh()
 
-	// Inject Android Mode B non-VPN coexistence + shared EasyTier & Tailscale networks.
+	// Inject Android Mode B non-VPN coexistence + shared EasyTier & Tailscale networks,
+	// bundled libeasytier_ffi.so v2.7.2 status, and both a delegated + standalone profile.
 	app.networkStatus.Assistant = peer.AssistantStatus{
 		Enabled:              true,
 		Connected:            true,
@@ -235,12 +236,50 @@ func TestMobileUnifiedNetworkingCoexistenceAndLiveNodeIDConvergence(t *testing.T
 			{ID: "n2", Kind: "tailscale", Name: "home-tailnet", Connected: true, SelfIPv4: "100.88.12.9", PeerCount: 5},
 		},
 	}
+	app.networkStatus.EasyTierCore = peer.EasyTierCoreStatus{
+		Supported: true,
+		Bundled:   true,
+		Installed: true,
+		Version:   "v2.7.2",
+	}
+	app.networkStatus.DiscoveredByNetwork = map[string][]peer.DiscoveredPeer{
+		"studio-mesh": {
+			{
+				MyGoNodeID:  "b2c3d4e5f6071829",
+				DisplayName: "Edit-Workstation",
+				PeerAddr:    "10.144.0.44:51234",
+				Platform:    "linux/amd64",
+				Source:      "assistant",
+				NetworkName: "studio-mesh",
+			},
+		},
+	}
+	app.networkStatus.EasyTierProfiles = []peer.EasyTierProfileStatus{
+		{
+			ID:                   "mob-et-1",
+			Name:                 "studio-mesh",
+			HasSecret:            true,
+			Enabled:              true,
+			State:                "delegated",
+			DelegatedToAssistant: true,
+		},
+		{
+			ID:            "mob-et-2",
+			Name:          "nas-backup",
+			HasSecret:     true,
+			Enabled:       true,
+			State:         "running",
+			VirtualIPv4:   "10.156.0.18",
+			VirtualDomain: "pixel.et.net",
+			PeerCount:     2,
+		},
+	}
 	app.peerOverview.LocalEndpoints = []peer.AdvertisedEndpoint{
 		{Addr: "192.168.1.88:42891", Kind: storage.EndpointKindLAN},
 	}
 	app.changed()
 
-	tt := ui.NewTester(app.MobileView, 412, 1300)
+	tt := ui.NewTester(app.MobileView, 412, 1900)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
 	tt.SetDark(true)
@@ -253,7 +292,14 @@ func TestMobileUnifiedNetworkingCoexistenceAndLiveNodeIDConvergence(t *testing.T
 		zh.NetAssistantCoexistBadge(),
 		"studio-mesh",
 		"home-tailnet",
-		zh.NetEasyTierAndroidHint(),
+		zh.NetEasyTierTitle(),
+		zh.NetEasyTierCoreBundledReady("v2.7.2"),
+		zh.NetEasyTierAddBtn(),
+		zh.NetEasyTierDelegatedBadge(),
+		"nas-backup",
+		"10.156.0.18",
+		"Edit-Workstation",
+		"b2c3 d4e5 f607 1829",
 		"a1b2 3c4d 5e6f 7081",
 		zh.AddrKindAssistant(),
 	} {
@@ -261,7 +307,7 @@ func TestMobileUnifiedNetworkingCoexistenceAndLiveNodeIDConvergence(t *testing.T
 			t.Fatalf("Mobile Devices missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	shoot(t, tt, "devices-v030-mobile-zh")
+	shoot(t, tt, "devices-v031-mobile-zh")
 
 	// Live Android NodeID consensus convergence updates UI without restart!
 	if fakeHost.onConverged == nil {
@@ -279,5 +325,89 @@ func TestMobileUnifiedNetworkingCoexistenceAndLiveNodeIDConvergence(t *testing.T
 	tt.Frame()
 	if !tt.HasText(zh.AddrStatusActive()+" · 9 ms") || !tt.HasText(zh.AddrStatusReachable()+" · 18 ms") {
 		t.Fatalf("mobile peer address editor missing live status/RTT labels; texts=%v", tt.Texts())
+	}
+}
+
+func TestMobileBuiltInEasyTierFullCRUDAndIMESafety(t *testing.T) {
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	defer i18n.SetLocaleFunc(nil)
+	zh := L.In("zh-Hans")
+
+	app, node := newTestApp(t, false)
+	app.prefs.Language = "zh-Hans"
+	app.prefs.SkippedSetup = true
+	ms := app.ensureMobile()
+	ms.tab = mobTabNodes
+	app.Refresh()
+
+	tt := ui.NewTester(app.MobileView, 412, 2200)
+	defer tt.Close()
+	tt.SetLocale("zh-Hans")
+	tt.SetDark(true)
+	tt.Frame()
+
+	// 1. Open Add EasyTier network form via mobile button.
+	mustClick(t, tt, zh.NetEasyTierAddBtn())
+	tt.Frame()
+	if !tt.HasText(zh.NetEasyTierFormAddTitle()) {
+		t.Fatalf("expected mobile Add EasyTier form title %q; texts=%v", zh.NetEasyTierFormAddTitle(), tt.Texts())
+	}
+
+	// Background Refresh() while the form is open must keep the form open and preserve typed inputs.
+	sst := app.getSettingsState()
+	sst.etNameSig.Set("mobile-mesh")
+	sst.etSecretSig.Set("top-secret-mobile-key")
+	sst.etPeersSig.Set("tcp://public.easytier.top:11010")
+	sst.etJoinEnabled = false // keep disabled so unit test does not spawn external downloads
+	app.Refresh()
+	tt.Frame()
+	if !sst.etFormOpen || sst.etNameSig.Peek() != "mobile-mesh" {
+		t.Fatalf("expected mobile EasyTier form to stay open with typed state across Refresh(); open=%v name=%q", sst.etFormOpen, sst.etNameSig.Peek())
+	}
+
+	// 2. Save profile via UI Save button and verify persistence + immediate secret scrub.
+	mustClick(t, tt, zh.ActionSave())
+	tt.Frame()
+	if sst.etSecretSig.Peek() != "" {
+		t.Fatal("expected mobile write-only secret signal scrubbed immediately after save")
+	}
+	profs := node.ListEasyTierProfiles()
+	if len(profs) != 1 || profs[0].Name != "mobile-mesh" || !profs[0].HasSecret || profs[0].Enabled {
+		t.Fatalf("expected created mobile EasyTier profile, got %+v", profs)
+	}
+	if !tt.HasText("mobile-mesh") || !tt.HasText(zh.NetEasyTierSecretSaved()) {
+		t.Fatalf("expected created mobile profile rendered on Devices; texts=%v", tt.Texts())
+	}
+
+	// 3. Edit the profile keeping the existing write-only secret intact via Keep existing secret toggle.
+	app.openEditEasyTierForm(app.networkStatus.EasyTierProfiles[0])
+	tt.Frame()
+	if !tt.HasText(zh.NetEasyTierFormEditTitle()) || !tt.HasText(zh.NetEasyTierKeepSecretToggle()) {
+		t.Fatalf("expected Edit form with Keep existing secret toggle; texts=%v", tt.Texts())
+	}
+	sst.etNameSig.Set("mobile-mesh-renamed")
+	sst.etPeersSig.Set("tcp://public.easytier.top:11010, wss://relay.example.net:11012")
+	mustClick(t, tt, zh.ActionSave())
+	tt.Frame()
+	profs = node.ListEasyTierProfiles()
+	if len(profs) != 1 || profs[0].Name != "mobile-mesh-renamed" || !profs[0].HasSecret || len(profs[0].Peers) != 2 {
+		t.Fatalf("expected edited profile preserving saved secret, got %+v", profs)
+	}
+
+	// 4. Toggle disabled -> enabled -> disabled via App helper (matches m3Switch callback).
+	app.toggleEasyTierProfile(profs[0].ID, false)
+	tt.Frame()
+	if got := node.ListEasyTierProfiles(); len(got) != 1 || got[0].Enabled {
+		t.Fatalf("expected profile disabled after toggle, got %+v", got)
+	}
+
+	// 5. Delete profile and verify clean removal from UI and store.
+	app.deleteEasyTierProfile(profs[0].ID, profs[0].Name)
+	tt.Frame()
+	if got := node.ListEasyTierProfiles(); len(got) != 0 {
+		t.Fatalf("expected mobile EasyTier profile removed, got %+v", got)
+	}
+	if !tt.HasText(zh.NetEasyTierEmpty()) {
+		t.Fatalf("expected empty EasyTier notice after delete; texts=%v", tt.Texts())
 	}
 }

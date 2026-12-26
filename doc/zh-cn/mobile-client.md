@@ -10,7 +10,7 @@ Momo MyGo 的 Android 客户端（`com.yuanzhe.momomygo`，ARM64，支持 Androi
 - **媒体库浏览、多维筛选与触控交互**：
   - 媒体库工具栏支持切换**网格**与**列表**视图、调整海报**卡片大小**（**小 / 中 / 大**）、按**更新时间 / 名称 / 年份**升序或降序排列（以及跨翻页保持稳定的**随机**排序与**重新打乱**），并可将所选本机或配对电脑媒体库的**厂家**、**人物**、**系列**及多选**标签**筛选器与搜索词、**可播放**、**AV1** 自由组合。
   - 直接在海报上纵向拖动即可顺畅滚动，横向滑动筛选栏可展开更多配对设备，轻点打开**作品详情**，在列表顶部下拉即可触发刷新。
-- **动态取色、文案规范与设备管理**：在 Android 12+ 上自动采纳系统 Material You 动态色阶（`DynamicPalette`），低版本自动回退至 Momo Peach Material 3 主题色（浅色 `#FCF8F8`/`#A2385A`、深色 `#161213`/`#FFB0C5`）与自适应桌面图标（`packaging/android/foreground.png`）。无番号作品自然展示标题而绝不渲染硬编码 `"LOCAL"`。**设备**与**设置**页面展示本机统一 `4×4` `NodeID`（支持一键复制并在同系应用共识收敛时实时热更新），提供**通过 EasyTier MyGo 组网助手接入**总开关、在线状态徽章、与 Clash 等第三方 VPN 并存时的**非 VPN 共存模式**徽章、共享 EasyTier 与 Tailscale 网络列表及零重复覆盖网络引导，支持内联修改本机显示名称（`Node.SetDisplayName`）、查看配对电脑的 `4×4` `NodeID` 与各梯队路由/延迟并编辑三层手动覆盖地址（`Node.SetPeerManualAddresses`），提供带忙碌态与结果提示条的**立即同步**和**测试连接 / 重新连接**按钮、移除配对电脑前的内联二次确认（提示清理的离线缓存数）、扫描进度条与同步暂停警告横幅，以及本地化的空闲自动上锁档位（`1 分钟 / 5 分钟 / 15 分钟 / 从不`）。
+- **动态取色、文案规范与设备管理**：在 Android 12+ 上自动采纳系统 Material You 动态色阶（`DynamicPalette`），低版本自动回退至 Momo Peach Material 3 主题色（浅色 `#FCF8F8`/`#A2385A`、深色 `#161213`/`#FFB0C5`）与自适应桌面图标（`packaging/android/foreground.png`）。无番号作品自然展示标题而绝不渲染硬编码 `"LOCAL"`。**设备**与**设置**页面展示本机统一 `4×4` `NodeID`（支持一键复制并在同系应用共识收敛时实时热更新），提供**通过 EasyTier MyGo 组网助手接入**总开关、在线状态徽章、与 Clash 等第三方 VPN 并存时的**非 VPN 共存模式**徽章及共享 EasyTier / Tailscale 网络列表（含每网发现的设备、复制 ID 与连接入口），提供由内置 `libeasytier_ffi.so`（`v2.7.2`）驱动的完整 Material 3 **内置 EasyTier 网络**增删改查卡片（独立不掉焦点的添加 / 编辑表单，支持仅写入密钥与**保留已有密钥**开关、启用开关、**已由 EasyTier MyGo 接管**徽章与删除），支持内联修改本机显示名称（`Node.SetDisplayName`）、查看配对电脑的 `4×4` `NodeID` 与各梯队路由/延迟并编辑三层手动覆盖地址（`Node.SetPeerManualAddresses`），提供带忙碌态与结果提示条的**立即同步**和**测试连接 / 重新连接**按钮、移除配对电脑前的内联二次确认（提示清理的离线缓存数）、扫描进度条与同步暂停警告横幅，以及本地化的空闲自动上锁档位（`1 分钟 / 5 分钟 / 15 分钟 / 从不`）。
 
 ## Kotlin 原生桥接层（`MyGo-MediaCore/androidhost`）
 
@@ -18,7 +18,7 @@ Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe
 
 - **屏幕、铰链姿态与硬件解码探测**：`Info()` 与 `DynamicPalette()` 读取屏幕参数与 Material You 色板；`WatchPosture()` 监听 Jetpack Window `FoldingFeature` 铰链开合状态；`Decoders()` 枚举 `MediaCodecList` 中的 `AV1`（`video/av01`）、`HEVC` 与 `H.264` 软硬解能力及 10-bit 配置档，供播放选源器参考。
 - **系统硬件密钥库与生物识别安全**：使用 Android Keystore（`AES/GCM/NoPadding`）封装本机 32 字节主密钥（`momo-mygo-master` / `momo-master.bin`），集成 `BiometricPrompt` 生物识别与锁屏凭据验证（`AuthenticateDevice()`），并在窗口退入后台（`OnHide`）时自动落盘播放进度、暂停视频并按策略上锁。
-- **统一 MyGo 网络桥接（`RegisterNetworkBridge`）**：注册 `MyGoIdentityProvider`（`${applicationId}.mygo.netid`，基于官方证书白名单的双向最早时间胜出共识，支持 `WatchNodeID` 实时热更新与切回前台刷新）、`MyGoBridgeClient`（面向 `EasyTier MyGo` 组网助手的 `BridgeService` `Os.socketpair` 文件描述符）以及 `MyGoNetworkSnapshot`（过滤蜂窝网络 CGNAT 与代理 TUN 的 `ConnectivityManager` 链路快照）。**Full** 与 **Store** 两个 Android 渠道均在 `packaging/android/build.sh` 中自动校验合并后的 `<provider>` 与 `<queries>` 清单条目。
+- **统一 MyGo 网络桥接与后台挂起省电（`RegisterNetworkBridge`）**：注册 `MyGoIdentityProvider`（`${applicationId}.mygo.netid`，基于官方证书白名单的双向最早时间胜出共识，带 10 分钟冷却缓存与 `WatchNodeID` 实时热更新）、`MyGoBridgeClient`（面向 `EasyTier MyGo` 组网助手的 `BridgeService` `Os.socketpair` 文件描述符，并将 `Host.CloseBridge()` 自动接入 `Node.SetForeground(false)` 后台挂起钩子：退入后台且无活跃串流/同步/下载 15 秒后自动关闭 `OpWatch`、暂停内置 EasyTier 与 `_mygo._tcp.local.` mDNS 并 `unbindService` 实现零后台耗电）以及 `MyGoNetworkSnapshot`（过滤蜂窝网络 CGNAT 与代理 TUN 的 `ConnectivityManager` 链路快照）。统一 Android 构建在 `packaging/android/build.sh` 中自动校验全部三个 16 KB ELF 页对齐原生库（`libmygoapp.so`、`libaria2c.so`、`libeasytier_ffi.so`）及合并后的 `<provider>` 与 `<queries>` 清单条目。
 - **相机扫码配对与 SAF 归档导出**：内置无需 Google Play 服务的离线 ZXing 扫码界面（`QrScanActivity`，`exported=false`）用于扫描 `momo://pair` 配对二维码（并支持直接输入 `4×4` `NodeID`、IP/域名或 URL 配对）；通过 `transferhost` 监听 Wi-Fi 状态、维护下载前台通知，并向用户授权的 Android Storage Access Framework 公共目录写出经 SHA-256 校验的**归档副本**。
 
 ## 视频播放、触控手势与屏幕常亮
@@ -33,4 +33,4 @@ Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe
 ## 轻量同步、下载中心与离线缓存
 
 - **前台自动重连**：冷启动、从后台返回前台及网络恢复时，客户端自动并发探测所有已配对电脑（若首次连接失败且界面仍在前台，会自动执行一次快速重试），随各节点响应即时增量刷新全局目录。
-- **共享、下载与远端任务触发**：已配对手机无需额外按库开关即可自动串流配对电脑上的所有常规媒体库、使用委托下载并同步个人资料（完整文件夹双向 `Sync` 仅面向电脑间同步；移除设备立即撤销访问权限）。**Full** 与 **Store** 两个版本均支持本机 HTTP(S) 直链下载及向配对电脑投递委托下载，**Full** 版还支持本机直接运行种子与磁力下载（默认**仅限 Wi-Fi**，详见 [downloads.md](downloads.md)）；此外支持在**作品详情**中将远端影片**离线保存**（`Node.SaveWorkOffline`）、一键清理封面与离线播放缓存（`Node.ClearMobileCache`，不影响**本机下载**媒体库），以及远程触发配对电脑执行扫描、Fetch、同步或 AV1 任务。
+- **共享、下载与远端任务触发**：已配对手机无需额外按库开关即可自动串流配对电脑上的所有常规媒体库、使用委托下载并同步个人资料（完整文件夹双向 `Sync` 仅面向电脑间同步；移除设备立即撤销访问权限）。统一 Android 安装包支持本机直接运行内置 `aria2` 完成 HTTP(S)、种子与磁力下载（默认**仅限 Wi-Fi**）以及向配对电脑投递委托下载（详见 [downloads.md](downloads.md)）；此外支持在**作品详情**中将远端影片**离线保存**（`Node.SaveWorkOffline`）、一键清理封面与离线播放缓存（`Node.ClearMobileCache`，不影响**本机下载**媒体库），以及远程触发配对电脑执行扫描、Fetch、同步或 AV1 任务。

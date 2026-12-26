@@ -7,7 +7,7 @@ import "strings"
 // (checked by TestManifestMatches); release tags are "v" + Version.
 // Notes: peers exchange it during the handshake once the peer protocol
 // exists; the protocol carries its own version separately.
-var Version = "0.3.0"
+var Version = "0.3.1"
 
 // Older reports whether version a ("0.1.0", "v0.1.2") is older than b.
 func Older(a, b string) bool {

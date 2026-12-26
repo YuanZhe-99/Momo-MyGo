@@ -25,9 +25,9 @@ COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/momo-mygo/
 
 ENV MOMO_DATA_DIR=/data
 VOLUME ["/data"]
-# 42891/tcp: mutual TLS 1.3 peer listener (inactive unless --remote-access or enabled in node.json)
-# 42890/udp: opt-in LAN discovery (inactive unless remote access is enabled)
-EXPOSE 42891/tcp 42890/udp
+# Peer mTLS 1.3 binds a persisted OS-assigned dynamic TCP port by default
+# (pass --peer-listen 0.0.0.0:42891 to pin a fixed container port); LAN discovery uses mDNS (5353/udp).
+EXPOSE 42891/tcp 5353/udp
 
 USER momo:momo
 ENTRYPOINT ["/usr/local/bin/momo", "--headless"]

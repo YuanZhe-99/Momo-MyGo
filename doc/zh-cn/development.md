@@ -4,12 +4,12 @@ Momo MyGo 支持在 **Windows**、**macOS** 与 **Linux**（`x64` 与 `ARM64`）
 
 ## 环境要求
 
-- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.14`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
+- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.16`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
 - **桌面图形界面构建依赖**：
   - **Windows**（`x64` / `ARM64`）：标准 `CGO_ENABLED=0` 编译与单测无需 C 编译器；仅在打包独立 `.exe` 安装程序时需安装 NSIS（`makensis`）。
   - **macOS**（Apple silicon / Intel，macOS 14+）：Xcode Command Line Tools（`xcode-select --install`）。
   - **Linux**（`x64` / `ARM64`）：GTK 3 开发头文件与用于系统托盘的 `libayatana-appindicator3-1`（无需 WebKitGTK）。
-- **Android 构建依赖**（`arm64-v8a`）：JDK 17、Android SDK（Platform 36、Build Tools `36.0.0`）、Android NDK `29.0.14206865`（配置 `ANDROID_HOME` 与 `ANDROID_NDK_HOME`）、Bash 与 Python 3。
+- **Android 构建依赖**（`arm64-v8a`）：JDK 17、Android SDK（Platform 36、Build Tools `36.0.0`）、Android NDK `29.0.14206865`（配置 `ANDROID_HOME` 与 `ANDROID_NDK_HOME`）、Rust（`stable` 与 `aarch64-linux-android` 目标）、`protobuf-compiler`、`libclang`、Bash 与 Python 3。
 - **可选运行时媒体工具**：在 `PATH` 中安装 `ffmpeg` 与 `ffprobe`，用于运行实时转码、无损重封装与永久 AV1 编码实测用例。
 
 ## 验证命令
@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## 共享模块协作与校验
 
-Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.1.3`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.1.1`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
+Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.2.2`）、[`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network)（`v0.2.1`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.1.3`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly
@@ -46,12 +46,12 @@ go mod download
 go mod verify
 go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
   github.com/YuanZhe-99/MyGo-MediaCore \
+  github.com/YuanZhe-99/MyGo-Network \
   github.com/YuanZhe-99/MyGo-UI
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
-GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -tags=store -deps ./cmd/momo
 ```
 
-提交 `go.mod` 与 `go.sum` 前，两个模块的 `Replace` 字段输出均必须为 `<nil>`。
+提交 `go.mod` 与 `go.sum` 前，所有共享模块的 `Replace` 字段输出均必须为 `<nil>`。
 
 ## 本地运行与打包
 
@@ -65,17 +65,15 @@ MOMO_MYGO_PROFILE=dev go run ./cmd/momo --headless --listen 127.0.0.1:0
 # Package for the current desktop OS and architecture
 go tool mygo build .
 
-# Build and verify Android ARM64 packages (append -debug for local debug signing)
-bash packaging/android/build.sh full
-bash packaging/android/build.sh store
+# Build and verify the unified Android ARM64 package (append -debug for local debug signing)
+bash packaging/android/build.sh
 
 # Build the headless Linux / NAS Docker image
 docker build -t momo-mygo:local .
 ```
 
-`packaging/android/build.sh` 负责构建并校验 Android 两个发行渠道：
-- **`full`**：通过 `go list` 定位只读缓存中的 `MyGo-MediaCore/download`，将 `libaria2c.so` 编译至可写的 `build/full/jniLibs`（`MEDIA_ARIA_JNI`），通过 `packaging/android/sources.sh` 打包对应的开源源码归档，调用 `go tool mygo build -platform android/arm64`，再由 `packaging/android/verify.py` 逐字节核对 `libaria2c.so`、检查全部 ARM64 `.so` 的 16 KB ELF 段对齐，并执行 `zipalign -c -P 16 4` 与 `apksigner verify`。
-- **`store`**：附加 `-tags=store` 编译，确保即便本地残留上一次 `full` 构建目录也绝不混入 `libaria2c.so`，并在通过 16 KB 对齐与签名校验后输出 `-store.{apk,aab}` 至 `build/channels/`。
+`packaging/android/build.sh` 负责构建并校验统一的 Android ARM64 发行包（`Momo-MyGo-<version>-android-arm64.{apk,aab}` 与 `-sources.tar`）：
+- 通过 `go list` 定位只读缓存中的 `MyGo-MediaCore/download`，将 `libaria2c.so`（`aria2 1.37.0`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`）编译至可写的 `build/full/jniLibs`（`MEDIA_JNI_LIBS` / `MEDIA_ARIA_JNI`），通过 `packaging/android/sources.sh` 打包对应的 GPL / LGPL / Apache / zlib 开源源码归档，调用 `go tool mygo build -platform android/arm64`，再由 `packaging/android/verify.py` 逐字节核对 `libaria2c.so` 与 `libeasytier_ffi.so`、检查全部三个 ARM64 `.so`（`libmygoapp.so`、`libaria2c.so`、`libeasytier_ffi.so`）的 16 KB ELF `PT_LOAD` 段对齐，并通过 `aapt2 dump xmltree` 校验合并后的 `AndroidManifest.xml`（`MyGoIdentityProvider` 与 `<queries>`），最后执行 `zipalign -c -P 16 4` 与 `apksigner verify`。
 
 ## 界面设计稿与测试原则
 

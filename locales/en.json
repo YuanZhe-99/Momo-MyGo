@@ -2012,7 +2012,7 @@
   "@DupMarkedAsParts": { "placeholders": { "count": { "type": "String" } } },
   "DupMovePartUp": "Move earlier",
   "DupMovePartDown": "Move later",
-  "PairJoinAddrHint": "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier). Default port is 42891.",
+  "PairJoinAddrHint": "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier), using host:port or a 4×4 Node ID.",
   "PairAdvertiseAddrsLabel": "Extra addresses in QR (optional)",
   "PairAdvertiseAddrsHint": "Auto-detects LAN, Tailscale, and EasyTier. Add custom addresses or domains separated by commas.",
   "PairAdvertiseAddrsPlaceholder": "100.x.x.x:42891, example.ts.net",
@@ -2601,7 +2601,7 @@
   "NetCopyNodeID": "Copy ID",
   "NetNodeIDCopied": "Copied",
   "NetPairNodeIDPlaceholder": "4×4 Node ID, device address, or pairing link",
-  "NetPairNodeIDHint": "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link. Default port is 42891.",
+  "NetPairNodeIDHint": "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link.",
   "NetAssistantTitle": "Connect via EasyTier MyGo App Network Assistant",
   "NetAssistantDesc": "Reuse EasyTier and Tailscale networks already running in EasyTier MyGo without duplicate tunnels.",
   "NetAssistantStatusConnected": "{count, plural, =0 {Connected} one {Connected · # shared network} other {Connected · # shared networks}}",
@@ -2635,6 +2635,14 @@
   "NetAssistantToggledOffNotice": "Disabled EasyTier MyGo App Network Assistant.",
   "NetEasyTierTitle": "Built-in EasyTier Networks",
   "NetEasyTierDesc": "Standalone userspace EasyTier (no TUN or admin rights needed) with automatic on-demand core download.",
+  "NetEasyTierCoreBundledReady": "Built-in engine ready · {version}",
+  "@NetEasyTierCoreBundledReady": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "NetEasyTierCoreReady": "Core {version} ready",
   "@NetEasyTierCoreReady": {
     "placeholders": {
@@ -2655,7 +2663,8 @@
   },
   "NetEasyTierAddBtn": "Add network",
   "NetEasyTierEmpty": "No built-in EasyTier networks configured. Add one to reach paired devices across NAT without extra apps.",
-  "NetEasyTierAndroidHint": "Overlay networking on Android runs zero-duplicate via the EasyTier MyGo App Network Assistant above, alongside LAN discovery and direct addresses.",
+  "NetEasyTierAndroidDesc": "Standalone in-process EasyTier (no Android VPN slot needed) using the bundled engine; pauses automatically when EasyTier MyGo already shares the same network.",
+  "NetEasyTierKeepSecretToggle": "Keep existing secret",
   "NetEasyTierDelegatedBadge": "Managed by EasyTier MyGo",
   "NetEasyTierDelegatedHint": "This network is already active in EasyTier MyGo. Built-in EasyTier paused automatically to avoid duplicate meshes.",
   "NetEasyTierStateRunning": "Running",

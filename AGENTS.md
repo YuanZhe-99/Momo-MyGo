@@ -221,11 +221,13 @@ adapters, and keep reusable implementations upstream:
   and field locks. Register local host routes through `server.NewWithToken`. Use the node's download
   center with `mediagui.DownloadPanel` and supply host text and actions. Wire OS credentials and the
   platform runtime before `Downloads.Start`, and close the node cleanly on shutdown.
-- **Android bridge & channel builds**: Keep `androidhost` and `download/transferhost` in
-  `MyGo-MediaCore`. Use `packaging/android/build.sh` for both `full` and `store` channels: resolve
-  the builder with `go list`, write outputs outside the read-only module cache, and verify both APK
-  and AAB (`packaging/android/verify.py`). Only `full` bundles the verified `aria2` engine and its
-  corresponding source archive.
+- **Android bridge & unified package build**: Keep `androidhost` and `download/transferhost` in
+  `MyGo-MediaCore`. Use `packaging/android/build.sh` for the unified ARM64 build: resolve
+  `build_android_aria2.sh` and `build_android_easytier.sh` via `go list`, write JNI outputs outside
+  the read-only module cache (`MEDIA_JNI_LIBS`), bundle `libmygoapp.so`, `libaria2c.so`, and
+  `libeasytier_ffi.so` (`EasyTier v2.7.2`) with 16 KB ELF page alignment and their corresponding
+  source archive (`-sources.tar`), and verify both APK and AAB (`packaging/android/verify.py`,
+  `aapt2 --check-manifest`, `zipalign`, and `apksigner`).
 
 Run upgrades from a clean checkout at the app root: set `GOWORK=off`, clear `GOFLAGS`, run
 `go get github.com/YuanZhe-99/MyGo-MediaCore@vX.Y.Z` (or `MyGo-UI@vX.Y.Z`) with the chosen published

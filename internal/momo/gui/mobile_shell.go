@@ -439,6 +439,7 @@ func (a *App) selectMobileTab(tab int) {
 	}
 	if tab == mobTabNodes {
 		a.mobileRefreshPeerPerms()
+		a.refreshDiscoveryAsync()
 	}
 	a.changed()
 }
@@ -1728,6 +1729,9 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					ms.pairOpen = !ms.pairOpen
 					a.pairErr = ""
 					a.getSettingsState().pairExpectedFP = ""
+					if ms.pairOpen {
+						a.refreshDiscoveryAsync()
+					}
 				}))
 
 				ui.Show(func() bool {
@@ -1802,20 +1806,37 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 						ui.Text(L.PairDiscoveredTitle()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
 						for _, d := range a.peerOverview.Discovered {
 							disc := d
-							ui.Row().Key("md-"+string(disc.NodeID)).Style(
+							dk := string(disc.NodeID)
+							if dk == "" {
+								dk = disc.MyGoNodeID
+							}
+							if dk == "" {
+								dk = disc.PeerAddr
+							}
+							var subParts []string
+							if src := discoveredSourceLabel(disc); src != "" {
+								subParts = append(subParts, src)
+							}
+							if nid := identity.FormatMyGoNodeID(disc.MyGoNodeID); nid != "" {
+								subParts = append(subParts, nid)
+							}
+							if disc.PeerAddr != "" {
+								subParts = append(subParts, disc.PeerAddr)
+							}
+							ui.Row().Key("md-"+dk).Style(
 								s.Width(s.Fill), s.Padding(10, 12), s.Align(s.Center), s.Gap(10),
 								s.Radius(14), s.Background(mc.SurfaceContainer),
 							).Children(func() {
 								ui.Icon(mobPlatformIcon(disc.Platform)).Style(s.Width(18), s.Height(18), s.TextColor(mc.Primary))
 								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 									ui.Text(disc.DisplayName).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface), s.SingleLine(true), s.Ellipsis("…"))
-									ui.Text(disc.PeerAddr).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
+									if len(subParts) > 0 {
+										ui.Text(strings.Join(subParts, " · ")).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant), s.SingleLine(true), s.Ellipsis("…"))
+									}
 								})
-								m3TonalBtn(mc, "md-use-"+string(disc.NodeID), nil, L.DevicesConnectBtn(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
-									a.pairJoinAddr.Set(disc.PeerAddr)
-									a.getSettingsState().pairExpectedFP = ""
-									ms.pairOpen = true
-								}))
+								m3TonalBtn(mc, "md-use-"+dk, nil, L.DevicesConnectBtn(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(func() {
+									a.pairFromDiscoveredPeer(disc, true)
+								})
 							})
 						}
 					})
@@ -3291,9 +3312,12 @@ func (a *App) mobDiscoveredSig() uint64 {
 	h := fnv.New64a()
 	for _, d := range a.peerOverview.Discovered {
 		mobHashStr(h, string(d.NodeID))
+		mobHashStr(h, d.MyGoNodeID)
 		mobHashStr(h, d.DisplayName)
 		mobHashStr(h, d.PeerAddr)
 		mobHashStr(h, d.Platform)
+		mobHashStr(h, d.Source)
+		mobHashStr(h, d.NetworkName)
 	}
 	return h.Sum64()
 }

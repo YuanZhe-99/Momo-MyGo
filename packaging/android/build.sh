@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Build a complete ARM64 channel. The optional second argument is -debug.
+# Build the unified Android ARM64 package (libmygoapp.so + libaria2c.so + libeasytier_ffi.so).
+# Optional arguments (for example -debug) are forwarded to `go tool mygo build`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-channel=${1:-full}
-if (($#)); then shift; fi
+if (($#)) && [ "$1" = "full" ]; then shift; fi
+if (($#)) && [ "$1" = "store" ]; then
+  echo "error: the legacy 'store' Android channel has been removed; Momo MyGo ships one unified Android build." >&2
+  exit 2
+fi
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?set ANDROID_HOME}}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-"$sdk/ndk/29.0.14206865"}
 bt="$sdk/build-tools/36.0.0"
@@ -12,28 +16,23 @@ test -n "$version"
 out="$PWD/build/channels"
 mkdir -p "$out"
 name="Momo-MyGo-$version-android-arm64"
-case "$channel" in
-  full)
-    core=$(go list -f '{{.Module.Dir}}' github.com/YuanZhe-99/MyGo-MediaCore/download)
-    test -f "$core/tools/build_android_aria2.sh"
-    export MEDIA_ARIA_JNI="$PWD/build/full/jniLibs"
-    export SOURCE_CACHE=${SOURCE_CACHE:-"$PWD/build/aria-sources"}
-    bash "$core/tools/build_android_aria2.sh" "$MEDIA_ARIA_JNI" arm64-v8a
-    bash packaging/android/sources.sh "$core" "$SOURCE_CACHE" "$out/$name-sources.tar"
-    ;;
-  store)
-    export GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags=store"
-    name+="-store"
-    ;;
-  *) echo 'usage: build.sh [full|store] [-debug]' >&2; exit 2 ;;
-esac
+core=$(go list -f '{{.Module.Dir}}' github.com/YuanZhe-99/MyGo-MediaCore/download)
+test -f "$core/tools/build_android_aria2.sh"
+test -f "$core/tools/build_android_easytier.sh"
+export MEDIA_JNI_LIBS="$PWD/build/full/jniLibs"
+export MEDIA_ARIA_JNI="$MEDIA_JNI_LIBS"
+export SOURCE_CACHE=${SOURCE_CACHE:-"$PWD/build/aria-sources"}
+export EASYTIER_BUILD_CACHE=${EASYTIER_BUILD_CACHE:-"$PWD/build/easytier-build"}
+bash "$core/tools/build_android_aria2.sh" "$MEDIA_JNI_LIBS" arm64-v8a
+bash "$core/tools/build_android_easytier.sh" "$MEDIA_JNI_LIBS" arm64-v8a
+bash packaging/android/sources.sh "$core" "$SOURCE_CACHE" "$EASYTIER_BUILD_CACHE" "$out/$name-sources.tar"
 for attempt in 1 2 3; do
   if go tool mygo build -platform android/arm64 "$@" .; then break; fi
   if ((attempt == 3)); then exit 1; fi
   sleep $((attempt * 30))
 done
 prefix="build/android/momo-mygo-$version"
-python3 packaging/android/verify.py "$channel" "$prefix.apk" "$prefix.aab"
+python3 packaging/android/verify.py "$prefix.apk" "$prefix.aab"
 "$bt/aapt2" dump xmltree "$prefix.apk" --file AndroidManifest.xml | python3 packaging/android/verify.py --check-manifest com.yuanzhe.momomygo
 "$bt/zipalign" -c -P 16 4 "$prefix.apk"
 "$bt/apksigner" verify "$prefix.apk"

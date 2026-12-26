@@ -1,4 +1,4 @@
-"""Exercise native channel checks with small synthetic ARM64 packages."""
+"""Exercise unified Android ARM64 package and manifest checks with small synthetic packages."""
 
 import os
 from pathlib import Path
@@ -40,38 +40,78 @@ N: android=http://schemas.android.com/apk/res/android
 """
 
 
-class ChannelTest(unittest.TestCase):
-    """Guard incremental builds against an old native input and channel leakage."""
-
-    def test_channel_inputs(self):
-        """Only the current full engine may be packaged, even when both builds share a directory."""
-        elf = bytearray(64 + 2 * 56)
-        elf[:6] = b"\x7fELF\x02\x01"
-        struct.pack_into("<HH", elf, 16, 3, 183)
-        struct.pack_into("<Q", elf, 32, 64)
-        struct.pack_into("<HH", elf, 54, 56, 2)
-        struct.pack_into("<II6Q", elf, 64, 1, 5, 0, 0, 0, 0, 0, 16384)
+def _make_elf(executable=False, align=16384):
+    ph_count = 2 if executable else 1
+    elf = bytearray(64 + ph_count * 56)
+    elf[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<HH", elf, 16, 3, 183)
+    struct.pack_into("<Q", elf, 32, 64)
+    struct.pack_into("<HH", elf, 54, 56, ph_count)
+    struct.pack_into("<II6Q", elf, 64, 1, 5, 0, 0, 0, 0, 0, align)
+    if executable:
         struct.pack_into("<I", elf, 120, 3)
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, MEDIA_ARIA_JNI=tmp):
-            engine = Path(tmp, "arm64-v8a", "libaria2c.so")
-            engine.parent.mkdir()
+    return bytes(elf)
+
+
+class UnifiedAndroidPackageTest(unittest.TestCase):
+    """Guard unified Android builds against missing, stale, or misaligned native libraries."""
+
+    def test_unified_native_inputs(self):
+        """Unified APK and AAB must bundle aligned libmygoapp.so, libaria2c.so, and libeasytier_ffi.so matching JNI inputs."""
+        app_elf = _make_elf(executable=False, align=16384)
+        aria_elf = _make_elf(executable=True, align=16384)
+        et_elf = _make_elf(executable=False, align=16384)
+        bad_align_et = _make_elf(executable=False, align=4096)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, MEDIA_JNI_LIBS=tmp, MEDIA_ARIA_JNI=tmp):
+            abi_dir = Path(tmp, "arm64-v8a")
+            abi_dir.mkdir()
+            aria_file = abi_dir / "libaria2c.so"
+            et_file = abi_dir / "libeasytier_ffi.so"
+
             for suffix, base in [(".apk", "lib/"), (".aab", "base/lib/")]:
                 with self.subTest(suffix=suffix):
-                    package = Path(tmp, "channel" + suffix)
-                    engine.write_bytes(elf + b"first")
+                    package = Path(tmp, "unified" + suffix)
+                    aria_file.write_bytes(aria_elf + b"aria-v1")
+                    et_file.write_bytes(et_elf + b"et-v2.7.2")
+
+                    # Missing libaria2c.so and libeasytier_ffi.so must fail.
                     with zipfile.ZipFile(package, "w") as archive:
-                        archive.writestr(base + "arm64-v8a/libmygoapp.so", elf)
-                    verify(package, False)
+                        archive.writestr(base + "arm64-v8a/libmygoapp.so", app_elf)
                     with self.assertRaises(ValueError):
-                        verify(package, True)
+                        verify(package)
+
+                    # Missing libeasytier_ffi.so must fail.
                     with zipfile.ZipFile(package, "a") as archive:
-                        archive.write(engine, base + "arm64-v8a/libaria2c.so")
-                    verify(package, True)
+                        archive.write(aria_file, base + "arm64-v8a/libaria2c.so")
                     with self.assertRaises(ValueError):
-                        verify(package, False)
-                    engine.write_bytes(elf + b"other")
+                        verify(package)
+
+                    # All three aligned & matching native inputs must succeed.
+                    with zipfile.ZipFile(package, "a") as archive:
+                        archive.write(et_file, base + "arm64-v8a/libeasytier_ffi.so")
+                    verify(package)
+
+                    # Stale libeasytier_ffi.so vs build input must fail.
+                    et_file.write_bytes(et_elf + b"et-different")
                     with self.assertRaises(ValueError):
-                        verify(package, True)
+                        verify(package)
+
+                    # Restore et_file; stale libaria2c.so must fail.
+                    et_file.write_bytes(et_elf + b"et-v2.7.2")
+                    aria_file.write_bytes(aria_elf + b"aria-other")
+                    with self.assertRaises(ValueError):
+                        verify(package)
+
+                    # 4 KB misaligned libeasytier_ffi.so must fail.
+                    aria_file.write_bytes(aria_elf + b"aria-v1")
+                    et_file.write_bytes(bad_align_et)
+                    with zipfile.ZipFile(package, "w") as archive:
+                        archive.writestr(base + "arm64-v8a/libmygoapp.so", app_elf)
+                        archive.write(aria_file, base + "arm64-v8a/libaria2c.so")
+                        archive.write(et_file, base + "arm64-v8a/libeasytier_ffi.so")
+                    with self.assertRaises(ValueError):
+                        verify(package)
 
     def test_merged_manifest_provider_and_queries(self):
         """Merged AndroidManifest.xml must export MyGoIdentityProvider and declare sibling queries."""

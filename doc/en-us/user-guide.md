@@ -11,7 +11,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 | **Windows** (x64, ARM64) | `momo-mygo-setup-<version>-<arch>.exe` or `.zip` | Run the setup installer for a standard per-user installation (no administrator prompt), or extract the portable `.zip` into any writable folder. |
 | **macOS** (Apple silicon, Intel, 14+) | `momo-mygo-<version>-<arch>.dmg` | Open the `.dmg` disk image and drag **Momo MyGo** into `/Applications`. |
 | **Linux** (x64, ARM64) | `.deb` or `.tar.gz` | Run `sudo apt install ./momo-mygo_<version>_<arch>.deb`, or unpack the `.tar.gz` archive and run `./install.sh` to install under `~/.local` without root. Install `libayatana-appindicator3-1` if your desktop uses StatusNotifier tray icons. |
-| **Android** (ARM64, Android 8.0+) | `Momo-MyGo-<version>-android-arm64.apk` or `-store.apk` | Open the APK on your phone, foldable, or tablet and allow installation. |
+| **Android** (ARM64, Android 8.0+) | `Momo-MyGo-<version>-android-arm64.apk` | Open the APK on your phone, foldable, or tablet and allow installation. |
 | **Headless Linux / NAS / Docker** | `momo --headless` or `Dockerfile` | Run the Linux binary with `--headless`, or deploy the container image (see [Section 7](#7-headless-deployment-and-cli-reference-momo)). |
 
 ### macOS Gatekeeper & Windows SmartScreen Notes
@@ -24,10 +24,9 @@ xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"
 
 Windows installers are not Authenticode-signed; if SmartScreen prompts on first run, click **More info → Run anyway** after verifying the file against `SHA256SUMS.txt`.
 
-### Choosing an Android Package (Full vs. Store)
+### Unified Android Package
 
-- **Full (`Momo-MyGo-<version>-android-arm64.apk`)**: Includes a bundled, 16 KB page-aligned `aria2` executable (`libaria2c.so`) so the phone or tablet can download BitTorrent, magnet, and direct HTTP(S) links directly onto the device.
-- **Store (`Momo-MyGo-<version>-android-arm64-store.apk`)**: Excludes the bundled executable for app-store policies. It downloads direct HTTP(S) links locally on the device and sends torrent or magnet jobs to any paired computer where **Allow downloads** is enabled.
+Momo MyGo ships one unified, 16 KB page-aligned ARM64 Android package (`Momo-MyGo-<version>-android-arm64.apk` / `.aab`) bundling both `libaria2c.so` (`aria2 1.37.0`, so phones and tablets can download BitTorrent, magnet, and direct HTTP(S) links locally or delegate them to paired computers) and `libeasytier_ffi.so` (`EasyTier v2.7.2`, powering built-in in-process non-VPN EasyTier networking alongside the `EasyTier MyGo` App Network Assistant).
 
 ### Optional FFmpeg Installation
 
@@ -92,9 +91,9 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
 
 ### Enabling Remote Access, Unified Networking, and Pairing (`Devices`)
 
-1. On your computer, open **Devices** to view this device's unified **`4×4` Node ID** (`e4a9 1c08 7b3d 2f10`, with one-click copy) and turn on **Remote access**. Momo MyGo starts its mutual-TLS 1.3 peer listener (`42891/tcp`), optional local-network discovery (`42890/udp`), and coordinated 3-way networking:
+1. On your computer, open **Devices** to view this device's unified **`4×4` Node ID** (`e4a9 1c08 7b3d 2f10`, with one-click copy) and turn on **Remote access**. Momo MyGo binds a persisted OS-assigned dynamic mutual-TLS 1.3 TCP port (`0.0.0.0:0` persisted in `node.json`), advertises `_mygo._tcp.local.` LAN mDNS (`5353/udp`), and starts coordinated 3-way networking:
    - **Connect via EasyTier MyGo App Network Assistant** (enabled by default): Reuses EasyTier and Tailscale networks already running in EasyTier MyGo with zero duplicate tunnels (including Android non-VPN coexistence alongside Clash or other VPN apps).
-   - **Built-in EasyTier Networks** (desktop & headless): Add, edit, join, or remove standalone userspace (`--no-tun`) EasyTier networks with automatic on-demand `easytier-core` download (no admin rights or TUN adapter required). Any profile whose network is already active in EasyTier MyGo pauses automatically with a **Managed by EasyTier MyGo** badge. On Android, overlay networking runs zero-duplicate via the EasyTier MyGo App Network Assistant.
+   - **Built-in EasyTier Networks** (desktop, headless & Android): Add, edit, join, or remove standalone userspace (`--no-tun`) EasyTier networks with no admin rights, TUN adapter, or Android VPN slot required (using automatic on-demand `easytier-core` download on desktop and the bundled in-process `libeasytier_ffi.so` engine on Android). Any profile whose network is already active in EasyTier MyGo pauses automatically with a **Managed by EasyTier MyGo** badge.
    - **Direct addresses & LAN discovery**: Automatically filters proxy TUNs, Fusion sentinels, localized Hyper-V/VM virtual switches, cellular CGNAT, and bare DNS zones while detecting and sharing reachable LAN IPs, `.local` (mDNS) hostnames, Tailscale (`*.ts.net`), and EasyTier (`*.et.net`) host FQDNs — even when EasyTier MyGo is active locally so standalone peers still connect directly. Click **This device's addresses** to inspect auto-detected addresses or share custom manual addresses (such as DDNS or port-forwarded URLs), or click **Addresses** on any paired device to inspect Tier 2/3 routes with live status/RTT and configure Tier 1 manual overrides.
 2. Click **Connect device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes) alongside your `4×4` Node ID.
 3. On your second computer or Android device, open **Devices → Connect device**, scan the QR code (or enter a `4×4` Node ID, `host:port`, `http(s)://` URL, or `momo://pair?...` link with the 6-digit code), and confirm. Existing paired devices keep their pinned certificates and auto-populate `4×4` Node IDs automatically upon connecting.
@@ -134,7 +133,7 @@ Open **Downloads** from the desktop navigation bar (or `Ctrl+K` / `⌘K`) or the
 
 1. Pick a destination: a local library on **This device**, or any regular library on a paired computer (enabled automatically once paired).
 2. Paste an HTTP(S) URL or `magnet:` link, or select a `.torrent` file, and submit.
-3. Direct HTTP(S) transfers work out of the box everywhere. For BitTorrent/magnet downloads on desktop, open **Settings → Download settings** to install the checksum-verified managed `aria2` binary in one click, point to a local `aria2c` path, or connect an external `aria2` JSON-RPC server. On Android, the **Full** APK runs `aria2` locally (defaulting to **Wi-Fi only**), and completed on-device downloads can be exported to any public folder via **Save a copy** after choosing an archive directory in **Download settings**.
+3. Direct HTTP(S) transfers work out of the box everywhere. For BitTorrent/magnet downloads on desktop, open **Settings → Download settings** to install the checksum-verified managed `aria2` binary in one click, point to a local `aria2c` path, or connect an external `aria2` JSON-RPC server. On Android, the unified APK runs bundled `aria2` locally (defaulting to **Wi-Fi only**), and completed on-device downloads can be exported to any public folder via **Save a copy** after choosing an archive directory in **Download settings**.
 
 ### Importing from Peach and Jellyfin (`Import`)
 
@@ -166,8 +165,8 @@ The `momo` executable accepts the following startup flags and environment variab
 | `--data-dir PATH` | `MOMO_DATA_DIR` | Override the node data directory (for example `/data` in Docker or `/srv/momo` on a server). |
 | `--profile NAME` | `MOMO_MYGO_PROFILE` | Run an isolated profile (`Momo-MyGo-<NAME>`) with its own databases, keychain scope, and lock. |
 | `--listen ADDR` | — | Override the loopback HTTP API bind address (default `127.0.0.1:0` ephemeral port; pass e.g. `127.0.0.1:18080` for local scripting). |
-| `--remote-access` | — | Enable the mutual-TLS 1.3 peer listener and UDP LAN discovery (`42890/udp`) on startup. |
-| `--peer-listen ADDR` | — | Override the mutual-TLS 1.3 peer listen address (default `0.0.0.0:42891`). |
+| `--remote-access` | — | Enable the mutual-TLS 1.3 peer listener and `_mygo._tcp.local.` LAN mDNS discovery (`5353/udp`) on startup. |
+| `--peer-listen ADDR` | — | Override the mutual-TLS 1.3 peer listen address (default persisted OS-assigned dynamic port `0.0.0.0:0`). |
 | — | `MOMO_API_TOKEN` | Set an in-memory bearer token (`>= 32` printable non-whitespace ASCII characters, never written to disk) for `/api/v1/*` automation scripts. |
 | — | `MOMO_AUTOPAIR_URI` | Automatically pair with a `momo://pair?...` invite URI and sync on first startup. |
 

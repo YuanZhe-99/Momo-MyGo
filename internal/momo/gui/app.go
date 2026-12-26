@@ -1673,9 +1673,13 @@ func (a *App) flushDockedPlayer() {
 	}
 }
 
-// onMobileBackground stops foreground-only requests and saves playback before suspension.
+// onMobileBackground stops foreground-only requests, notifies the network
+// manager to enter Android BackgroundSuspend idle policy, and saves playback.
 func (a *App) onMobileBackground() {
 	a.setPlaybackAwake(false)
+	if a.node != nil {
+		a.node.SetForeground(false)
+	}
 	if ms := a.mobile; ms != nil {
 		if ms.background {
 			return
@@ -1786,6 +1790,9 @@ func (a *App) navigateTo(target page) {
 				a.runOrganizeDryRun()
 			}
 		}
+	}
+	if target == pageNodes && a.node != nil {
+		a.refreshDiscoveryAsync()
 	}
 	if target == pageDuplicates && a.node != nil {
 		if st := a.getManageState(); !st.dupLoaded && !st.dupScanning {

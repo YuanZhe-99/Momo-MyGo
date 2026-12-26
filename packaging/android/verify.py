@@ -1,4 +1,4 @@
-"""Check the exact channel, ABI, PIE, ELF page alignment, and merged manifest in an Android APK or bundle."""
+"""Check native libraries, ABI, PIE, 16 KB ELF page alignment, and merged manifest in the unified Android APK or AAB."""
 
 import argparse
 import os
@@ -7,6 +7,13 @@ import re
 import struct
 import sys
 import zipfile
+
+
+EXPECTED_LIBS = (
+    ("libmygoapp.so", False, False),
+    ("libaria2c.so", True, True),
+    ("libeasytier_ffi.so", False, True),
+)
 
 
 def check_elf(data, executable):
@@ -63,7 +70,7 @@ def check_manifest_tree(xmltree, app_id):
     if matched_provider is None:
         raise ValueError(f"provider block for MyGoIdentityProvider with authority {want_authority} not found")
     if not re.search(r":exported\([^)]*\)\s*=\s*(?:true|\(type 0x12\)0xffffffff)", matched_provider, re.IGNORECASE):
-        raise ValueError("MyGoIdentityProvider must have android:exported=\"true\"")
+        raise ValueError('MyGoIdentityProvider must have android:exported="true"')
 
     # Verify <queries> contains EasyTier MyGo package, LAUNCHER fallback, and MyGo actions.
     if not re.search(r"(?m)^\s*E:\s+queries\b", xmltree):
@@ -80,37 +87,37 @@ def check_manifest_tree(xmltree, app_id):
             raise ValueError(f"merged AndroidManifest.xml missing required query/action token {token}")
 
 
-def verify(path, full):
-    """Check the channel and compare the packaged engine with the build's JNI input when supplied."""
+def verify(path):
+    """Verify the unified Android APK/AAB bundles libmygoapp.so, libaria2c.so, and libeasytier_ffi.so with 16 KB ELF alignment."""
     base = "base/" if path.suffix == ".aab" else ""
-    jni = os.environ.get("MEDIA_ARIA_JNI")
-    expected = [base + "lib/arm64-v8a/libmygoapp.so"]
-    if full:
-        expected.append(base + "lib/arm64-v8a/libaria2c.so")
+    jni = os.environ.get("MEDIA_JNI_LIBS") or os.environ.get("MEDIA_ARIA_JNI")
+    expected = {base + "lib/arm64-v8a/" + lib: (exe, match_jni) for lib, exe, match_jni in EXPECTED_LIBS}
     with zipfile.ZipFile(path) as archive:
         native = [name for name in archive.namelist() if name.endswith(".so")]
-        if sorted(native) != sorted(expected):
-            raise ValueError(f"{path.name} unexpected native entries {native}")
-        for name in native:
+        if sorted(native) != sorted(expected.keys()):
+            raise ValueError(f"{path.name} unexpected native entries {native} (expected {sorted(expected.keys())})")
+        for name in sorted(native):
             data = archive.read(name)
-            engine = name.endswith("libaria2c.so")
-            loads = check_elf(data, engine)
-            if engine and jni and data != Path(jni, "arm64-v8a", "libaria2c.so").read_bytes():
-                raise ValueError(f"{path.name} libaria2c.so differs from the build input")
+            executable, match_jni = expected[name]
+            loads = check_elf(data, executable)
+            if match_jni and jni:
+                lib_name = Path(name).name
+                expected_bytes = Path(jni, "arm64-v8a", lib_name).read_bytes()
+                if data != expected_bytes:
+                    raise ValueError(f"{path.name} {lib_name} differs from the build input")
             print(path.name, name, loads, "aligned LOAD segments")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-manifest", metavar="APP_ID", help="verify aapt2 dump xmltree AndroidManifest output from stdin")
-    parser.add_argument("channel", nargs="?", choices=["full", "store"])
     parser.add_argument("packages", nargs="*", type=Path)
     args = parser.parse_args()
     if args.check_manifest:
         check_manifest_tree(sys.stdin.read(), args.check_manifest)
         print("AndroidManifest.xml verified for", args.check_manifest)
         sys.exit(0)
-    if not args.channel or not args.packages:
-        parser.error("channel and at least one package are required unless --check-manifest is passed")
+    if not args.packages:
+        parser.error("at least one package is required unless --check-manifest is passed")
     for package in args.packages:
-        verify(package, args.channel == "full")
+        verify(package)

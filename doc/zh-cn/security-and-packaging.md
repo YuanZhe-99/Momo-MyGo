@@ -1,6 +1,6 @@
 # 安全、隐私、自动更新与打包发行
 
-Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键模糊封面、请求头与路径全面脱敏、无特权用户态登录自启动、经严格校验的 Android 双渠道构建，以及带完整性校验数据库回退保护的 Ed25519 签名桌面更新。
+Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键模糊封面、请求头与路径全面脱敏、无特权用户态登录自启动、经严格校验的 Android 统一包构建，以及带完整性校验数据库回退保护的 Ed25519 签名桌面更新。
 
 ## 隐私保护与应用锁
 
@@ -22,18 +22,17 @@ Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键�
 ## 多平台打包、品牌图标与无界面部署
 
 - **桌面与无界面统一二进制**：`cmd/momo` 支持构建 `windows/{amd64,arm64}`、`darwin/{arm64,amd64}` 与 `linux/{amd64,arm64}` 六大桌面目标，同一二进制既可运行原生图形界面，也可传入 `--headless` 部署于 Linux 服务器、NAS 或基于 `debian:bookworm-slim`（内置 `ffmpeg`、以非特权 `UID/GID 10001` 运行）的多阶段 `Dockerfile` 容器。
-- **Android 双渠道构建与校验（`packaging/android/`）**：
-  - **Full 完整版**（`Momo-MyGo-<version>-android-arm64.{apk,aab}`）：内置 `libaria2c.so`（`aria2 1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`），并由 `sources.sh` 同步生成对应的 `-sources.tar` 开源源码归档包。
-  - **Store 商店版**（`Momo-MyGo-<version>-android-arm64-store.{apk,aab}`）：使用 `-tags=store` 编译，原生库目录中仅包含应用自身动态库。
-  - `verify.py` 直接读取 APK 与 AAB：逐一检查所有 ARM64 `.so` 的 ELF `PT_LOAD` 段是否满足 16 KB 页对齐，在 Full 构建中逐字节比对打包的 `libaria2c.so` 与 `MEDIA_ARIA_JNI` 输入一致，在 Store 构建中确认不含额外可执行引擎，并串联执行 `zipalign -c -P 16 4` 与 `apksigner verify`。
+- **Android 统一包构建与校验（`packaging/android/`）**：
+  - 输出单一 ARM64 发行包（`Momo-MyGo-<version>-android-arm64.{apk,aab}`），统一内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`），并由 `sources.sh` 同步生成对应的 `-sources.tar` 开源源码归档包。
+  - `verify.py` 直接读取 APK 与 AAB：逐一检查全部三个 ARM64 `.so` 的 ELF `PT_LOAD` 段是否满足 16 KB 页对齐，逐字节比对打包的 `libaria2c.so` 与 `libeasytier_ffi.so` 与 `MEDIA_JNI_LIBS` 输入一致，通过 `aapt2 dump xmltree` 校验合并后的 `AndroidManifest.xml`（`MyGoIdentityProvider` 与 `<queries>`），并串联执行 `zipalign -c -P 16 4` 与 `apksigner verify`。
 - **统一品牌图标与高清托盘模板**：`packaging/icon.png`（`1024×1024`）、`packaging/android/foreground.png`（`432×432`，严格置于 `#161213` 背景的 `66/108` 自适应图标安全区内）与应用内徽标共用双叶桃纹标识；桌面托盘图标（`tray-darwin.png` `36×36`、`tray.png` `48×48`）采用纯黑 Alpha 通道模板（`IconIsTemplate: true`），自动适配深浅色系统栏。
 
 ## CI 与发布签名
 
-- **持续集成（`.github/workflows/ci.yml`）**：每次推送与 PR 自动执行 `gofmt`、跨系统 `go vet`（`windows`、`darwin`、`linux`）、四语种 ARB 校验（`mygo i18n check -generated`）、`tools/checkdocs`、`govulncheck`、`gitleaks`、覆盖 Linux / macOS / Windows（`x64` 与 `ARM64`）的测试套件（默认、`CGO_ENABLED=0`、`-race` 与 `mygo vet`）、在 Linux 与 macOS 上调用真实 FFmpeg 运行 `MyGo-MediaCore` 串流与 AV1 测试、macOS `.dmg`/`.app` 挂载签名与架构检查，以及 Android 双渠道 16 KB 对齐校验。
+- **持续集成（`.github/workflows/ci.yml`）**：每次推送与 PR 自动执行 `gofmt`、跨系统 `go vet`（`windows`、`darwin`、`linux`）、四语种 ARB 校验（`mygo i18n check -generated`）、`tools/checkdocs`、`govulncheck`、`gitleaks`、覆盖 Linux / macOS / Windows（`x64` 与 `ARM64`）的测试套件（默认、`CGO_ENABLED=0`、`-race` 与 `mygo vet`）、在 Linux 与 macOS 上调用真实 FFmpeg 运行 `MyGo-MediaCore` 串流与 AV1 测试、macOS `.dmg`/`.app` 挂载签名与架构检查，以及 Android 统一包的 16 KB 对齐与清单校验。
 - **发布构建签名（`.github/workflows/release.yml`）**：
   - **桌面更新签名（Ed25519）**：配置 `MYGO_UPDATER_PRIVATE_KEY` 时自动签名更新包、差分包与 `update-<target>.json` 清单。
   - **macOS 代码签名**：通过 `MOMO_MYGO_MACOS_CERT_P12` 与 `MOMO_MYGO_MACOS_CERT_PASSWORD` 导入 Apple Development 证书签名 `.app` 与 `.dmg`（未走 Apple 公证；未配置密钥时回退至 ad-hoc 签名）。
-  - **Android 发布签名**：使用 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS` 与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 签名 Full 与 Store 双渠道 APK / AAB，并随附对应引擎源码包与 `SHA256SUMS.txt`。
+  - **Android 发布签名**：使用 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS` 与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 签名统一 APK / AAB，并随附对应引擎源码包（`-sources.tar`）与 `SHA256SUMS.txt`。
   - **Windows 安装包**：发布当前用户态 NSIS `.exe` 安装程序与便携 `.zip` 压缩包（未附加 Authenticode 签名）。
   - **密钥保管**：所有私钥、证书与口令均绝不提交入库，仅存放于 GitHub Secrets 与维护者离线备份中。

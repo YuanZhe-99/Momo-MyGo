@@ -16,9 +16,9 @@ It indexes media you own or are licensed to use across local disks, external dri
 | **macOS** | Apple silicon (`arm64`), Intel (`x64`) | `.dmg` (`Momo MyGo.app`, macOS 14+) | Sidebar vibrancy, AVFoundation player, VideoToolbox live transcoding, Keychain & LaunchAgent integration |
 | **Linux** | x64, ARM64 | `.deb`, `.tar.gz` (`install.sh`) | GTK 3 native UI (no WebKitGTK dependency), GStreamer player, StatusNotifier tray, Secret Service keychain |
 | **Headless / Docker** | x64, ARM64 | `momo --headless`, multi-stage `Dockerfile` | Exact same node core, local bearer API, mutual-TLS 1.3 peer listener, and download service without a GUI window |
-| **Android** | ARM64 (Android 8.0+) | `.apk`, `.aab` (Full & `-store` channels) | Material 3 Expressive phone, foldable & tablet UI, AndroidX Media3 player, camera QR pairing, biometric lock |
+| **Android** | ARM64 (Android 8.0+) | `.apk`, `.aab` (unified 16 KB build) | Material 3 Expressive phone, foldable & tablet UI, AndroidX Media3 player, bundled `libaria2c.so` & `libeasytier_ffi.so`, camera QR pairing, biometric lock |
 
-Android releases ship in two channels: the standard **Full** package bundles a verified 16 KB page-aligned `aria2` engine (`libaria2c.so`) for on-device BitTorrent/magnet and HTTP(S) downloads, while the **`-store`** package omits the bundled executable and supports direct HTTP(S) downloads locally plus delegated torrent/magnet downloads on a paired computer.
+Android releases ship as one unified, 16 KB page-aligned ARM64 package bundling `libmygoapp.so`, `libaria2c.so` (`aria2 1.37.0` for on-device BitTorrent/magnet and HTTP(S) downloads), and `libeasytier_ffi.so` (`EasyTier v2.7.2` for in-process non-VPN built-in EasyTier networking alongside the `EasyTier MyGo` App Network Assistant), together with a matching `-sources.tar` open-source archive.
 
 ## Key Features
 
@@ -34,7 +34,7 @@ Android releases ship in two channels: the standard **Full** package bundles a v
 - **Reversible file organization**: Cross-platform path templates (`{Studio}/{Code}/{Code}.{Ext}`, `{Year}`, `{Series}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Subtitle}`, `{Part}`) preview every video and companion sidecar move via **Dry Run**, journal moves before touching disk, verify SHA-256 across volumes, never overwrite existing files, and support one-click **Undo**.
 
 ### Peer-to-Peer Global Library, Sync & Playback
-- **Unified MyGo 3-way networking & `4×4` Node ID**: Every device displays a unified 64-bit `4×4` MyGo `NodeID` (`e4a9 1c08 7b3d 2f10`, synchronized across sibling MyGo Android apps via certificate-verified consensus) while preserving existing SQLite node keys and pinned Ed25519 mutual-TLS 1.3 certificates. Connects seamlessly across **EasyTier MyGo App Network Assistant** (reusing shared EasyTier and Tailscale networks with zero duplicate tunnels and Android non-VPN coexistence), **Built-in EasyTier Networks** on desktop (userspace `--no-tun` with automatic on-demand `easytier-core` download and automatic delegation when managed by EasyTier MyGo), and **Direct Addresses & LAN Discovery** (LAN, `.local`, `*.ts.net`, `*.et.net`, and manual DDNS/URLs).
+- **Unified MyGo 3-way networking & `4×4` Node ID**: Every device displays a unified 64-bit `4×4` MyGo `NodeID` (`e4a9 1c08 7b3d 2f10`, synchronized across sibling MyGo Android apps via certificate-verified consensus) while preserving existing SQLite node keys and pinned Ed25519 mutual-TLS 1.3 certificates. Connects seamlessly across **EasyTier MyGo App Network Assistant** (reusing shared EasyTier and Tailscale networks with zero duplicate tunnels and Android non-VPN coexistence), **Built-in EasyTier Networks** on both desktop and Android (userspace `--no-tun` via on-demand `easytier-core` on desktop and bundled in-process `libeasytier_ffi.so` on Android with zero VPN slot conflict, automatically delegating with a **Managed by EasyTier MyGo** badge when the same network is active in EasyTier MyGo), and **Direct Addresses & LAN Discovery** (LAN, `.local`, `*.ts.net`, `*.et.net`, and manual DDNS/URLs).
 - **Decentralized global catalog**: Paired computers exchange only a lightweight identity and availability index (`catalog.db` — zero titles, covers, synopses, or filesystem paths) over pinned mutual TLS 1.3, hydrating visible page metadata, facet filters, covers, and full-text searches on demand.
 - **Per-library × per-device sharing (`Stream | Sync`)**: Paired devices automatically stream all regular libraries, sync personal data, allow delegated downloads, and assist with desktop AV1 optimization until removed; computers can optionally turn on mutually accepted **Sync** mode per library (pull-based synchronization of files, metadata, covers, sidecars, and path-template moves with 0-byte local deduplication and a default 14-day deletion recovery area).
 - **Multi-source playback**: Ranks local and authorized remote files by availability, codec support, measured latency, and resolution — choosing **Direct Play** (HTTP `206` Range), lossless **Direct Stream** remuxing, or temporary on-demand **Live Transcode** (`720p` / `480p`, never modifying originals) with timeline-checked failover.
@@ -60,7 +60,7 @@ Download the latest release for your platform from [GitHub Releases](https://git
   xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"
   ```
 - **Linux**: Install the `.deb` package (`sudo apt install ./momo-mygo_<version>_<arch>.deb`), or extract the `.tar.gz` archive and run `./install.sh` for a rootless per-user install under `~/.local` (`libayatana-appindicator3-1` is recommended for the system tray icon).
-- **Android**: Install `Momo-MyGo-<version>-android-arm64.apk` (includes bundled `aria2` for local torrents/magnets) or `Momo-MyGo-<version>-android-arm64-store.apk` (direct HTTP(S) locally + delegated torrents on paired PCs) on an ARM64 device running Android 8.0 or newer.
+- **Android**: Install `Momo-MyGo-<version>-android-arm64.apk` (unified ARM64 package bundling `libaria2c.so` for local torrents/magnets and `libeasytier_ffi.so` for built-in non-VPN EasyTier networking) on an ARM64 device running Android 8.0 or newer.
 
 On first launch, add a media folder in **Index-only** mode to scan your collection without moving any files. For live playback transcoding or AV1 optimization on desktop, open **AV1 Optimize** to install the checksum-verified managed FFmpeg runtime in one click, choose a local `ffmpeg` executable, or install `ffmpeg` and `ffprobe` on `PATH`. For complete walkthroughs, see the **[User Guide](doc/en-us/user-guide.md)** ([中文用户指南](doc/zh-cn/user-guide.md)).
 
@@ -92,7 +92,7 @@ curl -sH "Authorization: Bearer $MOMO_API_TOKEN" http://127.0.0.1:18080/api/v1/s
 - **Go 1.27.5+** (`mygo` runs automatically via `go tool mygo`; desktop and headless builds work with `CGO_ENABLED=0`).
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`).
 - **Linux GUI**: GTK 3 development headers and `libayatana-appindicator3-1`.
-- **Android**: JDK 17, Android SDK (Platform 36, Build Tools `36.0.0`), and Android NDK `29.0.14206865` (`ANDROID_HOME` and `ANDROID_NDK_HOME`).
+- **Android**: JDK 17, Android SDK (Platform 36, Build Tools `36.0.0`), Android NDK `29.0.14206865` (`ANDROID_HOME` and `ANDROID_NDK_HOME`), Rust (`stable` with `aarch64-linux-android` target), `protobuf-compiler`, and `libclang` (for building bundled `libeasytier_ffi.so`).
 - **Optional runtime media tools**: `ffmpeg` and `ffprobe` on `PATH` for extended stream probing, live playback transcoding, and permanent AV1 encoding.
 
 ### Build Commands
@@ -104,21 +104,20 @@ MOMO_MYGO_PROFILE=dev go run ./cmd/momo
 # Package for the current desktop OS and architecture
 go tool mygo build .
 
-# Build and verify Android ARM64 packages (Full or Store channel)
-bash packaging/android/build.sh full
-bash packaging/android/build.sh store
+# Build and verify the unified Android ARM64 package (append -debug for local debug signing)
+bash packaging/android/build.sh
 
 # Build the headless Linux / NAS Docker image
 docker build -t momo-mygo:local .
 ```
 
-Desktop build outputs are written under `build/`, and verified Android channel artifacts are written to `build/channels/`. For shared-module workflows and verification commands, see [doc/en-us/development.md](doc/en-us/development.md).
+Desktop build outputs are written under `build/`, and verified Android artifacts (`.apk`, `.aab`, and `-sources.tar`) are written to `build/channels/`. For shared-module workflows and verification commands, see [doc/en-us/development.md](doc/en-us/development.md).
 
 ## Network Access & Privacy
 
 Momo MyGo is private and offline-capable by default, making network connections only when you explicitly enable a feature:
 - **Zero telemetry**: Never sends analytics, crash reports, library contents, or media titles anywhere.
-- **Peer networking (off by default)**: New installations bind `/api/v1` strictly to `127.0.0.1` behind a 256-bit bearer token, open zero external ports, and send zero LAN discovery packets. Turning on **Remote access** enables UDP LAN discovery (`42890/udp`) and pinned Ed25519 mutual-TLS 1.3 connections (`42891/tcp`) solely with devices you explicitly pair via single-use 6-digit codes.
+- **Peer networking (off by default)**: New installations bind `/api/v1` strictly to `127.0.0.1` behind a 256-bit bearer token, open zero external ports, and stay completely silent on the LAN. Turning on **Remote access** binds a persisted OS-assigned dynamic mutual-TLS 1.3 peer TCP port (or a custom `--peer-listen` address), advertises `_mygo._tcp.local.` mDNS (`5353/udp`) with zero custom UDP port occupation, and accepts connections solely from devices you explicitly pair via single-use 6-digit codes.
 - **Metadata sources (off by default)**: Built-in online metadata providers and custom JSON catalog endpoints remain disabled until enabled in **Sources**; API keys and session cookies are stored in the OS credential store (or memory only when no keychain is available) and never enter SQLite databases, logs, or peer sync.
 - **Updates & optional tools**: Desktop builds contact **GitHub** (`api.github.com`, `github.com`) only when checking for Ed25519-signed app updates, when you explicitly install the managed desktop `aria2` binary in **Download settings**, when you join a standalone built-in EasyTier network (downloading checksum-verified `easytier-core` on demand), or when you explicitly install the managed desktop FFmpeg runtime in **AV1 Optimize** (which downloads from `github.com/FFmpeg-Builds/FFmpeg-Builds` on Windows/Linux and `ffmpeg.martin-riedl.de` on macOS).
 - **Local privacy controls**: Includes salted 100,000-round HMAC-SHA256 PIN App Lock (plus Android biometric unlock), instant `Ctrl+Shift+B` / `⌘⇧B` Privacy Blur, and automatic redaction of tokens, cookies, file paths, and titles across logs, notifications, and diagnostic exports.
@@ -139,4 +138,4 @@ Momo MyGo is private and offline-capable by default, making network connections 
 
 ## License
 
-Momo MyGo is licensed under [AGPL-3.0-only](LICENSE). Third-party components, bundled Android Full channel engine sources (`aria2`, OpenSSL, zlib), and license obligations are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [doc/en-us/third-party.md](doc/en-us/third-party.md).
+Momo MyGo is licensed under [AGPL-3.0-only](LICENSE). Third-party components, bundled Android native engine sources (`aria2`, OpenSSL, zlib, and EasyTier `v2.7.2`), and license obligations are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [doc/en-us/third-party.md](doc/en-us/third-party.md).

@@ -11,7 +11,8 @@ import (
 )
 
 // onMobileForeground reconnects even when Android reports no change to the current network,
-// and refreshes Android sibling NodeID consensus so live updates take effect immediately.
+// restores active bridge/overlay lifecycle, and refreshes Android sibling NodeID consensus
+// plus on-demand peer discovery so live updates take effect immediately.
 func (a *App) onMobileForeground() {
 	ms := a.ensureMobile()
 	ms.background = false
@@ -19,9 +20,11 @@ func (a *App) onMobileForeground() {
 		ms.host.SetWindowBrightness(ms.brightness)
 	}
 	if a.node != nil {
+		a.node.SetForeground(true)
 		a.async(func() {
 			a.node.RefreshMyGoNodeID()
 		})
+		a.refreshDiscoveryAsync()
 	}
 	a.syncMobileLibrary()
 }

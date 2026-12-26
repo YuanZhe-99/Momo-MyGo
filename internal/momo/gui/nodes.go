@@ -37,6 +37,9 @@ func (a *App) openPairDialog() {
 	} else if a.remoteAccessEnabled() {
 		a.issuePairingCode()
 	}
+	if a.node != nil {
+		a.refreshDiscoveryAsync()
+	}
 	a.changed()
 }
 
@@ -1015,27 +1018,38 @@ func (a *App) pairJoinLANTab() {
 		rows := make([]func(), 0, len(a.peerOverview.Discovered))
 		for _, disc := range a.peerOverview.Discovered {
 			dp := disc
-			addr := dp.PeerAddr
 			dk := string(dp.NodeID)
 			if dk == "" {
-				dk = addr
+				dk = dp.MyGoNodeID
+			}
+			if dk == "" {
+				dk = dp.PeerAddr
+			}
+			var subParts []string
+			if src := discoveredSourceLabel(dp); src != "" {
+				subParts = append(subParts, src)
+			}
+			if nid := identity.FormatMyGoNodeID(dp.MyGoNodeID); nid != "" {
+				subParts = append(subParts, nid)
+			}
+			if pl := mobPlatformLabel(dp.Platform); pl != "" {
+				subParts = append(subParts, pl)
+			}
+			if dp.PeerAddr != "" {
+				subParts = append(subParts, dp.PeerAddr)
 			}
 			rows = append(rows, func() {
 				insetRow(p,
 					func() { iconTile(p, mobPlatformIcon(dp.Platform), 30, "") },
 					dp.DisplayName,
-					mobPlatformLabel(dp.Platform)+" · "+addr,
+					strings.Join(subParts, " · "),
 					func() {
 						btn(p, btnOpts{
 							key:     "disc-sel-" + dk,
 							label:   L.DevicesConnectBtn(),
 							variant: btnPrimary,
 							small:   true,
-							onClick: a.act(func() {
-								a.pairJoinAddr.Set(addr)
-								a.getSettingsState().pairExpectedFP = ""
-								a.pairTab = 2
-							}),
+							onClick: func() { a.pairFromDiscoveredPeer(dp, false) },
 						})
 					},
 				)

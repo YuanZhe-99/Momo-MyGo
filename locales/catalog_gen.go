@@ -16609,13 +16609,13 @@ func (msgs Messages) DupMovePartDown() string {
 	return Catalog.Format(msgs.locale, "DupMovePartDown", nil)
 }
 
-// PairJoinAddrHint says "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier). Default port is 42891."
+// PairJoinAddrHint says "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier), using host:port or a 4×4 Node ID."
 // in the language the app shows.
 func PairJoinAddrHint() string {
 	return Catalog.Say("PairJoinAddrHint", nil)
 }
 
-// PairJoinAddrHint says "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier). Default port is 42891."
+// PairJoinAddrHint says "Separate multiple addresses with commas or new lines (e.g. LAN, Tailscale, EasyTier), using host:port or a 4×4 Node ID."
 // in the language of msgs.
 func (msgs Messages) PairJoinAddrHint() string {
 	return Catalog.Format(msgs.locale, "PairJoinAddrHint", nil)
@@ -19105,13 +19105,13 @@ func (msgs Messages) NetPairNodeIDPlaceholder() string {
 	return Catalog.Format(msgs.locale, "NetPairNodeIDPlaceholder", nil)
 }
 
-// NetPairNodeIDHint says "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link. Default port…"
+// NetPairNodeIDHint says "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link."
 // in the language the app shows.
 func NetPairNodeIDHint() string {
 	return Catalog.Say("NetPairNodeIDHint", nil)
 }
 
-// NetPairNodeIDHint says "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link. Default port…"
+// NetPairNodeIDHint says "Enter a 4×4 Node ID (e.g. e4a9 1c08 7b3d 2f10), one or more host:port addresses, or a momo://pair link."
 // in the language of msgs.
 func (msgs Messages) NetPairNodeIDHint() string {
 	return Catalog.Format(msgs.locale, "NetPairNodeIDHint", nil)
@@ -19345,6 +19345,18 @@ func (msgs Messages) NetEasyTierDesc() string {
 	return Catalog.Format(msgs.locale, "NetEasyTierDesc", nil)
 }
 
+// NetEasyTierCoreBundledReady says "Built-in engine ready · {version}"
+// in the language the app shows.
+func NetEasyTierCoreBundledReady(version string) string {
+	return Catalog.Say("NetEasyTierCoreBundledReady", map[string]any{"version": version})
+}
+
+// NetEasyTierCoreBundledReady says "Built-in engine ready · {version}"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierCoreBundledReady(version string) string {
+	return Catalog.Format(msgs.locale, "NetEasyTierCoreBundledReady", map[string]any{"version": version})
+}
+
 // NetEasyTierCoreReady says "Core {version} ready"
 // in the language the app shows.
 func NetEasyTierCoreReady(version string) string {
@@ -19417,16 +19429,28 @@ func (msgs Messages) NetEasyTierEmpty() string {
 	return Catalog.Format(msgs.locale, "NetEasyTierEmpty", nil)
 }
 
-// NetEasyTierAndroidHint says "Overlay networking on Android runs zero-duplicate via the EasyTier MyGo App Network Assistant above, alongside LAN di…"
+// NetEasyTierAndroidDesc says "Standalone in-process EasyTier (no Android VPN slot needed) using the bundled engine; pauses automatically when EasyT…"
 // in the language the app shows.
-func NetEasyTierAndroidHint() string {
-	return Catalog.Say("NetEasyTierAndroidHint", nil)
+func NetEasyTierAndroidDesc() string {
+	return Catalog.Say("NetEasyTierAndroidDesc", nil)
 }
 
-// NetEasyTierAndroidHint says "Overlay networking on Android runs zero-duplicate via the EasyTier MyGo App Network Assistant above, alongside LAN di…"
+// NetEasyTierAndroidDesc says "Standalone in-process EasyTier (no Android VPN slot needed) using the bundled engine; pauses automatically when EasyT…"
 // in the language of msgs.
-func (msgs Messages) NetEasyTierAndroidHint() string {
-	return Catalog.Format(msgs.locale, "NetEasyTierAndroidHint", nil)
+func (msgs Messages) NetEasyTierAndroidDesc() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierAndroidDesc", nil)
+}
+
+// NetEasyTierKeepSecretToggle says "Keep existing secret"
+// in the language the app shows.
+func NetEasyTierKeepSecretToggle() string {
+	return Catalog.Say("NetEasyTierKeepSecretToggle", nil)
+}
+
+// NetEasyTierKeepSecretToggle says "Keep existing secret"
+// in the language of msgs.
+func (msgs Messages) NetEasyTierKeepSecretToggle() string {
+	return Catalog.Format(msgs.locale, "NetEasyTierKeepSecretToggle", nil)
 }
 
 // NetEasyTierDelegatedBadge says "Managed by EasyTier MyGo"

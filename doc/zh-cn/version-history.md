@@ -1,5 +1,15 @@
 # 版本历史
 
+## 0.3.1 · 2026-12-25
+
+合并 Android 为单一 16 KB 页对齐统一发行包并内置进程内 `libeasytier_ffi.so`（`EasyTier v2.7.2`）与 `libaria2c.so`，为 Android 补齐完整的 Material 3 第二通道内置 EasyTier 网络增删改查界面与后台零耗电挂起（`BackgroundSuspend`），将节点网络全面迁移至持久化系统动态 TCP 端口与共享 `_mygo._tcp.local.` 局域网 mDNS，并上线三通道统一的 `NodeID` 设备发现（`MyGo-MediaCore v0.2.2`、`MyGo-Network v0.2.1`、`MyGo-UI v0.1.3`；无需数据库架构迁移）。
+
+- **Android 统一发行包与内置 `libeasytier_ffi.so`（`EasyTier v2.7.2`）**：彻底移除 `packaging/android/{build.sh,verify.py,test_verify.py,sources.sh}`、`.github/workflows/{ci,release}.yml` 与文档中的旧版 `-store` 渠道拆分。Android 统一发布单一 16 KB 页对齐 ARM64 APK / AAB，同时内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`），由 `verify.py` 逐字节校验、检查全部三个原生库的 16 KB ELF `PT_LOAD` 对齐与合并后 `AndroidManifest.xml`（`MyGoIdentityProvider` + `<queries>`），并通过 `zipalign` 与 `apksigner` 验签，同步产出包含 `aria2` 与 EasyTier `v2.7.2` 源码及许可证的 `-sources.tar`。
+- **Android Material 3 内置 EasyTier 网络完整增删改查与后台零耗电挂起**：将 Android 端静态覆盖网络提示升级为完整的 Material 3 **内置 EasyTier 网络**卡片，展示内置引擎就绪徽章（`内置引擎已就绪 · v2.7.2`）、独立不掉焦点的添加 / 编辑表单（隔离在 `ui.Show` 中，支持仅写入密钥与编辑态**保留已有密钥**开关）、逐项实时状态 / 虚拟 IP / 域名 / 节点数 / **已由 EasyTier MyGo 接管**徽章、启用开关以及编辑 / 移除操作。在 Android 前后台钩子（`cmd/momo/main.go`、`app.go`、`mobile_sync.go`）接入 `Node.SetForeground(true/false)`，退入后台且无活跃串流 / 同步 / 下载 15 秒后自动关闭 `OpWatch`、暂停内置 EasyTier 与 `_mygo._tcp.local.` mDNS 并解绑 `BridgeService`（`Host.CloseBridge()`），实现 0% 后台耗电。
+- **零固定端口占用与三通道统一 `NodeID` 发现**：采用 `MyGo-MediaCore v0.2.2` 与 `MyGo-Network v0.2.1` 的持久化系统动态 TCP 端口（默认 `0.0.0.0:0`，首次绑定后持久化写入 `node.json` 并自动迁移旧版 `:42891` 默认配置）与共享 `_mygo._tcp.local.` mDNS（`224.0.0.251:5353`，淘汰私有 `42890/udp`），通过按需 `Node.RefreshDiscovery` 统一覆盖通道 1（`EasyTier MyGo`）、通道 2（内置 EasyTier）与通道 3（局域网 mDNS）。桌面端与 Android 端均在每个 `EasyTier MyGo` 共享网络与内置 EasyTier 网络下方直接展示发现的设备（名称、`4×4` `NodeID`、**复制 ID**、**连接**），并将 `MyGo-UI` 升级至 `v0.1.3`（修复窄面板设置行文字竖排折行问题）。同步更新四语种 ARB 目录（每语种 `1,641` 条）及 `design/Mobile.html`。
+
+已将 `MyGo-MediaCore` 升级至 `v0.2.2`、`MyGo-Network` 升级至 `v0.2.1`、`MyGo-UI` 升级至 `v0.1.3`。已核对 Go `1.27.5` 与 MyGo `v1.0.0-beta.16`，版本未变。
+
 ## 0.3.0 · 2026-12-25
 
 引入统一的 MyGo 三通道组网体验（`EasyTier MyGo` 组网助手、桌面端按需下载核心的独立 `--no-tun` 内置 EasyTier 网络，以及始终共存的直连 / 局域网发现）、支持 Android 同系应用实时共识热更新的统一 `4×4` MyGo `NodeID`，以及 Android 双渠道合并清单自动校验（`MyGo-MediaCore v0.2.1`、`MyGo-Network v0.1.4`；零破坏增量迁移 `media.db` v22）。

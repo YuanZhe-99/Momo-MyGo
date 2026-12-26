@@ -17,7 +17,7 @@ The queue filters transfers across **All**, **Active**, **Needs attention** (pau
 
 ## Android
 
-- **Full vs. Store channels**: The **Full** Android build bundles `libaria2c.so` (`aria2 1.37.0`) so HTTP(S), `.torrent`, and `magnet:` jobs can run directly on the device into its dedicated **On-device downloads** library. The **Store** (`-store`) build omits the bundled executable, running direct HTTP(S) transfers locally and dispatching `.torrent` and `magnet:` jobs to paired computers (pending direct links can still be moved to the device via **Download here instead**, whereas pending torrents wait for the paired computer).
+- **Unified Android build**: Every Android APK/AAB bundles the 16 KB page-aligned `libaria2c.so` (`aria2 1.37.0`) so HTTP(S), `.torrent`, and `magnet:` jobs can run directly on the device into its dedicated **On-device downloads** library or be delegated to any paired computer (and pending delegated jobs can be pulled back locally via **Download here instead**).
 - **Mobile policies & SAF archiving**: On-device transfers default to **Wi-Fi only** and display an active foreground notification while running; if Android pauses a long background transfer, **Resume** continues from staged state. Clearing the mobile offline playback cache never removes **On-device downloads**. Choosing an archive folder in **Settings → Download settings** (persisted via Android Storage Access Framework grants across app updates) unlocks **Save a copy** on completed tasks, writing a SHA-256-verified copy to the selected public folder while retaining the private library file.
 
 ## Storage and APIs

@@ -9,7 +9,7 @@ Momo MyGo is a local-first private media manager for **Windows, macOS, Linux, he
 | Document | Audience | Covers |
 |---|---|---|
 | [user-guide.md](user-guide.md) | Users | Installation, adding libraries, Fetch & Review, Dry Run / Undo organization, device pairing & Sync, downloads, migration, playback, AV1 optimization, headless CLI |
-| [downloads.md](downloads.md) | Users & Developers | Local HTTP(S) and BitTorrent/magnet downloads, delegated paired-device download grants, managed & external `aria2`, Android Full vs. Store channels and archiving |
+| [downloads.md](downloads.md) | Users & Developers | Local HTTP(S) and BitTorrent/magnet downloads, delegated paired-device download grants, managed & external `aria2`, unified Android bundling and archiving |
 | [migration.md](migration.md) | Users & Developers | Read-only, idempotent `Peach Data` folder and Jellyfin REST connectors, target-library matching, timeline guards, and preview decisions |
 | [backup-and-sync.md](backup-and-sync.md) | Users & Developers | Per-library × per-device `Stream \| Sync`, sync-request retry/cancel, zero-retransfer deduplication, outage guards, initial-sync strategies, recovery area, local snapshots, and `userdata_oplog` sync |
 | [optimizer.md](optimizer.md) | Users & Developers | Permanent AV1 optimizer: live synthetic encoder probing, five-stage verified pipeline, VMAF/SSIM & savings gates, recovery area, and distributed peer workers |
@@ -21,11 +21,11 @@ Momo MyGo is a local-first private media manager for **Windows, macOS, Linux, he
 | [peer-network.md](peer-network.md) | Developers | Pinned Ed25519 mutual-TLS 1.3 protocol v2, multi-address pairing & failover, display-name propagation, and per-library `/peer/v1` authorization |
 | [global-catalog.md](global-catalog.md) | Developers | Lightweight incremental catalog sync, remote browse/sort/facet queries, TTL metadata hydration, distributed FTS5 search, and revocation purge |
 | [interface.md](interface.md) | Developers | Native frameless MyGo desktop shell, design tokens, centered pane layouts, Grid/List/shuffle controls, icon-only player HUD, and four-locale ARB catalogs |
-| [security-and-packaging.md](security-and-packaging.md) | Developers | App Lock, Privacy Blur, log/header redaction, OS keychain & autostart, Ed25519 signed updates with DB rollback, Android channel verification, and CI/CD signing |
+| [security-and-packaging.md](security-and-packaging.md) | Developers | App Lock, Privacy Blur, log/header redaction, OS keychain & autostart, Ed25519 signed updates with DB rollback, unified Android verification, and CI/CD signing |
 | [platform-notes.md](platform-notes.md) | Users & Developers | OS-specific integration details for Windows, macOS, Linux, headless/Docker, and Android, automated verification coverage, and known limitations |
 | [upstream.md](upstream.md) | Developers | Reference project contracts (Peach, amane, Jellyfin, Kyokai, MyAnime, MyVidComp) and runtime media/database behaviors |
 | [third-party.md](third-party.md) | Users & Developers | Direct dependencies, bundled engine licenses, trademark attributions, and open-source distribution obligations |
-| [development.md](development.md) | Developers | Build prerequisites, verification gate, shared `MyGo-MediaCore` / `MyGo-UI` workflows, Android channel packaging, and testing principles |
+| [development.md](development.md) | Developers | Build prerequisites, verification gate, shared `MyGo-MediaCore` / `MyGo-UI` workflows, unified Android packaging, and testing principles |
 | [translation-guide.md](translation-guide.md) | Contributors | Structural mirror rules between `doc/en-us/` and `doc/zh-cn/`, prose style, and English–Chinese glossary |
 | [version-history.md](version-history.md) | Users & Developers | Release changelog and checked upstream dependency versions |
 | [functions/INDEX.md](functions/INDEX.md) | Developers | Package-by-package directory of responsibilities and primary entry declarations |
@@ -38,11 +38,12 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.16` | `go.mod` |
-| MyGo-MediaCore | `v0.2.1` | `go.mod` |
-| MyGo-Network | `v0.1.4` | `go.mod` |
-| MyGo-UI | `v0.1.2` | `go.mod` |
+| MyGo-MediaCore | `v0.2.2` | `go.mod` |
+| MyGo-Network | `v0.2.1` | `go.mod` |
+| MyGo-UI | `v0.1.3` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
-| Transfer engine (`aria2`) | `1.37.0` (Android Full `libaria2c.so`) / `1.37.0-motrix.28` (optional desktop managed install) | `MyGo-MediaCore/download` |
+| Overlay mesh engine (`EasyTier`) | `v2.7.2` (Android bundled `libeasytier_ffi.so` / desktop on-demand `easytier-core`) | `MyGo-MediaCore/peer` & `MyGo-Network/etcores` |
+| Transfer engine (`aria2`) | `1.37.0` (Android bundled `libaria2c.so`) / `1.37.0-motrix.28` (optional desktop managed install) | `MyGo-MediaCore/download` |
 | FFmpeg & AV1 encoders | External/custom/PATH discovery or optional desktop managed FFmpeg `9.1` install + live synthetic probes | [optimizer.md](optimizer.md), [upstream.md](upstream.md) |
 | Peach reference baseline | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0`) | [upstream.md](upstream.md) |

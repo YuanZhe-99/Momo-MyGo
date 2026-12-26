@@ -11,7 +11,7 @@
 | **Windows**（x64、ARM64） | `momo-mygo-setup-<version>-<arch>.exe` 或 `.zip` | 运行安装程序完成免管理员权限的当前用户安装，或将便携版 `.zip` 解压到任意可写目录。 |
 | **macOS**（Apple silicon、Intel，14+） | `momo-mygo-<version>-<arch>.dmg` | 打开 `.dmg` 磁盘映像，将 **Momo MyGo** 拖入 `/Applications`。 |
 | **Linux**（x64、ARM64） | `.deb` 或 `.tar.gz` | 执行 `sudo apt install ./momo-mygo_<version>_<arch>.deb`，或解压 `.tar.gz` 后运行 `./install.sh` 免 root 安装至 `~/.local`。若桌面环境使用 StatusNotifier 托盘图标，建议安装 `libayatana-appindicator3-1`。 |
-| **Android**（ARM64，Android 8.0+） | `Momo-MyGo-<version>-android-arm64.apk` 或 `-store.apk` | 在手机、折叠屏或平板上打开 APK 并允许安装。 |
+| **Android**（ARM64，Android 8.0+） | `Momo-MyGo-<version>-android-arm64.apk` | 在手机、折叠屏或平板上打开 APK 并允许安装。 |
 | **无界面 Linux / NAS / Docker** | `momo --headless` 或 `Dockerfile` | 直接以 `--headless` 运行 Linux 二进制，或部署容器镜像（详见[第 7 节](#7-无界面部署与命令行速查momo)）。 |
 
 ### macOS Gatekeeper 与 Windows SmartScreen 提示
@@ -24,10 +24,9 @@ xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"
 
 Windows 安装程序未附加 Authenticode 代码签名；首次启动若弹出 SmartScreen 提示，在核对 `SHA256SUMS.txt` 校验和无误后点击**更多信息 → 仍要运行**即可。
 
-### 选择 Android 安装包（Full 与 Store 渠道）
+### 统一 Android 安装包
 
-- **Full 完整版（`Momo-MyGo-<version>-android-arm64.apk`）**：内置 16 KB 页对齐的 `aria2` 可执行引擎（`libaria2c.so`），可在手机或平板本机直接下载 BitTorrent 种子、磁力链接和 HTTP(S) 直链。
-- **Store 商店版（`Momo-MyGo-<version>-android-arm64-store.apk`）**：为符合应用商店规范移除内置二进制，可在设备本机下载 HTTP(S) 直链，并支持将种子或磁力任务发送至已开启**允许下载**的配对电脑执行。
+Momo MyGo 提供单一统一的 16 KB 页对齐 ARM64 Android 安装包（`Momo-MyGo-<version>-android-arm64.apk` / `.aab`），同时内置 `libaria2c.so`（`aria2 1.37.0`，可在手机或平板本机直接下载 BitTorrent 种子、磁力链接和 HTTP(S) 直链，也可委托给配对电脑）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`，与 `EasyTier MyGo` 组网助手协同提供不占用系统 VPN 槽位的进程内内置 EasyTier 组网）。
 
 ### 可选安装 FFmpeg
 
@@ -92,9 +91,9 @@ Momo MyGo 严格区分“存储未挂载”与“文件已删除”：
 
 ### 开启远程访问、统一组网与配对（`设备`）
 
-1. 在电脑端打开**设备**可查看本机统一的 **`4×4` 节点 ID**（如 `e4a9 1c08 7b3d 2f10`，支持一键复制），并开启**远程访问**以启动双向 TLS 1.3 节点监听（默认 `42891/tcp`）、局域网发现（`42890/udp`）及三通道协同组网：
+1. 在电脑端打开**设备**可查看本机统一的 **`4×4` 节点 ID**（如 `e4a9 1c08 7b3d 2f10`，支持一键复制），并开启**远程访问**以绑定持久化系统动态分配的双向 TLS 1.3 TCP 监听端口（`0.0.0.0:0`，首次分配后持久保存至 `node.json`）、启动 `_mygo._tcp.local.` 局域网 mDNS 发现（`5353/udp`）及三通道协同组网：
    - **通过 EasyTier MyGo 组网助手接入**（默认开启）：直接复用 EasyTier MyGo 中已运行的 EasyTier 与 Tailscale 共享网络，零重复组网（Android 端支持与 Clash 等第三方 VPN 和平共存的非 VPN 模式）。
-   - **内置 EasyTier 网络**（桌面端与无界面节点）：支持添加、编辑、加入与移除独立用户态（`--no-tun`）EasyTier 网络，加入时按需自动下载校验 `easytier-core`（无需管理员权限或虚拟网卡）。若同一网络已在 EasyTier MyGo 中运行，内置实例自动暂停并显示**已由 EasyTier MyGo 接管**徽章；Android 端不重复运行子进程，覆盖网络统一经 EasyTier MyGo 组网助手接入。
+   - **内置 EasyTier 网络**（桌面端、无界面节点与 Android）：支持添加、编辑、加入与移除独立用户态（`--no-tun`）EasyTier 网络，无需管理员权限、虚拟网卡或 Android 系统 VPN 槽位（桌面端按需自动下载校验 `easytier-core`，Android 端直接调用内置进程内 `libeasytier_ffi.so` 引擎）。若同一网络已在 EasyTier MyGo 中运行，内置实例自动暂停并显示**已由 EasyTier MyGo 接管**徽章。
    - **直连地址与局域网发现**：自动过滤本地代理 TUN、Fusion 哨兵地址、本地化 Hyper-V / 虚拟机虚拟网卡、蜂窝 CGNAT 与裸 DNS 后缀，持续识别并分享局域网 IP、`.local`（mDNS）以及 Tailscale（`*.ts.net`）和 EasyTier（`*.et.net`）主机域名（即使本机已连接 EasyTier MyGo 也照常广播，确保独立对端可直接互通）。点击**本机地址**可查看自动识别地址或设置对外分享的手动地址（如 DDNS / URL），点击任意已连接设备的**地址**可查看二 / 三梯队路由实时状态与延迟，并设置本机优先的第一梯队手动地址。
 2. 点击**连接设备**生成单次有效的二维码与 6 位数字配对码（5 分钟内有效），同时展示本机 `4×4` 节点 ID。
 3. 在另一台电脑或 Android 设备上打开**设备 → 连接设备**，扫码（或输入 `4×4` 节点 ID、`主机:端口`、`http(s)://` URL 或 `momo://pair?...` 链接与 6 位配对码）即可完成绑定；既有已配对设备保留原有证书钉扎，连线后自动补全对方的 `4×4` 节点 ID。
@@ -134,7 +133,7 @@ Momo MyGo 严格区分“存储未挂载”与“文件已删除”：
 
 1. 选择保存目标：**这台设备**上的本地媒体库，或任意已配对电脑上的常规媒体库（配对后自动开启）。
 2. 粘贴 HTTP(S) 直链、`magnet:` 磁力链接，或选择 `.torrent` 种子文件并提交。
-3. HTTP(S) 直链在所有平台开箱即用。若需在桌面端下载种子或磁力链接，打开**设置 → 下载设置**即可一键安装带校验和验证的私有托管 `aria2`、指定本机 `aria2c` 路径，或连接外部 `aria2` JSON-RPC 服务。在 Android 端，**Full** 完整版支持本机直接运行 `aria2`（默认开启**仅限 Wi-Fi**）；在**下载设置**中选定归档目录后，可对已完成的本机任务点击**归档副本**，将校验无误的副本导出至公共文件夹。
+3. HTTP(S) 直链在所有平台开箱即用。若需在桌面端下载种子或磁力链接，打开**设置 → 下载设置**即可一键安装带校验和验证的私有托管 `aria2`、指定本机 `aria2c` 路径，或连接外部 `aria2` JSON-RPC 服务。在 Android 端，统一安装包支持本机直接运行内置 `aria2`（默认开启**仅限 Wi-Fi**）；在**下载设置**中选定归档目录后，可对已完成的本机任务点击**归档副本**，将校验无误的副本导出至公共文件夹。
 
 ### 从 Peach 与 Jellyfin 只读导入（`导入`）
 
@@ -166,8 +165,8 @@ Momo MyGo 严格区分“存储未挂载”与“文件已删除”：
 | `--data-dir PATH` | `MOMO_DATA_DIR` | 指定节点数据目录（例如 Docker 中的 `/data` 或服务器上的 `/srv/momo`）。 |
 | `--profile NAME` | `MOMO_MYGO_PROFILE` | 使用隔离配置档运行（数据目录变为 `Momo-MyGo-<NAME>`，拥有独立数据库、钥匙串域与实例锁）。 |
 | `--listen ADDR` | — | 指定本地回环 HTTP API 监听地址（默认 `127.0.0.1:0` 随机端口；脚本调用可指定如 `127.0.0.1:18080`）。 |
-| `--remote-access` | — | 启动时开启双向 TLS 1.3 节点监听与局域网发现（`42890/udp`）。 |
-| `--peer-listen ADDR` | — | 指定双向 TLS 1.3 节点监听地址（默认 `0.0.0.0:42891`）。 |
+| `--remote-access` | — | 启动时开启双向 TLS 1.3 节点监听与 `_mygo._tcp.local.` 局域网 mDNS 发现（`5353/udp`）。 |
+| `--peer-listen ADDR` | — | 指定双向 TLS 1.3 节点监听地址（默认持久化系统动态端口 `0.0.0.0:0`）。 |
 | — | `MOMO_API_TOKEN` | 设置仅驻留内存的 Bearer 令牌（不少于 32 位非空白可见 ASCII 字符，从不落盘），供 `/api/v1/*` 脚本调用。 |
 | — | `MOMO_AUTOPAIR_URI` | 首次启动时自动与指定的 `momo://pair?...` 配对链接完成配对并同步。 |
 

@@ -66,6 +66,8 @@ type settingsViewState struct {
 	localAddrOpen           bool
 	localAddrRefreshBusy    bool
 	nodeIDCopied            bool
+	copiedPeerNodeID        string
+	discRefreshBusy         bool
 	assistantToggleBusy     bool
 	etFormOpen              bool
 	etEditID                string
@@ -73,6 +75,7 @@ type settingsViewState struct {
 	etSecretSig             *ui.Signal[string]
 	etPeersSig              *ui.Signal[string]
 	etEditHasSecret         bool
+	etKeepSecret            bool
 	etJoinEnabled           bool
 	etFormBusy              bool
 	etFormErr               string

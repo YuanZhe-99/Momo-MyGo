@@ -50,6 +50,7 @@ func (m *mockAndroidBridgeHost) WatchNodeID(fn func(string)) io.Closer {
 	return noopBridgeCloser{}
 }
 func (m *mockAndroidBridgeHost) OpenBridgeFD(int) (int, error) { return -1, io.EOF }
+func (m *mockAndroidBridgeHost) CloseBridge()                  {}
 func (m *mockAndroidBridgeHost) LinkSnapshotsJSON() string     { return m.linksJSON }
 
 func TestUnifiedNodeIDLiveConvergenceAndNetworkAPI(t *testing.T) {

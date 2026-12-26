@@ -186,6 +186,16 @@ jobs:
           key: gradle-android-${{ hashFiles('go.sum') }}
           restore-keys: |
             gradle-android-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/easytier-build
+            build/aria-sources
+          key: android-native-engines-${{ hashFiles('go.sum') }}-et-v2.7.2-v1
+          restore-keys: |
+            android-native-engines-
       - name: Configure Gradle Maven Central mirror
         run: |
           mkdir -p ~/.gradle/init.d
@@ -211,17 +221,22 @@ jobs:
               }
           }
           EOF
+      - name: Install Rust & native build tools for EasyTier FFI
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev libclang-dev clang
+          export RUSTUP_TOOLCHAIN=stable
+          rustup update stable --no-self-update
+          rustup target add --toolchain stable aarch64-linux-android
       - name: Android SDK & NDK
         run: |
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" >/dev/null
-      - name: Vet and verify both 16 KB Android channels
+      - name: Vet and verify unified 16 KB Android package
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s packaging/android
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ndk="$sdk/ndk/29.0.14206865"
           CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" go vet ./...
-          bash packaging/android/build.sh full -debug
-          MEDIA_ARIA_JNI="$PWD/build/full/jniLibs" bash packaging/android/build.sh store -debug
+          bash packaging/android/build.sh -debug

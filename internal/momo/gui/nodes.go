@@ -28,12 +28,15 @@ func (a *App) openPairDialog() {
 	a.pairCopied = false
 	sst := a.getSettingsState()
 	sst.pairAdvErr = ""
-	sst.pairExpectedFP = ""
+	sst.target = nil
+	a.pairJoinAddr.Set("")
+	a.pairJoinCode.Set("")
 	if sst.pairAdvAddrsSig != nil {
 		sst.pairAdvAddrsSig.Set(strings.Join(a.peerOverview.PeerAdvertiseAddrs, ", "))
 	}
-	if a.pairInvite != nil {
+	if a.currentInvite() {
 		a.ensurePairQR()
+		a.watchInvite(a.pairInvite)
 	} else if a.remoteAccessEnabled() {
 		a.issuePairingCode()
 	}
@@ -117,6 +120,9 @@ func (a *App) nodesPage() {
 
 	a.scrollView("nodes-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		forms.CenteredColumn("devices-content", 1040).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
+			if a.peerReadError != "" {
+				a.renderToneNoticeBanner(p, "nodes-read-error", "danger", a.peerReadError, a.act(func() { a.refreshNow(loadPeers) }))
+			}
 			if a.backupNotice != "" {
 				a.renderToneNoticeBanner(p, "nodes-notice", a.syncNoticeTone(), a.backupNotice, a.act(func() { a.clearSyncNotice() }))
 			}
@@ -764,7 +770,7 @@ func (a *App) pairModalOverlay() {
 			rev        uint64
 		}
 		uri, code := "", ""
-		if a.pairInvite != nil {
+		if a.currentInvite() {
 			uri = a.pairInvite.URI
 			code = a.pairInvite.Code
 		}
@@ -877,7 +883,7 @@ func (a *App) pairShowQRTab() {
 		})
 		return
 	}
-	if a.pairInvite == nil {
+	if !a.currentInvite() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Text(L.PairCodeHint()).Style(s.FontSize(13), s.TextColor(p.muted), s.Grow(1))
 			codeLbl := L.PairNewCode()
@@ -958,6 +964,10 @@ func (a *App) pairShowQRTab() {
 					variant: btnDefault,
 					small:   true,
 					onClick: a.act(func() {
+						if a.pairInvite != inv || !a.currentInvite() {
+							a.issuePairingCode()
+							return
+						}
 						mygo.Clipboard.WriteText(inv.URI)
 						a.pairCopied = true
 					}),
@@ -1063,11 +1073,14 @@ func (a *App) pairManualTab() {
 	p := a.pal()
 	sst := a.getSettingsState()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.TextInput(a.pairJoinAddr).Placeholder(L.NetPairNodeIDPlaceholder()).Key("pair-addr").Disabled(sst.pairSubmitting).Style(s.Width(s.Fill))
+		ui.TextInput(a.pairJoinAddr).Placeholder(L.NetPairNodeIDPlaceholder()).Key("pair-addr").OnChange(a.pairTargetEdited).Disabled(sst.pairSubmitting).Style(s.Width(s.Fill))
 		ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(p.faint))
+		if msg := a.pairEvidence(); msg != "" {
+			ui.Text(msg).Style(s.FontSize(12), s.TextColor(p.muted), s.Width(s.Fill))
+		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.TextInput(a.pairJoinCode).Placeholder(L.PairJoinCode()).Key("pair-code").Disabled(sst.pairSubmitting).Style(s.Grow(1))
-			joinLbl := L.PairJoinBtn()
+			joinLbl := a.pairAction()
 			if sst.pairSubmitting {
 				joinLbl = L.ActionConnectingBusy()
 			}
@@ -1076,46 +1089,7 @@ func (a *App) pairManualTab() {
 				label:   joinLbl,
 				variant: btnPrimary,
 				busy:    sst.pairSubmitting,
-				onClick: func() {
-					if a.node == nil || sst.pairSubmitting {
-						return
-					}
-					addr := a.pairJoinAddr.Peek()
-					code := a.pairJoinCode.Peek()
-					fp := sst.pairExpectedFP
-					sst.pairSubmitting = true
-					a.pairErr = ""
-					a.changed()
-					a.async(func() {
-						rec, err := a.node.PairWithPeer(a.ctx, addr, code, fp)
-						if err == nil {
-							_, _ = a.node.SyncPeer(a.ctx, rec.NodeID)
-						}
-						a.later(func() {
-							sst.pairSubmitting = false
-							if err != nil {
-								a.pairErr = uiErr(err)
-								if uAddrs, uFP, uCode, ok := peer.ParsePairingURIAll(addr); ok {
-									a.pairJoinAddr.Set(strings.Join(uAddrs, ", "))
-									if uCode != "" {
-										a.pairJoinCode.Set(uCode)
-									}
-									sst.pairExpectedFP = uFP
-								}
-								return
-							}
-							a.pairErr = ""
-							sst.pairExpectedFP = ""
-							a.pairOpen = false
-							name := strings.TrimSpace(rec.DisplayName)
-							if name == "" {
-								name = L.ScopeAnotherDevice()
-							}
-							a.setSyncNotice("ok", L.NodesPairedSuccessNotice(name))
-							a.Refresh()
-						})
-					})
-				},
+				onClick: func() { a.submitPair(false) },
 			})
 		})
 	})
@@ -1221,17 +1195,25 @@ func peerEndpointStatusText(p *palette, pr storage.PairedPeer, ep storage.PeerEn
 // refreshLocalEndpoints invalidates the local interface/domain cache and
 // re-detects valid LAN, mDNS, Tailscale, EasyTier, and WAN endpoints.
 func (a *App) refreshLocalEndpoints() {
-	if a.node == nil {
+	if !a.canReadPage() {
 		return
 	}
 	sst := a.getSettingsState()
 	if sst.localAddrRefreshBusy {
 		return
 	}
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
 	sst.localAddrRefreshBusy = true
 	a.changed()
-	a.async(func() {
-		eps := a.node.RefreshLocalEndpoints()
+	a.runRead(func() {
+		var eps []peer.AdvertisedEndpoint
+		if ctx.Err() == nil {
+			eps = a.node.RefreshLocalEndpoints()
+		}
 		autoCount := 0
 		for _, ep := range eps {
 			if !ep.Manual {
@@ -1240,12 +1222,16 @@ func (a *App) refreshLocalEndpoints() {
 		}
 		a.later(func() {
 			sst.localAddrRefreshBusy = false
+			defer cancel()
+			if ctx.Err() != nil {
+				return
+			}
 			tone := "ok"
 			if autoCount == 0 {
 				tone = "warn"
 			}
 			a.setSyncNotice(tone, L.NodesLocalRefreshedNotice(autoCount))
-			a.Refresh()
+			a.refreshNow(loadPeers)
 		})
 	})
 }
@@ -1374,10 +1360,12 @@ func (a *App) issuePairingCode() {
 	if sst.pairCodeBusy {
 		return
 	}
+	a.clearInvite()
+	node := a.node
 	sst.pairCodeBusy = true
 	a.changed()
 	a.async(func() {
-		inv, err := a.node.CreatePairingInvite(a.ctx)
+		inv, err := node.CreatePairingInvite(a.ctx)
 		if err != nil {
 			a.later(func() {
 				sst.pairCodeBusy = false
@@ -1389,10 +1377,14 @@ func (a *App) issuePairingCode() {
 		a.later(func() {
 			sst.pairCodeBusy = false
 			a.pairErr = ""
+			if node != a.node || !node.PeerServer().InviteActive(inv) {
+				return
+			}
 			cp := inv
 			a.pairInvite = &cp
 			a.pairQRURI = cp.URI
 			a.pairQRBmp = bmp
+			a.watchInvite(&cp)
 		})
 	})
 }
@@ -1441,12 +1433,21 @@ func (a *App) runNodesSyncAll() {
 	if sst.nodesSyncBusy {
 		return
 	}
+	ctx, cancel, ok := a.node.BackgroundWorkContext(a.ctx)
+	if !ok {
+		cancel()
+		return
+	}
 	sst.nodesSyncBusy = true
 	a.changed()
-	a.async(func() {
-		sum, err := a.node.SyncAllNow(a.ctx)
+	a.runRead(func() {
+		sum, err := a.node.SyncAllNow(ctx)
 		a.later(func() {
+			defer cancel()
 			sst.nodesSyncBusy = false
+			if ctx.Err() != nil {
+				return
+			}
 			a.clearMissingCovers()
 			switch {
 			case err != nil:
@@ -1476,13 +1477,18 @@ func (a *App) probePeerWithFeedback(peerID identity.NodeID) {
 		return
 	}
 	peerName := a.peerNameByID(peerID)
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
 	sst.probeBusy[peerID] = true
 	a.changed()
-	a.async(func() {
-		rtt, err := a.node.ProbePeer(a.ctx, peerID)
+	a.runRead(func() {
+		rtt, err := a.node.ProbePeer(ctx, peerID)
 		var addr string
 		if err == nil {
-			if rec, gerr := a.node.Store().GetPairedPeer(a.ctx, peerID); gerr == nil {
+			if rec, gerr := a.node.Store().GetPairedPeer(ctx, peerID); gerr == nil {
 				addr = rec.Address
 				if strings.TrimSpace(rec.DisplayName) != "" {
 					peerName = rec.DisplayName
@@ -1491,438 +1497,16 @@ func (a *App) probePeerWithFeedback(peerID identity.NodeID) {
 		}
 		a.later(func() {
 			delete(sst.probeBusy, peerID)
+			defer cancel()
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				a.setSyncNotice("danger", L.NodesProbeOfflineNotice(peerName, uiErr(err)))
 			} else {
 				a.setSyncNotice("ok", L.NodesProbeOnlineNotice(peerName, rtt, addr))
 			}
-			a.Refresh()
-		})
-	})
-}
-
-func (a *App) removePeerOpen() bool {
-	return a.getSettingsState().removePeerID != ""
-}
-
-func (a *App) openRemovePeerModal(peerID identity.NodeID) {
-	if peerID == "" {
-		return
-	}
-	sst := a.getSettingsState()
-	sst.removePeerID = peerID
-	sst.removePeerConfirmed = false
-	sst.removePeerBusy = false
-	sst.removePeerDowngradeBusy = false
-	a.changed()
-}
-
-func (a *App) closeRemovePeerModal() {
-	sst := a.getSettingsState()
-	if sst.removePeerBusy || sst.removePeerDowngradeBusy {
-		return
-	}
-	sst.removePeerID = ""
-	sst.removePeerConfirmed = false
-	a.changed()
-}
-
-func (a *App) confirmRemovePeer(peerID identity.NodeID, peerName string) {
-	if a.node == nil || peerID == "" {
-		return
-	}
-	sst := a.getSettingsState()
-	if sst.removePeerBusy || sst.removePeerDowngradeBusy {
-		return
-	}
-	sst.removePeerBusy = true
-	a.changed()
-	a.async(func() {
-		err := a.node.RevokePeer(a.ctx, peerID)
-		a.later(func() {
-			sst.removePeerBusy = false
-			if err != nil {
-				a.setSyncNotice("danger", uiErr(err))
-				return
-			}
-			sst.removePeerID = ""
-			sst.removePeerConfirmed = false
-			if sst.editPeerAddrID == peerID {
-				sst.editPeerAddrID = ""
-				sst.editPeerAddrName = ""
-				sst.editPeerAddrErr = ""
-			}
-			a.coverBitmaps = map[string]*ui.Bitmap{}
-			a.setSyncNotice("ok", L.NodesRemovedNotice(peerName))
-			a.Refresh()
-		})
-	})
-}
-
-func (a *App) downgradePeerAllSyncToStream(peerID identity.NodeID, peerName string) {
-	if a.node == nil || peerID == "" {
-		return
-	}
-	sst := a.getSettingsState()
-	if sst.removePeerBusy || sst.removePeerDowngradeBusy {
-		return
-	}
-	sst.removePeerDowngradeBusy = true
-	a.changed()
-	a.async(func() {
-		cnt, err := a.node.DowngradePeerAllSyncToStream(a.ctx, peerID)
-		a.later(func() {
-			sst.removePeerDowngradeBusy = false
-			if err != nil {
-				a.setSyncNotice("danger", uiErr(err))
-				return
-			}
-			sst.removePeerID = ""
-			sst.removePeerConfirmed = false
-			if cnt > 0 {
-				a.setSyncNotice("ok", L.NodesRemoveDowngradeDone(cnt, peerName))
-			}
-			a.Refresh()
-		})
-	})
-}
-
-func (a *App) downgradeConfirmOpen() bool {
-	sst := a.getSettingsState()
-	return sst.downgradeLibID != "" && sst.downgradePeerID != ""
-}
-
-func (a *App) openDowngradeConfirmModal(libID identity.LibraryID, peerID identity.NodeID) {
-	if libID == "" || peerID == "" {
-		return
-	}
-	sst := a.getSettingsState()
-	sst.downgradeLibID = libID
-	sst.downgradePeerID = peerID
-	sst.downgradeBusy = false
-	a.changed()
-}
-
-func (a *App) closeDowngradeConfirmModal() {
-	sst := a.getSettingsState()
-	if sst.downgradeBusy {
-		return
-	}
-	sst.downgradeLibID = ""
-	sst.downgradePeerID = ""
-	a.changed()
-}
-
-func (a *App) confirmDowngradeSyncToStream() {
-	sst := a.getSettingsState()
-	libID, peerID := sst.downgradeLibID, sst.downgradePeerID
-	if a.node == nil || libID == "" || peerID == "" || sst.downgradeBusy {
-		return
-	}
-	libName := a.libraryNameByID(libID)
-	if libName == "" {
-		libName = L.NavLibrary()
-	}
-	peerName := a.peerNameByID(peerID)
-	sst.downgradeBusy = true
-	a.changed()
-	a.async(func() {
-		_, err := a.node.SetPeerLibrarySyncMode(a.ctx, libID, peerID, storage.SyncModeStream, "", true)
-		a.later(func() {
-			sst.downgradeBusy = false
-			sst.downgradeLibID = ""
-			sst.downgradePeerID = ""
-			if err != nil {
-				a.setSyncNotice("danger", uiErr(err))
-			} else {
-				a.setSyncNotice("ok", L.SyncDowngradedNotice(libName, peerName))
-			}
-			a.Refresh()
-		})
-	})
-}
-
-// removePeerModalOverlay renders the tiered Remove Device confirmation modal.
-// For computer peers with active two-way Sync libraries (or active transfers),
-// it lists every affected library, offers a safe "Switch all to Stream only"
-// alternative, and requires an explicit confirmation checkbox before unlocking
-// permanent removal.
-func (a *App) removePeerModalOverlay() {
-	c := ui.Current()
-	a.region(func() any {
-		sst := a.getSettingsState()
-		type key struct {
-			peerID    identity.NodeID
-			confirmed bool
-			busy      bool
-			dgBusy    bool
-			accent    string
-			lang      string
-			rev       uint64
-		}
-		return key{
-			peerID:    sst.removePeerID,
-			confirmed: sst.removePeerConfirmed,
-			busy:      sst.removePeerBusy,
-			dgBusy:    sst.removePeerDowngradeBusy,
-			accent:    a.prefs.Accent,
-			lang:      a.effectiveLanguage(c),
-			rev:       a.rev.Get(),
-		}
-	}, func() {
-		sst := a.getSettingsState()
-		if sst.removePeerID == "" {
-			return
-		}
-		var peerRec *storage.PairedPeer
-		for i := range a.peerOverview.Paired {
-			if a.peerOverview.Paired[i].NodeID == sst.removePeerID {
-				peerRec = &a.peerOverview.Paired[i]
-				break
-			}
-		}
-		if peerRec == nil {
-			return
-		}
-		peerID := peerRec.NodeID
-		peerName := peerRec.DisplayName
-
-		var affectedLibs []storage.Library
-		for _, lib := range a.libraries {
-			perm := mediagui.FindPermission(a.peerOverview.Permissions, peerID, lib.LibraryID)
-			if mediagui.EffectiveSyncMode(perm) == storage.SyncModeSync {
-				affectedLibs = append(affectedLibs, lib)
-			}
-		}
-		transfers := a.syncTransfersSnapshot()
-		transferByLib := map[identity.LibraryID]bool{}
-		hasActiveTransfer := false
-		for _, tr := range transfers {
-			if tr.PeerNodeID == peerID {
-				hasActiveTransfer = true
-				transferByLib[tr.LibraryID] = true
-			}
-		}
-		hasSynced := len(affectedLibs) > 0 || hasActiveTransfer
-
-		p := a.pal()
-		iconTone := "warn"
-		if hasSynced {
-			iconTone = "danger"
-		}
-		anyBusy := sst.removePeerBusy || sst.removePeerDowngradeBusy
-
-		ui.Box().Key("remove-peer-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
-		).Children(func() {
-			ui.Column().Key("remove-peer-modal").Style(
-				s.Width(520), s.MaxWidth(560), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
-			).Children(func() {
-				// Header.
-				ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
-					iconTile(p, icShieldAlert, 34, iconTone)
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(L.NodesRemoveTitle(peerName)).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
-						ui.Text(mobPlatformLabel(peerRec.Platform)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-					})
-					a.iconBtn("rm-peer-close", icClose, L.WindowClose(), anyBusy, func() { a.closeRemovePeerModal() })
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-
-				// Body.
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
-					if !hasSynced {
-						ui.Text(L.NodesRemoveSubtitleSimple(peerName)).Style(s.FontSize(13), s.TextColor(p.muted))
-					} else {
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
-							s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
-							s.Align(s.Start), s.Gap(10),
-						).Children(func() {
-							ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.danger), s.NoShrink(true))
-							ui.Text(L.NodesRemoveSubtitleSynced(peerName)).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
-						})
-
-						if len(affectedLibs) > 0 {
-							ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-								ui.Text(L.NodesRemoveAffectedTitle(len(affectedLibs))).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-								rows := make([]func(), 0, len(affectedLibs))
-								for _, lib := range affectedLibs {
-									l := lib
-									activeXfer := transferByLib[l.LibraryID]
-									rows = append(rows, func() {
-										insetRow(p,
-											func() { iconTile(p, icFolder, 28, "accent") },
-											l.Name,
-											L.SyncTwoWay(),
-											func() {
-												if activeXfer {
-													statusPill(p, "sync", L.NodesRemoveActiveTransferNote())
-												}
-											},
-										)
-									})
-								}
-								insetList(p, false, rows...)
-							})
-						}
-
-						// Non-destructive alternative: switch all to Stream only.
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Align(s.Center), s.Gap(10), s.Wrap(true),
-						).Children(func() {
-							dgLbl := L.NodesRemoveDowngradeBtn()
-							if sst.removePeerDowngradeBusy {
-								dgLbl = L.NodesRemoveDowngradeBusy()
-							}
-							btn(p, btnOpts{
-								key:      "rm-peer-downgrade",
-								icon:     icSwitch,
-								label:    dgLbl,
-								variant:  btnDefault,
-								wide:     true,
-								disabled: sst.removePeerBusy,
-								busy:     sst.removePeerDowngradeBusy,
-								onClick:  func() { a.downgradePeerAllSyncToStream(peerID, peerName) },
-							})
-						})
-
-						// Explicit acknowledgement checkbox required before permanent removal.
-						chkCount := len(affectedLibs)
-						if chkCount == 0 {
-							chkCount = 1
-						}
-						chkLabel := L.NodesRemoveConfirmCheck(chkCount, peerName)
-						ui.ButtonBase().Key("rm-peer-check-row").Label(chkLabel).Disabled(anyBusy).Style(
-							s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
-							s.Background(p.surface), s.Hover(s.Background(p.hover)),
-						).OnClick(a.act(func() {
-							if !anyBusy {
-								sst.removePeerConfirmed = !sst.removePeerConfirmed
-							}
-						})).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-								renderCheckBoxGlyph(p, "rm-peer-check", chkLabel, sst.removePeerConfirmed, anyBusy, a.act(func() {
-									if !anyBusy {
-										sst.removePeerConfirmed = !sst.removePeerConfirmed
-									}
-								}))
-								ui.Text(chkLabel).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
-							})
-						})
-					}
-				})
-
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-					btn(p, btnOpts{
-						key:      "rm-peer-cancel",
-						label:    L.ActionCancel(),
-						variant:  btnDefault,
-						disabled: anyBusy,
-						onClick:  func() { a.closeRemovePeerModal() },
-					})
-					confirmLbl := L.NodesRemoveConfirmBtn()
-					if hasSynced {
-						confirmLbl = L.NodesRemoveConfirmBtnDanger()
-					}
-					if sst.removePeerBusy {
-						confirmLbl = L.NodesRemovingBusy()
-					}
-					confirmDisabled := sst.removePeerDowngradeBusy || (hasSynced && !sst.removePeerConfirmed)
-					btn(p, btnOpts{
-						key:      "rm-peer-confirm",
-						icon:     icTrash,
-						label:    confirmLbl,
-						variant:  btnDanger,
-						disabled: confirmDisabled,
-						busy:     sst.removePeerBusy,
-						onClick:  func() { a.confirmRemovePeer(peerID, peerName) },
-					})
-				})
-			})
-		})
-	})
-}
-
-// downgradeConfirmModalOverlay renders a lightweight confirmation dialog before
-// downgrading a two-way synced library back to Stream only so accidental clicks
-// do not unexpectedly unlink both computers.
-func (a *App) downgradeConfirmModalOverlay() {
-	c := ui.Current()
-	a.region(func() any {
-		sst := a.getSettingsState()
-		type key struct {
-			libID  identity.LibraryID
-			peerID identity.NodeID
-			busy   bool
-			accent string
-			lang   string
-			rev    uint64
-		}
-		return key{
-			libID:  sst.downgradeLibID,
-			peerID: sst.downgradePeerID,
-			busy:   sst.downgradeBusy,
-			accent: a.prefs.Accent,
-			lang:   a.effectiveLanguage(c),
-			rev:    a.rev.Get(),
-		}
-	}, func() {
-		sst := a.getSettingsState()
-		if sst.downgradeLibID == "" || sst.downgradePeerID == "" {
-			return
-		}
-		libName := a.libraryNameByID(sst.downgradeLibID)
-		if libName == "" {
-			libName = L.NavLibrary()
-		}
-		peerName := a.peerNameByID(sst.downgradePeerID)
-		p := a.pal()
-
-		ui.Box().Key("downgrade-sync-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
-		).Children(func() {
-			ui.Column().Key("downgrade-sync-modal").Style(
-				s.Width(460), s.MaxWidth(500), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
-			).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
-					iconTile(p, icSwitch, 32, "warn")
-					ui.Text(L.SyncDowngradeConfirmTitle(libName)).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Grow(1))
-					a.iconBtn("dg-sync-close", icClose, L.WindowClose(), sst.downgradeBusy, func() { a.closeDowngradeConfirmModal() })
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(10)).Children(func() {
-					ui.Text(L.SyncDowngradeConfirmBody(libName, peerName)).Style(s.FontSize(13), s.TextColor(p.muted))
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-					btn(p, btnOpts{
-						key:      "dg-sync-cancel",
-						label:    L.ActionCancel(),
-						variant:  btnDefault,
-						disabled: sst.downgradeBusy,
-						onClick:  func() { a.closeDowngradeConfirmModal() },
-					})
-					confirmLbl := L.SyncDowngradeConfirmBtn()
-					if sst.downgradeBusy {
-						confirmLbl = L.NodesRemoveDowngradeBusy()
-					}
-					btn(p, btnOpts{
-						key:     "dg-sync-confirm",
-						label:   confirmLbl,
-						variant: btnPrimary,
-						busy:    sst.downgradeBusy,
-						onClick: func() { a.confirmDowngradeSyncToStream() },
-					})
-				})
-			})
+			a.refreshNow(loadPeers)
 		})
 	})
 }

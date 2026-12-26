@@ -327,6 +327,8 @@
   "PairCodeHint": "1回限りの6桁コード · 5分間有効",
   "PairJoinAddr": "デバイスアドレスまたはペアリングリンク",
   "PairJoinCode": "6桁のコード",
+  "PairReview": "端末を確認",
+  "PairVerify": "接続する前に端末 ID と証明書のフィンガープリントを確認してください。",
   "PairJoinBtn": "今すぐ接続",
   "PairDiscoveredTitle": "同じネットワーク上の近くのデバイス",
   "BackupTitle": "同期",

@@ -34,7 +34,7 @@ Android releases ship as one unified, 16 KB page-aligned ARM64 package bundling 
 - **Reversible file organization**: Cross-platform path templates (`{Studio}/{Code}/{Code}.{Ext}`, `{Year}`, `{Series}`, `{Title}`, `{Edition}`, `{Resolution}`, `{Subtitle}`, `{Part}`) preview every video and companion sidecar move via **Dry Run**, journal moves before touching disk, verify SHA-256 across volumes, never overwrite existing files, and support one-click **Undo**.
 
 ### Peer-to-Peer Global Library, Sync & Playback
-- **Unified MyGo 3-way networking & `4×4` Node ID**: Every device displays a unified 64-bit `4×4` MyGo `NodeID` (`e4a9 1c08 7b3d 2f10`, synchronized across sibling MyGo Android apps via certificate-verified consensus) while preserving existing SQLite node keys and pinned Ed25519 mutual-TLS 1.3 certificates. Connects seamlessly across **EasyTier MyGo App Network Assistant** (reusing shared EasyTier and Tailscale networks with zero duplicate tunnels and Android non-VPN coexistence), **Built-in EasyTier Networks** on both desktop and Android (userspace `--no-tun` via on-demand `easytier-core` on desktop and bundled in-process `libeasytier_ffi.so` on Android with zero VPN slot conflict, automatically delegating with a **Managed by EasyTier MyGo** badge when the same network is active in EasyTier MyGo), and **Direct Addresses & LAN Discovery** (LAN, `.local`, `*.ts.net`, `*.et.net`, and manual DDNS/URLs).
+- **Connect devices** over shared EasyTier or Tailscale networks through EasyTier MyGo, built-in EasyTier, or direct addresses and LAN discovery. Use the `4×4` MyGo ID to find a device. When choosing a discovery card, [review the network, address and certificate fingerprint](doc/en-us/user-guide.md#4-pairing-devices-global-library-and-sync) before sending the pairing code.
 - **Decentralized global catalog**: Paired computers exchange only a lightweight identity and availability index (`catalog.db` — zero titles, covers, synopses, or filesystem paths) over pinned mutual TLS 1.3, hydrating visible page metadata, facet filters, covers, and full-text searches on demand.
 - **Per-library × per-device sharing (`Stream | Sync`)**: Paired devices automatically stream all regular libraries, sync personal data, allow delegated downloads, and assist with desktop AV1 optimization until removed; computers can optionally turn on mutually accepted **Sync** mode per library (pull-based synchronization of files, metadata, covers, sidecars, and path-template moves with 0-byte local deduplication and a default 14-day deletion recovery area).
 - **Multi-source playback**: Ranks local and authorized remote files by availability, codec support, measured latency, and resolution — choosing **Direct Play** (HTTP `206` Range), lossless **Direct Stream** remuxing, or temporary on-demand **Live Transcode** (`720p` / `480p`, never modifying originals) with timeline-checked failover.
@@ -71,15 +71,15 @@ Every desktop binary supports `--headless` to run the exact same node core, loca
 ```bash
 # Run a headless node with a fixed loopback API port, data folder, and mTLS peer listener
 MOMO_API_TOKEN="<at-least-32-char-random-token>" \
-  momo --headless --data-dir /srv/momo-data --listen 127.0.0.1:18080 --remote-access --peer-listen 0.0.0.0:42891
+  momo --headless --data-dir /srv/momo-data --listen 127.0.0.1:18080 --remote-access
 
-# Run in Docker (mounts /data for state and /media read-only or read-write)
+# Docker example with an explicit preferred peer port matching the published port
 docker run -d --name momo \
-  -p 42891:42891/tcp \
+  -p 45443:45443/tcp \
   -e MOMO_API_TOKEN="<at-least-32-char-random-token>" \
   -v /srv/momo-data:/data \
   -v /mnt/nas/media:/media:ro \
-  momo-mygo:local --listen 127.0.0.1:18080 --remote-access --peer-listen 0.0.0.0:42891
+  momo-mygo:local --listen 127.0.0.1:18080 --remote-access --peer-listen 0.0.0.0:45443
 
 # Query node status over the authenticated loopback API
 curl -sH "Authorization: Bearer $MOMO_API_TOKEN" http://127.0.0.1:18080/api/v1/status
@@ -117,7 +117,7 @@ Desktop build outputs are written under `build/`, and verified Android artifacts
 
 Momo MyGo is private and offline-capable by default, making network connections only when you explicitly enable a feature:
 - **Zero telemetry**: Never sends analytics, crash reports, library contents, or media titles anywhere.
-- **Peer networking (off by default)**: New installations bind `/api/v1` strictly to `127.0.0.1` behind a 256-bit bearer token, open zero external ports, and stay completely silent on the LAN. Turning on **Remote access** binds a persisted OS-assigned dynamic mutual-TLS 1.3 peer TCP port (or a custom `--peer-listen` address), advertises `_mygo._tcp.local.` mDNS (`5353/udp`) with zero custom UDP port occupation, and accepts connections solely from devices you explicitly pair via single-use 6-digit codes.
+- **Peer networking is off by default.** The local API uses loopback and a bearer token. Remote access enables a separate mutual TLS 1.3 listener and LAN discovery via `_mygo._tcp.local.` (UDP 5353). The node saves the actual TCP port and may choose another if the preferred port is busy. Check the bound port before configuring Docker or firewall rules. A QR invitation contains the single-use code and certificate fingerprint. Keep it private and request a new invitation if it expires or the listener changes.
 - **Metadata sources (off by default)**: Built-in online metadata providers and custom JSON catalog endpoints remain disabled until enabled in **Sources**; API keys and session cookies are stored in the OS credential store (or memory only when no keychain is available) and never enter SQLite databases, logs, or peer sync.
 - **Updates & optional tools**: Desktop builds contact **GitHub** (`api.github.com`, `github.com`) only when checking for Ed25519-signed app updates, when you explicitly install the managed desktop `aria2` binary in **Download settings**, when you join a standalone built-in EasyTier network (downloading checksum-verified `easytier-core` on demand), or when you explicitly install the managed desktop FFmpeg runtime in **AV1 Optimize** (which downloads from `github.com/FFmpeg-Builds/FFmpeg-Builds` on Windows/Linux and `ffmpeg.martin-riedl.de` on macOS).
 - **Local privacy controls**: Includes salted 100,000-round HMAC-SHA256 PIN App Lock (plus Android biometric unlock), instant `Ctrl+Shift+B` / `⌘⇧B` Privacy Blur, and automatic redaction of tokens, cookies, file paths, and titles across logs, notifications, and diagnostic exports.

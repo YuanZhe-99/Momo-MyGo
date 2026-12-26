@@ -91,12 +91,14 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
 
 ### Enabling Remote Access, Unified Networking, and Pairing (`Devices`)
 
-1. On your computer, open **Devices** to view this device's unified **`4×4` Node ID** (`e4a9 1c08 7b3d 2f10`, with one-click copy) and turn on **Remote access**. Momo MyGo binds a persisted OS-assigned dynamic mutual-TLS 1.3 TCP port (`0.0.0.0:0` persisted in `node.json`), advertises `_mygo._tcp.local.` LAN mDNS (`5353/udp`), and starts coordinated 3-way networking:
-   - **Connect via EasyTier MyGo App Network Assistant** (enabled by default): Reuses EasyTier and Tailscale networks already running in EasyTier MyGo with zero duplicate tunnels (including Android non-VPN coexistence alongside Clash or other VPN apps).
-   - **Built-in EasyTier Networks** (desktop, headless & Android): Add, edit, join, or remove standalone userspace (`--no-tun`) EasyTier networks with no admin rights, TUN adapter, or Android VPN slot required (using automatic on-demand `easytier-core` download on desktop and the bundled in-process `libeasytier_ffi.so` engine on Android). Any profile whose network is already active in EasyTier MyGo pauses automatically with a **Managed by EasyTier MyGo** badge.
-   - **Direct addresses & LAN discovery**: Automatically filters proxy TUNs, Fusion sentinels, localized Hyper-V/VM virtual switches, cellular CGNAT, and bare DNS zones while detecting and sharing reachable LAN IPs, `.local` (mDNS) hostnames, Tailscale (`*.ts.net`), and EasyTier (`*.et.net`) host FQDNs — even when EasyTier MyGo is active locally so standalone peers still connect directly. Click **This device's addresses** to inspect auto-detected addresses or share custom manual addresses (such as DDNS or port-forwarded URLs), or click **Addresses** on any paired device to inspect Tier 2/3 routes with live status/RTT and configure Tier 1 manual overrides.
-2. Click **Connect device** to generate a single-use QR code and 6-digit pairing code (valid for 5 minutes) alongside your `4×4` Node ID.
-3. On your second computer or Android device, open **Devices → Connect device**, scan the QR code (or enter a `4×4` Node ID, `host:port`, `http(s)://` URL, or `momo://pair?...` link with the 6-digit code), and confirm. Existing paired devices keep their pinned certificates and auto-populate `4×4` Node IDs automatically upon connecting.
+1. On the inviting computer, turn on **Devices → Remote access**. Check **This device's addresses** for the actual TCP port. The system assigns a free port and saves it for reuse. Recheck firewall and container mappings if it changes.
+2. Open **Connect device**. The QR code and six-digit code represent the same invitation. It expires after five minutes, one successful use or five incorrect attempts. Replacing the invitation or changing the listener also retires it. If it disappears, issue a new one and discard old copies.
+3. On the other device, choose one method.
+   - **Scan or paste** the complete invitation from the trusted computer. Android submits a scanned `momo://pair` invitation directly. It contains the code and certificate fingerprint. Keep the link private.
+   - **Choose a discovered device** on the LAN, an EasyTier MyGo shared network or built-in EasyTier. Preview the selected address without sending a code. Check the network and `4×4` device ID. Compare the application ID and full SHA-256 fingerprint with `node` and `fp` in the inviting computer's link. Confirm with the six-digit code only if they match. Editing the selected target clears the preview and code. Select the card again to repeat verification.
+   - **Enter a target manually** using its `4×4` ID, `host:port` or URL and the six-digit code. This path skips the card preview. Use the full invitation when you need the expected fingerprint before connecting.
+
+If discovery is empty, check that both devices share the intended network. Refresh discovery to probe for devices. Refreshing this computer's addresses only updates its own announcement. For a paired computer, **Addresses** lets you set local overrides ahead of its shared and automatic addresses. See [peer networking](peer-network.md) for routing and certificate checks.
 
 ### Sharing Modes (`Stream` and `Sync`)
 
@@ -166,9 +168,9 @@ The `momo` executable accepts the following startup flags and environment variab
 | `--profile NAME` | `MOMO_MYGO_PROFILE` | Run an isolated profile (`Momo-MyGo-<NAME>`) with its own databases, keychain scope, and lock. |
 | `--listen ADDR` | — | Override the loopback HTTP API bind address (default `127.0.0.1:0` ephemeral port; pass e.g. `127.0.0.1:18080` for local scripting). |
 | `--remote-access` | — | Enable the mutual-TLS 1.3 peer listener and `_mygo._tcp.local.` LAN mDNS discovery (`5353/udp`) on startup. |
-| `--peer-listen ADDR` | — | Override the mutual-TLS 1.3 peer listen address (default persisted OS-assigned dynamic port `0.0.0.0:0`). |
+| `--peer-listen ADDR` | — | Set the preferred peer bind address. Port `0` asks the OS to allocate a port. Check the actual address in startup output. |
 | — | `MOMO_API_TOKEN` | Set an in-memory bearer token (`>= 32` printable non-whitespace ASCII characters, never written to disk) for `/api/v1/*` automation scripts. |
-| — | `MOMO_AUTOPAIR_URI` | Automatically pair with a `momo://pair?...` invite URI and sync on first startup. |
+| — | `MOMO_AUTOPAIR_URI` | Attempt pairing with a current invitation on headless startup or first GUI foreground entry. Remove it from the launch environment after use. |
 
 Example headless administration calls against `/api/v1` (started with `--listen 127.0.0.1:18080`):
 

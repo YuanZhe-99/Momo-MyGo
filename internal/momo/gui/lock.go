@@ -121,6 +121,7 @@ func (a *App) lockWallBody() {
 							a.laterQuiet(func() {
 								if ok {
 									a.locked = false
+									a.Refresh()
 									a.lockPINBuf = ""
 									a.lockErr = ""
 									a.touchActivity()
@@ -182,6 +183,7 @@ func (a *App) attemptUnlock() {
 		return
 	}
 	a.locked = false
+	a.Refresh()
 	a.lockPINBuf = ""
 	a.lockErr = ""
 	a.touchActivity()

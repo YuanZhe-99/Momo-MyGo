@@ -23,6 +23,9 @@ func TestDesktopUnifiedNetworking3WayUI(t *testing.T) {
 
 	now := time.Date(2026, 12, 25, 14, 30, 0, 0, time.UTC)
 	app, node := newTestApp(t, true)
+	if err := node.SetRemoteAccess(t.Context(), true, "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
 	app.prefs.Language = "zh-Hans"
 	app.page = pageNodes
 

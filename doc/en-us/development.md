@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## Working with shared modules
 
-Momo MyGo consumes [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore) (`v0.2.2`), [`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network) (`v0.2.1`), and [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI) (`v0.1.3`) as standard versioned Go modules. A fresh clone needs no sibling checkouts or `replace` directives. For joint multi-repo development, use an external `go.work` file outside the repository and disable it (`GOWORK=off`) before running final verification:
+Momo MyGo consumes [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore) (`v0.3.0`), [`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network) (`v0.3.0`), and [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI) (`v0.2.0`) as standard versioned Go modules. A fresh clone needs no sibling checkouts or `replace` directives. For joint multi-repo development, use an external `go.work` file outside the repository and disable it (`GOWORK=off`) before running final verification:
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly

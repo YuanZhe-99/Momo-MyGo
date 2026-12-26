@@ -329,6 +329,7 @@ func (a *App) applySyncTransfersQuiet(transfers []peersync.TransferProgress) {
 		}
 	}
 	st.mu.Unlock()
+	a.syncKeepRunning()
 }
 
 // applySyncTransfers stores a live peer-sync transfer update pushed from
@@ -2765,27 +2766,37 @@ func (a *App) runSyncNow(libID identity.LibraryID, peerID identity.NodeID) {
 		st.mu.Unlock()
 		return
 	}
+	ctx, cancel, ok := a.node.BackgroundWorkContext(a.ctx)
+	if !ok {
+		cancel()
+		st.mu.Unlock()
+		return
+	}
 	st.syncNowBusy[busyKey] = true
 	st.mu.Unlock()
 	a.changed()
-	a.async(func() {
+	a.runRead(func() {
 		var err error
 		if peerID == "" {
-			sum, serr := a.node.SyncAllNow(a.ctx)
+			sum, serr := a.node.SyncAllNow(ctx)
 			err = serr
 			if err == nil && sum.SyncErr != nil {
 				err = sum.SyncErr
 			}
 			if err == nil && libID != "" {
-				err = a.node.SyncPeerLibraryNow(a.ctx, libID, "")
+				err = a.node.SyncPeerLibraryNow(ctx, libID, "")
 			}
 		} else {
-			err = a.node.SyncPeerLibraryNow(a.ctx, libID, peerID)
+			err = a.node.SyncPeerLibraryNow(ctx, libID, peerID)
 		}
 		a.later(func() {
 			st.mu.Lock()
 			delete(st.syncNowBusy, busyKey)
 			st.mu.Unlock()
+			defer cancel()
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil && !errors.Is(err, context.Canceled) {
 				a.setSyncErrorNotice(uiErr(err))
 			} else if len(a.syncTransfersSnapshot()) == 0 {

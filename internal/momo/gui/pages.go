@@ -386,7 +386,7 @@ func (a *App) homePage() {
 					a.pairOpen = true
 					a.pairErr = ""
 					a.pairCopied = false
-					if remoteOn && a.pairInvite == nil {
+					if remoteOn && !a.currentInvite() {
 						a.issuePairingCode()
 					}
 					a.changed()
@@ -888,7 +888,7 @@ func (a *App) libraryPage() {
 			ui.Row().Key("lib-toolbar").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				a.deskSearchBar("lib-search", a.searchInput, L.LibSearchPlaceholder(), func() {
 					a.libraryPageNum = 1
-					a.Refresh()
+					a.refreshResults()
 				})
 				setScope := func(scope string) func() {
 					return func() {
@@ -904,7 +904,7 @@ func (a *App) libraryPage() {
 						}
 						a.libraryPageNum = 1
 						a.changed()
-						a.Refresh()
+						a.refreshResults()
 					}
 				}
 				segControl(p, "lib-scope-seg", []segOpt{
@@ -930,13 +930,13 @@ func (a *App) libraryPage() {
 					}
 					a.libraryPageNum = 1
 					a.changed()
-					a.Refresh()
+					a.refreshResults()
 				})
 				a.facetChip("lib-flt-av1", L.LibFilterAV1(), a.libraryAV1Only, func() {
 					a.libraryAV1Only = !a.libraryAV1Only
 					a.libraryPageNum = 1
 					a.changed()
-					a.Refresh()
+					a.refreshResults()
 				})
 				if a.offlineSummary.MissingFileCount > 0 || a.libraryMissingOnly {
 					a.facetChip("lib-flt-missing", L.LibFilterMissing(a.offlineSummary.MissingFileCount), a.libraryMissingOnly, func() {
@@ -946,7 +946,7 @@ func (a *App) libraryPage() {
 						}
 						a.libraryPageNum = 1
 						a.changed()
-						a.Refresh()
+						a.refreshResults()
 					})
 				}
 				if !a.libraryGrid {
@@ -1212,7 +1212,7 @@ func (a *App) libraryPage() {
 						onClick: func() {
 							a.libraryPageNum = cur - 1
 							a.changed()
-							a.Refresh()
+							a.refreshResults()
 						},
 					})
 					ui.Text(L.PageIndicator(cur, totalPages)).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Padding(0, 6))
@@ -1226,7 +1226,7 @@ func (a *App) libraryPage() {
 						onClick: func() {
 							a.libraryPageNum = cur + 1
 							a.changed()
-							a.Refresh()
+							a.refreshResults()
 						},
 					})
 				})
@@ -1486,7 +1486,7 @@ func (a *App) scopePill(key, scope string, nodeID identity.NodeID, label string)
 		}
 		a.libraryPageNum = 1
 		a.changed()
-		a.Refresh()
+		a.refreshResults()
 	})
 }
 
@@ -1671,7 +1671,7 @@ func (a *App) pageFilterTarget(st *pagesViewState, prefix string, fs *pageFilter
 			st.closeFilterPopovers(nil)
 			fs.pageNum = 1
 			a.changed()
-			a.Refresh()
+			a.refreshResults()
 		},
 	}
 }
@@ -1684,7 +1684,7 @@ func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFil
 		a.deskSearchBar(t.prefix+"-search", t.search, L.LibSearchPlaceholder(), func() {
 			*t.pageNum = 1
 			a.changed()
-			a.Refresh()
+			a.refreshResults()
 		})
 		setScope := func(scope string) func() {
 			return func() {
@@ -1704,7 +1704,7 @@ func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFil
 				}
 				*t.pageNum = 1
 				a.changed()
-				a.Refresh()
+				a.refreshResults()
 			}
 		}
 		segControl(p, t.prefix+"-scope-seg", []segOpt{
@@ -1746,7 +1746,7 @@ func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFil
 				st.closeFilterPopovers(nil)
 				*t.pageNum = 1
 				a.changed()
-				a.Refresh()
+				a.refreshResults()
 			})
 		}
 		a.facetChip(t.prefix+"-flt-play", L.LibFilterPlayable(), *t.playable, func() {
@@ -1756,13 +1756,13 @@ func (a *App) renderWorkScopeToolbar(p *palette, st *pagesViewState, t *facetFil
 			}
 			*t.pageNum = 1
 			a.changed()
-			a.Refresh()
+			a.refreshResults()
 		})
 		a.facetChip(t.prefix+"-flt-av1", L.LibFilterAV1(), *t.av1, func() {
 			*t.av1 = !*t.av1
 			*t.pageNum = 1
 			a.changed()
-			a.Refresh()
+			a.refreshResults()
 		})
 		if extraTrail != nil {
 			extraTrail()
@@ -1842,7 +1842,7 @@ func (a *App) renderLibraryPickerPopoverFor(p *palette, st *pagesViewState, t *f
 				*t.libraryID = ""
 				*t.pageNum = 1
 				a.changed()
-				a.Refresh()
+				a.refreshResults()
 			})
 			a.scrollView(anchorKey+"-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
@@ -1855,7 +1855,7 @@ func (a *App) renderLibraryPickerPopoverFor(p *palette, st *pagesViewState, t *f
 							*t.nodeID = ""
 							*t.pageNum = 1
 							a.changed()
-							a.Refresh()
+							a.refreshResults()
 						})
 					}
 				})
@@ -1964,7 +1964,7 @@ func (a *App) renderEntityFilterPopoverFor(p *palette, st *pagesViewState, t *fa
 					openSig.Set(false)
 				}
 				a.changed()
-				a.Refresh()
+				a.refreshResults()
 			})
 			items := st.facetItems[kind]
 			a.scrollView(anchorKey+"-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
@@ -2066,7 +2066,7 @@ func (a *App) renderEntityFilterPopoverFor(p *palette, st *pagesViewState, t *fa
 								openSig.Set(false)
 							}
 							a.changed()
-							a.Refresh()
+							a.refreshResults()
 						})
 					}
 				})
@@ -2890,8 +2890,7 @@ func (a *App) workDetailPage() {
 											favored := d.Favorite.Favored
 											note := d.Favorite.Note
 											a.async(func() {
-												_, _ = a.node.SetFavorite(a.ctx, mid, favored, val, note)
-												a.pushUserdataToPeersAsync()
+												a.saveDetailFavorite(mid, favored, val, note)
 											})
 										})
 									}
@@ -2905,8 +2904,7 @@ func (a *App) workDetailPage() {
 									mid := d.Work.MediaID
 									next := !d.Favorite.Favored
 									a.async(func() {
-										_, _ = a.node.SetFavorite(a.ctx, mid, next, d.Favorite.Rating, d.Favorite.Note)
-										a.pushUserdataToPeersAsync()
+										a.saveDetailFavorite(mid, next, d.Favorite.Rating, d.Favorite.Note)
 									})
 								})
 							})
@@ -2926,7 +2924,7 @@ func (a *App) workDetailPage() {
 								}).OnClick(func() {
 									mid := d.Work.MediaID
 									next := !titleLocked
-									a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "title", next) })
+									a.async(func() { a.saveDetailLock(mid, "title", next) })
 								})
 							})
 
@@ -3017,7 +3015,7 @@ func (a *App) workDetailPage() {
 									onClick: func() {
 										mid := d.Work.MediaID
 										next := !keepOriginalLocked
-										a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, "optimizer_keep_original", next) })
+										a.async(func() { a.saveDetailLock(mid, "optimizer_keep_original", next) })
 									},
 								})
 								wdFetching := a.isWorkFetching(d.Work.MediaID)
@@ -4185,7 +4183,7 @@ func (a *App) renderWorkDetailsCard(p *palette, d *core.WorkDetail, lockedSet ma
 				}).OnClick(func() {
 					mid := d.Work.MediaID
 					next := !isLocked
-					a.async(func() { _ = a.node.SetFieldLock(a.ctx, mid, fName, next) })
+					a.async(func() { a.saveDetailLock(mid, fName, next) })
 				})
 			}
 		})
@@ -4964,7 +4962,7 @@ func (a *App) favoritesPage() {
 				label:   L.FavNewList(),
 				variant: btnPrimary,
 				small:   true,
-				onClick: a.act(func() { a.favTab = 2 }),
+				onClick: a.act(func() { a.favTab = 2; a.refreshNow(loadLists) }),
 			})
 		},
 	})
@@ -4978,7 +4976,7 @@ func (a *App) favoritesPage() {
 			st.favFilter.pageNum = 1
 			st.closeFilterPopovers(nil)
 			a.changed()
-			a.Refresh()
+			a.refreshResults()
 		}
 	}
 
@@ -4998,12 +4996,12 @@ func (a *App) favoritesPage() {
 						st.favListFilterID = ""
 						st.favFilter.pageNum = 1
 						a.changed()
-						a.Refresh()
+						a.refreshResults()
 					})
 					for _, cl := range a.customLists {
 						lid := cl.ListID
 						lbl := cl.Name
-						if n := len(a.favListMembers[lid]); n > 0 {
+						if n := cl.ItemCount; n > 0 {
 							lbl = fmt.Sprintf("%s (%d)", cl.Name, n)
 						}
 						a.facetChip("fav-list-"+lid, lbl, st.favListFilterID == lid, func() {
@@ -5014,7 +5012,7 @@ func (a *App) favoritesPage() {
 							}
 							st.favFilter.pageNum = 1
 							a.changed()
-							a.Refresh()
+							a.refreshResults()
 						})
 					}
 				}
@@ -5066,7 +5064,7 @@ func (a *App) favoritesPage() {
 									a.async(func() {
 										_, _ = a.node.Store().CreateCustomList(a.ctx, nm)
 										a.pushUserdataToPeersAsync()
-										a.later(func() { a.Refresh() })
+										a.later(func() { a.refreshResults() })
 									})
 								},
 							})
@@ -5102,7 +5100,7 @@ func (a *App) favoritesPage() {
 									st.favListFilterID = lid
 									st.favFilter.pageNum = 1
 									a.changed()
-									a.Refresh()
+									a.refreshResults()
 								})
 								if len(mids) > 0 {
 									ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
@@ -5137,7 +5135,7 @@ func (a *App) favoritesPage() {
 									st.favListFilterID = ""
 									st.closeFilterPopovers(nil)
 									a.changed()
-									a.Refresh()
+									a.refreshResults()
 								},
 							})
 						})
@@ -5194,7 +5192,7 @@ func (a *App) favoritesPage() {
 				a.renderPagePager(p, "fav", curPage, total, pageSize, func(next int) {
 					st.favFilter.pageNum = next
 					a.changed()
-					a.Refresh()
+					a.refreshResults()
 				})
 			}
 		})
@@ -5441,7 +5439,7 @@ func (a *App) historyPage() {
 					a.async(func() {
 						_ = a.node.Store().ClearWatchHistory(a.ctx)
 						a.pushUserdataToPeersAsync()
-						a.later(func() { a.Refresh() })
+						a.later(func() { a.refreshResults() })
 					})
 				},
 			})
@@ -5456,7 +5454,7 @@ func (a *App) historyPage() {
 			a.histFilter = status
 			st.histFilterState.pageNum = 1
 			a.changed()
-			a.Refresh()
+			a.refreshResults()
 		}
 	}
 
@@ -5508,7 +5506,7 @@ func (a *App) historyPage() {
 									st.histFilterState.clearAll()
 									st.closeFilterPopovers(nil)
 									a.changed()
-									a.Refresh()
+									a.refreshResults()
 								},
 							})
 						})
@@ -5646,7 +5644,7 @@ func (a *App) historyPage() {
 											a.async(func() {
 												_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
 												a.pushUserdataToPeersAsync()
-												a.later(func() { a.Refresh() })
+												a.later(func() { a.refreshResults() })
 											})
 										})
 									}
@@ -5668,7 +5666,7 @@ func (a *App) historyPage() {
 			a.renderPagePager(p, "hist", curPage, total, pageSize, func(next int) {
 				st.histFilterState.pageNum = next
 				a.changed()
-				a.Refresh()
+				a.refreshResults()
 			})
 		})
 	})
@@ -5778,7 +5776,7 @@ func (a *App) histWorkCard(key string, item core.HistoryWorkItem, rowKey string,
 					a.async(func() {
 						_ = a.node.Store().DeleteWatchHistoryEntry(a.ctx, evID)
 						a.pushUserdataToPeersAsync()
-						a.later(func() { a.Refresh() })
+						a.later(func() { a.refreshResults() })
 					})
 				})
 			}

@@ -29,7 +29,7 @@ func (a *App) appUpdateLoop() {
 	}
 	for {
 		a.later(func() {
-			if a.window != nil && !a.updateBusy && !a.updateInstalling {
+			if a.canReadPage() && !a.updateBusy && !a.updateInstalling {
 				a.checkForUpdates(false)
 			}
 		})
@@ -54,13 +54,24 @@ func (a *App) checkForUpdates(manual bool) {
 	if a.updateBusy || a.updateInstalling {
 		return
 	}
+	parent := a.ctx
+	release := func() {}
+	if !manual {
+		var ok bool
+		parent, release, ok = a.node.BackgroundWorkContext(a.ctx)
+		if !ok {
+			release()
+			return
+		}
+	}
 	a.updateBusy = true
 	if manual {
 		a.updateNotice = L.SettingsUpdateChecking()
 	}
 	a.changed()
 	a.async(func() {
-		ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+		defer release()
+		ctx, cancel := context.WithTimeout(parent, time.Minute)
 		defer cancel()
 		up, err := mygo.Updater.Check(ctx)
 		a.later(func() {
@@ -143,6 +154,7 @@ func (a *App) relaunch() {
 		case <-time.After(time.Second):
 		}
 	}
+	a.flushPlayerProgress(2 * time.Second)
 	a.cancel()
 	if a.shutdownHook != nil {
 		a.shutdownHook()

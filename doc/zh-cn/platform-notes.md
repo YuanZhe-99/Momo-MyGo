@@ -31,7 +31,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## Android
 
-- **自适应交互、统一网络桥接与前后台生命周期**：支持 Android 8.0+（API 26+）ARM64 设备，手机端采用底部悬浮导航岛，展开态折叠屏与平板自动切换为左侧导航栏加双栏主从分栏（基于 `androidx.window` `FoldingFeature`），支持 Android 12+ Material You 动态取色、启动时注册 `androidhost.RegisterNetworkBridge`（涵盖 `${applicationId}.mygo.netid` `MyGoIdentityProvider` 双向 `NodeID` 共识与运行时热更新、面向 `EasyTier MyGo` 组网助手及非 VPN Clash 共存模式的 `BridgeService` `Os.socketpair` 文件描述符，以及剔除蜂窝 CGNAT 与代理 TUN 的 `ConnectivityManager` 链路快照）、启动与回前台并发自动重连配对电脑及下拉刷新，并在退入后台（`OnHide`）时自动保存播放进度、暂停播放及按设置上锁。
+- **自适应界面与生命周期**。Android 8.0+ ARM64 手机采用底部导航岛，大屏采用侧边导航栏和双栏布局（`androidx.window` `FoldingFeature`）。Android 12+ 支持动态取色。`androidhost.RegisterNetworkBridge` 接入 `MyGoIdentityProvider`、组网助手的 `BridgeService` 和 `ConnectivityManager` 链路快照。退入后台时将播放进度加入本地写入队列、暂停播放，并按设置上锁。网络服务保持活动的时长受传输租约和 Android 后台限制影响。
 - **Media3 播放、手势与防息屏**：内嵌 AndroidX Media3 / ExoPlayer（`1.5.1`），通过仅允许回环明文（`localhost` / `127.0.0.1` / `::1`）的票据代理解封装远端双向 TLS 1.3 Range 流与实时转码流，支持应用内多音轨与字幕轨切换、按视频比例自动旋转与挖孔屏全屏延展、横向拖动预览跳转、可选左半屏窗口亮度与右半屏播放器音量上下滑动手势，以及活跃播放期间的 `FLAG_KEEP_SCREEN_ON` 屏幕常亮。
 - **16 KB 页对齐统一发行包**：`packaging/android/build.sh` 与 `verify.py` 构建并严格校验单一统一的 ARM64 发行包，内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`，与 `EasyTier MyGo` 组网助手协同提供免 VPN 槽位的进程内内置 EasyTier 组网）并附带对应 `-sources.tar` 开源源码包，全面满足 Android 15+ 的 16 KB ELF 段对齐与 `zipalign -P 16` 要求，并通过 `aapt2 dump xmltree` 校验合并后的 `AndroidManifest.xml` `<provider android:authorities="com.yuanzhe.momomygo.mygo.netid">` 与 `<queries>` 清单条目。
 

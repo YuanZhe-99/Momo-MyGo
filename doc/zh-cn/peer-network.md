@@ -5,19 +5,38 @@
 ## 远程访问默认关闭
 
 - 新安装的节点默认 `RemoteAccessEnabled = false`：此时不绑定任何 `/peer/v1` 网络监听端口，`_mygo._tcp.local.` 局域网 mDNS 发现也完全静默。
-- 手动开启**远程访问**后，节点才会绑定持久化系统动态分配的双向 TLS 1.3 `/peer/v1` TCP 端口（`MyGo-MediaCore/peer`，默认 `0.0.0.0:0`，首次分配后持久化至 `node.json` 并在端口冲突时自动重新分配，淘汰旧版固定 `:42891`）及标准共享 `_mygo._tcp.local.` mDNS（`224.0.0.251:5353`，淘汰私有 `42890/udp`）；关闭开关时发送 `TTL=0` mDNS 告别包并立即关闭两项监听。
+- `Node.SetRemoteAccess` 先占用 TCP 端口，再发布监听地址。端口 `0` 表示由系统分配。节点将实际端口保存到 `node.json`，重启时优先复用，若被占用则另选。绑定或保存失败时保留原有监听。若局域网发现启动失败，仍可通过地址连接新监听。`RemoteAccessError` 标明失败阶段。关闭远程访问会作废邀请、停止发现，并在限定时间内关闭监听。
+
+### 三个发现通道与端点优先级
+
+1. **组网助手**（`assistant`）复用 EasyTier MyGo 的 EasyTier 和 Tailscale 共享网络。服务注册实际监听端口。调用方无法直接路由时，助手可代理出站连接，并将入站连接转交给相同的 TLS 校验流程。
+2. **内置 EasyTier**（`easytier`）在电脑上通过 `easytier-core`、在 Android 上通过 `libeasytier_ffi.so` 运行用户态网络。助手中已运行的同一网络可接管相应配置。仅保存配置无法判断网络是否可达。
+3. **直连与局域网**使用手动地址、符合条件的网卡地址和 `_mygo._tcp.local.` DNS-SD（UDP 5353）。局域网卡片来源为 `lan`。端点过滤会排除代理 TUN、虚拟机及容器网桥、蜂窝接口、合成地址、DNS 哨兵地址与裸域后缀。主机名和广播记录仅提供候选地址。
+
+拨号优先级与通道编号相互独立。`PeerCandidates` 依次尝试本机手动指定的地址、对端分享的手动地址、自动发现的路径。向 `PUT /api/v1/peers/{nodeID}/addresses` 传入 `manualAddresses` 只修改本机优先地址，空列表可清除。规范化地址须保留区分大小写的公共 `networkId`。不同网络中的同一地址和端口可能指向不同设备。`WithPeerEndpoint` 将代理选择、DNS 和连接复用限定在所选路径内。不能仅凭共用的 MyGo ID 合并应用身份或跨路径套用指纹。
+
+### 被动快照与主动解析
+
+`NetworkStatus`、发现卡片和本机地址通告读取现有观测记录，不会刷新观测时间或主动查询 DNS 来补充名称。`RefreshLocalEndpoints` 重建本机通告，`RefreshDiscovery` 在限定时间内主动探测候选设备。`ResolvePeerEndpoints(nil, …)` 仅读取快照。连接时可在所选网络内解析主机名，失败后由 `ResolveAfterFailure` 查找尚未尝试的路径。路由变化会使在途查询失效。常规发现、通告与拨号均不做 PTR 反查。只有显式诊断 `EnrichPeerEndpointsByLocalPTR` 才反查名称，并要求正向解析结果与原地址相符。
 
 ## 协议 v2、双向 TLS 1.3 与证书指纹绑定
 
-- **Ed25519 证书指纹绑定与统一 `4×4` MyGo `NodeID`**：每个节点在 SQLite 数据库之外独立生成持久化的 Ed25519 私钥（`peer_key.pem`，权限 `0600`）与自签名 X.509 v3 终端证书（`peer_cert.pem`），确保数据库快照绝不包含私钥。既有 32 位十六进制 `identity.NodeID` 数据库主键与 `paired_peers.cert_sha256` 证书指纹在升级后保持完全不变。在此基础上，节点通过 `MyGo-Network/nodeid` 对外提供统一的 64 位 `4×4` MyGo `NodeID`（如 `e4a9 1c08 7b3d 2f10`，在 Android 上支持经签名校验的同系应用双向共识与运行时热更新），通过 `X-MyGo-Node-ID`、`/pair`、`/ping` 与 `/catalog/manifest` 交换，并在建立连接时自动回填 `paired_peers.mygo_node_id`，无需重新配对。
-- **三通道协同组网（`EasyTier MyGo` 组网助手、内置 EasyTier 与直连/局域网）**：
-  - **通道 1 —— `EasyTier MyGo` 应用组网助手（默认 `UseAppAssistant = true`）**：以 `AppID: "com.yuanzhe.momomygo"`、`AppName: "Momo MyGo"`、`ServiceName: "momo"` 配置 `MyGo-MediaCore` 零轮询 `bridge.Manager`，向助手注册实际绑定的动态 mTLS 监听端口与非敏感发现元数据，按 `4×4` `NodeID` 在共享 **EasyTier** 与 **Tailscale** 网络中发现并解析对端（`peerdisc.Engine` + `GET /api/v1/peer/discover` + `EndpointSourceBridge`）；在用户态或 Android 非 VPN 共存 / 单应用绕过 VPN（`!CallerRouted`）模式下自动经助手 SOCKS5 拨号并在需要时接收入站流转发至 `peer.Server`，仅在活跃同步、下载或远端串流期间申请按需保活租约，Android 退入后台空闲 15 秒自动解绑进入 `BackgroundSuspend`（0% 后台耗电）。
-  - **通道 2 —— 桌面端与 Android 内置无 TUN EasyTier（`MyGo-Network/etcores` + `peer/etffi_android` + `arbitrator`）**：桌面端、无界面主机与 Android 均支持添加、编辑、加入与移除独立 EasyTier 网络配置（仅写入密钥保存在系统钥匙串或 `0600` 回退文件中）。桌面端加入时按需下载校验 `easytier-core`（`v2.7.2`），Android 端直接通过进程内 `dlopen` 加载内置 16 KB 页对齐 `libeasytier_ffi.so`（`EasyTier v2.7.2`，`no_tun = true`，本地回环 SOCKS5 与入站 mTLS 白名单，零 `VpnService` 槽位冲突）。双端均通过 `peerdisc.FormatMeshHostname`（`momo-<16hex>-<4hexport>`）编码动态端口并自动发现组网内设备。当 `arbitrator` 检测到相同 `PublicNetID` 已在 `EasyTier MyGo` 中活跃时，自动暂停内置实例（`DelegatedToAssistant = true`，界面标记为**已由 EasyTier MyGo 接管**），助手断开 3 秒防抖后自动恢复。
-  - **通道 3 —— 直连地址与 `_mygo._tcp.local.` 局域网 mDNS（与通道 1 / 2 始终共存）**：即使本机已连接 `EasyTier MyGo`，通道 3 仍始终广播干净的局域网 IP、`.local` mDNS 主机名、`_mygo._tcp.local.` 共享 mDNS 记录（`MyGo-Network/landisc`）以及通用 Tailscale / EasyTier 虚拟 IP 与完整域名（`100.x.y.z`、`10.x.y.z`、`<host>.<tailnet>.ts.net`、`<host>.et.net`，且排序高于 `*.mygo.internal`），确保运行独立 Tailscale、独立 EasyTier 或纯局域网的对端仍可通过鉴权双向 TLS 直接连通。
-- **单次多地址配对、无效 TUN / 哨兵过滤、组网/mDNS 域名识别与三层优先选路**：`CreatePairingInvite` 生成 5 分钟有效、最多允许 5 次失败尝试的单次 6 位配对码，以及受二维码字节上限保护（`<= 340` 字节）的 `momo://pair?addr=...&addrs=...&node=...&fp=...&code=...` 配对链接（`PairWithPeer` 同时直接支持 `4×4` `NodeID` 与 `http(s)://`/`tcp://` URL，输入 `4×4` `NodeID` 时跨通道 1 / 2 / 3 触发 `ResolveNodeID` + `Refresh: true` 按需发现）；`POST /peer/v1/pair`、`GET /peer/v1/ping`、`GET /peer/v1/catalog/manifest` 与 `POST /peer/v1/device/endpoints` 持续同步完整的结构化 `AdvertisedEndpoints`。本机网卡采集委托给 `MyGo-Network/netaddr`（`v0.2.1`），直接剔除本地代理 TUN、`198.18.0.0/15` Fake-IP 段、Fusion 与组网 DNS 哨兵地址（`100.100.100.1`、`100.100.100.2`、`100.100.100.53`、`100.100.100.100`、`100.100.100.101`、`127.0.0.153`、`169.254.53.53`、`fd4d:7947:6f00::/48`）、Android 蜂窝网络 CGNAT（`rmnet`/`ccmni`）、本地化 Windows Hyper-V / 虚拟机 / 伪网卡（如 `vEthernet (默认交换机)`、`vSwitch`、`isatap`、`teredo`、`wan miniport`）以及裸 DNS 后缀（`et.net`、`<tailnet>.ts.net`、`mygo.internal`），并在升级旧库时自动清除历史残留的无效缓存地址；同时自动识别经本机核验的 mDNS（`<hostname>.local`）、Tailscale MagicDNS（`*.ts.net`）及 EasyTier MagicDNS（`*.et.net` / `*.mygo.internal`）。双向 TLS 拨号器会自动拒绝 Fake-IP 解析结果，并透明回退直查本机覆盖网络 DNS。对端地址同时启用手动与自动并严格按三层优先级裁决——**第一梯队**为访问方本地手动指定地址（`paired_peers.manual_addresses_json`，可通过 `PUT /api/v1/peers/{nodeID}/addresses` 的 `manualAddresses` 字段编辑）、**第二梯队**为对端设备自己分享的手动地址（`node.json` `PeerAdvertiseAddrs`，以 `peer_manual` 主动推送同步）、**第三梯队**为组网助手（`bridge`）、内置 EasyTier 及自动识别同步地址（`remote_endpoints_json`）——跨梯队无缝故障切换，并直接剔除本机 IP 碰撞或证书指纹不匹配的自动地址。
-- **协议版本协商与长流超时控制**：`/pair` 与 `/ping` 协商 `PeerProtocolVersion = 2`、`deviceKind` 与首选 AV1 编码器（遇到旧版 v1 节点时自动将同步模式上限收敛为 `stream`）。媒体串流与分块文件拉取统一使用 `NewPinnedStreamingHTTPClient`（`http.Client.Timeout = 0`，仅限制 `TLSHandshakeTimeout` 与 `ResponseHeaderTimeout`，并对分块下载叠加单块上下文超时），避免长视频播放或大文件传输中途断流。
+配对码到期、已使用、被替换或监听发生变化时，配对窗口会清除旧配对码及二维码。重新打开窗口即可获取当前邀请。自动保存的 `.local` 地址需要匹配仍然有效的局域网服务记录，手填域名保留正常解析。设备更换端口后，客户端可从所选网络恢复地址，并在保存新路径前验证原配对证书。
+
+每个安装实例在 SQLite 之外持久保存自签名 Ed25519 证书和私钥。应用实例 `nodeId`、设备共享的 `4×4` 标识 `mygoNodeId` 和 DER 证书的 SHA-256 指纹各有用途。名称和平台仅供辨认。已配对请求校验绑定的证书及操作授权。`/pair` 与 `/ping` 协商协议和设备类型。长串流限制握手和等待响应头的时间，不为整个响应体设置统一超时。
+
+`CreatePairingInvite` 签发一次性六位码，有效期最长五分钟。二维码 URI 包含按优先级排列的地址、应用实例 ID、指纹和配对码，在 340 字节限制内可附带设备 ID `mg`。使用成功、输错五次、重新签发、过期或撤换监听都会使邀请失效。桌面端展示或复制前检查 `InviteActive`，并通过 `OnInvalidated` 清除二维码位图和可复制内容。之前复制出的文本仍须保密。
+
+从发现卡片配对时，分两次调用需鉴权的本机回环接口 `POST /api/v1/peers/pair`。
+
+1. 传入 `preview=true` 和 `intent`，不带配对码。从同一条观测记录复制 `source`、`nodeId`、`mygoNodeId`、`certSha256` 和 `networkId`，`addresses` 只放该记录的 `peerAddr`。局域网省略网络 ID，助手和内置网络必须提供。`PreviewPairing` 允许指纹缺失或仅有 16 位十六进制前缀，并通过 TLS 获取实际身份和完整指纹。
+2. 与可信邀请核对后，关闭预览并提交返回的 `intent` 和 `code`。不要在 `intent` 外同时传旧格式的地址或指纹。对发现的目标，`PairWithIntent` 要求应用实例 ID 和完整的 64 位十六进制指纹。只有只读探测可以并发，配对码仅在选中的 TLS 连接上提交一次，双方证明均绑定两端证书。解析、探测和提交共用 18 秒时限。身份不符须重新选择，提交结果不明时先查看已配对列表再决定是否重试。
+
+`PairWithPeer` 单独处理完整邀请 URI、手动地址、URL 与 MyGo ID。保留完整邀请才能保留其中的身份约束。单独输入地址无法预先指定证书。
+
+`RevokePeer` 尝试通过已鉴权的 `/peer/v1/unpair` 通知对端，移除信任并清理受保护缓存与待处理下载委托，保留本地媒体库文件。间接收到 `403 peer_revoked` 时会另行发起证书钉扎探测，只有明确确认当前配对已撤销才会移除。重新配对会将同步状态重置为 `stream`，即使证书相同，旧会话迟到的结果也会失效。
+
 - **设备显示名称双向同步**：已鉴权的 `/peer/v1` 请求通过 `X-Momo-Display-Name` 请求头、`/ping`、目录清单以及 `POST /peer/v1/device/name` 双向同步经校验的 UTF-8 设备名称（1–64 个字符、无控制字符，使无监听端口的 Android 客户端也能在改名后即时推送给配对电脑）。未鉴权的局域网 UDP 广播包绝不会直接覆盖本地存储的设备名，仅在检测到名称变化时触发一次经双向 TLS 认证的 `ProbePeer` 复核。
-- **对称解绑、撤销配对与重配对会话重置**：`RevokePeer` 先通过固定指纹双向 TLS 向在线对端发送尽力而为的 `POST /peer/v1/unpair` 通知以实现双端对称解绑，随后删除本机信任与按库授权、立即中断在途串流与传输、彻底清空该节点的远端索引、元数据缓存、封面缓存、待发送下载目标与离线缓存文件、裁剪孤立的 `sync_library_guards` 并消解陈旧同步任务，同时完整保留本机媒体库文件。已撤销节点的后续请求会收到结构化 `HTTP 403 {"error":"peer_revoked"}`；曾离线的对端在通过证书指纹钉扎校验的连接上收到 `peer_revoked` 后会自动清理失效配对并温和提示用户。重新配对（`POST /peer/v1/pair`）在双端均执行 `ResetPeerSessionOnPair`，强制重置残留同步权限与目录 / 同步 / 用户数据游标，确保双方对称回到干净的 `stream` 状态，同时保留本机手动覆盖地址。
 
 ## 按库权限隔离与 `/peer/v1` 路由
 

@@ -19,4 +19,4 @@
 ## 离线保留与撤销清理
 
 - 当配对电脑离线时，`SetPeerOnline(ctx, peerID, false)` 保留已缓存的 `catalog_entries` 供用户继续在全局媒体库中查看馆藏（明确标记为离线且不纳入可播放候选），待对方重新上线后从 `peer_cursors.last_seq` 增量续传。
-- 撤销节点配对（`RevokePeer`）会删除信任记录，并立即清除该节点的所有 `catalog_entries`、`peer_cursors`、`peer_metadata_cache` 记录与本地缓存的 `peer-<nodeID>-*` 封面文件；此前通过 `Sync` 已同步落盘至用户自身媒体库的视频文件则完整保留。
+- `RevokePeer` 先删除信任记录，再清理 `catalog_entries`、`peer_cursors`、`peer_metadata_cache` 和缓存的对端封面。设备仍未配对时可重试未完成的清理。旧配对的迟到结果不能写入新会话。[已解码封面](interface.md)由界面单独管理。此前通过 `Sync` 同步到本地媒体库的文件完整保留。

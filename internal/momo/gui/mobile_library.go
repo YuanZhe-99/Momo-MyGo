@@ -113,7 +113,7 @@ func (a *App) applyMobileFilters() {
 	a.libraryPageNum = 1
 	a.resetScroll("mob-lib-scroll")
 	a.changed()
-	a.Refresh()
+	a.refreshNow(loadCatalog)
 }
 
 // clearMobileFilters restores the unfiltered global catalog.

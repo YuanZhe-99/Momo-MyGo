@@ -415,6 +415,8 @@
   "PairCodeHint": "One-time 6-digit code · expires in 5 minutes",
   "PairJoinAddr": "Device address or pairing link",
   "PairJoinCode": "6-digit code",
+  "PairReview": "Review device",
+  "PairVerify": "Check the device IDs and certificate before connecting.",
   "PairJoinBtn": "Connect now",
   "PairDiscoveredTitle": "Nearby on your network",
   "BackupTitle": "Sync",

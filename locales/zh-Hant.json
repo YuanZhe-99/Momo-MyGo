@@ -327,6 +327,8 @@
   "PairCodeHint": "一次性 6 位驗證碼 · 5 分鐘內有效",
   "PairJoinAddr": "裝置位址或配對連結",
   "PairJoinCode": "6 位驗證碼",
+  "PairReview": "核對裝置",
+  "PairVerify": "請核對裝置識別碼和憑證指紋，再確認連線。",
   "PairJoinBtn": "立即連接",
   "PairDiscoveredTitle": "同一網路中的附近裝置",
   "BackupTitle": "同步",

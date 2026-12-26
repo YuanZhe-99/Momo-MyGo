@@ -210,7 +210,7 @@ func (t *Tray) refresh() {
 		&mygo.MenuItem{
 			Label: L.TraySettings(),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.settingsOpen = true
+				a.openSettingsSheet()
 				a.Focus()
 				a.changed()
 			},

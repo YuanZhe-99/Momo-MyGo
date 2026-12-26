@@ -105,7 +105,9 @@ func TestMobilePlayerSwipes(t *testing.T) {
 	}
 	swipe(380, 200, 5, 200)
 	swipe(5, 200, 380, 200)
-	if len(p.seeks) != 2 || p.seeks[0] != 0 || p.seeks[1] != 100000 {
+	// A second drag starts at the committed zero position, even before a playback tick.
+	swipe(5, 200, 80, 200)
+	if len(p.seeks) != 3 || p.seeks[0] != 0 || p.seeks[1] != 93750 || p.seeks[2] != 100000 {
 		t.Fatalf("bounds %v", p.seeks)
 	}
 	ms.lockControl = true
@@ -113,7 +115,7 @@ func TestMobilePlayerSwipes(t *testing.T) {
 	ms.lockControl = false
 	a.prefs.Gestures.DisableSeek = true
 	swipe(80, 200, 320, 200)
-	if len(p.seeks) != 2 {
+	if len(p.seeks) != 3 {
 		t.Fatal("seek despite lock or disabled gesture")
 	}
 	a.mobileBack()

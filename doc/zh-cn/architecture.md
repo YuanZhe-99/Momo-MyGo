@@ -37,7 +37,9 @@ cmd/momo (desktop / Android / --headless)
 向 `momo` 传入 `--headless` 会运行完全相同的 `MyGo-MediaCore/core`、`storage`、`download`、`peer` 与 `server` 组件，仅省去图形窗口创建。Linux 服务器、NAS 或 Docker 容器（`Dockerfile`）运行的是同一款产品二进制：
 
 - `--data-dir`（或 `MOMO_DATA_DIR`）指定持久化数据目录，`--profile`（或 `MOMO_MYGO_PROFILE`）隔离多套配置档。
-- `--remote-access` 与 `--peer-listen` 在启动时开启并绑定双向 TLS 1.3 `/peer/v1` 监听器，`MOMO_AUTOPAIR_URI` 支持首次启动自动配对并触发同步。
+- `--remote-access` 开启[对等节点监听](peer-network.md)。`--peer-listen` 设置首选地址，保留原有开关状态。无界面启动输出中的 `peerAddr` 可用于核对实际端口。
+- `core.OpenWithForeground` 让无界面节点直接进入活动状态。图形界面节点等待窗口可见后再执行常规前台任务。设置 `MOMO_AUTOPAIR_URI` 后，无界面节点在下载服务启动后尝试配对，图形界面节点在首次进入前台时尝试。配对触发目录和个人数据交换，文件同步仍须另行接受。
+- `Node.BackgroundWorkContext` 使常规读取随可见性变化而取消。`Node.RunNodeTask` 跟踪包括下载调度器在内的任务直至关闭。获准的传输通过 `BeginNetworkTask` 独立持有网络资源，不依赖页面是否可见。详见[页面刷新与封面](interface.md)、[下载服务管理](downloads.md)和[进度提交](library-and-playback.md)。
 - `MOMO_API_TOKEN`（不少于 32 位非空白可见 ASCII 字符，仅驻留内存，从不写入磁盘或日志）供本机运维脚本向 `/api/v1/*` 发起鉴权请求。
 
 ## 本地 API 接口边界

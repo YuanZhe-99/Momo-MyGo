@@ -13,7 +13,6 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/optimizer"
-	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peersync"
 	"github.com/YuanZhe-99/MyGo-MediaCore/platform"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
@@ -500,11 +499,14 @@ func TestDevicesMirrorMatrixLocalizedPlatformAndNoBuildQRMutation(t *testing.T) 
 
 	// 2. Pair modal MUST NOT mutate a.pairQRBmp or a.pairQRURI during Build.
 	a.peerOverview.RemoteAccessEnabled = true
-	a.pairInvite = &peer.PairingInvite{
-		URI:       "momo://pair?node=test&code=482917",
-		Code:      "482917",
-		ExpiresAt: time.Now().Add(5 * time.Minute),
+	if err := node.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
 	}
+	inv, err := node.CreatePairingInvite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.pairInvite = &inv
 	a.pairQRBmp = nil
 	a.pairQRURI = ""
 	a.pairTab = 0
@@ -518,6 +520,11 @@ func TestDevicesMirrorMatrixLocalizedPlatformAndNoBuildQRMutation(t *testing.T) 
 	a.openPairDialog()
 	if a.pairQRBmp == nil || a.pairQRURI != a.pairInvite.URI {
 		t.Fatal("openPairDialog did not precompute pairQRBmp")
+	}
+	node.PeerServer().InvalidateInvite()
+	a.openPairDialog()
+	if !a.currentInvite() || a.pairInvite.ExpiresAt.Equal(inv.ExpiresAt) || a.pairQRURI != a.pairInvite.URI {
+		t.Fatal("reopened an obsolete QR code")
 	}
 	a.pairOpen = false
 

@@ -6,9 +6,9 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 
 | 组件 | 许可证 | 用途 | 合规义务 |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.2.2`) | AGPL-3.0-only | 共享节点核心、三库存储、统一三通道双向 TLS 节点网络（含 Android 进程内 `libeasytier_ffi.so` 驱动）、同步、下载引擎、串流、FFmpeg 管理、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
-| `github.com/YuanZhe-99/MyGo-Network` (`v0.2.1`) | MIT | 共享 4×4 `NodeID` 共识、生命周期感知 `bridge.Manager`、统一三通道 `peerdisc` 与 `_mygo._tcp.local.` `landisc` 发现、动态 TCP 端口分配、防重复组网仲裁、`netaddr` 网卡/域名过滤与按需 `easytier-core` 下载器 | 保留版权声明与 MIT 许可文本 |
-| `github.com/YuanZhe-99/MyGo-UI` (`v0.1.3`) | MIT | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 保留版权声明与 MIT 许可文本 |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.3.0`) | AGPL-3.0-only | 共享节点核心、三库存储、统一三通道双向 TLS 节点网络（含 Android 进程内 `libeasytier_ffi.so` 驱动）、同步、下载引擎、串流、FFmpeg 管理、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
+| `github.com/YuanZhe-99/MyGo-Network` (`v0.3.0`) | MIT | 共享 4×4 `NodeID` 共识、生命周期感知 `bridge.Manager`、统一三通道 `peerdisc` 与 `_mygo._tcp.local.` `landisc` 发现、动态 TCP 端口分配、防重复组网仲裁、`netaddr` 网卡/域名过滤与按需 `easytier-core` 下载器 | 保留版权声明与 MIT 许可文本 |
+| `github.com/YuanZhe-99/MyGo-UI` (`v0.2.0`) | MIT | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 保留版权声明与 MIT 许可文本 |
 | `EasyTier`（`v2.7.2`：Android `libeasytier_ffi.so` / 桌面 `easytier-core`） | LGPL-3.0-only | Android 统一发行包内置 `libeasytier_ffi.so` 实现进程内非 VPN 组网；桌面端加入内置 EasyTier 网络时按需下载校验独立 `--no-tun` 核心 | 随 Android `-sources.tar` 一并分发对应的 EasyTier `v2.7.2` 源码包、构建脚本与 LGPL-3.0-only 许可声明；保留 LGPL-3.0-only 声明 |
 | `github.com/egoist/mygo` (`v1.0.0-beta.16`) | MIT | 跨平台原生应用框架、UI 组件库、视频播放器、多语言生成器、自动更新器与构建工具 | 保留版权声明与 MIT 许可文本 |
 | `modernc.org/sqlite` (`v1.64.0`) | BSD-3-Clause | 纯 Go SQLite + FTS5 数据库引擎（`CGO_ENABLED=0`） | 保留版权声明、许可条款与免责声明 |

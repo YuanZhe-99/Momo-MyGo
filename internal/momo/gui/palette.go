@@ -172,7 +172,7 @@ func (a *App) commandPaletteOverlay() {
 							}
 							a.paletteActionRow("pal-act-set", icGear, L.NavSettings(), cmdShortcutForOS(runtime.GOOS, false, ","), a.act(func() {
 								a.paletteOpen = false
-								a.settingsOpen = true
+								a.openSettingsSheet()
 							}))
 							if q != "" {
 								a.paletteActionRow("pal-act-lib", icSearch, L.NavLibrary()+": "+q, "↵", func() {
@@ -221,7 +221,7 @@ func (a *App) paletteActionRow(key string, ic *ui.SVG, label, shortcut string, o
 }
 
 func (a *App) runPaletteSearch() {
-	if a.node == nil {
+	if !a.canReadPage() {
 		return
 	}
 	q := strings.TrimSpace(a.paletteQuery.Peek())
@@ -231,19 +231,25 @@ func (a *App) runPaletteSearch() {
 		a.changed()
 		return
 	}
-	a.async(func() {
-		page, _ := a.node.SearchGlobalWorks(a.ctx, storage.WorkFilter{
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
+	a.runRead(func() {
+		page, err := a.node.SearchGlobalWorks(ctx, storage.WorkFilter{
 			Query:    q,
 			Page:     1,
 			PageSize: 6,
 		})
 		var ents []storage.EntityItem
 		for _, kind := range []string{storage.EntityPerformer, storage.EntityStudio, storage.EntityTag} {
-			list, _, _ := a.node.ListEntities(a.ctx, kind, q, 3, 0)
+			list, _, _ := a.node.ListEntities(ctx, kind, q, 3, 0)
 			ents = append(ents, list...)
 		}
 		a.laterQuiet(func() {
-			if strings.TrimSpace(a.paletteQuery.Peek()) != q {
+			defer cancel()
+			if err != nil || ctx.Err() != nil || strings.TrimSpace(a.paletteQuery.Peek()) != q {
 				return
 			}
 			a.paletteWorks = page.Items

@@ -19,4 +19,4 @@ Paired Momo MyGo nodes present all authorized libraries as one deduplicated glob
 ## Offline retention and revocation purge
 
 - When a paired computer goes offline, `SetPeerOnline(ctx, peerID, false)` retains its last known `catalog_entries` so users can still browse what exists in the global library (marked offline and excluded from active playback candidates), resuming incrementally from `peer_cursors.last_seq` as soon as the peer reconnects.
-- Revoking a peer (`RevokePeer`) deletes its trust record and immediately purges all of its `catalog_entries`, `peer_cursors`, `peer_metadata_cache` rows, and cached `peer-<nodeID>-*` cover files, leaving any local library files previously synchronized via `Sync` intact.
+- `RevokePeer` removes trust first. Cleanup covers `catalog_entries`, `peer_cursors`, `peer_metadata_cache` and cached peer covers. Incomplete cleanup can retry while the peer remains unpaired. Results from a prior pairing cannot repopulate the new session. [Decoded covers](interface.md) have a separate UI lifetime. Local library files previously synchronized via `Sync` remain intact.

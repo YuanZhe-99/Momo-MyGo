@@ -69,6 +69,9 @@ jobs:
         run: go tool mygo i18n check -generated
       - name: Documentation mirror
         run: go run ./tools/checkdocs
+      - name: Verify Android bridge templates
+        shell: pwsh
+        run: ./tools/check-androidbridge.ps1 -NetworkRoot (go list -m -f '{{.Dir}}' github.com/YuanZhe-99/MyGo-Network) -MediaRoot (go list -m -f '{{.Dir}}' github.com/YuanZhe-99/MyGo-MediaCore)
       - name: Go advisories
         run: |
           GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0

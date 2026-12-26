@@ -1,6 +1,9 @@
 package gui
 
 import (
+	"context"
+	"runtime"
+
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-UI/forms"
@@ -8,14 +11,53 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// StartDownloads binds Android services only once the application and its locale are ready.
-// Side effects: opens the device queue. A failed start can be retried without closing the app.
+// StartDownloads captures localized copy on the UI thread and submits one setup job.
+// Mobile setup waits for visibility. Published transfers retain their node lifetime.
 func (a *App) StartDownloads() {
-	if a.node == nil || a.node.Downloads == nil {
+	if a.node == nil || a.node.Downloads == nil || a.downloadStarting || a.quitting || a.ctx.Err() != nil {
 		return
 	}
-	title, body := L.AppTitle(), L.DlNotify()
-	a.downloadStartFailed = a.node.Downloads.Start(a.ctx, L.DlDeviceLibrary(), func() (string, string) { return title, body }) != nil
+	a.downloadStarting = true
+	a.downloadStartFailed = false
+	ctx := a.ctx
+	var cancel context.CancelFunc = func() {}
+	if runtime.GOOS == "android" {
+		var ok bool
+		ctx, cancel, ok = a.node.BackgroundWorkContext(a.ctx)
+		if !ok {
+			cancel()
+			previous := a.firstForeground
+			a.OnFirstForeground(func() {
+				if previous != nil {
+					previous()
+				}
+				a.downloadStarting = false
+				a.StartDownloads()
+			})
+			return
+		}
+	}
+	title, body, name := L.AppTitle(), L.DlNotify(), L.DlDeviceLibrary()
+	service := a.node.Downloads
+	// Start tracks its own worker. Keep synchronous main-thread dispatch outside
+	// that worker so closing the node can never wait for a UI callback.
+	a.async(func() {
+		err := service.Start(ctx, name, func() (string, string) { return title, body })
+		interrupted := ctx.Err() != nil
+		cancel()
+		a.laterQuiet(func() {
+			if a.quitting || a.ctx.Err() != nil {
+				return
+			}
+			a.downloadStarting = false
+			if err != nil && interrupted && runtime.GOOS == "android" {
+				a.StartDownloads()
+			} else {
+				a.downloadStartFailed = err != nil
+			}
+			a.changed()
+		})
+	})
 }
 
 // downloadsPage presents the independent desktop queue and links to device settings.
@@ -73,8 +115,12 @@ func (a *App) downloadPanel(mobile, preferences bool) {
 	if a.node == nil || a.node.Downloads == nil {
 		return
 	}
-	show(a, func() bool { return a.downloadStartFailed }, func(failed bool) {
-		if failed {
+	show(a, func() [2]bool { return [2]bool{a.downloadStarting, a.downloadStartFailed} }, func(state [2]bool) {
+		if state[0] {
+			ui.Text(L.DlTitleHint())
+			return
+		}
+		if state[1] {
 			ui.Text(L.DlEngine())
 			ui.Button(L.DlRetry()).Key("retry-download-service").OnClick(a.act(a.StartDownloads))
 			return

@@ -521,7 +521,7 @@ func m3Switch(key string, on func() bool, label string, onChange func(bool)) ui.
 // m3TextField renders a borderless TextInput hosted inside a styled Material 3
 // container with a leading icon and optional clear button so Android never
 // shows double borders or raw clipped boxes.
-func m3TextField(mc mobileColors, key string, sig *ui.Signal[string], icon *ui.SVG, placeholder string, isSearch, password bool, onSubmit func()) {
+func m3TextField(mc mobileColors, key string, sig *ui.Signal[string], icon *ui.SVG, placeholder string, isSearch, password bool, onSubmit func(), onEdit ...func()) {
 	radius := float32(16)
 	bg := mc.SurfaceContainerLowest
 	border := mc.OutlineVariant.Alpha(0.65)
@@ -543,6 +543,9 @@ func m3TextField(mc mobileColors, key string, sig *ui.Signal[string], icon *ui.S
 			ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(mc.OnSurfaceVariant), s.NoShrink(true))
 		}
 		inp := ui.TextInput(sig).Placeholder(placeholder)
+		if len(onEdit) > 0 {
+			inp = inp.OnChange(onEdit[0])
+		}
 		if isSearch {
 			inp = inp.Search()
 		}

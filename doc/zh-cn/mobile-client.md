@@ -14,16 +14,18 @@ Momo MyGo 的 Android 客户端（`com.yuanzhe.momomygo`，ARM64，支持 Androi
 
 ## Kotlin 原生桥接层（`MyGo-MediaCore/androidhost`）
 
+`RegisterNetworkBridge` 接入 Android 网络观测、组网助手和经应用证书校验的设备 ID 共享。进入后台时，`Node.SetForeground(false)` 取消常规前台任务。活跃传输可独立持有网络租约，资源释放时机取决于租约和网络策略。返回前台时，节点协调设备发现与目录恢复，应用刷新共享 MyGo ID。
+
 Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe_99.mygo_mediacore.androidhost`）与 `MyGo-MediaCore/download/transferhost` 将系统能力桥接至 Go：
 
 - **屏幕、铰链姿态与硬件解码探测**：`Info()` 与 `DynamicPalette()` 读取屏幕参数与 Material You 色板；`WatchPosture()` 监听 Jetpack Window `FoldingFeature` 铰链开合状态；`Decoders()` 枚举 `MediaCodecList` 中的 `AV1`（`video/av01`）、`HEVC` 与 `H.264` 软硬解能力及 10-bit 配置档，供播放选源器参考。
-- **系统硬件密钥库与生物识别安全**：使用 Android Keystore（`AES/GCM/NoPadding`）封装本机 32 字节主密钥（`momo-mygo-master` / `momo-master.bin`），集成 `BiometricPrompt` 生物识别与锁屏凭据验证（`AuthenticateDevice()`），并在窗口退入后台（`OnHide`）时自动落盘播放进度、暂停视频并按策略上锁。
-- **统一 MyGo 网络桥接与后台挂起省电（`RegisterNetworkBridge`）**：注册 `MyGoIdentityProvider`（`${applicationId}.mygo.netid`，基于官方证书白名单的双向最早时间胜出共识，带 10 分钟冷却缓存与 `WatchNodeID` 实时热更新）、`MyGoBridgeClient`（面向 `EasyTier MyGo` 组网助手的 `BridgeService` `Os.socketpair` 文件描述符，并将 `Host.CloseBridge()` 自动接入 `Node.SetForeground(false)` 后台挂起钩子：退入后台且无活跃串流/同步/下载 15 秒后自动关闭 `OpWatch`、暂停内置 EasyTier 与 `_mygo._tcp.local.` mDNS 并 `unbindService` 实现零后台耗电）以及 `MyGoNetworkSnapshot`（过滤蜂窝网络 CGNAT 与代理 TUN 的 `ConnectivityManager` 链路快照）。统一 Android 构建在 `packaging/android/build.sh` 中自动校验全部三个 16 KB ELF 页对齐原生库（`libmygoapp.so`、`libaria2c.so`、`libeasytier_ffi.so`）及合并后的 `<provider>` 与 `<queries>` 清单条目。
+- **系统硬件密钥库与生物识别安全**：使用 Android Keystore（`AES/GCM/NoPadding`）封装本机 32 字节主密钥（`momo-mygo-master` / `momo-master.bin`），集成 `BiometricPrompt` 生物识别与锁屏凭据验证（`AuthenticateDevice()`），并在窗口退入后台（`OnHide`）时提交播放进度到本地写入队列、暂停视频并按策略上锁。
+
 - **相机扫码配对与 SAF 归档导出**：内置无需 Google Play 服务的离线 ZXing 扫码界面（`QrScanActivity`，`exported=false`）用于扫描 `momo://pair` 配对二维码（并支持直接输入 `4×4` `NodeID`、IP/域名或 URL 配对）；通过 `transferhost` 监听 Wi-Fi 状态、维护下载前台通知，并向用户授权的 Android Storage Access Framework 公共目录写出经 SHA-256 校验的**归档副本**。
 
 ## 视频播放、触控手势与屏幕常亮
 
-- **内嵌 Media3 / ExoPlayer（`ExoPlayerView`）**：直接播放本机下载、离线缓存文件以及本地回环 mTLS 1.3 Range / 实时转码票据（`/stream/{ticketID}`，`cleartextLocalhost: true` 严格限制在 `localhost` / `127.0.0.1` / `::1` 回环地址，跨机流量全程走固定指纹双向 TLS 1.3，并支持 `?startMs=` 实时转码续播与拖拽定位）。支持应用内多音轨与字幕轨选择、来源与画质切换、带时间轴校验的故障切换与跨设备 `SameTimeline` 进度匹配、单远端源断流自动重连与内联**重试**按钮（并在 `STATE_IDLE` 下点击播放或跳转时自动重新 `prepare`）、播放期间每 20 秒去重保存进度及每 60 秒节流推送用户数据（暂停、退出或播完时立即刷新）。
+- **内嵌 Media3 / ExoPlayer（`ExoPlayerView`）**：直接播放本机下载、离线缓存文件以及本地回环 mTLS 1.3 Range / 实时转码票据（`/stream/{ticketID}`，`cleartextLocalhost: true` 严格限制在 `localhost` / `127.0.0.1` / `::1` 回环地址，跨机流量全程走固定指纹双向 TLS 1.3，并支持 `?startMs=` 实时转码续播与拖拽定位）。支持应用内多音轨与字幕轨选择、来源与画质切换、带时间轴校验的故障切换与跨设备 `SameTimeline` 进度匹配、单远端源断流自动重连与内联**重试**按钮（并在 `STATE_IDLE` 下点击播放或跳转时自动重新 `prepare`）、播放期间每 20 秒去重保存进度及每 60 秒节流推送用户数据（暂停、退出或播完时提前提交进度）。
 - **按比例自动旋转、挖孔屏延展与控制栏**：`SetOrientation`（`"auto"`、`"landscape"`、`"portrait"`）与 `SetImmersive` 根据视频宽高比自动横竖屏切换（支持单次播放内手动锁定方向）、沉浸式隐藏系统状态栏与导航栏，并将视频画面铺满包括摄像头挖孔在内的物理全屏（同时保持顶栏和底栏按钮避开挖孔安全区）；活跃播放无操作 3 秒后自动隐藏 HUD，通过常驻透明触控层（`mob-pl-tap`）轻点即可随时唤出或收起控制栏，退出播放时自动恢复系统方向与状态栏。
 - **播放手势（`设置 → 播放手势`）**：
   - **横向滑动跳转**（默认开启）：在视频画面上左右滑动可实时预览目标时间点，松手完成一次精准跳转。
@@ -32,5 +34,6 @@ Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe
 
 ## 轻量同步、下载中心与离线缓存
 
-- **前台自动重连**：冷启动、从后台返回前台及网络恢复时，客户端自动并发探测所有已配对电脑（若首次连接失败且界面仍在前台，会自动执行一次快速重试），随各节点响应即时增量刷新全局目录。
+[配对](peer-network.md)时，选择发现卡片会保留所选网络和地址，以便预览并确认。扫描完整邀请会先清除之前的选择和配对码，再提交邀请。[下载服务初始化](downloads.md)等待应用可见，离开面板后已启动的队列仍可运行。
+
 - **共享、下载与远端任务触发**：已配对手机无需额外按库开关即可自动串流配对电脑上的所有常规媒体库、使用委托下载并同步个人资料（完整文件夹双向 `Sync` 仅面向电脑间同步；移除设备立即撤销访问权限）。统一 Android 安装包支持本机直接运行内置 `aria2` 完成 HTTP(S)、种子与磁力下载（默认**仅限 Wi-Fi**）以及向配对电脑投递委托下载（详见 [downloads.md](downloads.md)）；此外支持在**作品详情**中将远端影片**离线保存**（`Node.SaveWorkOffline`）、一键清理封面与离线播放缓存（`Node.ClearMobileCache`，不影响**本机下载**媒体库），以及远程触发配对电脑执行扫描、Fetch、同步或 AV1 任务。

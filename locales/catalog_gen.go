@@ -3937,6 +3937,30 @@ func (msgs Messages) PairJoinCode() string {
 	return Catalog.Format(msgs.locale, "PairJoinCode", nil)
 }
 
+// PairReview says "Review device"
+// in the language the app shows.
+func PairReview() string {
+	return Catalog.Say("PairReview", nil)
+}
+
+// PairReview says "Review device"
+// in the language of msgs.
+func (msgs Messages) PairReview() string {
+	return Catalog.Format(msgs.locale, "PairReview", nil)
+}
+
+// PairVerify says "Check the device IDs and certificate before connecting."
+// in the language the app shows.
+func PairVerify() string {
+	return Catalog.Say("PairVerify", nil)
+}
+
+// PairVerify says "Check the device IDs and certificate before connecting."
+// in the language of msgs.
+func (msgs Messages) PairVerify() string {
+	return Catalog.Format(msgs.locale, "PairVerify", nil)
+}
+
 // PairJoinBtn says "Connect now"
 // in the language the app shows.
 func PairJoinBtn() string {

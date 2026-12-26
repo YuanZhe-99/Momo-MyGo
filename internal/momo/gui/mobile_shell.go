@@ -228,10 +228,13 @@ func (ms *mobileState) canRunRemoteAction(peerID identity.NodeID, libID identity
 }
 
 func (a *App) mobileRefreshCacheStats() {
-	if a.node == nil || a.mobile == nil {
+	if !a.canReadPage() || a.mobile == nil {
 		return
 	}
-	a.async(func() {
+	a.runRead(func() {
+		if !a.node.BackgroundWorkAllowed() {
+			return
+		}
 		u := a.node.MobileCacheUsage()
 		a.later(func() {
 			if a.mobile != nil {
@@ -244,19 +247,25 @@ func (a *App) mobileRefreshCacheStats() {
 
 // mobileRefreshPeerPerms refreshes the granted library names and actions independently per PC.
 func (a *App) mobileRefreshPeerPerms() {
-	if a.node == nil || a.mobile == nil {
+	if !a.canReadPage() || a.mobile == nil {
 		return
 	}
 	ms := a.mobile
 	ms.permGen++
 	gen := ms.permGen
-	a.async(func() {
-		paired, err := a.node.Store().ListPairedPeers(a.ctx)
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
+	a.runRead(func() {
+		defer cancel()
+		paired, err := a.node.Store().ListPairedPeers(ctx)
 		if err != nil {
 			return
 		}
 		a.laterQuiet(func() {
-			if gen != ms.permGen || a.ctx.Err() != nil {
+			if gen != ms.permGen || !a.canReadPage() {
 				return
 			}
 			known := make(map[identity.NodeID]bool, len(paired))
@@ -265,8 +274,14 @@ func (a *App) mobileRefreshPeerPerms() {
 				if p.Address == "" || !p.Online {
 					continue
 				}
-				a.async(func() {
-					sp, err := a.node.FetchPeerSelfPermissions(a.ctx, p.NodeID)
+				pctx, stop, allowed := a.pageContext()
+				if !allowed {
+					stop()
+					return
+				}
+				a.runRead(func() {
+					defer stop()
+					sp, err := a.node.FetchPeerSelfPermissions(pctx, p.NodeID)
 					if err != nil {
 						return
 					}
@@ -394,6 +409,7 @@ func (a *App) MobileView() {
 
 func (a *App) mobileBack() {
 	ms := a.ensureMobile()
+	oldTab, oldDetail := ms.tab, ms.detailOpen
 	switch {
 	case ms.playing:
 		a.cancelMobileHUDTimer()
@@ -422,11 +438,16 @@ func (a *App) mobileBack() {
 	case ms.filtersOpen:
 		ms.filtersOpen = false
 	}
+	if oldTab != ms.tab || oldDetail != ms.detailOpen {
+		a.cancelRefresh()
+		a.Refresh()
+	}
 	a.changed()
 }
 
 func (a *App) selectMobileTab(tab int) {
 	ms := a.ensureMobile()
+	changed := ms.tab != tab || ms.detailOpen
 	a.touchActivity()
 	if tab != mobTabDownloads && tab != mobTabSettings {
 		a.downloadDraft = nil
@@ -434,12 +455,15 @@ func (a *App) selectMobileTab(tab int) {
 	ms.downloadSettings, ms.returnToDownloads = false, false
 	ms.tab = tab
 	ms.detailOpen = false
+	if changed {
+		a.cancelRefresh()
+		a.Refresh()
+	}
 	if tab == mobTabNodes || tab == mobTabSettings {
 		a.mobileRefreshCacheStats()
 	}
 	if tab == mobTabNodes {
 		a.mobileRefreshPeerPerms()
-		a.refreshDiscoveryAsync()
 	}
 	a.changed()
 }
@@ -475,6 +499,8 @@ func (a *App) mobileStartQRScan() {
 			if qr == "" {
 				return
 			}
+			a.getSettingsState().target = nil
+			a.pairJoinCode.Set("")
 			a.pairJoinAddr.Set(qr)
 			if strings.HasPrefix(strings.ToLower(qr), "momo://") {
 				a.mobileSubmitPair()
@@ -912,7 +938,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 									a.libraryPageNum = cur - 1
 									a.resetScroll("mob-lib-scroll")
 									a.changed()
-									a.Refresh()
+									a.refreshNow(loadCatalog)
 								})
 							}
 							ui.Text(L.MobPageInfo(strconv.Itoa(cur), strconv.Itoa(totalPages))).Style(
@@ -923,7 +949,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 									a.libraryPageNum = cur + 1
 									a.resetScroll("mob-lib-scroll")
 									a.changed()
-									a.Refresh()
+									a.refreshNow(loadCatalog)
 								})
 							}
 						})
@@ -1196,6 +1222,7 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 			}, func(idx int) {
 				a.touchActivity()
 				ms.favSubTab = idx
+				a.refreshNow(a.visibleDomains() & (loadLists | loadFavorites | loadHistory))
 				a.changed()
 			}, L.NavFavorites(), L.MobHistory(), L.MobLists())
 		})
@@ -1360,6 +1387,11 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 			).Children(func() {
 				// 0. This device name & unified 4x4 NodeID card (editable inline, matching desktop Devices/Settings).
 				a.mobileDeviceNameCard(mc, "mob-nd-dev", true)
+				a.region(func() any { return a.peerReadError }, func() {
+					if a.peerReadError != "" {
+						ui.Text(a.peerReadError).Style(s.TextColor(mc.OnErrorContainer))
+					}
+				})
 
 				// 0b. Action feedback banner (sync, probe, address save, remove, remote unpair).
 				a.region(func() any { return [2]string{ms.nodesNoticeTone, ms.nodesNotice} }, func() {
@@ -1728,7 +1760,9 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 				m3FilledBtn(mc, "mob-pair-toggle", icQrCode, L.MobScanQRPair(), false).Style(s.Width(s.Fill), s.Height(52)).OnClick(a.act(func() {
 					ms.pairOpen = !ms.pairOpen
 					a.pairErr = ""
-					a.getSettingsState().pairExpectedFP = ""
+					a.getSettingsState().target = nil
+					a.pairJoinCode.Set("")
+					a.pairJoinAddr.Set("")
 					if ms.pairOpen {
 						a.refreshDiscoveryAsync()
 					}
@@ -1765,14 +1799,14 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 							if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.pairJoinAddr.Peek())), "momo://") && !ms.pairBusy {
 								a.mobileSubmitPair()
 							}
-						})
+						}, a.pairTargetEdited)
 						ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
 						m3TextField(mc, "mp-code", a.pairJoinCode, icKey, L.PairJoinCode(), false, false, func() {
 							if !ms.pairBusy {
 								a.mobileSubmitPair()
 							}
 						})
-						a.region(func() any { return [2]any{ms.pairBusy, a.pairErr} }, func() {
+						a.region(func() any { return [3]any{ms.pairBusy, a.pairErr, a.getSettingsState().target} }, func() {
 							if a.pairErr != "" {
 								ui.Row().Style(
 									s.Width(s.Fill), s.Padding(10, 12), s.Radius(12),
@@ -1781,7 +1815,10 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 									ui.Text(a.pairErr).Style(s.FontSize(12.5), s.TextColor(mc.OnErrorContainer))
 								})
 							}
-							joinLbl := L.PairJoinBtn()
+							if msg := a.pairEvidence(); msg != "" {
+								ui.Text(msg).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant), s.Width(s.Fill))
+							}
+							joinLbl := a.pairAction()
 							if ms.pairBusy {
 								joinLbl = L.MobPairingBusy()
 							}
@@ -2451,9 +2488,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 											fav := det.Favorite.Favored
 											note := det.Favorite.Note
 											a.async(func() {
-												_, _ = a.node.Store().SetFavorite(a.ctx, mid, fav, st, note)
-												_, _ = a.node.PushUserdataAllPeers(a.ctx)
-												a.later(func() { a.Refresh() })
+												a.saveDetailFavorite(mid, fav, st, note)
 											})
 										})
 										sb.Children(func() {
@@ -2652,9 +2687,14 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 										next := !inList
 										mid := det.Work.MediaID
 										a.async(func() {
-											_ = a.node.Store().SetCustomListItem(a.ctx, cl.ListID, mid, next)
-											_, _ = a.node.PushUserdataAllPeers(a.ctx)
+											if err := a.node.Store().SetCustomListItem(a.ctx, cl.ListID, mid, next); err != nil {
+												return
+											}
+											a.pushUserdataToPeersAsync()
 											a.later(func() {
+												if a.selectedWork != mid {
+													return
+												}
 												if next {
 													ms.workLists[cl.ListID] = true
 												} else {
@@ -2794,9 +2834,7 @@ func (a *App) mobFavIconBtn(det *core.WorkDetail, mc mobileColors) {
 		nextFav := !det.Favorite.Favored
 		mid := det.Work.MediaID
 		a.async(func() {
-			_, _ = a.node.Store().SetFavorite(a.ctx, mid, nextFav, det.Favorite.Rating, det.Favorite.Note)
-			_, _ = a.node.PushUserdataAllPeers(a.ctx)
-			a.later(func() { a.Refresh() })
+			a.saveDetailFavorite(mid, nextFav, det.Favorite.Rating, det.Favorite.Note)
 		})
 	})
 }
@@ -2864,48 +2902,7 @@ func (a *App) triggerMobileRemoteAction(targetPeer identity.NodeID, targetLib id
 	})
 }
 
-func (a *App) mobileSubmitPair() {
-	if a.node == nil {
-		return
-	}
-	ms := a.ensureMobile()
-	sst := a.getSettingsState()
-	addr := strings.TrimSpace(a.pairJoinAddr.Peek())
-	code := strings.TrimSpace(a.pairJoinCode.Peek())
-	fp := sst.pairExpectedFP
-	ms.pairBusy = true
-	a.pairErr = ""
-	a.changed()
-	a.async(func() {
-		rec, err := a.node.PairWithPeer(a.ctx, addr, code, fp)
-		if err == nil {
-			_, _ = a.node.SyncPeer(a.ctx, rec.NodeID)
-			_, _ = a.node.SyncUserdataAllPeers(a.ctx)
-		}
-		a.later(func() {
-			ms.pairBusy = false
-			if err != nil {
-				a.pairErr = uiErr(err)
-				if uAddrs, uFP, uCode, ok := peer.ParsePairingURIAll(addr); ok {
-					a.pairJoinAddr.Set(strings.Join(uAddrs, ", "))
-					if uCode != "" {
-						a.pairJoinCode.Set(uCode)
-					}
-					sst.pairExpectedFP = uFP
-				}
-				return
-			}
-			a.pairErr = ""
-			sst.pairExpectedFP = ""
-			a.pairJoinAddr.Set("")
-			a.pairJoinCode.Set("")
-			ms.pairOpen = false
-			ms.targetPeer = rec.NodeID
-			a.mobileRefreshPeerPerms()
-			a.Refresh()
-		})
-	})
-}
+func (a *App) mobileSubmitPair() { a.submitPair(true) }
 
 func (a *App) openMobileWork(mid identity.MediaID) {
 	ms := a.ensureMobile()
@@ -2921,29 +2918,7 @@ func (a *App) openMobileWork(mid identity.MediaID) {
 	a.selectedWork = mid
 	ms.detailOpen = true
 	ms.workReqSeq++
-	reqSeq := ms.workReqSeq
-	a.mobileLoadSources(mid)
-	if a.node != nil {
-		a.async(func() {
-			lists, _ := a.node.Store().ListCustomLists(a.ctx)
-			mem := map[string]bool{}
-			for _, cl := range lists {
-				if ids, err := a.node.Store().ListCustomListMediaIDs(a.ctx, cl.ListID); err == nil {
-					for _, id := range ids {
-						if id == mid {
-							mem[cl.ListID] = true
-							break
-						}
-					}
-				}
-			}
-			a.later(func() {
-				if ms.workReqSeq == reqSeq {
-					ms.workLists = mem
-				}
-			})
-		})
-	}
+	a.cancelRefresh()
 	a.changed()
 	a.Refresh()
 }

@@ -12,6 +12,8 @@ The queue filters transfers across **All**, **Active**, **Needs attention** (pau
 
 ## Download here
 
+`App.StartDownloads` starts one setup job at a time off the UI thread. Android waits for the foreground and retries interrupted setup on return. Use **Retry** if startup fails. The queue belongs to the node, so leaving the panel does not cancel transfers. Inspecting the queue takes no transfer lease. Download and dispatch jobs release their lease when they finish or are cancelled. On shutdown the node waits for tracked work before closing storage.
+
 - **Direct HTTP(S) & BitTorrent engines**: Direct HTTP(S) downloads run natively without external binaries. For BitTorrent and `magnet:` transfers on desktop, **Settings → Download settings** can install a private, checksum-verified `aria2` executable (`1.37.0-motrix.28`, removable whenever idle), use a user-supplied absolute `aria2c` path, or connect to an external `aria2` JSON-RPC server (whose secret is kept in the OS credential store). When an external RPC server is configured, submitted jobs write to that server's own storage; clear the external server address to use local managed imports.
 - **Isolated staging & atomic library import**: The managed engine listens on a private loopback port with a fresh per-launch RPC secret and never exposes an `aria2` port to peers. Incoming bytes stage inside `<libraryRoot>/.momo-staging/downloads` with verified ownership records (`download_files`) and enter the target library via hard link or SHA-256-verified copy. Clicking **View in library** opens the indexed edition; stopping seeding or clearing a finished transfer record never deletes imported library files.
 
@@ -21,6 +23,8 @@ The queue filters transfers across **All**, **Active**, **Needs attention** (pau
 - **Mobile policies & SAF archiving**: On-device transfers default to **Wi-Fi only** and display an active foreground notification while running; if Android pauses a long background transfer, **Resume** continues from staged state. Clearing the mobile offline playback cache never removes **On-device downloads**. Choosing an archive folder in **Settings → Download settings** (persisted via Android Storage Access Framework grants across app updates) unlocks **Save a copy** on completed tasks, writing a SHA-256-verified copy to the selected public folder while retaining the private library file.
 
 ## Storage and APIs
+
+Concurrent `DownloadService.Start` callers share one setup attempt. The first caller controls setup cancellation. The worker closes any platform binding acquired before a failed or cancelled start. After success it runs the scheduler under the node context and closes the binding when the scheduler exits.
 
 - **Database & key isolation**: `media.db` stores `peer_library_permissions.can_download` along with device-local `download_tasks`, `download_outbox`, `download_targets`, and `download_files`. Sensitive source URLs and magnet links are encrypted at rest with the profile's local device key, never enter `catalog.db`, and are excluded from scoped library metadata exports. Device-level preferences live in `<dataDir>/downloads.json`.
 - **Authenticated endpoints**: Local clients manage transfers and preferences through `/api/v1/downloads/*`, and paired devices exchange delegated requests over pinned mutual TLS 1.3 under `/peer/v1/downloads/*`. `PUT /api/v1/peers/{nodeID}/downloads/{libraryID}` remains supported for backward compatibility and keeps paired grants active until the device is revoked.

@@ -128,7 +128,8 @@ func main() {
 		}
 	}()
 
-	node, err := core.Open(ctx, dir, nil)
+	// A GUI launch may stay in the tray without ever showing a surface.
+	node, err := core.OpenWithForeground(ctx, dir, nil, *headless)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -136,9 +137,6 @@ func main() {
 	activeNode.Store(node)
 	if converged, ok := pendingNodeID.Load().(string); ok && converged != "" {
 		node.UpdateMyGoNodeID(converged)
-	}
-	if runtime.GOOS == "android" && androidBridgeCloser != nil {
-		node.RefreshMyGoNodeID()
 	}
 
 	if *remoteAccess || strings.TrimSpace(*peerListen) != "" {
@@ -168,9 +166,6 @@ func main() {
 	if err := node.StartNetwork(netOpts); err != nil {
 		log.Printf("momo: network manager startup warning: %s", storage.RedactLog(err.Error()))
 	}
-	if runtime.GOOS == "android" && !*headless {
-		node.SetForeground(true)
-	}
 
 	addr := node.Config().ListenAddr
 	if *listen != "" {
@@ -191,12 +186,10 @@ func main() {
 
 	startAutoPair := func() {
 		if uri := strings.TrimSpace(os.Getenv("MOMO_AUTOPAIR_URI")); uri != "" {
-			go func() {
-				if _, err := node.PairWithPeer(ctx, uri, "", ""); err == nil {
-					_, _ = node.SyncAllPeers(ctx)
-					_, _ = node.SyncUserdataAllPeers(ctx)
-				}
-			}()
+			node.RunBackgroundWork(func(ctx context.Context) {
+				// PairWithPeer owns the initial catalog and userdata exchange.
+				_, _ = node.PairWithPeer(ctx, uri, "", "")
+			})
 		}
 	}
 
@@ -214,6 +207,7 @@ func main() {
 	}
 
 	app := gui.New(node, srv.Addr(), dir)
+	app.OnFirstForeground(startAutoPair)
 	app.SetDesktopRuntime(runtime.GOOS != "android")
 	app.SetShutdownHook(func() {
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -261,19 +255,20 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		if runtime.GOOS == "android" {
-			node.SetForeground(true)
 			if androidBridgeCloser == nil && registerAndroidBridge() {
-				go func() {
-					node.RefreshMyGoNodeID()
+				node.RunNodeTask(func(ctx context.Context) {
+					if ctx.Err() != nil {
+						return
+					}
 					if err := node.StartNetwork(netOpts); err != nil {
 						log.Printf("momo: network manager restart warning: %s", storage.RedactLog(err.Error()))
 					}
-				}()
-			} else {
-				go node.RefreshMyGoNodeID()
+				})
 			}
 		}
 		app.OnLocaleChanged()
+		// Queue initialization is asynchronous. Register it before a window can
+		// mount the transfer panel and read platform callbacks.
 		app.StartDownloads()
 		if runtime.GOOS != "android" {
 			mygo.Updater.ConfirmStart()
@@ -284,18 +279,6 @@ func main() {
 			}))
 			app.NewTray()
 		}
-		startAutoPair()
-		if runtime.GOOS != "android" {
-			mygo.Power.OnResume(func() { go node.SyncCycle(ctx) })
-			mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
-				if st.Online {
-					go node.SyncCycle(ctx)
-				}
-			})
-		}
-		mygo.Power.OnLockScreen(func() {
-			app.LockNow()
-		})
 		startHidden := runtime.GOOS != "android" && (app.Prefs().StartMinimized || mygo.App.WasOpenedAtLogin())
 		if !forwardDeepLinkArgs(flag.Args()) {
 			if !startHidden {

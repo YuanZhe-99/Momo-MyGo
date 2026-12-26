@@ -38,9 +38,9 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.16` | `go.mod` |
-| MyGo-MediaCore | `v0.2.2` | `go.mod` |
-| MyGo-Network | `v0.2.1` | `go.mod` |
-| MyGo-UI | `v0.1.3` | `go.mod` |
+| MyGo-MediaCore | `v0.3.0` | `go.mod` |
+| MyGo-Network | `v0.3.0` | `go.mod` |
+| MyGo-UI | `v0.2.0` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | 内置视频播放器 | MyGo `ui/video`（`Media Foundation` / `AVFoundation` / `GStreamer`）与 AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
 | 覆盖组网引擎（`EasyTier`） | `v2.7.2`（Android 内置 `libeasytier_ffi.so` / 桌面按需 `easytier-core`） | `MyGo-MediaCore/peer` 与 `MyGo-Network/etcores` |

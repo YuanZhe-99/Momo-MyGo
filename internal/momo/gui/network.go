@@ -70,22 +70,40 @@ func (a *App) copyPeerNodeID(formatted string) {
 // discovery refresh across Channel 1 (EasyTier MyGo), Channel 2 (Built-in
 // EasyTier), and Channel 3 (_mygo._tcp.local. LAN mDNS).
 func (a *App) refreshDiscoveryAsync() {
-	if a.node == nil {
+	if !a.canReadPage() {
 		return
 	}
 	sst := a.getSettingsState()
 	if sst.discRefreshBusy {
+		a.discoveryPending = true
 		return
 	}
+	ctx, cancel, ok := a.node.BackgroundWorkContext(a.ctx)
+	if !ok {
+		cancel()
+		return
+	}
+	a.discoveryCancel = cancel
 	sst.discRefreshBusy = true
-	a.async(func() {
-		_, _ = a.node.RefreshDiscovery(a.ctx)
-		ov, _ := a.node.ListPeers(a.ctx)
-		netSt := a.node.NetworkStatus()
+	a.runRead(func() {
+		_, err := a.node.RefreshDiscovery(ctx)
 		a.laterQuiet(func() {
+			defer cancel()
+			a.discoveryCancel = nil
 			sst.discRefreshBusy = false
-			a.peerOverview = ov
-			a.networkStatus = netSt
+			if a.discoveryPending {
+				a.discoveryPending = false
+				a.refreshDiscoveryAsync()
+				return
+			}
+			if ctx.Err() != nil || !a.canReadPage() {
+				return
+			}
+			if err != nil {
+				a.setSyncErrorNotice(uiErr(err))
+			} else {
+				a.refreshNow(loadPeers)
+			}
 			a.changed()
 		})
 	})
@@ -155,7 +173,8 @@ func (a *App) pairFromDiscoveredPeer(dp peer.DiscoveredPeer, mobile bool) {
 		target = strings.TrimSpace(dp.PeerAddr)
 	}
 	a.pairJoinAddr.Set(target)
-	a.getSettingsState().pairExpectedFP = ""
+	a.pairJoinCode.Set("")
+	a.getSettingsState().target = &pairTarget{input: target, intent: dp.PairingIntent(), network: dp.NetworkName}
 	a.pairErr = ""
 	if mobile {
 		ms := a.ensureMobile()
@@ -180,7 +199,7 @@ func (a *App) toggleAppAssistant(enabled bool) {
 	sst.assistantToggleBusy = true
 	a.changed()
 	a.async(func() {
-		st, err := a.node.SetUseAppAssistant(a.ctx, enabled)
+		_, err := a.node.SetUseAppAssistant(a.ctx, enabled)
 		a.later(func() {
 			sst.assistantToggleBusy = false
 			if err != nil {
@@ -192,7 +211,6 @@ func (a *App) toggleAppAssistant(enabled bool) {
 				}
 				return
 			}
-			a.networkStatus = st
 			msg := L.NetAssistantToggledOffNotice()
 			if enabled {
 				msg = L.NetAssistantToggledOnNotice()
@@ -202,7 +220,7 @@ func (a *App) toggleAppAssistant(enabled bool) {
 				a.mobile.nodesNotice = msg
 				a.mobile.nodesNoticeTone = "ok"
 			}
-			a.Refresh()
+			a.refreshNow(loadPeers)
 		})
 	})
 }
@@ -303,14 +321,12 @@ func (a *App) saveEasyTierProfile() {
 	a.changed()
 	a.async(func() {
 		_, err := a.node.UpsertEasyTierProfile(a.ctx, in)
-		netSt := a.node.NetworkStatus()
 		a.later(func() {
 			sst.etFormBusy = false
 			if err != nil {
 				sst.etFormErr = uiErr(err)
 				return
 			}
-			a.networkStatus = netSt
 			sst.etFormOpen = false
 			sst.etEditID = ""
 			sst.etEditHasSecret = false
@@ -322,7 +338,7 @@ func (a *App) saveEasyTierProfile() {
 				a.mobile.nodesNotice = msg
 				a.mobile.nodesNoticeTone = "ok"
 			}
-			a.Refresh()
+			a.refreshNow(loadPeers)
 		})
 	})
 }
@@ -341,7 +357,6 @@ func (a *App) toggleEasyTierProfile(profileID string, enabled bool) {
 	a.changed()
 	a.async(func() {
 		_, err := a.node.SetEasyTierProfileEnabled(a.ctx, profileID, enabled)
-		netSt := a.node.NetworkStatus()
 		a.later(func() {
 			delete(sst.etToggleBusy, profileID)
 			if err != nil {
@@ -353,8 +368,7 @@ func (a *App) toggleEasyTierProfile(profileID string, enabled bool) {
 				}
 				return
 			}
-			a.networkStatus = netSt
-			a.Refresh()
+			a.refreshNow(loadPeers)
 		})
 	})
 }
@@ -373,7 +387,6 @@ func (a *App) deleteEasyTierProfile(profileID, name string) {
 	a.changed()
 	a.async(func() {
 		err := a.node.DeleteEasyTierProfile(a.ctx, profileID)
-		netSt := a.node.NetworkStatus()
 		a.later(func() {
 			delete(sst.etDeleteBusy, profileID)
 			if err != nil {
@@ -391,14 +404,13 @@ func (a *App) deleteEasyTierProfile(profileID, name string) {
 				sst.etEditHasSecret = false
 				sst.etKeepSecret = false
 			}
-			a.networkStatus = netSt
 			msg := L.NetEasyTierDeletedNotice(name)
 			a.setSyncNotice("ok", msg)
 			if a.mobile != nil {
 				a.mobile.nodesNotice = msg
 				a.mobile.nodesNoticeTone = "ok"
 			}
-			a.Refresh()
+			a.refreshNow(loadPeers)
 		})
 	})
 }
@@ -467,13 +479,13 @@ func easyTierCoreBadgeFor(cs peer.EasyTierCoreStatus, bundled bool) (tone, label
 }
 
 // easyTierProfileBadge resolves the semantic tone and label for one standalone
-// EasyTier profile, surfacing "Managed by EasyTier MyGo" when delegated.
+// EasyTier profile. Pending handoff takes priority while delegation is retained.
 func easyTierProfileBadge(ps peer.EasyTierProfileStatus) (tone, label string) {
-	if ps.DelegatedToAssistant || strings.EqualFold(ps.State, "delegated") {
-		return "accent", L.NetEasyTierDelegatedBadge()
-	}
 	if ps.DebouncePending {
 		return "warn", L.NetEasyTierStateStandingBy()
+	}
+	if ps.DelegatedToAssistant || strings.EqualFold(ps.State, "delegated") {
+		return "accent", L.NetEasyTierDelegatedBadge()
 	}
 	if !ps.Enabled || strings.EqualFold(ps.State, "disabled") {
 		return "muted", L.NetEasyTierStateStopped()
@@ -787,7 +799,9 @@ func (a *App) renderDesktopEasyTierCard(p *palette) {
 			pid := pr.ID
 			pTone, pLabel := easyTierProfileBadge(pr)
 			rowTone := ""
-			if pr.DelegatedToAssistant {
+			if pr.DebouncePending {
+				rowTone = pTone
+			} else if pr.DelegatedToAssistant {
 				rowTone = "accent"
 			} else if strings.EqualFold(pr.State, "running") || strings.EqualFold(pr.State, "connected") {
 				rowTone = "ok"
@@ -797,7 +811,9 @@ func (a *App) renderDesktopEasyTierCard(p *palette) {
 
 			var metaParts []string
 			if pr.DelegatedToAssistant {
-				metaParts = append(metaParts, L.NetEasyTierDelegatedHint())
+				if !pr.DebouncePending {
+					metaParts = append(metaParts, L.NetEasyTierDelegatedHint())
+				}
 			} else {
 				if pr.VirtualIPv4 != "" {
 					metaParts = append(metaParts, pr.VirtualIPv4)

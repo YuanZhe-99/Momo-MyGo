@@ -21,6 +21,10 @@
 | English | 简体中文 | 繁體中文 |
 |---|---|---|
 | user guide | 用户指南 | 使用指南 |
+| pairing preview | 配对预览 | 配對預覽 |
+| certificate fingerprint | 证书指纹 | 憑證指紋 |
+| passive snapshot | 被动快照 | 被動快照 |
+| transfer lease | 传输租约 | 傳輸租約 |
 | Host application | 宿主应用 | 宿主應用程式 |
 | Media unit | 媒体单元 | 媒體單元 |
 | Scoped snapshot | 定向快照 | 指定範圍快照 |

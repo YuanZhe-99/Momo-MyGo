@@ -318,7 +318,9 @@ func (a *App) mobileBuiltInEasyTierCard(mc mobileColors) {
 
 			var metaParts []string
 			if pr.DelegatedToAssistant {
-				metaParts = append(metaParts, L.NetEasyTierDelegatedHint())
+				if !pr.DebouncePending {
+					metaParts = append(metaParts, L.NetEasyTierDelegatedHint())
+				}
 			} else {
 				if pr.VirtualIPv4 != "" {
 					metaParts = append(metaParts, pr.VirtualIPv4)

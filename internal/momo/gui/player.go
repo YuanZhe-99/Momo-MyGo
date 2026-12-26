@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,12 +40,7 @@ var playerHUDHideDelay = 2500 * time.Millisecond
 // deduplication state without extending App's exported struct layout.
 type playerSaveState struct {
 	mu                  sync.Mutex
-	hasSaved            bool
-	lastEdID            identity.EditionID
-	lastPosMs           int64
-	lastCompleted       bool
-	lastPushAt          time.Time
-	pushDirty           bool
+	progress            progressQueue
 	debounceTimer       *time.Timer
 	autoSaveTimer       *time.Timer
 	volSaveTimer        *time.Timer
@@ -63,6 +59,7 @@ type playerSaveState struct {
 	pendingSeekHook     func(time.Duration)
 	lastGoodPosMs       int64
 	sessionGen          uint64
+	mobileWatch         uint64 // UI-owned subscription generation, including seeks within a load
 	autoRetriedGen      uint64
 	fullscreen          bool
 	fullscreenDetached  bool
@@ -243,6 +240,7 @@ func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.Editio
 	st.pendingSeekTries = 0
 	st.lastGoodPosMs = 0
 	st.sessionGen++
+	openGen := st.sessionGen
 	st.autoRetriedGen = 0
 	st.mu.Unlock()
 	st.srcMenuOpen.Set(false)
@@ -262,26 +260,32 @@ func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.Editio
 	policy := a.prefs.effectiveSourcePolicy()
 	a.async(func() {
 		sources, err := a.node.ResolvePlaybackSources(a.ctx, mid, edID, policy)
-		if preferred != nil {
+		a.later(func() {
+			st.mu.Lock()
+			current := st.sessionGen == openGen
+			st.mu.Unlock()
+			if !current || a.playerMediaID != mid || a.ctx.Err() != nil {
+				return
+			}
 			if err != nil || len(sources) == 0 {
+				if preferred == nil {
+					a.playerErr = L.PlayerNoMedia()
+					return
+				}
 				sources = []resolver.Candidate{*preferred}
 			}
-			a.later(func() { a.playerSources = sources })
-			a.startCandidateSession(*preferred)
-			return
-		}
-		if err != nil || len(sources) == 0 {
-			a.later(func() { a.playerErr = L.PlayerNoMedia() })
-			return
-		}
-		chosen := sources[0]
-		for _, src := range sources {
-			if src.PartNumber > 0 && (chosen.PartNumber == 0 || src.PartNumber < chosen.PartNumber) {
-				chosen = src
+			a.playerSources = sources
+			chosen := sources[0]
+			for _, src := range sources {
+				if src.PartNumber > 0 && (chosen.PartNumber == 0 || src.PartNumber < chosen.PartNumber) {
+					chosen = src
+				}
 			}
-		}
-		a.later(func() { a.playerSources = sources })
-		a.startCandidateSession(chosen)
+			if preferred != nil {
+				chosen = *preferred
+			}
+			a.startCandidateSession(chosen)
+		})
 	})
 }
 
@@ -314,7 +318,7 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 			})
 			return
 		}
-		resumeMs := overrideResumeMs
+		resumeMs := st.progress.resume(cand, overrideResumeMs)
 		if resumeMs < 0 {
 			resumeMs = 0
 			targetEd := identity.Edition{
@@ -774,6 +778,11 @@ func (a *App) retryDesktopPlayback() {
 	}
 	cand := *a.playerActive
 	a.closeVideoPlayer()
+	st := a.getPlayerState()
+	st.mu.Lock()
+	st.sessionGen++
+	gen := st.sessionGen
+	st.mu.Unlock()
 	a.changed()
 	a.async(func() {
 		if !cand.IsLocal && cand.NodeID != "" {
@@ -781,7 +790,14 @@ func (a *App) retryDesktopPlayback() {
 			_, _ = a.node.ProbePeer(pctx, cand.NodeID)
 			cancel()
 		}
-		a.startCandidateSessionAt(cand, resumeAt)
+		a.later(func() {
+			st.mu.Lock()
+			current := st.sessionGen == gen
+			st.mu.Unlock()
+			if current && a.playerMediaID == cand.MediaID && a.ctx.Err() == nil {
+				a.startCandidateSessionAt(cand, resumeAt)
+			}
+		})
 	})
 }
 
@@ -864,22 +880,231 @@ func (a *App) closeVideoPlayer() {
 	}
 }
 
+// progressSnapshot identifies one UI observation, including the load that produced it.
+type progressSnapshot struct {
+	mid             identity.MediaID
+	ed              identity.EditionID
+	gen             uint64
+	pos, duration   int64
+	completed, push bool
+	at              time.Time
+}
+
+// progressQueue serializes local commits. Each edition keeps only its latest
+// pending observation, even when the user deliberately seeks backwards.
+type progressQueue struct {
+	mu               sync.Mutex
+	gen              uint64
+	pending          []progressSnapshot
+	uncommitted      map[identity.EditionID]progressSnapshot
+	done             chan struct{}
+	saved            progressSnapshot
+	revision, pushed uint64
+	pushing, again   bool
+	lastAttempt      time.Time
+}
+
+// progressWriter keeps callbacks out of the weakly keyed player state.
+type progressWriter struct {
+	q     *progressQueue
+	async func(func())
+	write func(progressSnapshot) error
+	push  func() bool
+}
+
+// resume gives a rapid reopen the latest same-edition seek while SQLite is busy.
+// A negative result requests normal timeline resolution from storage.
+func (q *progressQueue) resume(cand resolver.Candidate, override int64) int64 {
+	if override >= 0 {
+		return override
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	p, ok := q.uncommitted[cand.EditionID]
+	if !ok || p.mid != cand.MediaID {
+		return -1
+	}
+	if p.completed {
+		return 0
+	}
+	return p.pos
+}
+
+// playerWriter captures the UI-owned hooks before dispatching any work.
+func (a *App) playerWriter() progressWriter {
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var hook func(context.Context)
+	if a.mobile != nil {
+		hook = a.mobile.pushUserdataFn
+	}
+	return progressWriter{q: &a.getPlayerState().progress, async: a.runRead, write: func(p progressSnapshot) error {
+		wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_, err := a.node.UpdateEditionProgress(wctx, p.mid, p.ed, p.pos, p.duration, p.completed)
+		return err
+	}, push: func() bool {
+		if hook != nil {
+			hook(ctx)
+			return ctx.Err() == nil
+		}
+		return a.pushForeground(ctx, 10*time.Second)
+	}}
+}
+
+// pushDue throttles periodic attempts even offline. Explicit flushes can retry
+// immediately because only a successful push advances pushed.
+func (q *progressQueue) pushDue(now time.Time, interval time.Duration) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.lastAttempt.IsZero() || now.Sub(q.lastAttempt) >= interval
+}
+
+// submit admits observations in UI order and starts at most one local writer.
+func (w progressWriter) submit(p progressSnapshot) {
+	q := w.q
+	q.mu.Lock()
+	if p.gen < q.gen {
+		q.mu.Unlock()
+		return
+	}
+	q.gen = p.gen
+	if q.uncommitted == nil {
+		q.uncommitted = make(map[identity.EditionID]progressSnapshot)
+	}
+	q.uncommitted[p.ed] = p
+	q.pending = slices.DeleteFunc(q.pending, func(old progressSnapshot) bool { return old.ed == p.ed })
+	q.pending = append(q.pending, p)
+	start := q.done == nil
+	if start {
+		q.done = make(chan struct{})
+	}
+	q.mu.Unlock()
+	if start {
+		w.async(w.drain)
+	}
+}
+
+// drain acknowledges only committed snapshots. A failure stays retryable unless
+// another observation for the same edition already superseded it.
+func (w progressWriter) drain() {
+	q := w.q
+	q.mu.Lock()
+	for len(q.pending) > 0 {
+		p := q.pending[0]
+		q.pending = q.pending[1:]
+		s := q.saved
+		if s.gen != p.gen || s.mid != p.mid || s.ed != p.ed || s.pos != p.pos || s.completed != p.completed {
+			q.mu.Unlock()
+			err := w.write(p)
+			q.mu.Lock()
+			if err != nil {
+				continue
+			}
+			q.saved = p
+			q.revision++
+		}
+		if q.uncommitted[p.ed] == p {
+			delete(q.uncommitted, p.ed)
+		}
+		if p.push && q.pushed < q.revision {
+			if q.pushing {
+				q.again = true
+				continue
+			}
+			q.pushing = true
+			q.mu.Unlock()
+			w.async(func() { w.pushPending(p.at) })
+			q.mu.Lock()
+		}
+	}
+	close(q.done)
+	q.done = nil
+	q.mu.Unlock()
+}
+
+// pushPending never acknowledges commits made while a peer request was in flight.
+func (w progressWriter) pushPending(at time.Time) {
+	q := w.q
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for {
+		rev := q.revision
+		q.lastAttempt = at
+		q.again = false
+		q.mu.Unlock()
+		ok := w.push()
+		q.mu.Lock()
+		if ok {
+			q.pushed = rev
+		}
+		if !q.again || q.pushed == q.revision {
+			q.pushing = false
+			return
+		}
+		at = q.saved.at
+	}
+}
+
+// flush waits for outstanding local commits and retries failed editions once
+// within the same deadline. No UI callbacks or network receipts are required.
+func (w progressWriter) flush(timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	q := w.q
+	retried := false
+	for {
+		q.mu.Lock()
+		if q.done == nil {
+			if len(q.uncommitted) == 0 || retried {
+				ok := len(q.uncommitted) == 0
+				q.mu.Unlock()
+				return ok
+			}
+			retried = true
+			for _, p := range q.uncommitted {
+				q.pending = append(q.pending, p)
+			}
+			q.done = make(chan struct{})
+			go w.async(w.drain)
+		}
+		done := q.done
+		q.mu.Unlock()
+		select {
+		case <-timer.C:
+			return false
+		case <-done:
+		}
+	}
+}
+
+// flushPlayerProgress runs after both players have queued their final snapshots
+// and before Stop cancels the application context.
+func (a *App) flushPlayerProgress(timeout time.Duration) bool { return a.playerWriter().flush(timeout) }
+
+// pushForeground reports aggregate peer activity. A zero count can include
+// offline or failed peers. Per-peer delivery remains owned by the durable outbox.
+func (a *App) pushForeground(parent context.Context, timeout time.Duration) bool {
+	ctx, release, ok := a.node.BackgroundWorkContext(parent)
+	defer release()
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	applied, err := a.node.PushUserdataAllPeers(ctx)
+	return err == nil && ctx.Err() == nil && applied > 0
+}
+
 // pushUserdataToPeersAsync pushes pending local userdata_oplog operations to
 // all online paired peers in the background without blocking UI rendering.
 func (a *App) pushUserdataToPeersAsync() {
 	if a.node == nil || (a.ctx != nil && a.ctx.Err() != nil) {
 		return
 	}
-	node := a.node
-	baseCtx := a.ctx
-	if baseCtx == nil {
-		baseCtx = context.Background()
-	}
-	a.async(func() {
-		pctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
-		defer cancel()
-		_, _ = node.PushUserdataAllPeers(pctx)
-	})
+	a.runRead(func() { a.pushForeground(a.ctx, 10*time.Second) })
 }
 
 // savePlayerProgress persists the active edition's current playback position
@@ -891,25 +1116,15 @@ func (a *App) savePlayerProgress() {
 	a.savePlayerProgressAt(a.desktopEffectivePosition(a.videoPlayer).Milliseconds(), true)
 }
 
-// savePlayerProgressSync flushes the active desktop playback position to
-// userdata.db synchronously (used when leaving the player page, closing a
-// player window, or quitting the app so subsequent detail refreshes and
-// shutdown never race an unfinished async write).
+// savePlayerProgressSync snapshots the native player synchronously before teardown.
+// Only Stop waits for persistence, via flushPlayerProgress.
 func (a *App) savePlayerProgressSync() {
-	if a.videoPlayer == nil {
-		return
-	}
-	posMs := a.desktopEffectivePosition(a.videoPlayer).Milliseconds()
-	a.savePlayerProgressInternal(posMs, true, true, true)
+	a.savePlayerProgress()
 }
 
+// savePlayerProgressPeriodic requests a throttled peer push after local commit.
 func (a *App) savePlayerProgressPeriodic(posMs int64) {
-	now := time.Now()
-	st := a.getPlayerState()
-	st.mu.Lock()
-	shouldPush := st.lastPushAt.IsZero() || now.Sub(st.lastPushAt) >= desktopPeerPushInterval
-	st.mu.Unlock()
-	a.savePlayerProgressInternal(posMs, true, false, shouldPush)
+	a.savePlayerProgressInternal(posMs, true, false)
 }
 
 // savePlayerProgressAt persists posMs for the active (playerMediaID, playerEdID)
@@ -923,10 +1138,11 @@ func (a *App) savePlayerProgressPeriodic(posMs int64) {
 // Notes: omits a redundant App.Refresh because UpdateEditionProgress already
 // notifies node subscribers.
 func (a *App) savePlayerProgressAt(posMs int64, force bool) {
-	a.savePlayerProgressInternal(posMs, force, false, true)
+	a.savePlayerProgressInternal(posMs, force, true)
 }
 
-func (a *App) savePlayerProgressInternal(posMs int64, force, syncWrite, pushPeers bool) {
+// savePlayerProgressInternal captures an immutable position on the UI thread.
+func (a *App) savePlayerProgressInternal(posMs int64, force, pushPeers bool) {
 	if a.node == nil || a.playerMediaID == "" || a.playerEdID == "" || posMs <= 0 {
 		return
 	}
@@ -948,100 +1164,20 @@ func (a *App) savePlayerProgressInternal(posMs int64, force, syncWrite, pushPeer
 	}
 
 	completed := durMs > 0 && float64(posMs)/float64(durMs) >= 0.95
-	now := time.Now()
 	st := a.getPlayerState()
 	st.mu.Lock()
 	if st.debounceTimer != nil {
 		st.debounceTimer.Stop()
 		st.debounceTimer = nil
 	}
-	if st.hasSaved && st.lastEdID == edID && st.lastPosMs == posMs && st.lastCompleted == completed {
-		needPush := pushPeers && st.pushDirty
-		if needPush {
-			st.lastPushAt = now
-			st.pushDirty = false
-		}
-		st.mu.Unlock()
-		if needPush {
-			if a.quitting {
-				pctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-				_, _ = a.node.PushUserdataAllPeers(pctx)
-				cancel()
-			} else {
-				a.pushUserdataToPeersAsync()
-			}
-		}
-		return
-	}
-	st.hasSaved = true
-	st.lastEdID = edID
-	st.lastPosMs = posMs
-	st.lastCompleted = completed
-	doPush := pushPeers || completed
-	if doPush {
-		st.lastPushAt = now
-		st.pushDirty = false
-	} else {
-		st.pushDirty = true
-	}
+	gen := st.sessionGen
 	st.mu.Unlock()
-
-	node := a.node
-	writeAndPush := func(wctx context.Context, syncPush bool) {
-		if _, err := node.UpdateEditionProgress(wctx, mid, edID, posMs, durMs, completed); err != nil {
-			st.mu.Lock()
-			if st.lastEdID == edID && st.lastPosMs == posMs && st.lastCompleted == completed {
-				st.hasSaved = false
-			}
-			st.mu.Unlock()
-			return
-		}
-		if doPush {
-			if syncPush {
-				pctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-				_, _ = node.PushUserdataAllPeers(pctx)
-				cancel()
-			} else if wctx.Err() == nil {
-				pctx, cancel := context.WithTimeout(wctx, 10*time.Second)
-				_, _ = node.PushUserdataAllPeers(pctx)
-				cancel()
-			}
-		}
-	}
-
-	if syncWrite {
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_, err := node.UpdateEditionProgress(sctx, mid, edID, posMs, durMs, completed)
-		cancel()
-		if err != nil {
-			st.mu.Lock()
-			if st.lastEdID == edID && st.lastPosMs == posMs && st.lastCompleted == completed {
-				st.hasSaved = false
-			}
-			st.mu.Unlock()
-			return
-		}
-		if doPush {
-			if a.quitting {
-				pctx, pcancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-				_, _ = node.PushUserdataAllPeers(pctx)
-				pcancel()
-			} else {
-				a.pushUserdataToPeersAsync()
-			}
-		}
-		return
-	}
-
-	ctx := a.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	a.async(func() {
-		writeAndPush(ctx, false)
-	})
+	now := time.Now()
+	push := pushPeers || completed || st.progress.pushDue(now, desktopPeerPushInterval)
+	a.playerWriter().submit(progressSnapshot{mid: mid, ed: edID, pos: posMs, duration: durMs, completed: completed, gen: gen, push: push, at: now})
 }
 
+// schedulePlayerProgressSave rejects already-posted callbacks after a newer seek or session.
 func (a *App) schedulePlayerProgressSave(mid identity.MediaID, edID identity.EditionID, posMs int64) {
 	st := a.getPlayerState()
 	delay := playerSaveDebounce
@@ -1053,17 +1189,23 @@ func (a *App) schedulePlayerProgressSave(mid identity.MediaID, edID identity.Edi
 	if st.debounceTimer != nil {
 		st.debounceTimer.Stop()
 	}
-	st.debounceTimer = time.AfterFunc(delay, func() {
+	gen := st.sessionGen
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
 		if a.ctx != nil && a.ctx.Err() != nil {
 			return
 		}
 		a.laterQuiet(func() {
-			if a.playerMediaID != mid || a.playerEdID != edID {
+			st.mu.Lock()
+			current := st.sessionGen == gen && st.debounceTimer == timer
+			st.mu.Unlock()
+			if !current || a.playerMediaID != mid || a.playerEdID != edID {
 				return
 			}
 			a.savePlayerProgressAt(posMs, true)
 		})
 	})
+	st.debounceTimer = timer
 	st.mu.Unlock()
 }
 
@@ -1254,6 +1396,7 @@ func (a *App) popOutPlayer() {
 				MinHeight: 400,
 				Content:   ui.View(a.detachedPlayerView),
 			})
+			a.observeWindow(a.playerW, false)
 			a.playerW.OnLeaveFullScreen(func() {
 				a.later(func() { a.onWindowLeaveFullScreen(true) })
 			})

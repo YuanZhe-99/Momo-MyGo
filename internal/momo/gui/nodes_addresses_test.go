@@ -20,7 +20,10 @@ func TestDevicesLocalAndPeerTieredAddressPanels(t *testing.T) {
 	zh := L.In("zh-Hans")
 
 	now := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
-	app, _ := newTestApp(t, true)
+	app, node := newTestApp(t, true)
+	if err := node.SetRemoteAccess(t.Context(), true, "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
 	app.prefs.Language = "zh-Hans"
 	app.page = pageNodes
 

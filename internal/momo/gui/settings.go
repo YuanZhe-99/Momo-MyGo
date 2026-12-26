@@ -62,7 +62,7 @@ type settingsViewState struct {
 	pairAdvAddrsSig         *ui.Signal[string]
 	pairAdvBusy             bool
 	pairAdvErr              string
-	pairExpectedFP          string
+	target                  *pairTarget
 	localAddrOpen           bool
 	localAddrRefreshBusy    bool
 	nodeIDCopied            bool

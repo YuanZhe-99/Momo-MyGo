@@ -10,9 +10,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 )
 
-// onMobileForeground reconnects even when Android reports no change to the current network,
-// restores active bridge/overlay lifecycle, and refreshes Android sibling NodeID consensus
-// plus on-demand peer discovery so live updates take effect immediately.
+// onMobileForeground restores brightness and delegates automatic recovery to the node.
 func (a *App) onMobileForeground() {
 	ms := a.ensureMobile()
 	ms.background = false
@@ -21,12 +19,12 @@ func (a *App) onMobileForeground() {
 	}
 	if a.node != nil {
 		a.node.SetForeground(true)
-		a.async(func() {
-			a.node.RefreshMyGoNodeID()
-		})
-		a.refreshDiscoveryAsync()
+		a.node.RunBackgroundWork(func(context.Context) { a.node.RefreshMyGoNodeID() })
 	}
-	a.syncMobileLibrary()
+	// Embedded mobile views without a running application own their initial sync.
+	if !a.started && a.window == nil {
+		a.syncMobileLibrary()
+	}
 }
 
 // syncMobileLibrary coalesces launch, network, resume and manual requests. Node events
@@ -47,7 +45,12 @@ func (a *App) syncMobileLibraryWithFeedback(manual bool) {
 	if ms.syncCancel != nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel, ok := a.node.BackgroundWorkContext(a.ctx)
+	if !ok {
+		cancel()
+		ms.refreshing.Set(false)
+		return
+	}
 	ms.syncCancel = cancel
 	ms.mobSyncBusy = true
 	ms.syncGen++
@@ -55,7 +58,7 @@ func (a *App) syncMobileLibraryWithFeedback(manual bool) {
 	if manual {
 		a.changed()
 	}
-	a.async(func() {
+	a.runRead(func() {
 		defer cancel()
 		a.node.RefreshPeerAddresses(ctx)
 		paired, _ := a.node.Store().ListPairedPeers(ctx)
@@ -154,13 +157,18 @@ func (a *App) mobileProbePeer(peerID identity.NodeID) {
 		return
 	}
 	peerName := a.peerNameByID(peerID)
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
 	ms.probingPeer[peerID] = true
 	a.changed()
-	a.async(func() {
-		rtt, err := a.node.ProbePeer(a.ctx, peerID)
+	a.runRead(func() {
+		rtt, err := a.node.ProbePeer(ctx, peerID)
 		var addr string
 		if err == nil {
-			if rec, gerr := a.node.Store().GetPairedPeer(a.ctx, peerID); gerr == nil {
+			if rec, gerr := a.node.Store().GetPairedPeer(ctx, peerID); gerr == nil {
 				addr = rec.Address
 				if strings.TrimSpace(rec.DisplayName) != "" {
 					peerName = rec.DisplayName
@@ -169,6 +177,10 @@ func (a *App) mobileProbePeer(peerID identity.NodeID) {
 		}
 		a.later(func() {
 			delete(ms.probingPeer, peerID)
+			defer cancel()
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				ms.nodesNotice = L.NodesProbeOfflineNotice(peerName, uiErr(err))
 				ms.nodesNoticeTone = "danger"
@@ -176,7 +188,7 @@ func (a *App) mobileProbePeer(peerID identity.NodeID) {
 				ms.nodesNotice = L.NodesProbeOnlineNotice(peerName, rtt, addr)
 				ms.nodesNoticeTone = "ok"
 			}
-			a.Refresh()
+			a.refreshNow(loadPeers)
 		})
 	})
 }

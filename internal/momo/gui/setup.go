@@ -197,7 +197,7 @@ func (a *App) setupMoreBody() {
 			pr := a.prefs
 			pr.SkippedSetup = true
 			a.savePrefs(pr)
-			a.page = target
+			a.navigateTo(target)
 			if openPair {
 				a.pairOpen = true
 			}

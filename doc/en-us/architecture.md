@@ -37,7 +37,9 @@ Configuration is separated strictly into four scopes so hardware limits, private
 Passing `--headless` to `momo` runs the exact same `MyGo-MediaCore/core`, `storage`, `download`, `peer`, and `server` stack without opening a window. A Linux server, NAS, or Docker container (`Dockerfile`) runs the identical node binary:
 
 - `--data-dir` (or `MOMO_DATA_DIR`) selects a persistent data directory, and `--profile` (or `MOMO_MYGO_PROFILE`) isolates named profiles.
-- `--remote-access` and `--peer-listen` enable and bind the mutual-TLS 1.3 `/peer/v1` listener on startup, and `MOMO_AUTOPAIR_URI` pairs and syncs automatically on first boot.
+- `--remote-access` enables the [peer listener](peer-network.md). `--peer-listen` sets its preferred address and leaves the enable switch unchanged. Use `peerAddr` in the headless startup output to check the bound port.
+- `core.OpenWithForeground` starts headless nodes active. A GUI node waits for a visible window before routine foreground work. `MOMO_AUTOPAIR_URI` schedules an invitation attempt after headless download startup or on first foreground entry. Pairing initiates catalog and user-data exchange. File sync requires separate acceptance.
+- `Node.BackgroundWorkContext` ties routine reads to visibility. `Node.RunNodeTask` tracks work through shutdown, including the download scheduler. Authorized transfers use `BeginNetworkTask` to hold network resources independently of page visibility. See [page refresh and covers](interface.md), [download ownership](downloads.md) and [progress commits](library-and-playback.md).
 - `MOMO_API_TOKEN` (`>= 32` printable non-whitespace ASCII characters, kept strictly in memory and never written to disk or logs) allows local scripts to authenticate to `/api/v1/*`.
 
 ## Local API boundaries

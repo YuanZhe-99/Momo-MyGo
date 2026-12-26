@@ -92,10 +92,10 @@ func (a *App) hasOverlayOpen() bool {
 }
 
 func (a *App) remoteAccessEnabled() bool {
-	if a.peerOverview.RemoteAccessEnabled || a.status.RemoteAccessEnabled {
-		return true
+	if a.node != nil {
+		return a.node.PeerListenAddr() != ""
 	}
-	return a.node != nil && a.node.Config().RemoteAccessEnabled
+	return a.peerOverview.RemoteAccessEnabled || a.status.RemoteAccessEnabled
 }
 
 type paneHead struct {
@@ -561,7 +561,7 @@ func (a *App) sidebar() {
 				themeIcon = icMoon
 			}
 			a.iconBtn("ft-theme", themeIcon, L.NavAppearance(), false, func() { a.toggleTheme() })
-			a.iconBtn("ft-settings", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
+			a.iconBtn("ft-settings", icGear, L.NavSettings(), a.settingsOpen, a.act(a.openSettingsSheet))
 			ui.Box().Style(s.Grow(1))
 			netLabel, netCol := a.networkStatusSummary(p)
 			ui.ButtonBase().Key("ft-status").Label(netLabel).Style(
@@ -688,7 +688,7 @@ func (a *App) rail() {
 			privIcon = icEyeOff
 		}
 		a.iconBtn("rl-priv", privIcon, L.NavPrivacyBlur(), a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
-		a.iconBtn("rl-set", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
+		a.iconBtn("rl-set", icGear, L.NavSettings(), a.settingsOpen, a.act(a.openSettingsSheet))
 	})
 }
 
@@ -751,7 +751,7 @@ func (a *App) topBar() {
 			privIcon = icEyeOff
 		}
 		a.iconBtn("tb-priv", privIcon, L.NavPrivacyBlur(), a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
-		a.iconBtn("tb-set", icGear, L.NavSettings(), a.settingsOpen, a.act(func() { a.settingsOpen = true }))
+		a.iconBtn("tb-set", icGear, L.NavSettings(), a.settingsOpen, a.act(a.openSettingsSheet))
 		ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
 			a.rev.Get()
 			if a.hasOverlayOpen() {

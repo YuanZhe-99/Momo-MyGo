@@ -481,7 +481,7 @@ func TestDevicesMirrorMatrixLocalizedPlatformAndNoBuildQRMutation(t *testing.T) 
 	defer i18n.SetLocaleFunc(nil)
 
 	ctx := context.Background()
-	a, node := newTestApp(t, true)
+	a, node, drain := testAppWithDispatch(t, true, true)
 	libs, _ := node.ListLibraries(ctx)
 	lib := libs[0]
 
@@ -518,11 +518,13 @@ func TestDevicesMirrorMatrixLocalizedPlatformAndNoBuildQRMutation(t *testing.T) 
 	}
 	// Precomputing via openPairDialog populates QR outside Build.
 	a.openPairDialog()
+	drain()
 	if a.pairQRBmp == nil || a.pairQRURI != a.pairInvite.URI {
 		t.Fatal("openPairDialog did not precompute pairQRBmp")
 	}
 	node.PeerServer().InvalidateInvite()
 	a.openPairDialog()
+	drain()
 	if !a.currentInvite() || a.pairInvite.ExpiresAt.Equal(inv.ExpiresAt) || a.pairQRURI != a.pairInvite.URI {
 		t.Fatal("reopened an obsolete QR code")
 	}

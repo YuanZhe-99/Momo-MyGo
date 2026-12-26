@@ -89,7 +89,7 @@ func TestSelectedPairTarget(t *testing.T) {
 // TestPairPreviewRequiresConfirmation exercises the real pinned handshake without spending the code on preview.
 func TestPairPreviewRequiresConfirmation(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
-		a, _ := newTestApp(t, false)
+		a, _, drain := testAppWithDispatch(t, false, true)
 		remote, err := core.Open(t.Context(), t.TempDir(), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -106,11 +106,13 @@ func TestPairPreviewRequiresConfirmation(t *testing.T) {
 		a.pairFromDiscoveredPeer(card, mobile)
 		a.pairJoinCode.Set(inv.Code)
 		a.submitPair(mobile)
+		drain()
 		target := a.getSettingsState().target
 		if target == nil || !target.verified || !remote.PeerServer().InviteActive(inv) || !strings.Contains(a.pairEvidence(), string(card.NodeID)) {
 			t.Fatalf("preview failed: %s", a.pairErr)
 		}
 		a.submitPair(mobile)
+		drain()
 		if remote.PeerServer().InviteActive(inv) || a.getSettingsState().target != nil || a.pairErr != "" {
 			t.Fatalf("confirmation failed: %s", a.pairErr)
 		}

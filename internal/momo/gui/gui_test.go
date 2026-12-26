@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,14 @@ import (
 )
 
 func newTestApp(t *testing.T, withData bool) (*App, *core.Node) {
+	t.Helper()
+	a, node, _ := testAppWithDispatch(t, withData, false)
+	return a, node
+}
+
+// Pairing callbacks arrive on node and invitation goroutines. Queue them before
+// Start subscribes and let only the test goroutine touch the reactive UI.
+func testAppWithDispatch(t *testing.T, withData, queued bool) (*App, *core.Node, func()) {
 	t.Helper()
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	node, err := core.Open(context.Background(), t.TempDir(), func() time.Time { return now })
@@ -64,9 +73,33 @@ func newTestApp(t *testing.T, withData bool) (*App, *core.Node) {
 		a.changed()
 	}
 	a.async = func(fn func()) { fn() }
+	var mu sync.Mutex
+	var pending []func()
+	if queued {
+		a.later = func(fn func()) {
+			mu.Lock()
+			pending = append(pending, fn)
+			mu.Unlock()
+		}
+	}
+	drain := func() {
+		for {
+			mu.Lock()
+			batch := pending
+			pending = nil
+			mu.Unlock()
+			if len(batch) == 0 {
+				return
+			}
+			for _, fn := range batch {
+				a.runOnMain(fn)
+			}
+		}
+	}
 	a.Start()
 	t.Cleanup(func() { a.Stop() })
-	return a, node
+	drain()
+	return a, node, drain
 }
 
 func shoot(t *testing.T, tt *ui.Tester, name string) {

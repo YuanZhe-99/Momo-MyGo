@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"fmt"
 	adaptive "github.com/YuanZhe-99/MyGo-UI/mobile"
 	"hash/fnv"
 	"strings"
@@ -643,7 +642,7 @@ func m3ScanBar(mc mobileColors, key, title, subtitle string, pct int) {
 			})
 			if pct >= 0 {
 				clamped := max(0, min(100, pct))
-				ui.Text(fmt.Sprintf("%d%%", clamped)).Style(
+				ui.Textf("%d%%", clamped).Style(
 					s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"),
 					s.TextColor(mc.OnPrimaryContainer), s.NoWrap(true), s.NoShrink(true),
 				)

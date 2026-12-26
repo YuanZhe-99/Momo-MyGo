@@ -2,10 +2,43 @@ package gui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestPrefsWriteLifetime(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gui.json")
+	data := []byte(`{"theme":"light"}`)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if persistPrefs(dir, data) == nil {
+		t.Fatal("rename unexpectedly succeeded")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("failed save left files: %v %v", files, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := persistPrefs(dir, data); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := persistPrefs(dir, data); err != nil {
+		t.Fatal(err)
+	}
+	if second, err := os.Stat(path); err != nil || !os.SameFile(first, second) {
+		t.Fatal("unchanged preferences replaced")
+	}
+}
 
 func TestAppLockRequiresExplicitPINAndStartsLocked(t *testing.T) {
 	dir := t.TempDir()

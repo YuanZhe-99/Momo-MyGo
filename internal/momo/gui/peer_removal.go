@@ -156,7 +156,6 @@ func (a *App) confirmDowngradeSyncToStream() {
 // alternative, and requires an explicit confirmation checkbox before unlocking
 // permanent removal.
 func (a *App) removePeerModalOverlay() {
-	c := ui.Current()
 	a.region(func() any {
 		sst := a.getSettingsState()
 		type key struct {
@@ -174,7 +173,7 @@ func (a *App) removePeerModalOverlay() {
 			busy:      sst.removePeerBusy,
 			dgBusy:    sst.removePeerDowngradeBusy,
 			accent:    a.prefs.Accent,
-			lang:      a.effectiveLanguage(c),
+			lang:      a.effectiveLanguage(),
 			rev:       a.rev.Get(),
 		}
 	}, func() {
@@ -361,7 +360,6 @@ func (a *App) removePeerModalOverlay() {
 // downgrading a two-way synced library back to Stream only so accidental clicks
 // do not unexpectedly unlink both computers.
 func (a *App) downgradeConfirmModalOverlay() {
-	c := ui.Current()
 	a.region(func() any {
 		sst := a.getSettingsState()
 		type key struct {
@@ -377,7 +375,7 @@ func (a *App) downgradeConfirmModalOverlay() {
 			peerID: sst.downgradePeerID,
 			busy:   sst.downgradeBusy,
 			accent: a.prefs.Accent,
-			lang:   a.effectiveLanguage(c),
+			lang:   a.effectiveLanguage(),
 			rev:    a.rev.Get(),
 		}
 	}, func() {

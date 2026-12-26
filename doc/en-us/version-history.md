@@ -1,5 +1,12 @@
 # Version history
 
+## 0.3.3 · 2026-12-26
+
+- Keep verified addresses entered by hand after pairing, including `.local` names. A delayed announcement from a previous pairing cannot overwrite the new device address. Stopping remote access withdraws advertised routes while keeping independent local choices.
+- Prefer working IPs before looking up backup names during automatic checks. Keep alternative networks when address lists fill up. Hidden desktop windows suspend unnecessary standalone CLI polling while passive listeners remain available.
+- Keep offline library sync requests available for retry and cancellation after the last address disappears. Skip unchanged network latency and preference writes.
+- Updated MyGo-MediaCore to `v0.3.2`, MyGo-Network to `v0.3.1` and MyGo to `v1.0.0-beta.17`. Checked Go `1.27.5`, MyGo-UI `v0.2.0` and MyGo-Helper `v0.1.2`, unchanged.
+
 ## 0.3.2 · 2026-12-26
 
 - Reduced background DNS and network work. Hidden device views stop enumerating interfaces. Automatically saved `.local` names use live LAN service records, and a recently verified IP gets priority during routine checks. Manually entered names remain available.

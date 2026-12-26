@@ -160,7 +160,6 @@ func languageAutonym(tag string) string {
 // duplicate-free live settings search, v0.2 toggles and selects, library CRUD,
 // and a collapsible Diagnostics disclosure.
 func (a *App) settingsSheet() {
-	c := ui.Current()
 	a.region(func() any {
 		st := a.getSettingsState()
 		type key struct {
@@ -214,13 +213,13 @@ func (a *App) settingsSheet() {
 		// A scan or playback tick must not remount the device editor and lose a draft.
 		if a.settingsOpen && a.settingsTab == settingsTabDownloads && strings.TrimSpace(a.settingsSearch.Get()) == "" {
 			return key{open: true, tab: settingsTabDownloads, accent: a.prefs.Accent, theme: a.prefs.Theme,
-				effLang: a.effectiveLanguage(c), deviceName: a.machineName(), nav: a.prefs.NavLayout}
+				effLang: a.effectiveLanguage(), deviceName: a.machineName(), nav: a.prefs.NavLayout}
 		}
 		return key{
 			open: a.settingsOpen, tab: a.settingsTab,
 			search: strings.TrimSpace(a.settingsSearch.Get()),
 			accent: a.prefs.Accent, theme: a.prefs.Theme,
-			lang: a.prefs.Language, effLang: a.effectiveLanguage(c),
+			lang: a.prefs.Language, effLang: a.effectiveLanguage(),
 			nav: a.prefs.NavLayout, rail: a.prefs.SidebarRail,
 			det: a.prefs.PlayerDetached, extPl: a.prefs.ExternalPlayerDefault, srcPol: a.prefs.effectiveSourcePolicy(),
 			startMin: a.prefs.StartMinimized, cq: a.prefs.CloseQuits, hideDock: a.prefs.HideDockWhenClosed,

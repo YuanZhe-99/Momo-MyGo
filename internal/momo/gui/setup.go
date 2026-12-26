@@ -33,9 +33,8 @@ func setupArtLabelsForApp() setupArtLabels {
 // and design/SetupMore.html: the axonometric illustration column on the window
 // material beside the floating setup pane.
 func (a *App) setupView() {
-	c := ui.Current()
 	p := a.pal()
-	curLang := a.effectiveLanguage(c)
+	curLang := a.effectiveLanguage()
 	isMore := a.setupStep == 1 && !a.addingLibrary
 
 	ui.Row().Key("setup-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {

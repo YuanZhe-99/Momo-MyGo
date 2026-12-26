@@ -4,6 +4,7 @@
 package gui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -702,15 +703,11 @@ func resolveAppLanguage(pref, live string) string {
 	return "en"
 }
 
-// effectiveLanguage returns the active UI catalog tag, resolving c.Locale(),
-// i18n.Locale(), or mygo.App.Locale() when a.prefs.Language is "" ("follow
-// system"). Pass c (may be nil outside a view) to read window locale reactively.
-func (a *App) effectiveLanguage(c *ui.Context) string {
-	live := i18n.Locale()
-	if c != nil {
-		if cl := c.Locale(); cl != "" {
-			live = cl
-		}
+// effectiveLanguage follows the current window's locale when no preference overrides it.
+func (a *App) effectiveLanguage() string {
+	live := ui.Current().Locale()
+	if live == "" {
+		live = i18n.Locale()
 	}
 	if live == "" {
 		live = mygo.App.Locale()
@@ -812,14 +809,36 @@ func (a *App) savePrefs(p Prefs) {
 	a.prefs = p
 	a.armIdleLock()
 	if a.dir != "" {
-		b, _ := json.MarshalIndent(p, "", "  ")
-		tmp := filepath.Join(a.dir, "gui.json.tmp")
-		if os.MkdirAll(a.dir, 0o700) == nil && os.WriteFile(tmp, b, 0o600) == nil {
-			_ = os.Rename(tmp, filepath.Join(a.dir, "gui.json"))
+		if b, err := json.MarshalIndent(p, "", "  "); err == nil {
+			_ = persistPrefs(a.dir, b)
 		}
 	}
 	a.changed()
 	a.tray.refresh()
+}
+
+// persistPrefs compares the actual file so a missing or failed save is retried.
+func persistPrefs(dir string, data []byte) error {
+	path := filepath.Join(dir, "gui.json")
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) &&
+		(runtime.GOOS == "windows" || info.Mode().Perm() == 0o600) {
+		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+			return nil
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".gui-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func (a *App) onMain(fn func()) {

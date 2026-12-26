@@ -115,7 +115,7 @@ func (a *App) view() {
 		a.rev.Get()
 		return a.prefs.Accent
 	}, func(acc, _ string) {
-		applyDesktopThemes(c, acc)
+		applyDesktopThemes(acc)
 	})
 	c.Root().Style(
 		s.Background(func() s.Color {
@@ -193,7 +193,7 @@ func (a *App) view() {
 			}
 			return setupKey{
 				show:          true,
-				lang:          a.effectiveLanguage(c),
+				lang:          a.effectiveLanguage(),
 				setupStep:     a.setupStep,
 				setupOrganize: a.setupOrganize,
 				addingLibrary: a.addingLibrary,
@@ -213,7 +213,7 @@ func (a *App) view() {
 					rail:         a.prefs.SidebarRail,
 					accent:       a.prefs.Accent,
 					theme:        a.prefs.Theme,
-					lang:         a.effectiveLanguage(c),
+					lang:         a.effectiveLanguage(),
 					pg:           a.page,
 					remoteOn:     a.remoteAccessEnabled(),
 					onlinePeers:  a.status.OnlinePeers,

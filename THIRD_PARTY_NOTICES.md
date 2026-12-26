@@ -5,8 +5,8 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 
 | Component | License | Use |
 |---|---|---|
-| [MyGo-MediaCore v0.3.1](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.3.1) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking (including Android in-process `libeasytier_ffi.so` driver), playback, FFmpeg manager, Android bridge and workflow views |
-| [MyGo-Network v0.3.0](https://github.com/YuanZhe-99/MyGo-Network/tree/v0.3.0) | MIT | Shared 4×4 `NodeID` consensus, lifecycle-aware `bridge.Manager`, unified Channel 1/2/3 `peerdisc` & `_mygo._tcp.local.` `landisc` discovery, dynamic TCP port allocation, duplicate-mesh arbitration, `netaddr` filtering, and on-demand `easytier-core` downloader |
+| [MyGo-MediaCore v0.3.2](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.3.2) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking (including Android in-process `libeasytier_ffi.so` driver), playback, FFmpeg manager, Android bridge and workflow views |
+| [MyGo-Network v0.3.1](https://github.com/YuanZhe-99/MyGo-Network/tree/v0.3.1) | MIT | Shared 4×4 `NodeID` consensus, lifecycle-aware `bridge.Manager`, unified Channel 1/2/3 `peerdisc` & `_mygo._tcp.local.` `landisc` discovery, dynamic TCP port allocation, duplicate-mesh arbitration, `netaddr` filtering, and on-demand `easytier-core` downloader |
 | [MyGo-UI v0.2.0](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.2.0) | MIT | Window, mobile, reactive and theme components |
 | [EasyTier v2.7.2](https://github.com/EasyTier/EasyTier/tree/v2.7.2) | LGPL-3.0-only | Bundled `libeasytier_ffi.so` in Android releases (with matching source archive in `-sources.tar`); optional on-demand desktop standalone `--no-tun` `easytier-core` binary downloaded on user join |
 | [aria2 1.37.0](https://github.com/aria2/aria2/releases/tag/release-1.37.0) | GPL-2.0-or-later with source-specific OpenSSL exceptions | Bundled `libaria2c.so` in Android releases (with matching source archive in `-sources.tar`); optional desktop [Motrix build](https://github.com/motrixapp/aria2/releases/tag/v1.37.0-motrix.28) installed on request |

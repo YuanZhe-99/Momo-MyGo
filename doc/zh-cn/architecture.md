@@ -27,7 +27,7 @@ cmd/momo (desktop / Android / --headless)
 
 所有配置严格划分为四个作用域，确保硬件限额、本机私有路径与共享媒体库规则互不串扰：
 
-- **应用层 App（`gui.json`）**：主题外观、界面语言、强调色、导航布局、视图模式、卡片大小、排序方式、播放器位置、播放手势偏好、模糊封面、登录自启动与应用锁状态。
+- **应用层 App（`gui.json`）**：主题外观、界面语言、强调色、导航布局、视图模式、卡片大小、排序方式、播放器位置、播放手势偏好、模糊封面、登录自启动与应用锁状态。保存的内容相同时跳过写入。发生变化时，先写入独立文件，关闭后再重命名替换。
 - **媒体库层 Library（`media.db`）**：整理模式（`index_only` 或 `organize`）、路径模板、分段编号格式、未知年份与无番号归档目录名、移动确认开关、按库 Fetch 来源覆盖策略，以及 AV1 画质档位 / 替换模式与允许协作的远端工作节点列表。
 - **本机设备层 Device（`node.json`、`downloads.json` 与系统钥匙串——永不同步）**：`NodeID`、`DisplayName`、远程访问开关及监听 / 通告地址、`library_roots` 本机挂载路径、Fetch 后台开关与限速档位、AV1 线程 / 电源 / 空闲 / 剩余磁盘限制、同步删除恢复保留天数（`SyncDeleteRecoveryDays`）、播放让路与带宽上限、本机下载偏好与 `aria2` 配置，以及保存在系统钥匙串中的站点凭据。
 - **媒体库 × 设备层 Library × Device（`media.db` 中的 `peer_library_permissions`）**：按配对设备、按媒体库管理的共享模式（`stream | sync`）、`remote_library_id`、`sync_group_id` 以及配对默认开启的操作授权（`can_browse`、`can_play`、`can_av1`、`can_download`，覆盖所有常规本地媒体库直至移除设备）。

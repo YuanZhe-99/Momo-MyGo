@@ -4,7 +4,7 @@ Momo MyGo 支持在 **Windows**、**macOS** 与 **Linux**（`x64` 与 `ARM64`）
 
 ## 环境要求
 
-- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.16`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
+- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.17`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
 - **桌面图形界面构建依赖**：
   - **Windows**（`x64` / `ARM64`）：标准 `CGO_ENABLED=0` 编译与单测无需 C 编译器；仅在打包独立 `.exe` 安装程序时需安装 NSIS（`makensis`）。
   - **macOS**（Apple silicon / Intel，macOS 14+）：Xcode Command Line Tools（`xcode-select --install`）。
@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## 共享模块协作与校验
 
-Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.3.1`）、[`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network)（`v0.3.0`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.2.0`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
+Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.3.2`）、[`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network)（`v0.3.1`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.2.0`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly

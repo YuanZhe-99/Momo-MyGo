@@ -176,7 +176,8 @@ func desktopUITheme(base *ui.Theme, dark bool, accent string) *ui.Theme {
 // applyDesktopThemes installs Momo MyGo's light and dark themes on c so
 // built-in controls follow accent ("peach" or default system blue).
 // Side effects: calls c.SetThemes for the current window context.
-func applyDesktopThemes(c *ui.Context, accent string) {
+func applyDesktopThemes(accent string) {
+	c := ui.Current()
 	if c == nil {
 		return
 	}

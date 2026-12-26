@@ -15,7 +15,7 @@ import (
 // design/AppLock.html while keeping background sync and scheduled backups active.
 func (a *App) lockWall() {
 	a.downloadDraft = nil
-	c := ui.Current()
+
 	a.region(func() any {
 		type lk struct {
 			buf   string
@@ -24,7 +24,7 @@ func (a *App) lockWall() {
 			acc   string
 			theme string
 		}
-		return lk{a.lockPINBuf, a.lockErr, a.effectiveLanguage(c), a.prefs.Accent, a.prefs.Theme}
+		return lk{a.lockPINBuf, a.lockErr, a.effectiveLanguage(), a.prefs.Accent, a.prefs.Theme}
 	}, func() {
 		a.lockWallBody()
 	})

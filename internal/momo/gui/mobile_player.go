@@ -625,7 +625,6 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 				s.Justify(s.Center), s.Align(s.Center), s.Background(mobilePlayerBg),
 			).Children(func() {
-				c := ui.Current()
 				show(a, func() stageKey {
 					if ms.exo != nil {
 						return stageKey{hasExo: true}
@@ -647,7 +646,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						code:     code,
 						title:    title,
 						blur:     a.prefs.PrivacyBlur,
-						lang:     a.effectiveLanguage(c),
+						lang:     a.effectiveLanguage(),
 					}
 				}, func(sk stageKey) {
 					if sk.hasExo && ms.exo != nil {
@@ -732,7 +731,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 				lang        string
 				hasExo      bool
 			}
-			c := ui.Current()
+
 			show(a, func() hudKey {
 				errMsg := ms.playErr
 				if errMsg == "" {
@@ -778,7 +777,7 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 					candHeight:  candHeight,
 					srcCount:    len(ms.sources),
 					hasAV1HW:    ms.hasAV1Hardware(),
-					lang:        a.effectiveLanguage(c),
+					lang:        a.effectiveLanguage(),
 					hasExo:      ms.exo != nil,
 				}
 			}, func(hk hudKey) {

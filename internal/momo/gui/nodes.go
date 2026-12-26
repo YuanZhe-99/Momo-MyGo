@@ -749,7 +749,6 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 // one-time code, expiry countdown, copyable pairing URI, LAN discovery list,
 // and manual address entry.
 func (a *App) pairModalOverlay() {
-	c := ui.Current()
 	a.region(func() any {
 		type key struct {
 			open       bool
@@ -779,7 +778,7 @@ func (a *App) pairModalOverlay() {
 			open: a.pairOpen, tab: a.pairTab, uri: uri, code: code,
 			copied: a.pairCopied, err: a.pairErr, discN: len(a.peerOverview.Discovered),
 			remote: a.remoteAccessEnabled(), accent: a.prefs.Accent,
-			lang: a.effectiveLanguage(c), hasQR: a.pairQRBmp != nil && a.pairQRURI == uri,
+			lang: a.effectiveLanguage(), hasQR: a.pairQRBmp != nil && a.pairQRURI == uri,
 			submitting: sst.pairSubmitting, codeBusy: sst.pairCodeBusy,
 			remoteBusy: sst.remoteToggleBusy, advBusy: sst.pairAdvBusy,
 			rev: a.rev.Get(),

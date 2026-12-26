@@ -858,13 +858,18 @@ func TestSetupLanguageResolutionAndSwitch(t *testing.T) {
 	a.async = func(fn func()) { fn() }
 	defer a.Stop()
 
-	tt := ui.NewTester(a.view, 1240, 800)
+	var language string
+	tt := ui.NewTester(func() {
+		a.view()
+		ui.Effect(func() { language = a.effectiveLanguage() })
+	}, 1240, 800)
+	defer tt.Close()
 	defer tt.SetLocale("")
 	tt.SetLocale("ja")
 	a.OnLocaleChanged()
 	tt.Frame()
 
-	if got := a.effectiveLanguage(nil); got != "ja" {
+	if got := language; got != "ja" {
 		t.Fatalf("effectiveLanguage with prefs.Language=\"\" and locale ja = %q, want ja", got)
 	}
 	if got, want := a.setupName.Peek(), L.In("ja").SetupLibNameDefault(); got != want {
@@ -1009,7 +1014,7 @@ func TestV02IconsTokensAndWidgets(t *testing.T) {
 	var gotAccentDark uint32
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		applyDesktopThemes(c, accentPeach)
+		applyDesktopThemes(accentPeach)
 		p := palFor(accentPeach)
 		th := c.Theme()
 		if th.Dark {

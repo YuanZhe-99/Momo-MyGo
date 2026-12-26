@@ -16,7 +16,6 @@ import (
 // commandPaletteOverlay renders the Ctrl+K / Cmd+K global search & quick-action
 // palette matching design/Search.html.
 func (a *App) commandPaletteOverlay() {
-	c := ui.Current()
 	a.region(func() any {
 		type key struct {
 			open   bool
@@ -35,7 +34,7 @@ func (a *App) commandPaletteOverlay() {
 			open: true, q: strings.TrimSpace(a.paletteQuery.Get()),
 			worksN: len(a.paletteWorks), entsN: len(a.paletteEntities),
 			accent: a.prefs.Accent, theme: a.prefs.Theme,
-			lang: a.effectiveLanguage(c), rev: a.rev.Get(),
+			lang: a.effectiveLanguage(), rev: a.rev.Get(),
 		}
 	}, func() {
 		if !a.paletteOpen {

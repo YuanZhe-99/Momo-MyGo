@@ -4,7 +4,7 @@ Momo MyGo builds and runs natively on **Windows**, **macOS**, and **Linux** (`x6
 
 ## Requirements
 
-- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.16`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
+- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.17`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
 - **Desktop GUI prerequisites**:
   - **Windows** (`x64` / `ARM64`): No C compiler required for `CGO_ENABLED=0` builds and unit tests; install NSIS (`makensis`) only when packaging the standalone `.exe` setup installer.
   - **macOS** (Apple silicon / Intel, macOS 14+): Xcode Command Line Tools (`xcode-select --install`).
@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## Working with shared modules
 
-Momo MyGo consumes [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore) (`v0.3.1`), [`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network) (`v0.3.0`), and [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI) (`v0.2.0`) as standard versioned Go modules. A fresh clone needs no sibling checkouts or `replace` directives. For joint multi-repo development, use an external `go.work` file outside the repository and disable it (`GOWORK=off`) before running final verification:
+Momo MyGo consumes [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore) (`v0.3.2`), [`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network) (`v0.3.1`), and [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI) (`v0.2.0`) as standard versioned Go modules. A fresh clone needs no sibling checkouts or `replace` directives. For joint multi-repo development, use an external `go.work` file outside the repository and disable it (`GOWORK=off`) before running final verification:
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly

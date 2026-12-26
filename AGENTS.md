@@ -318,6 +318,11 @@ there, which moves only by user decision. At release time, record all checked up
 
 ## Verification
 
+For daily edits, reuse caches and start with the affected package, e.g.
+`go test -p 1 ./internal/momo/gui`. Reserve `-count=1` for a deliberate fresh run.
+Use test-owned directories and clean up failed writes. Check background work for unchanged
+preference or database updates before tuning durability. Keep full CI and release gates intact.
+
 ```bash
 gofmt -l cmd internal tools locales
 go vet ./...

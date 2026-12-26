@@ -1531,13 +1531,12 @@ func (a *App) playerPage() {
 // subscribing to a.rev and accent changes so video state, errors, sources,
 // locale, and theme updates propagate cleanly.
 func (a *App) detachedPlayerView() {
-	c := ui.Current()
 	a.watchPlaybackDisplay(true)
 	ui.Watch(func() string {
 		a.rev.Get()
 		return a.prefs.Accent
 	}, func(acc, _ string) {
-		applyDesktopThemes(c, acc)
+		applyDesktopThemes(acc)
 	})
 	type detachedKey struct {
 		rev  uint64
@@ -1547,7 +1546,7 @@ func (a *App) detachedPlayerView() {
 	show(a, func() detachedKey {
 		return detachedKey{
 			rev:  a.rev.Get(),
-			lang: a.effectiveLanguage(c),
+			lang: a.effectiveLanguage(),
 			fs:   a.isDetachedPlayerFullscreen(),
 		}
 	}, func(k detachedKey) {
@@ -2167,7 +2166,7 @@ func (a *App) playerSurface(detached bool) {
 						s.Background(hudChip), s.Hover(s.Background(hudHover)),
 						s.Align(s.Center), s.Justify(s.Center),
 					).Children(func() {
-						ui.Text(fmt.Sprintf("%.2g×", rate)).Style(
+						ui.Textf("%.2g×", rate).Style(
 							s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(hudFg), s.NoWrap(true),
 						)
 					}).OnClick(func() {

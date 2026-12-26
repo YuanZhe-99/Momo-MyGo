@@ -386,7 +386,7 @@ func (a *App) MobileView() {
 			dark:    c.Theme().Dark,
 			accent:  a.prefs.Accent,
 			lang:    a.prefs.Language,
-			effLang: a.effectiveLanguage(c),
+			effLang: a.effectiveLanguage(),
 			palette: ms.palette,
 		}
 	}, func(mode mobShellMode) {

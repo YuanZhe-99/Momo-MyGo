@@ -1,5 +1,12 @@
 # Version history
 
+## 0.3.2 · 2026-12-26
+
+- Reduced background DNS and network work. Hidden device views stop enumerating interfaces. Automatically saved `.local` names use live LAN service records, and a recently verified IP gets priority during routine checks. Manually entered names remain available.
+- Pairing now previews the selected device and its certificate before submitting the code. A reverse request during the pairing commit cannot remove the new pairing. Changing the listener or device identity retires old invitations.
+- Connections keep their selected network even when multiple networks share an address. Delayed routes refresh affected devices. Overlapping folder notifications wait for separate quiet intervals before triggering a scan.
+- Updated MyGo-MediaCore to `v0.3.1`, MyGo-Network to `v0.3.0`, MyGo-UI to `v0.2.0` and MyGo-Helper to `v0.1.2`. Go `1.27.5` and MyGo `v1.0.0-beta.16` were checked and remain unchanged.
+
 ## 0.3.1 · 2026-12-25
 
 The unified 16 KB page-aligned Android build bundled `libeasytier_ffi.so` (`EasyTier v2.7.2`) and `libaria2c.so`. It added Material 3 controls for built-in EasyTier and the `BackgroundSuspend` policy. Peer networking adopted persisted OS-assigned TCP ports, shared `_mygo._tcp.local.` LAN mDNS and three-channel `NodeID` discovery (`MyGo-MediaCore v0.2.2`, `MyGo-Network v0.2.1`, `MyGo-UI v0.1.3`). No database schema migration was required.

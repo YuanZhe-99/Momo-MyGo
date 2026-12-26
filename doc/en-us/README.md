@@ -38,7 +38,7 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.16` | `go.mod` |
-| MyGo-MediaCore | `v0.3.0` | `go.mod` |
+| MyGo-MediaCore | `v0.3.1` | `go.mod` |
 | MyGo-Network | `v0.3.0` | `go.mod` |
 | MyGo-UI | `v0.2.0` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |

@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -338,6 +340,16 @@ type App struct {
 
 	mobile *mobileState
 
+	refreshMu               sync.Mutex
+	refreshInFlight         bool
+	refreshPending          bool
+	refreshPendingImmediate bool
+	refreshTimer            *time.Timer
+	refreshTimerGen         uint64
+	refreshMinInterval      time.Duration
+	lastRefreshDone         time.Time
+	subNotifyQueued         atomic.Bool
+
 	refreshSeq     uint64
 	status         core.NodeStatus
 	libraries      []storage.Library
@@ -486,6 +498,9 @@ func New(node *core.Node, apiAddr, dir string) *App {
 	}
 	a.later = a.onMain
 	a.async = func(fn func()) { go fn() }
+	if runtime.GOOS == "android" {
+		a.refreshMinInterval = defaultRefreshCoalesceInterval
+	}
 	return a
 }
 
@@ -495,7 +510,16 @@ func (a *App) Prefs() Prefs { return a.prefs }
 // SetDesktopRuntime marks this App as attached to a live MyGo desktop runtime
 // so background power assertions, update checks, and redacted notifications
 // work even when started minimized to the system tray before a window opens.
-func (a *App) SetDesktopRuntime(live bool) { a.liveDesktop = live }
+func (a *App) SetDesktopRuntime(live bool) {
+	a.liveDesktop = live
+	a.refreshMu.Lock()
+	if live || runtime.GOOS == "android" {
+		a.refreshMinInterval = defaultRefreshCoalesceInterval
+	} else {
+		a.refreshMinInterval = 0
+	}
+	a.refreshMu.Unlock()
+}
 
 // uiErr formats an error for display in the interface, mapping sentinel lock,
 // peer, sync, and library move errors to localized copy and scrubbing any
@@ -832,10 +856,16 @@ func (a *App) Start() {
 	}
 	a.unsub = a.node.Subscribe(func() {
 		if a.later != nil {
-			a.laterQuiet(func() { a.Refresh() })
+			if !a.subNotifyQueued.CompareAndSwap(false, true) {
+				return
+			}
+			a.laterQuiet(func() {
+				a.subNotifyQueued.Store(false)
+				a.requestSubscriberRefresh()
+			})
 			return
 		}
-		a.Refresh()
+		a.requestSubscriberRefresh()
 	})
 	a.unsubSyncProg = a.node.SubscribeSyncProgress(func(transfers []peersync.TransferProgress) {
 		cp := append([]peersync.TransferProgress(nil), transfers...)
@@ -981,6 +1011,16 @@ func (a *App) Stop() {
 		a.unsubSyncProg()
 		a.unsubSyncProg = nil
 	}
+	a.refreshMu.Lock()
+	refreshTimer := a.refreshTimer
+	a.refreshTimer = nil
+	a.refreshTimerGen++
+	a.refreshPending = false
+	a.refreshPendingImmediate = false
+	a.refreshMu.Unlock()
+	if refreshTimer != nil {
+		refreshTimer.Stop()
+	}
 	if a.keepRun != nil {
 		a.keepRun()
 		a.keepRun = nil
@@ -1069,14 +1109,169 @@ func (a *App) routeDeepLink(uri string) {
 	a.changed()
 }
 
+// defaultRefreshCoalesceInterval bounds trailing-edge bursts of background
+// node notifications in live desktop/Android runtimes so a noisy hub or rapid
+// event stream never piles up concurrent SQLite or network-endpoint refreshes.
+const defaultRefreshCoalesceInterval = 80 * time.Millisecond
+
 // Refresh reloads status, libraries, current catalog page, entities,
 // favorites, history, and active work detail off the UI thread.
+// Strictly single-flight: at most one background refresh worker executes at a
+// time; concurrent calls collapse into at most one trailing refresh pass.
 func (a *App) Refresh() {
-	if a.node == nil {
+	if a.node == nil || a.ctx.Err() != nil {
+		return
+	}
+	a.refreshMu.Lock()
+	if a.refreshInFlight {
+		a.refreshPending = true
+		a.refreshPendingImmediate = true
+		a.refreshMu.Unlock()
+		return
+	}
+	a.refreshInFlight = true
+	a.refreshPending = false
+	a.refreshPendingImmediate = false
+	oldTimer := a.refreshTimer
+	a.refreshTimer = nil
+	a.refreshTimerGen++
+	a.refreshMu.Unlock()
+	if oldTimer != nil {
+		oldTimer.Stop()
+	}
+	a.runRefresh()
+}
+
+// requestSubscriberRefresh coalesces background node.Subscribe notifications
+// onto the single-flight Refresh pipeline, applying trailing-edge debouncing
+// during bursts while keeping the first idle notification immediate.
+func (a *App) requestSubscriberRefresh() {
+	if a.node == nil || a.ctx.Err() != nil {
+		return
+	}
+	a.refreshMu.Lock()
+	if a.refreshInFlight {
+		a.refreshPending = true
+		a.refreshMu.Unlock()
+		return
+	}
+	if a.refreshMinInterval > 0 && !a.lastRefreshDone.IsZero() {
+		if elapsed := time.Since(a.lastRefreshDone); elapsed < a.refreshMinInterval {
+			a.refreshPending = true
+			if a.refreshTimer == nil {
+				a.armRefreshTimerLocked(a.refreshMinInterval - elapsed)
+			}
+			a.refreshMu.Unlock()
+			return
+		}
+	}
+	a.refreshInFlight = true
+	a.refreshPending = false
+	a.refreshPendingImmediate = false
+	oldTimer := a.refreshTimer
+	a.refreshTimer = nil
+	a.refreshTimerGen++
+	a.refreshMu.Unlock()
+	if oldTimer != nil {
+		oldTimer.Stop()
+	}
+	a.runRefresh()
+}
+
+func (a *App) armRefreshTimerLocked(delay time.Duration) {
+	if delay < time.Millisecond {
+		delay = time.Millisecond
+	}
+	if a.refreshTimer != nil {
+		a.refreshTimer.Stop()
+	}
+	a.refreshTimerGen++
+	gen := a.refreshTimerGen
+	later := a.later
+	a.refreshTimer = time.AfterFunc(delay, func() {
+		if a.ctx.Err() != nil {
+			return
+		}
+		if later != nil {
+			later(func() {
+				a.skipAutoChange = true
+				a.fireCoalescedRefresh(gen)
+			})
+			return
+		}
+		a.fireCoalescedRefresh(gen)
+	})
+}
+
+func (a *App) fireCoalescedRefresh(gen uint64) {
+	if a.node == nil || a.ctx.Err() != nil {
+		return
+	}
+	a.refreshMu.Lock()
+	if gen != a.refreshTimerGen {
+		a.refreshMu.Unlock()
+		return
+	}
+	a.refreshTimer = nil
+	if a.refreshInFlight || !a.refreshPending {
+		a.refreshMu.Unlock()
+		return
+	}
+	a.refreshPending = false
+	a.refreshPendingImmediate = false
+	a.refreshInFlight = true
+	a.refreshMu.Unlock()
+	a.runRefresh()
+}
+
+func (a *App) finishRefresh(completed bool) {
+	a.refreshMu.Lock()
+	a.refreshInFlight = false
+	if completed {
+		a.lastRefreshDone = time.Now()
+	}
+	if !a.refreshPending || a.node == nil || a.ctx.Err() != nil {
+		a.refreshPending = false
+		a.refreshPendingImmediate = false
+		a.refreshMu.Unlock()
+		return
+	}
+	if a.refreshPendingImmediate || a.refreshMinInterval <= 0 {
+		a.refreshPending = false
+		a.refreshPendingImmediate = false
+		a.refreshInFlight = true
+		oldTimer := a.refreshTimer
+		a.refreshTimer = nil
+		a.refreshTimerGen++
+		a.refreshMu.Unlock()
+		if oldTimer != nil {
+			oldTimer.Stop()
+		}
+		a.runRefresh()
+		return
+	}
+	a.armRefreshTimerLocked(a.refreshMinInterval)
+	a.refreshMu.Unlock()
+}
+
+func (a *App) runRefresh() {
+	if a.node == nil || a.ctx.Err() != nil {
+		a.finishRefresh(false)
 		return
 	}
 	a.refreshSeq++
 	reqSeq := a.refreshSeq
+	later := a.later
+	dispatch := func(fn func()) {
+		if later != nil {
+			later(func() {
+				a.skipAutoChange = true
+				fn()
+			})
+			return
+		}
+		fn()
+	}
 	srcPolicy := a.prefs.effectiveSourcePolicy()
 	libraryQuery := core.LibraryQuery{
 		Scope: a.libraryScope, NodeID: a.libraryNodeID, LibraryID: a.libraryFilterID,
@@ -1102,6 +1297,9 @@ func (a *App) Refresh() {
 		ctx := a.ctx
 		st, err := a.node.Status(ctx)
 		if err != nil {
+			dispatch(func() {
+				a.finishRefresh(false)
+			})
 			return
 		}
 		libs, _ := a.node.ListLibraries(ctx)
@@ -1114,7 +1312,7 @@ func (a *App) Refresh() {
 		// The phone must not wait for detail resolution or desktop management pages
 		// before showing a newly connected computer's first catalog page.
 		if runtime.GOOS == "android" {
-			a.laterQuiet(func() {
+			dispatch(func() {
 				if reqSeq == a.refreshSeq && a.mobile != nil && !a.mobile.background {
 					a.catalogPage = cat
 					a.libraryPageNum = libraryQuery.Page
@@ -1237,7 +1435,8 @@ func (a *App) Refresh() {
 				}
 			}
 		}
-		a.laterQuiet(func() {
+		dispatch(func() {
+			defer a.finishRefresh(true)
 			// Discard stale async refresh responses so older reads cannot overwrite newer UI state.
 			if reqSeq < a.refreshSeq {
 				return

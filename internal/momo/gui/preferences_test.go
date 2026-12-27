@@ -73,6 +73,9 @@ func TestPreferenceCaptionOwnership(t *testing.T) {
 		}
 		mustClick(t, w, en.CloseSettings())
 		w.Frame()
+		if r := w.MaximizeButton(); r != before[en.WindowMaximize()] {
+			t.Fatalf("restored maximize target %v, want %v", r, before[en.WindowMaximize()])
+		}
 	}
 }
 

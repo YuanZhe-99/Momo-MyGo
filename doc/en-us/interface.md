@@ -4,7 +4,7 @@ Momo MyGo's graphical interface (`internal/momo/gui`) is built natively with MyG
 
 ## Shell, tokens, and four-tier scope model
 
-Settings uses a protected modal with a fixed search field and a compact directory on narrow screens. Clicking outside leaves the current page and edits intact. Search results reveal the existing editor. Appearance cycles through system, light and dark. Playback, notifications, security, updates and diagnostics have separate destinations. Pairing shows permissions before submission, blocks repeated submissions and reserves Done for a confirmed connection.
+Settings uses a protected modal with a fixed search field and a compact directory on narrow screens. Clicking outside leaves the current page and edits intact. Search results reveal the existing editor. Appearance cycles through system, light and dark. Playback, notifications, security, updates and diagnostics have separate destinations. Pairing shows permissions before submission, blocks repeated submissions and reserves Done for a confirmed connection. The current window’s maximize button regains the Windows Snap region when Settings closes.
 
 An active transfer can request background execution time. The request ends when the transfer stops, even if its progress remains visible. Leaving an incoming listener enabled does not keep the request active or prevent system sleep.
 

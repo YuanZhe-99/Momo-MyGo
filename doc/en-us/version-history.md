@@ -1,5 +1,10 @@
 # Version history
 
+## 0.3.5 · 2026-12-27
+
+- Fixed an issue where hovering over Maximize after closing Settings could stop showing Windows Snap Layouts.
+- Updated MyGo-UI to `v0.3.1`. Checked Go `1.27.5`, MyGo `v1.0.0-beta.17`, MyGo-Helper `v0.1.2`, MyGo-Network `v0.3.2` and MyGo-MediaCore `v0.4.0`.
+
 ## 0.3.4 · 2026-12-27
 
 - Search settings by option, including playback, downloads and privacy. Clicking outside keeps the panel open. Window shortcuts stay in the active panel.

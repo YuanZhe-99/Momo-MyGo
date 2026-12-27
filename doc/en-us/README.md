@@ -40,7 +40,7 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 | MyGo | `v1.0.0-beta.17` | `go.mod` |
 | MyGo-MediaCore | `v0.4.0` | `go.mod` |
 | MyGo-Network | `v0.3.2` | `go.mod` |
-| MyGo-UI | `v0.3.0` | `go.mod` |
+| MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
 | Overlay mesh engine (`EasyTier`) | `v2.7.2` (Android bundled `libeasytier_ffi.so` / desktop on-demand `easytier-core`) | `MyGo-MediaCore/peer` & `MyGo-Network/etcores` |

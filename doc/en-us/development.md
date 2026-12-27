@@ -30,6 +30,8 @@ python3 -B -m unittest discover -s packaging/android
 
 The refresh regression separates worker admission from UI delivery. A burst of 100 overlapping requests must produce one initial read and one trailing read. The two-node resume test cancels during an observed partial read, checks the retained staging file, resumes the transfer and compares the completed file with the original fixture.
 
+When a test advances time while a node is running, pass `syncTestClock.Now` to `Open` and use `Advance` to move the clock forward. File watchers and background tasks can read the clock while the test writes metadata or updates playback history. Run the two-node tests with `go test -race -run '^TestTwoNode' ./internal/momo` on a platform that supports the Go race detector.
+
 When `ffmpeg` and `ffprobe` are installed locally, you can also run the live FFmpeg streaming and AV1 suites in the resolved `MyGo-MediaCore` module:
 
 ```bash

@@ -15,8 +15,8 @@ import (
 
 func TestQueryFavoritesAndHistoryFilteringAndPagination(t *testing.T) {
 	ctx := context.Background()
-	now := time.Now().UTC().Add(-20 * time.Hour)
-	n, err := Open(ctx, t.TempDir(), func() time.Time { return now })
+	clk := &syncTestClock{now: time.Now().UTC().Add(-20 * time.Hour)}
+	n, err := Open(ctx, t.TempDir(), clk.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestQueryFavoritesAndHistoryFilteringAndPagination(t *testing.T) {
 	}
 
 	for i, sd := range seeds {
-		now = now.Add(time.Hour)
+		clk.Advance(time.Hour)
 		filePath := filepath.Join(sd.root, sd.code+".mp4")
 		_ = os.WriteFile(filePath, []byte("vid"), 0o644)
 		mid, err := identity.MediaIDForCode(identity.NamespaceStandard, sd.code)

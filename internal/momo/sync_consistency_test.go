@@ -16,8 +16,8 @@ import (
 
 func TestSyncConsistencyAllNineReviewBugs(t *testing.T) {
 	ctx := context.Background()
-	now := time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
+	clk := &syncTestClock{now: time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC)}
+	clock := clk.Now
 
 	nodeA, err := Open(ctx, t.TempDir(), clock)
 	if err != nil {
@@ -109,7 +109,7 @@ func TestSyncConsistencyAllNineReviewBugs(t *testing.T) {
 	}
 
 	// Bug 5: Manual title edit on Node B updates Node A's list title & refreshes cached cover.
-	now = now.Add(time.Minute)
+	clk.Advance(time.Minute)
 	if _, err := nodeB.EditWorkMetadata(ctx, wFirst.MediaID, EditWorkInput{Title: "Renamed Title One", LockEdited: true}); err != nil {
 		t.Fatal(err)
 	}

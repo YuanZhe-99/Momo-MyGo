@@ -264,8 +264,10 @@ func TestLANDiscoveryMDNSLoopbackAndSelfExclusion(t *testing.T) {
 // security, node restart/port-change reconnect, and revocation cleanup.
 func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 	ctx := context.Background()
-	now := time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
+	// Watchers and task reconciliation read the same clock while this test
+	// advances the timestamps of synchronized operations.
+	clk := &syncTestClock{now: time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC)}
+	clock := clk.Now
 
 	dirA := t.TempDir()
 	dirB := t.TempDir()
@@ -607,7 +609,7 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CoverOrRemoteCachePath: %v", err)
 	}
-	now = now.Add(time.Minute)
+	clk.Advance(time.Minute)
 	if _, err := nodeA.EditWorkMetadata(ctx, wShared1.MediaID, EditWorkInput{
 		Title: "Harbor Light Remastered", LockEdited: true,
 	}); err != nil {
@@ -671,12 +673,12 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 	// 13. >500 Userdata Ops Multi-Page Bidirectional Sync + Edition Progress Isolation + LWW Conflict Resolution + Zero Hidden Leakage.
 	// Insert 520 hidden-work ops on Node A BEFORE authorized ops so pagination MUST cross >500 filtered ops!
 	for i := 1; i <= 520; i++ {
-		now = now.Add(time.Second)
+		clk.Advance(time.Second)
 		if _, err := nodeA.SetFavorite(ctx, wHidden.MediaID, true, (i%5)+1, fmt.Sprintf("HIDDEN-SECRET-%d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	now = now.Add(time.Minute)
+	clk.Advance(time.Minute)
 	if _, err := nodeA.SetFavorite(ctx, wShared1.MediaID, true, 4, "NodeA-Earlier-Note"); err != nil {
 		t.Fatal(err)
 	}
@@ -694,7 +696,7 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Concurrent equal-rev (rev=1) edit on Node B -> both nodes must converge to the exact same deterministic winner (max DeviceID).
-	now = now.Add(2 * time.Minute)
+	clk.Advance(2 * time.Minute)
 	if _, err := nodeB.SetFavorite(ctx, wShared1.MediaID, true, 5, "NodeB-Concurrent-Rev1"); err != nil {
 		t.Fatal(err)
 	}
@@ -714,7 +716,7 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 		t.Fatalf("concurrent conflict split-brain: A=%+v B=%+v", favOnA, favOnB)
 	}
 	// Now perform a causal follow-up edit on Node B (rev=2 > rev=1) -> must deterministically win on BOTH nodes!
-	now = now.Add(time.Minute)
+	clk.Advance(time.Minute)
 	if _, err := nodeB.SetFavorite(ctx, wShared1.MediaID, true, 5, "NodeB-Causal-Rev2-Wins"); err != nil {
 		t.Fatal(err)
 	}

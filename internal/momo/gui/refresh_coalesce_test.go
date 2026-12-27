@@ -3,14 +3,14 @@ package gui
 import (
 	"context"
 	"runtime"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 )
 
+// TestRefreshSingleFlightAndSubscriberBurstCoalescing checks admission at
+// dispatch and delivery, independently of goroutine teardown latency.
 func TestRefreshSingleFlightAndSubscriberBurstCoalescing(t *testing.T) {
 	node, err := core.Open(context.Background(), t.TempDir(), nil)
 	if err != nil {
@@ -20,146 +20,101 @@ func TestRefreshSingleFlightAndSubscriberBurstCoalescing(t *testing.T) {
 
 	a := New(node, "127.0.0.1:0", t.TempDir())
 
-	mainQ := make(chan func(), 256)
-	stopMain := make(chan struct{})
-	mainDone := make(chan struct{})
-	go func() {
-		defer close(mainDone)
-		for {
-			select {
-			case fn := <-mainQ:
-				fn()
-			case <-stopMain:
-				return
-			}
-		}
-	}()
+	defer a.Stop()
 
-	onMain := func(fn func()) {
-		done := make(chan struct{})
-		mainQ <- func() {
-			defer close(done)
-			fn()
-		}
-		<-done
-	}
-
-	var asyncWG sync.WaitGroup
-	var inFlight atomic.Int32
-	var maxConc atomic.Int32
-	var totalRuns atomic.Int32
-	var gateActive atomic.Bool
-	gateActive.Store(true)
-	entered1 := make(chan struct{})
-	gate1 := make(chan struct{})
-	var gateOnce sync.Once
-	releaseGate1 := func() {
-		gateActive.Store(false)
-		gateOnce.Do(func() { close(gate1) })
-	}
-
+	// Model the two executors separately. The UI may consume a posted result
+	// before the dispatching goroutine returns. Count outstanding reads at
+	// admission, not goroutines still unwinding after their final post.
+	var pending func()
+	runs := 0
+	uiQueue := make(chan func(), 16)
 	a.later = func(fn func()) {
 		select {
-		case mainQ <- func() { a.runOnMain(fn) }:
-		case <-stopMain:
+		case uiQueue <- func() { a.runOnMain(fn) }:
+		case <-a.ctx.Done():
 		}
 	}
 	a.async = func(fn func()) {
-		asyncWG.Add(1)
-		go func() {
-			defer asyncWG.Done()
-			cur := inFlight.Add(1)
-			for {
-				prev := maxConc.Load()
-				if cur <= prev || maxConc.CompareAndSwap(prev, cur) {
-					break
-				}
-			}
-			defer inFlight.Add(-1)
-			runIdx := totalRuns.Add(1)
-			if runIdx == 1 && gateActive.Load() {
-				close(entered1)
-				<-gate1
-			}
-			fn()
-		}()
-	}
-
-	defer func() {
-		releaseGate1()
-		onMain(func() { a.Stop() })
-		asyncWG.Wait()
-		close(stopMain)
-		<-mainDone
-	}()
-
-	// 1. Single-flight: 100 Refresh() calls while 1 refresh is in flight collapse into at most 1 trailing pass.
-	onMain(func() { a.Refresh() })
-	select {
-	case <-entered1:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for first Refresh to start")
-	}
-
-	for i := 0; i < 100; i++ {
-		onMain(func() { a.Refresh() })
-	}
-	if got := totalRuns.Load(); got != 1 {
-		t.Fatalf("concurrent Refresh started %d workers while first was in flight, want 1", got)
-	}
-	if got := maxConc.Load(); got != 1 {
-		t.Fatalf("max concurrent Refresh workers = %d, want 1", got)
-	}
-
-	releaseGate1()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if totalRuns.Load() >= 2 && inFlight.Load() == 0 {
-			break
+		if pending != nil {
+			t.Fatal("a second refresh was admitted with a read outstanding")
 		}
-		time.Sleep(5 * time.Millisecond)
+		pending = fn
+		runs++
 	}
-	onMain(func() {})
-	time.Sleep(25 * time.Millisecond)
-	onMain(func() {})
-
-	if got := totalRuns.Load(); got != 2 {
-		t.Fatalf("100 overlapping Refresh calls executed %d times, want exactly 2 (1 in-flight + 1 trailing)", got)
-	}
-	if got := maxConc.Load(); got != 1 {
-		t.Fatalf("max concurrent Refresh workers = %d, want 1", got)
-	}
-
-	// 2. Trailing-edge coalescing: 50 rapid subscriber notifications collapse cleanly within the 80ms window.
-	baseRuns := totalRuns.Load()
-	onMain(func() {
-		a.refreshMu.Lock()
-		a.refreshMinInterval = defaultRefreshCoalesceInterval
-		a.lastRefreshDone = time.Now()
-		a.refreshMu.Unlock()
-	})
-	for i := 0; i < 50; i++ {
-		onMain(func() { a.requestSubscriberRefresh() })
-	}
-
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if totalRuns.Load() > baseRuns && inFlight.Load() == 0 {
-			break
+	complete := func() {
+		t.Helper()
+		if pending == nil {
+			t.Fatal("expected a scheduled refresh")
 		}
-		time.Sleep(5 * time.Millisecond)
+		// Read on a worker and hold the UI queue until its posted batches can be
+		// inspected in order. No other read may start before the last delivery.
+		done := make(chan struct{})
+		go func(read func()) { defer close(done); read() }(pending)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("refresh did not finish reading")
+		}
+		if len(uiQueue) == 0 {
+			t.Fatal("refresh did not post completion")
+		}
+		for len(uiQueue) > 0 {
+			apply := <-uiQueue
+			if len(uiQueue) == 0 {
+				pending = nil
+			}
+			apply()
+		}
 	}
-	time.Sleep(120 * time.Millisecond)
-	onMain(func() {})
 
-	delta := totalRuns.Load() - baseRuns
-	if delta < 1 || delta > 2 {
-		t.Fatalf("50 rapid subscriber bursts executed %d refreshes, want 1..2", delta)
+	// One hundred overlapping requests must produce exactly one trailing read.
+	a.Refresh()
+	for range 100 {
+		a.Refresh()
 	}
-	if got := maxConc.Load(); got != 1 {
-		t.Fatalf("max concurrent Refresh workers after subscriber burst = %d, want 1", got)
+	if runs != 1 {
+		t.Fatalf("started %d initial refreshes", runs)
 	}
+	complete()
+	if runs != 2 {
+		t.Fatalf("got %d refreshes, want the first and one trailing read", runs)
+	}
+	complete()
+	if pending != nil || runs != 2 {
+		t.Fatal("unexpected additional trailing read")
+	}
+
+	// Subscriber calls share the coalescing timer. Deliver the timer on the UI
+	// queue just as the host does and check the entire burst, including a
+	// possible immediate read if the interval elapsed during the burst.
+	baseRuns := runs
+	a.refreshMu.Lock()
+	a.refreshMinInterval = defaultRefreshCoalesceInterval
+	a.lastRefreshDone = time.Now()
+	a.refreshMu.Unlock()
+	for range 50 {
+		a.requestSubscriberRefresh()
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		if pending != nil {
+			complete()
+		}
+		if runs-baseRuns > 2 {
+			t.Fatalf("50 notifications started %d reads", runs-baseRuns)
+		}
+		select {
+		case apply := <-uiQueue:
+			apply()
+		case <-time.After(2 * defaultRefreshCoalesceInterval):
+			if runs > baseRuns && pending == nil {
+				goto settled
+			}
+		case <-deadline:
+			t.Fatal("subscriber refresh did not settle")
+		}
+	}
+settled:
 
 	// 3. Live desktop runtime enables the 80ms trailing-edge coalesce window automatically.
 	app2 := New(nil, "", t.TempDir())

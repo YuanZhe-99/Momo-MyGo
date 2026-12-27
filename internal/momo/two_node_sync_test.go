@@ -1119,16 +1119,20 @@ func TestTwoNodeSyncLiveProgressAndFastHashResume(t *testing.T) {
 	}
 
 	var cancelOnce sync.Once
+	peerID := a.Config().NodeID
 	unsubCancel := b.SubscribeSyncProgress(func(snaps []peersync.TransferProgress) {
 		for _, s := range snaps {
-			if s.Direction == peersync.TransferDirectionReceive && s.CurrentFile == "PRG-002.mp4" && s.CompletedBytes > 0 {
+			if s.Direction == peersync.TransferDirectionReceive && s.CurrentFile == "PRG-002.mp4" &&
+				s.CurrentFileBytes > 0 && s.CurrentFileBytes < int64(len(payload2)) {
+				// Progress subscribers run outside the engine locks. Cancel at
+				// this partial read, before the next read can finish the file.
 				cancelOnce.Do(func() {
-					go b.CancelPeerLibrarySync(libB.LibraryID, a.Config().NodeID)
+					b.CancelPeerLibrarySync(libB.LibraryID, peerID)
 				})
 			}
 		}
 	})
-	err = b.SyncPeerLibraryNow(ctx, libB.LibraryID, a.Config().NodeID)
+	err = b.SyncPeerLibraryNow(ctx, libB.LibraryID, peerID)
 	unsubCancel()
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from mid-transfer CancelPeerLibrarySync, got %v", err)

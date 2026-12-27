@@ -28,6 +28,8 @@ go run ./tools/checkdocs
 python3 -B -m unittest discover -s packaging/android
 ```
 
+刷新回归测试将后台读取与界面接收结果分开验证。首次读取期间连续请求刷新 100 次，只允许在本次读取结束后追加一次读取。双节点续传测试在确认文件已部分传输时取消任务，检查暂存文件，恢复传输后逐字节对比最终文件和原始样本。
+
 当本机已安装 `ffmpeg` 与 `ffprobe` 时，还可直接运行已解析 `MyGo-MediaCore` 模块中的真实 FFmpeg 串流与 AV1 测试套件：
 
 ```bash

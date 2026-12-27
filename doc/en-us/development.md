@@ -28,6 +28,8 @@ go run ./tools/checkdocs
 python3 -B -m unittest discover -s packaging/android
 ```
 
+The refresh regression separates worker admission from UI delivery. A burst of 100 overlapping requests must produce one initial read and one trailing read. The two-node resume test cancels during an observed partial read, checks the retained staging file, resumes the transfer and compares the completed file with the original fixture.
+
 When `ffmpeg` and `ffprobe` are installed locally, you can also run the live FFmpeg streaming and AV1 suites in the resolved `MyGo-MediaCore` module:
 
 ```bash

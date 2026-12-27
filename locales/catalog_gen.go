@@ -217,13 +217,13 @@ func (msgs Messages) DlNoMatches() string {
 	return Catalog.Format(msgs.locale, "DlNoMatches", nil)
 }
 
-// DlEmptyHint says "Choose a library and add a link above to start."
+// DlEmptyHint says "Choose a library and add a link to start a download."
 // in the language the app shows.
 func DlEmptyHint() string {
 	return Catalog.Say("DlEmptyHint", nil)
 }
 
-// DlEmptyHint says "Choose a library and add a link above to start."
+// DlEmptyHint says "Choose a library and add a link to start a download."
 // in the language of msgs.
 func (msgs Messages) DlEmptyHint() string {
 	return Catalog.Format(msgs.locale, "DlEmptyHint", nil)
@@ -817,13 +817,13 @@ func (msgs Messages) DlExport() string {
 	return Catalog.Format(msgs.locale, "DlExport", nil)
 }
 
-// DlArchiveHint says "Choose an archive folder in Options. Your original stays in the library."
+// DlArchiveHint says "Choose an archive folder in download settings. The original stays in your library."
 // in the language the app shows.
 func DlArchiveHint() string {
 	return Catalog.Say("DlArchiveHint", nil)
 }
 
-// DlArchiveHint says "Choose an archive folder in Options. Your original stays in the library."
+// DlArchiveHint says "Choose an archive folder in download settings. The original stays in your library."
 // in the language of msgs.
 func (msgs Messages) DlArchiveHint() string {
 	return Catalog.Format(msgs.locale, "DlArchiveHint", nil)
@@ -1117,13 +1117,13 @@ func (msgs Messages) WindowRestore() string {
 	return Catalog.Format(msgs.locale, "WindowRestore", nil)
 }
 
-// WindowClose says "Close"
+// WindowClose says "Close window"
 // in the language the app shows.
 func WindowClose() string {
 	return Catalog.Say("WindowClose", nil)
 }
 
-// WindowClose says "Close"
+// WindowClose says "Close window"
 // in the language of msgs.
 func (msgs Messages) WindowClose() string {
 	return Catalog.Format(msgs.locale, "WindowClose", nil)
@@ -2005,13 +2005,13 @@ func (msgs Messages) SetupTitle() string {
 	return Catalog.Format(msgs.locale, "SetupTitle", nil)
 }
 
-// SetupSubtitle says "Choose a folder to add your first library. Everything stays on this device until you connect another."
+// SetupSubtitle says "Choose a folder for your first library, or skip this step and add one later. Remote access stays off until you enable…"
 // in the language the app shows.
 func SetupSubtitle() string {
 	return Catalog.Say("SetupSubtitle", nil)
 }
 
-// SetupSubtitle says "Choose a folder to add your first library. Everything stays on this device until you connect another."
+// SetupSubtitle says "Choose a folder for your first library, or skip this step and add one later. Remote access stays off until you enable…"
 // in the language of msgs.
 func (msgs Messages) SetupSubtitle() string {
 	return Catalog.Format(msgs.locale, "SetupSubtitle", nil)
@@ -2161,13 +2161,13 @@ func (msgs Messages) NodesLocalCard() string {
 	return Catalog.Format(msgs.locale, "NodesLocalCard", nil)
 }
 
-// FavoritesEmpty says "No favorite works yet."
+// FavoritesEmpty says "No favorites yet. Use the heart on a title to add it here."
 // in the language the app shows.
 func FavoritesEmpty() string {
 	return Catalog.Say("FavoritesEmpty", nil)
 }
 
-// FavoritesEmpty says "No favorite works yet."
+// FavoritesEmpty says "No favorites yet. Use the heart on a title to add it here."
 // in the language of msgs.
 func (msgs Messages) FavoritesEmpty() string {
 	return Catalog.Format(msgs.locale, "FavoritesEmpty", nil)
@@ -2197,13 +2197,13 @@ func (msgs Messages) SettingsGeneral() string {
 	return Catalog.Format(msgs.locale, "SettingsGeneral", nil)
 }
 
-// SettingsPrivacy says "Privacy & lock"
+// SettingsPrivacy says "Security & privacy"
 // in the language the app shows.
 func SettingsPrivacy() string {
 	return Catalog.Say("SettingsPrivacy", nil)
 }
 
-// SettingsPrivacy says "Privacy & lock"
+// SettingsPrivacy says "Security & privacy"
 // in the language of msgs.
 func (msgs Messages) SettingsPrivacy() string {
 	return Catalog.Format(msgs.locale, "SettingsPrivacy", nil)
@@ -2221,13 +2221,13 @@ func (msgs Messages) SettingsLanguage() string {
 	return Catalog.Format(msgs.locale, "SettingsLanguage", nil)
 }
 
-// SettingsLangSystem says "Follow system"
+// SettingsLangSystem says "Use system language"
 // in the language the app shows.
 func SettingsLangSystem() string {
 	return Catalog.Say("SettingsLangSystem", nil)
 }
 
-// SettingsLangSystem says "Follow system"
+// SettingsLangSystem says "Use system language"
 // in the language of msgs.
 func (msgs Messages) SettingsLangSystem() string {
 	return Catalog.Format(msgs.locale, "SettingsLangSystem", nil)
@@ -2317,13 +2317,13 @@ func (msgs Messages) SettingsAccentPeach() string {
 	return Catalog.Format(msgs.locale, "SettingsAccentPeach", nil)
 }
 
-// SettingsNavLayout says "Navigation"
+// SettingsNavLayout says "Navigation layout"
 // in the language the app shows.
 func SettingsNavLayout() string {
 	return Catalog.Say("SettingsNavLayout", nil)
 }
 
-// SettingsNavLayout says "Navigation"
+// SettingsNavLayout says "Navigation layout"
 // in the language of msgs.
 func (msgs Messages) SettingsNavLayout() string {
 	return Catalog.Format(msgs.locale, "SettingsNavLayout", nil)
@@ -2425,13 +2425,13 @@ func (msgs Messages) SettingsPrivacyBlur() string {
 	return Catalog.Format(msgs.locale, "SettingsPrivacyBlur", nil)
 }
 
-// SettingsZeroTelemetry says "No usage data is collected. Everything stays on this device."
+// SettingsZeroTelemetry says "Momo MyGo doesn’t collect usage statistics."
 // in the language the app shows.
 func SettingsZeroTelemetry() string {
 	return Catalog.Say("SettingsZeroTelemetry", nil)
 }
 
-// SettingsZeroTelemetry says "No usage data is collected. Everything stays on this device."
+// SettingsZeroTelemetry says "Momo MyGo doesn’t collect usage statistics."
 // in the language of msgs.
 func (msgs Messages) SettingsZeroTelemetry() string {
 	return Catalog.Format(msgs.locale, "SettingsZeroTelemetry", nil)
@@ -2485,13 +2485,13 @@ func (msgs Messages) SettingsDiagDB() string {
 	return Catalog.Format(msgs.locale, "SettingsDiagDB", nil)
 }
 
-// TrayOpen says "Open Momo MyGo"
+// TrayOpen says "Show main window"
 // in the language the app shows.
 func TrayOpen() string {
 	return Catalog.Say("TrayOpen", nil)
 }
 
-// TrayOpen says "Open Momo MyGo"
+// TrayOpen says "Show main window"
 // in the language of msgs.
 func (msgs Messages) TrayOpen() string {
 	return Catalog.Format(msgs.locale, "TrayOpen", nil)
@@ -3385,13 +3385,13 @@ func (msgs Messages) TasksClearFinished() string {
 	return Catalog.Format(msgs.locale, "TasksClearFinished", nil)
 }
 
-// TasksEmpty says "No background tasks recorded yet."
+// TasksEmpty says "No tasks yet. Scans, metadata updates and video optimization will appear here."
 // in the language the app shows.
 func TasksEmpty() string {
 	return Catalog.Say("TasksEmpty", nil)
 }
 
-// TasksEmpty says "No background tasks recorded yet."
+// TasksEmpty says "No tasks yet. Scans, metadata updates and video optimization will appear here."
 // in the language of msgs.
 func (msgs Messages) TasksEmpty() string {
 	return Catalog.Format(msgs.locale, "TasksEmpty", nil)
@@ -3733,13 +3733,13 @@ func (msgs Messages) NodesPairedDevices() string {
 	return Catalog.Format(msgs.locale, "NodesPairedDevices", nil)
 }
 
-// NodesNoPeers says "No other devices connected yet. Allow connections to add a computer or phone."
+// NodesNoPeers says "Connect another device to browse its shared libraries."
 // in the language the app shows.
 func NodesNoPeers() string {
 	return Catalog.Say("NodesNoPeers", nil)
 }
 
-// NodesNoPeers says "No other devices connected yet. Allow connections to add a computer or phone."
+// NodesNoPeers says "Connect another device to browse its shared libraries."
 // in the language of msgs.
 func (msgs Messages) NodesNoPeers() string {
 	return Catalog.Format(msgs.locale, "NodesNoPeers", nil)
@@ -3877,13 +3877,13 @@ func (msgs Messages) PairDialogTitle() string {
 	return Catalog.Format(msgs.locale, "PairDialogTitle", nil)
 }
 
-// PairDialogSubtitle says "Connected devices stream all libraries and sync personal data automatically. Turn on two-way file sync anytime in Syn…"
+// PairDialogSubtitle says "Paired devices can stream from your libraries, request downloads and sync personal data. Computers can also help with…"
 // in the language the app shows.
 func PairDialogSubtitle() string {
 	return Catalog.Say("PairDialogSubtitle", nil)
 }
 
-// PairDialogSubtitle says "Connected devices stream all libraries and sync personal data automatically. Turn on two-way file sync anytime in Syn…"
+// PairDialogSubtitle says "Paired devices can stream from your libraries, request downloads and sync personal data. Computers can also help with…"
 // in the language of msgs.
 func (msgs Messages) PairDialogSubtitle() string {
 	return Catalog.Format(msgs.locale, "PairDialogSubtitle", nil)
@@ -3961,13 +3961,13 @@ func (msgs Messages) PairVerify() string {
 	return Catalog.Format(msgs.locale, "PairVerify", nil)
 }
 
-// PairJoinBtn says "Connect now"
+// PairJoinBtn says "Connect"
 // in the language the app shows.
 func PairJoinBtn() string {
 	return Catalog.Say("PairJoinBtn", nil)
 }
 
-// PairJoinBtn says "Connect now"
+// PairJoinBtn says "Connect"
 // in the language of msgs.
 func (msgs Messages) PairJoinBtn() string {
 	return Catalog.Format(msgs.locale, "PairJoinBtn", nil)
@@ -5665,49 +5665,49 @@ func (msgs Messages) SettingsNavAV1Hardware() string {
 	return Catalog.Format(msgs.locale, "SettingsNavAV1Hardware", nil)
 }
 
-// SettingsNavUpdatesDiag says "Updates & diagnostics"
+// SettingsNavUpdatesDiag says "About & updates"
 // in the language the app shows.
 func SettingsNavUpdatesDiag() string {
 	return Catalog.Say("SettingsNavUpdatesDiag", nil)
 }
 
-// SettingsNavUpdatesDiag says "Updates & diagnostics"
+// SettingsNavUpdatesDiag says "About & updates"
 // in the language of msgs.
 func (msgs Messages) SettingsNavUpdatesDiag() string {
 	return Catalog.Format(msgs.locale, "SettingsNavUpdatesDiag", nil)
 }
 
-// SettingsGeneralLead says "Language, appearance, startup behavior, and playback defaults."
+// SettingsGeneralLead says "Choose a language, change the appearance, and set how the app starts and closes."
 // in the language the app shows.
 func SettingsGeneralLead() string {
 	return Catalog.Say("SettingsGeneralLead", nil)
 }
 
-// SettingsGeneralLead says "Language, appearance, startup behavior, and playback defaults."
+// SettingsGeneralLead says "Choose a language, change the appearance, and set how the app starts and closes."
 // in the language of msgs.
 func (msgs Messages) SettingsGeneralLead() string {
 	return Catalog.Format(msgs.locale, "SettingsGeneralLead", nil)
 }
 
-// SettingsSecAppearance says "Language & appearance"
+// SettingsSecAppearance says "Language and appearance"
 // in the language the app shows.
 func SettingsSecAppearance() string {
 	return Catalog.Say("SettingsSecAppearance", nil)
 }
 
-// SettingsSecAppearance says "Language & appearance"
+// SettingsSecAppearance says "Language and appearance"
 // in the language of msgs.
 func (msgs Messages) SettingsSecAppearance() string {
 	return Catalog.Format(msgs.locale, "SettingsSecAppearance", nil)
 }
 
-// SettingsSecBackground says "Startup & background"
+// SettingsSecBackground says "Startup and closing"
 // in the language the app shows.
 func SettingsSecBackground() string {
 	return Catalog.Say("SettingsSecBackground", nil)
 }
 
-// SettingsSecBackground says "Startup & background"
+// SettingsSecBackground says "Startup and closing"
 // in the language of msgs.
 func (msgs Messages) SettingsSecBackground() string {
 	return Catalog.Format(msgs.locale, "SettingsSecBackground", nil)
@@ -5725,37 +5725,37 @@ func (msgs Messages) SettingsSecPlayback() string {
 	return Catalog.Format(msgs.locale, "SettingsSecPlayback", nil)
 }
 
-// SettingsLangDesc says "Follow your system language or pick one manually."
+// SettingsLangDesc says "This only changes the language of this app."
 // in the language the app shows.
 func SettingsLangDesc() string {
 	return Catalog.Say("SettingsLangDesc", nil)
 }
 
-// SettingsLangDesc says "Follow your system language or pick one manually."
+// SettingsLangDesc says "This only changes the language of this app."
 // in the language of msgs.
 func (msgs Messages) SettingsLangDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsLangDesc", nil)
 }
 
-// SettingsThemeDesc says "The button in the sidebar footer switches light and dark too."
+// SettingsThemeDesc says "Choose light, dark, or the system appearance."
 // in the language the app shows.
 func SettingsThemeDesc() string {
 	return Catalog.Say("SettingsThemeDesc", nil)
 }
 
-// SettingsThemeDesc says "The button in the sidebar footer switches light and dark too."
+// SettingsThemeDesc says "Choose light, dark, or the system appearance."
 // in the language of msgs.
 func (msgs Messages) SettingsThemeDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsThemeDesc", nil)
 }
 
-// SettingsNavLayoutDesc says "Choose a sidebar, compact rail, or top tabs."
+// SettingsNavLayoutDesc says "Collapse the sidebar to show icons only."
 // in the language the app shows.
 func SettingsNavLayoutDesc() string {
 	return Catalog.Say("SettingsNavLayoutDesc", nil)
 }
 
-// SettingsNavLayoutDesc says "Choose a sidebar, compact rail, or top tabs."
+// SettingsNavLayoutDesc says "Collapse the sidebar to show icons only."
 // in the language of msgs.
 func (msgs Messages) SettingsNavLayoutDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsNavLayoutDesc", nil)
@@ -5833,13 +5833,13 @@ func (msgs Messages) SettingsStartTrayDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsStartTrayDesc", nil)
 }
 
-// SettingsCloseWindow says "When closing the window"
+// SettingsCloseWindow says "When closing the main window"
 // in the language the app shows.
 func SettingsCloseWindow() string {
 	return Catalog.Say("SettingsCloseWindow", nil)
 }
 
-// SettingsCloseWindow says "When closing the window"
+// SettingsCloseWindow says "When closing the main window"
 // in the language of msgs.
 func (msgs Messages) SettingsCloseWindow() string {
 	return Catalog.Format(msgs.locale, "SettingsCloseWindow", nil)
@@ -5869,13 +5869,13 @@ func (msgs Messages) SettingsKeepMenuBar() string {
 	return Catalog.Format(msgs.locale, "SettingsKeepMenuBar", nil)
 }
 
-// SettingsKeepTray says "Keep in tray"
+// SettingsKeepTray says "Keep running in the tray"
 // in the language the app shows.
 func SettingsKeepTray() string {
 	return Catalog.Say("SettingsKeepTray", nil)
 }
 
-// SettingsKeepTray says "Keep in tray"
+// SettingsKeepTray says "Keep running in the tray"
 // in the language of msgs.
 func (msgs Messages) SettingsKeepTray() string {
 	return Catalog.Format(msgs.locale, "SettingsKeepTray", nil)
@@ -6061,13 +6061,13 @@ func (msgs Messages) SettingsLibsAutoFetch() string {
 	return Catalog.Format(msgs.locale, "SettingsLibsAutoFetch", nil)
 }
 
-// SettingsNotifLead says "Notifications stay private and never show media titles or covers."
+// SettingsNotifLead says "Choose which notifications to show on this computer."
 // in the language the app shows.
 func SettingsNotifLead() string {
 	return Catalog.Say("SettingsNotifLead", nil)
 }
 
-// SettingsNotifLead says "Notifications stay private and never show media titles or covers."
+// SettingsNotifLead says "Choose which notifications to show on this computer."
 // in the language of msgs.
 func (msgs Messages) SettingsNotifLead() string {
 	return Catalog.Format(msgs.locale, "SettingsNotifLead", nil)
@@ -6109,25 +6109,25 @@ func (msgs Messages) SettingsNotifRedacted() string {
 	return Catalog.Format(msgs.locale, "SettingsNotifRedacted", nil)
 }
 
-// SettingsNotifRedactedDesc says "Notifications never show titles or covers; exported logs omit keys and private paths."
+// SettingsNotifRedactedDesc says "Keep media titles out of notification previews."
 // in the language the app shows.
 func SettingsNotifRedactedDesc() string {
 	return Catalog.Say("SettingsNotifRedactedDesc", nil)
 }
 
-// SettingsNotifRedactedDesc says "Notifications never show titles or covers; exported logs omit keys and private paths."
+// SettingsNotifRedactedDesc says "Keep media titles out of notification previews."
 // in the language of msgs.
 func (msgs Messages) SettingsNotifRedactedDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsNotifRedactedDesc", nil)
 }
 
-// SettingsPrivacyLead says "Lock the app, hide covers, and manage updates."
+// SettingsPrivacyLead says "Choose when to lock the app and what to hide on this device."
 // in the language the app shows.
 func SettingsPrivacyLead() string {
 	return Catalog.Say("SettingsPrivacyLead", nil)
 }
 
-// SettingsPrivacyLead says "Lock the app, hide covers, and manage updates."
+// SettingsPrivacyLead says "Choose when to lock the app and what to hide on this device."
 // in the language of msgs.
 func (msgs Messages) SettingsPrivacyLead() string {
 	return Catalog.Format(msgs.locale, "SettingsPrivacyLead", nil)
@@ -6313,25 +6313,25 @@ func (msgs Messages) SettingsUpdateStatusLocal(version string) string {
 	return Catalog.Format(msgs.locale, "SettingsUpdateStatusLocal", map[string]any{"version": version})
 }
 
-// SettingsBlurShortcutMac says "Press ⌘⇧B or click the eye icon in the footer to toggle instantly."
+// SettingsBlurShortcutMac says "Press ⌘⇧B to toggle privacy blur."
 // in the language the app shows.
 func SettingsBlurShortcutMac() string {
 	return Catalog.Say("SettingsBlurShortcutMac", nil)
 }
 
-// SettingsBlurShortcutMac says "Press ⌘⇧B or click the eye icon in the footer to toggle instantly."
+// SettingsBlurShortcutMac says "Press ⌘⇧B to toggle privacy blur."
 // in the language of msgs.
 func (msgs Messages) SettingsBlurShortcutMac() string {
 	return Catalog.Format(msgs.locale, "SettingsBlurShortcutMac", nil)
 }
 
-// SettingsBlurShortcutPC says "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly."
+// SettingsBlurShortcutPC says "Press Ctrl+Shift+B to toggle privacy blur."
 // in the language the app shows.
 func SettingsBlurShortcutPC() string {
 	return Catalog.Say("SettingsBlurShortcutPC", nil)
 }
 
-// SettingsBlurShortcutPC says "Press Ctrl+Shift+B or click the eye icon in the footer to toggle instantly."
+// SettingsBlurShortcutPC says "Press Ctrl+Shift+B to toggle privacy blur."
 // in the language of msgs.
 func (msgs Messages) SettingsBlurShortcutPC() string {
 	return Catalog.Format(msgs.locale, "SettingsBlurShortcutPC", nil)
@@ -6553,13 +6553,13 @@ func (msgs Messages) PairDone() string {
 	return Catalog.Format(msgs.locale, "PairDone", nil)
 }
 
-// PairKeychainNote says "Connections are encrypted and keys are stored securely on this device."
+// PairKeychainNote says "Only connect to devices you trust. You can remove a device to revoke its access."
 // in the language the app shows.
 func PairKeychainNote() string {
 	return Catalog.Say("PairKeychainNote", nil)
 }
 
-// PairKeychainNote says "Connections are encrypted and keys are stored securely on this device."
+// PairKeychainNote says "Only connect to devices you trust. You can remove a device to revoke its access."
 // in the language of msgs.
 func (msgs Messages) PairKeychainNote() string {
 	return Catalog.Format(msgs.locale, "PairKeychainNote", nil)
@@ -6949,13 +6949,13 @@ func (msgs Messages) HistFilterCompleted() string {
 	return Catalog.Format(msgs.locale, "HistFilterCompleted", nil)
 }
 
-// HistClearAll says "Clear"
+// HistClearAll says "Clear watch history"
 // in the language the app shows.
 func HistClearAll() string {
 	return Catalog.Say("HistClearAll", nil)
 }
 
-// HistClearAll says "Clear"
+// HistClearAll says "Clear watch history"
 // in the language of msgs.
 func (msgs Messages) HistClearAll() string {
 	return Catalog.Format(msgs.locale, "HistClearAll", nil)
@@ -7873,13 +7873,13 @@ func (msgs Messages) SettingsUpdateAvailable(version string) string {
 	return Catalog.Format(msgs.locale, "SettingsUpdateAvailable", map[string]any{"version": version})
 }
 
-// SettingsUpdateInstall says "Install & restart"
+// SettingsUpdateInstall says "Install and restart"
 // in the language the app shows.
 func SettingsUpdateInstall() string {
 	return Catalog.Say("SettingsUpdateInstall", nil)
 }
 
-// SettingsUpdateInstall says "Install & restart"
+// SettingsUpdateInstall says "Install and restart"
 // in the language of msgs.
 func (msgs Messages) SettingsUpdateInstall() string {
 	return Catalog.Format(msgs.locale, "SettingsUpdateInstall", nil)
@@ -11605,13 +11605,13 @@ func (msgs Messages) SyncEmptyTitle() string {
 	return Catalog.Format(msgs.locale, "SyncEmptyTitle", nil)
 }
 
-// SyncEmptyBody says "Connect another computer or phone to keep your libraries, folder organization, covers, and watch history in sync."
+// SyncEmptyBody says "Pair a trusted device to browse your libraries. File sync needs separate approval on both computers."
 // in the language the app shows.
 func SyncEmptyBody() string {
 	return Catalog.Say("SyncEmptyBody", nil)
 }
 
-// SyncEmptyBody says "Connect another computer or phone to keep your libraries, folder organization, covers, and watch history in sync."
+// SyncEmptyBody says "Pair a trusted device to browse your libraries. File sync needs separate approval on both computers."
 // in the language of msgs.
 func (msgs Messages) SyncEmptyBody() string {
 	return Catalog.Format(msgs.locale, "SyncEmptyBody", nil)
@@ -13201,13 +13201,13 @@ func (msgs Messages) ActionOpen() string {
 	return Catalog.Format(msgs.locale, "ActionOpen", nil)
 }
 
-// ActionRetry says "Retry"
+// ActionRetry says "Try again"
 // in the language the app shows.
 func ActionRetry() string {
 	return Catalog.Say("ActionRetry", nil)
 }
 
-// ActionRetry says "Retry"
+// ActionRetry says "Try again"
 // in the language of msgs.
 func (msgs Messages) ActionRetry() string {
 	return Catalog.Format(msgs.locale, "ActionRetry", nil)
@@ -15673,13 +15673,13 @@ func (msgs Messages) SettingsDeviceName() string {
 	return Catalog.Format(msgs.locale, "SettingsDeviceName", nil)
 }
 
-// SettingsDeviceNameDesc says "Shown in your sidebar and to paired devices on your network."
+// SettingsDeviceNameDesc says "Paired devices see this name."
 // in the language the app shows.
 func SettingsDeviceNameDesc() string {
 	return Catalog.Say("SettingsDeviceNameDesc", nil)
 }
 
-// SettingsDeviceNameDesc says "Shown in your sidebar and to paired devices on your network."
+// SettingsDeviceNameDesc says "Paired devices see this name."
 // in the language of msgs.
 func (msgs Messages) SettingsDeviceNameDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsDeviceNameDesc", nil)
@@ -19225,13 +19225,13 @@ func (msgs Messages) NetAssistantCoexistBadge() string {
 	return Catalog.Format(msgs.locale, "NetAssistantCoexistBadge", nil)
 }
 
-// NetAssistantCoexistHint says "Runs alongside Clash and other third-party VPNs via local proxy without occupying Android's VPN slot."
+// NetAssistantCoexistHint says "You can keep using your current VPN."
 // in the language the app shows.
 func NetAssistantCoexistHint() string {
 	return Catalog.Say("NetAssistantCoexistHint", nil)
 }
 
-// NetAssistantCoexistHint says "Runs alongside Clash and other third-party VPNs via local proxy without occupying Android's VPN slot."
+// NetAssistantCoexistHint says "You can keep using your current VPN."
 // in the language of msgs.
 func (msgs Messages) NetAssistantCoexistHint() string {
 	return Catalog.Format(msgs.locale, "NetAssistantCoexistHint", nil)
@@ -19751,4 +19751,268 @@ func NetDirectTitle() string {
 // in the language of msgs.
 func (msgs Messages) NetDirectTitle() string {
 	return Catalog.Format(msgs.locale, "NetDirectTitle", nil)
+}
+
+// CloseSettings says "Close settings"
+// in the language the app shows.
+func CloseSettings() string {
+	return Catalog.Say("CloseSettings", nil)
+}
+
+// CloseSettings says "Close settings"
+// in the language of msgs.
+func (msgs Messages) CloseSettings() string {
+	return Catalog.Format(msgs.locale, "CloseSettings", nil)
+}
+
+// AppearanceSystemHint says "Using system appearance. Switch to light."
+// in the language the app shows.
+func AppearanceSystemHint() string {
+	return Catalog.Say("AppearanceSystemHint", nil)
+}
+
+// AppearanceSystemHint says "Using system appearance. Switch to light."
+// in the language of msgs.
+func (msgs Messages) AppearanceSystemHint() string {
+	return Catalog.Format(msgs.locale, "AppearanceSystemHint", nil)
+}
+
+// AppearanceLightHint says "Using light mode. Switch to dark."
+// in the language the app shows.
+func AppearanceLightHint() string {
+	return Catalog.Say("AppearanceLightHint", nil)
+}
+
+// AppearanceLightHint says "Using light mode. Switch to dark."
+// in the language of msgs.
+func (msgs Messages) AppearanceLightHint() string {
+	return Catalog.Format(msgs.locale, "AppearanceLightHint", nil)
+}
+
+// AppearanceDarkHint says "Using dark mode. Use system appearance."
+// in the language the app shows.
+func AppearanceDarkHint() string {
+	return Catalog.Say("AppearanceDarkHint", nil)
+}
+
+// AppearanceDarkHint says "Using dark mode. Use system appearance."
+// in the language of msgs.
+func (msgs Messages) AppearanceDarkHint() string {
+	return Catalog.Format(msgs.locale, "AppearanceDarkHint", nil)
+}
+
+// PrefSystemLanguage says "Use system language"
+// in the language the app shows.
+func PrefSystemLanguage() string {
+	return Catalog.Say("PrefSystemLanguage", nil)
+}
+
+// PrefSystemLanguage says "Use system language"
+// in the language of msgs.
+func (msgs Messages) PrefSystemLanguage() string {
+	return Catalog.Format(msgs.locale, "PrefSystemLanguage", nil)
+}
+
+// SettingsSearchNone says "No matching settings. Try another word."
+// in the language the app shows.
+func SettingsSearchNone() string {
+	return Catalog.Say("SettingsSearchNone", nil)
+}
+
+// SettingsSearchNone says "No matching settings. Try another word."
+// in the language of msgs.
+func (msgs Messages) SettingsSearchNone() string {
+	return Catalog.Format(msgs.locale, "SettingsSearchNone", nil)
+}
+
+// SettingsNetworkGroup says "This computer"
+// in the language the app shows.
+func SettingsNetworkGroup() string {
+	return Catalog.Say("SettingsNetworkGroup", nil)
+}
+
+// SettingsNetworkGroup says "This computer"
+// in the language of msgs.
+func (msgs Messages) SettingsNetworkGroup() string {
+	return Catalog.Format(msgs.locale, "SettingsNetworkGroup", nil)
+}
+
+// SettingsMediaGroup says "Media"
+// in the language the app shows.
+func SettingsMediaGroup() string {
+	return Catalog.Say("SettingsMediaGroup", nil)
+}
+
+// SettingsMediaGroup says "Media"
+// in the language of msgs.
+func (msgs Messages) SettingsMediaGroup() string {
+	return Catalog.Format(msgs.locale, "SettingsMediaGroup", nil)
+}
+
+// SettingsAppGroup says "Preferences"
+// in the language the app shows.
+func SettingsAppGroup() string {
+	return Catalog.Say("SettingsAppGroup", nil)
+}
+
+// SettingsAppGroup says "Preferences"
+// in the language of msgs.
+func (msgs Messages) SettingsAppGroup() string {
+	return Catalog.Format(msgs.locale, "SettingsAppGroup", nil)
+}
+
+// OpenDeviceManager says "Open device management"
+// in the language the app shows.
+func OpenDeviceManager() string {
+	return Catalog.Say("OpenDeviceManager", nil)
+}
+
+// OpenDeviceManager says "Open device management"
+// in the language of msgs.
+func (msgs Messages) OpenDeviceManager() string {
+	return Catalog.Format(msgs.locale, "OpenDeviceManager", nil)
+}
+
+// OpenOptimization says "Open optimization tasks"
+// in the language the app shows.
+func OpenOptimization() string {
+	return Catalog.Say("OpenOptimization", nil)
+}
+
+// OpenOptimization says "Open optimization tasks"
+// in the language of msgs.
+func (msgs Messages) OpenOptimization() string {
+	return Catalog.Format(msgs.locale, "OpenOptimization", nil)
+}
+
+// BackToSettings says "Back to settings"
+// in the language the app shows.
+func BackToSettings() string {
+	return Catalog.Say("BackToSettings", nil)
+}
+
+// BackToSettings says "Back to settings"
+// in the language of msgs.
+func (msgs Messages) BackToSettings() string {
+	return Catalog.Format(msgs.locale, "BackToSettings", nil)
+}
+
+// NoSearchResults says "No matches. Try another search."
+// in the language the app shows.
+func NoSearchResults() string {
+	return Catalog.Say("NoSearchResults", nil)
+}
+
+// NoSearchResults says "No matches. Try another search."
+// in the language of msgs.
+func (msgs Messages) NoSearchResults() string {
+	return Catalog.Format(msgs.locale, "NoSearchResults", nil)
+}
+
+// LibraryReturn says "Go to library"
+// in the language the app shows.
+func LibraryReturn() string {
+	return Catalog.Say("LibraryReturn", nil)
+}
+
+// LibraryReturn says "Go to library"
+// in the language of msgs.
+func (msgs Messages) LibraryReturn() string {
+	return Catalog.Format(msgs.locale, "LibraryReturn", nil)
+}
+
+// PalettePages says "Pages"
+// in the language the app shows.
+func PalettePages() string {
+	return Catalog.Say("PalettePages", nil)
+}
+
+// PalettePages says "Pages"
+// in the language of msgs.
+func (msgs Messages) PalettePages() string {
+	return Catalog.Format(msgs.locale, "PalettePages", nil)
+}
+
+// ScanDuplicatesHint says "Choose a library and scan for duplicate files."
+// in the language the app shows.
+func ScanDuplicatesHint() string {
+	return Catalog.Say("ScanDuplicatesHint", nil)
+}
+
+// ScanDuplicatesHint says "Choose a library and scan for duplicate files."
+// in the language of msgs.
+func (msgs Messages) ScanDuplicatesHint() string {
+	return Catalog.Format(msgs.locale, "ScanDuplicatesHint", nil)
+}
+
+// HistoryClearRisk says "Clear all watch history, including records outside this view? This change syncs to paired devices and can’t be undone."
+// in the language the app shows.
+func HistoryClearRisk() string {
+	return Catalog.Say("HistoryClearRisk", nil)
+}
+
+// HistoryClearRisk says "Clear all watch history, including records outside this view? This change syncs to paired devices and can’t be undone."
+// in the language of msgs.
+func (msgs Messages) HistoryClearRisk() string {
+	return Catalog.Format(msgs.locale, "HistoryClearRisk", nil)
+}
+
+// HistoryClearConfirm says "Clear all history"
+// in the language the app shows.
+func HistoryClearConfirm() string {
+	return Catalog.Say("HistoryClearConfirm", nil)
+}
+
+// HistoryClearConfirm says "Clear all history"
+// in the language of msgs.
+func (msgs Messages) HistoryClearConfirm() string {
+	return Catalog.Format(msgs.locale, "HistoryClearConfirm", nil)
+}
+
+// PairIdentityChanged says "The device identity has changed. Select the device again and verify its details before connecting."
+// in the language the app shows.
+func PairIdentityChanged() string {
+	return Catalog.Say("PairIdentityChanged", nil)
+}
+
+// PairIdentityChanged says "The device identity has changed. Select the device again and verify its details before connecting."
+// in the language of msgs.
+func (msgs Messages) PairIdentityChanged() string {
+	return Catalog.Format(msgs.locale, "PairIdentityChanged", nil)
+}
+
+// PairFailed says "Couldn’t connect. Check the device address and the current pairing code, then try again."
+// in the language the app shows.
+func PairFailed() string {
+	return Catalog.Say("PairFailed", nil)
+}
+
+// PairFailed says "Couldn’t connect. Check the device address and the current pairing code, then try again."
+// in the language of msgs.
+func (msgs Messages) PairFailed() string {
+	return Catalog.Format(msgs.locale, "PairFailed", nil)
+}
+
+// PairReviewFailed says "Couldn’t verify this device. Check its connection and refresh nearby devices."
+// in the language the app shows.
+func PairReviewFailed() string {
+	return Catalog.Say("PairReviewFailed", nil)
+}
+
+// PairReviewFailed says "Couldn’t verify this device. Check its connection and refresh nearby devices."
+// in the language of msgs.
+func (msgs Messages) PairReviewFailed() string {
+	return Catalog.Format(msgs.locale, "PairReviewFailed", nil)
+}
+
+// OrganizeModeChanged says "The library mode changed. Check the mode and preview the moves again."
+// in the language the app shows.
+func OrganizeModeChanged() string {
+	return Catalog.Say("OrganizeModeChanged", nil)
+}
+
+// OrganizeModeChanged says "The library mode changed. Check the mode and preview the moves again."
+// in the language of msgs.
+func (msgs Messages) OrganizeModeChanged() string {
+	return Catalog.Format(msgs.locale, "OrganizeModeChanged", nil)
 }

@@ -153,12 +153,12 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	if info, ok := tt.AccessNamed(L.In("en").SyncNowBtn()); !ok || !info.Disabled {
 		t.Fatalf("Sync now should be disabled with 0 paired devices: ok=%v disabled=%v", ok, info.Disabled)
 	}
-	if tt.HasText(L.In("en").PairJoinBtn()) {
+	if tt.HasExactText(L.In("en").PairJoinBtn()) {
 		t.Fatal("pair form should be closed initially")
 	}
 	mustClick(t, tt, L.In("en").MobScanQRPair())
 	tt.Frame()
-	if !tt.HasText(L.In("en").PairJoinBtn()) {
+	if !tt.HasExactText(L.In("en").PairJoinBtn()) {
 		t.Fatalf("clicking Pair did not open form immediately without switching tabs (pairOpen=%v texts=%v)", a.mobile.pairOpen, tt.Texts())
 	}
 	shoot(t, tt, "m01-phone-nodes-pair-en")
@@ -167,7 +167,7 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	a.pairJoinAddr.Set(inv.URI)
 	mustClick(t, tt, L.In("en").PairJoinBtn())
 	tt.Frame()
-	if tt.HasText(L.In("en").PairJoinBtn()) {
+	if tt.HasExactText(L.In("en").PairJoinBtn()) {
 		t.Fatalf("pair form stayed open after join; err=%q", a.pairErr)
 	}
 	if len(a.peerOverview.Paired) != 1 || tt.HasText(L.In("en").NodesNoPeers()) {
@@ -261,9 +261,26 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	if tt.HasText(L.In("en").SettingsNavLayout()) || tt.HasText(L.In("en").SettingsPlayerWindow()) || tt.HasText(L.In("en").SettingsAutostart()) {
 		t.Fatal("mobile settings leaked desktop-only controls (sidebar, detached window, or autostart)")
 	}
-	if !tt.HasText(L.In("en").MobTapToClear()) || !tt.HasText(L.In("en").SettingsAppLock()) {
-		t.Fatal("mobile settings missing offline cache or app lock controls")
+	mustClick(t, tt, L.SettingsPrivacy())
+	tt.Frame()
+	if !tt.HasText(L.SettingsAppLock()) {
+		t.Fatal("missing App Lock")
 	}
+	tt.Key(0, ui.KeyBack)
+	tt.Frame()
+	mustClick(t, tt, L.MobOfflineDownloads())
+	tt.Frame()
+	if !tt.HasText(L.MobTapToClear()) {
+		t.Fatal("missing offline controls")
+	}
+	tt.Key(0, ui.KeyBack)
+	tt.Frame()
+	mustClick(t, tt, L.SettingsDiagnostics())
+	tt.Frame()
+	if !tt.HasText(L.SettingsExportDiag()) {
+		t.Fatal("missing diagnostics export")
+	}
+
 }
 
 func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
@@ -291,6 +308,14 @@ func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, L.In("en").MobScanQRPair())
 	tt.Frame()
+	for _, bottom := range []float32{119, 120, 121} {
+		tt.SetInsets(48, 0, bottom, 0)
+		tt.Frame()
+		_, shown := tt.Find(L.In("en").NavSettings())
+		if shown != (bottom < 120) {
+			t.Fatalf("dock visibility at %v = %v", bottom, shown)
+		}
+	}
 	tt.SetInsets(48, 0, 350, 0)
 	tt.Frame()
 

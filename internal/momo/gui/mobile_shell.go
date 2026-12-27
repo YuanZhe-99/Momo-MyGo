@@ -27,6 +27,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	adaptive "github.com/YuanZhe-99/MyGo-UI/mobile"
 )
 
 const (
@@ -56,6 +57,8 @@ type mobileState struct {
 
 	tab                 int
 	downloadSettings    bool
+	settingsSection     int
+	scanRequest         uint64
 	returnToDownloads   bool
 	favSubTab           int
 	selectedLst         string
@@ -358,10 +361,12 @@ func (a *App) MobileView() {
 	// Predictive Android system Back / Escape handling.
 	ui.Show(func() bool {
 		a.rev.Get()
-		return ms.playing || ms.detailOpen || ms.pairOpen || ms.tab != mobTabLibrary || ms.filtersOpen
+		if ms.tab == mobTabSettings && ms.settingsSection != 0 && !ms.playing && !ms.detailOpen {
+			return false
+		}
+		return !a.locked && (ms.playing || ms.detailOpen || ms.pairOpen || ms.tab != mobTabLibrary || ms.filtersOpen)
 	}, func() {
-		ui.Shortcut(0, ui.KeyBack, a.mobileBack)
-		ui.Shortcut(0, ui.KeyEscape, a.mobileBack)
+		adaptive.BackRouter{func() bool { a.mobileBack(); return true }}.Bind()
 	})
 
 	// Outer shell keys only on coarse geometry/theme/mode changes — NOT safe
@@ -411,6 +416,14 @@ func (a *App) mobileBack() {
 	ms := a.ensureMobile()
 	oldTab, oldDetail := ms.tab, ms.detailOpen
 	switch {
+	case a.locked:
+		return
+	case ms.playing && (ms.tracksOpen || ms.modeOpen):
+		ms.tracksOpen = false
+		ms.modeOpen = false
+		a.scheduleMobileHUDHide()
+	case ms.playing && ms.lockControl:
+		ms.lockControl = false
 	case ms.playing:
 		a.cancelMobileHUDTimer()
 		a.mobileSaveProgressNow()
@@ -425,13 +438,25 @@ func (a *App) mobileBack() {
 		ms.hudHidden = false
 	case ms.detailOpen:
 		ms.detailOpen = false
-	case ms.pairOpen:
+	case ms.tab == mobTabNodes && ms.confirmRemovePeerID != "":
+		ms.confirmRemovePeerID = ""
+	case ms.tab == mobTabNodes && ms.pairOpen:
+		if ms.pairBusy {
+			return
+		}
+		ms.scanRequest++
 		ms.pairOpen = false
+		a.pairJoinAddr.Set("")
+		a.pairJoinCode.Set("")
+		a.getSettingsState().target = nil
+		a.pairErr = ""
 	case ms.tab == mobTabSettings && ms.downloadSettings:
 		if ms.returnToDownloads {
 			ms.tab = mobTabDownloads
 		}
 		ms.downloadSettings, ms.returnToDownloads = false, false
+	case ms.tab == mobTabSettings && ms.settingsSection != 0:
+		ms.settingsSection = 0
 	case ms.tab != mobTabLibrary:
 		a.downloadDraft = nil
 		ms.tab = mobTabLibrary
@@ -452,6 +477,8 @@ func (a *App) selectMobileTab(tab int) {
 	if tab != mobTabDownloads && tab != mobTabSettings {
 		a.downloadDraft = nil
 	}
+	ms.settingsSection = 0
+	ms.scanRequest++
 	ms.downloadSettings, ms.returnToDownloads = false, false
 	ms.tab = tab
 	ms.detailOpen = false
@@ -479,9 +506,11 @@ func (h *mobileHost) MasterKey() string {
 // mobileStartQRScan opens the platform scanner with the active locale's pairing prompt.
 func (a *App) mobileStartQRScan() {
 	ms := a.ensureMobile()
-	if ms.host == nil {
+	if ms.host == nil || ms.pairBusy || a.locked {
 		return
 	}
+	ms.scanRequest++
+	req := ms.scanRequest
 	ms.tab = mobTabNodes
 	ms.pairOpen = true
 	a.pairErr = ""
@@ -491,6 +520,9 @@ func (a *App) mobileStartQRScan() {
 	a.async(func() {
 		qr, err := host.ScanQRCode(a.ctx, prompt)
 		a.later(func() {
+			if req != ms.scanRequest || !ms.pairOpen || ms.pairBusy || a.locked || ms.tab != mobTabNodes {
+				return
+			}
 			if err != nil {
 				a.pairErr = uiErr(err)
 				return
@@ -502,9 +534,6 @@ func (a *App) mobileStartQRScan() {
 			a.getSettingsState().target = nil
 			a.pairJoinCode.Set("")
 			a.pairJoinAddr.Set(qr)
-			if strings.HasPrefix(strings.ToLower(qr), "momo://") {
-				a.mobileSubmitPair()
-			}
 		})
 	})
 }
@@ -573,7 +602,7 @@ func (a *App) mobileTopBar(mc mobileColors, tab int) {
 	).Children(func() {
 		brandMark(30)
 		ui.Text(title).Style(
-			s.FontSize(22), s.FontWeight(700), s.TextColor(mc.OnSurface),
+			s.FontSize(22), s.FontWeight(600), s.TextColor(mc.OnSurface),
 			s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 		).Role(ui.RoleHeading).Level(1)
 		if tab == mobTabNodes && ms.host != nil {
@@ -593,9 +622,7 @@ func (a *App) mobileTopBar(mc mobileColors, tab int) {
 			m3IconBtn("mob-priv", privIcon, L.MobPrivacyToggle(), privFg, privBg).OnClick(func() { a.togglePrivacy() })
 			if a.prefs.Lock.Enabled {
 				m3IconBtn("mob-lock", icLock, L.SettingsLockNow(), mc.OnSurfaceVariant, mc.SurfaceContainer).OnClick(a.act(func() {
-					a.locked = true
-					a.lockPINBuf = ""
-					a.lockErr = ""
+					a.enterLock()
 				}))
 			}
 		})
@@ -627,7 +654,7 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 	animOpts := ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseInOut}
 	ui.Show(func() bool {
 		a.rev.Get()
-		if c.SafeArea().Get().Bottom > mobileKeyboardThreshold {
+		if adaptive.KeyboardVisible(c.SafeArea().Get().Bottom) {
 			return false
 		}
 		return !(ms.detailOpen && a.selectedWork != "")
@@ -677,7 +704,7 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 						s.Height(mobileDockH-16), s.Gap(7), s.Radius((mobileDockH-16)/2),
 						s.PaddingLeft(pad.Get), s.PaddingRight(pad.Get),
 						s.Background(bgFn), s.Align(s.Center), s.Overflow(s.Clip),
-					).Role(ui.RoleTab).Label(dest.label).Checked(onFn).Tooltip(func() string {
+					).Role(ui.RoleTab).Label(dest.label).Selected(onFn).Tooltip(func() string {
 						if !onFn() {
 							return dest.label
 						}
@@ -685,9 +712,9 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 					}).OnClick(func() { a.selectMobileTab(dest.tab) })
 					mobile.Ink(item)
 					item.Children(func() {
-						ui.Icon(dest.icon).Style(s.Width(22), s.Height(22), s.TextColor(fgFn))
+						ui.Icon(dest.icon).Style(s.Size(24), s.TextColor(fgFn))
 						ui.Show(func() bool { return onFn() && c.Size().Get().Width >= 374 }, func() {
-							ui.Text(dest.label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(mc.OnSecondaryContainer), s.NoWrap(true))
+							ui.Text(dest.label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(mc.OnSecondaryContainer), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(88))
 						})
 					})
 				}
@@ -713,7 +740,7 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 			s.Dynamic(func() s.Attr {
 				insets := c.SafeArea().Get()
 				railBot := insets.Bottom
-				if railBot > mobileKeyboardThreshold {
+				if adaptive.KeyboardVisible(railBot) {
 					railBot = 0
 				}
 				return s.Of(
@@ -740,7 +767,7 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 				tab := ui.Column().Key("rl-"+strconv.Itoa(dest.tab)).Style(
 					s.Width(s.Fill), s.Height(58), s.Align(s.Center), s.Justify(s.Center),
 					s.Gap(4), s.Overflow(s.Clip), m3Morph(16),
-				).Role(ui.RoleTab).Label(dest.label).Checked(onFn).OnClick(func() { a.selectMobileTab(dest.tab) })
+				).Role(ui.RoleTab).Label(dest.label).Selected(onFn).OnClick(func() { a.selectMobileTab(dest.tab) })
 				mobile.Ink(tab)
 				tab.Children(func() {
 					ui.Box().Style(
@@ -753,7 +780,7 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 							return s.Transparent
 						}),
 					).Children(func() {
-						ui.Icon(dest.icon).Style(s.Width(20), s.Height(20), s.TextColor(fgFn))
+						ui.Icon(dest.icon).Style(s.Size(24), s.TextColor(fgFn))
 					})
 					ui.Text(dest.label).Style(s.FontSize(11), s.FontWeight(func() s.Weight {
 						if onFn() {
@@ -1758,6 +1785,10 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 
 				// 2. Primary Pair toggle + separate reactive form so typing stays mounted.
 				m3FilledBtn(mc, "mob-pair-toggle", icQrCode, L.MobScanQRPair(), false).Style(s.Width(s.Fill), s.Height(52)).OnClick(a.act(func() {
+					if ms.pairBusy {
+						return
+					}
+					ms.scanRequest++
 					ms.pairOpen = !ms.pairOpen
 					a.pairErr = ""
 					a.getSettingsState().target = nil
@@ -1795,16 +1826,19 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 						if ms.host != nil {
 							m3TonalBtn(mc, "mp-scan-qr", icQrCode, L.MobScanQRBtn(), false).Style(s.Width(s.Fill), s.Height(46)).OnClick(a.mobileStartQRScan)
 						}
-						m3TextField(mc, "mp-addr", a.pairJoinAddr, icLink, L.NetPairNodeIDPlaceholder(), false, false, func() {
-							if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.pairJoinAddr.Peek())), "momo://") && !ms.pairBusy {
-								a.mobileSubmitPair()
-							}
-						}, a.pairTargetEdited)
-						ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
-						m3TextField(mc, "mp-code", a.pairJoinCode, icKey, L.PairJoinCode(), false, false, func() {
-							if !ms.pairBusy {
-								a.mobileSubmitPair()
-							}
+						ui.Text(L.PairDialogSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(mc.OnSurfaceVariant))
+						ui.Column().Disabled(func() bool { a.rev.Get(); return ms.pairBusy }).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+							m3TextField(mc, "mp-addr", a.pairJoinAddr, icLink, L.NetPairNodeIDPlaceholder(), false, false, func() {
+								if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.pairJoinAddr.Peek())), "momo://") && !ms.pairBusy {
+									a.mobileSubmitPair()
+								}
+							}, a.pairTargetEdited)
+							ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(mc.OnSurfaceVariant))
+							m3TextField(mc, "mp-code", a.pairJoinCode, icKey, L.PairJoinCode(), false, false, func() {
+								if !ms.pairBusy {
+									a.mobileSubmitPair()
+								}
+							})
 						})
 						a.region(func() any { return [3]any{ms.pairBusy, a.pairErr, a.getSettingsState().target} }, func() {
 							if a.pairErr != "" {
@@ -1894,13 +1928,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								ui.Text(L.MobBiometricLock()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
 								ui.Text(L.MobLockOnBg()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
 							})
-							m3Switch("mob-nd-lock", func() bool {
-								a.rev.Get()
-								return a.prefs.Lock.Enabled
-							}, L.MobBiometricLock(), func(_ bool) {
-								ms.tab = mobTabSettings
-								a.changed()
-							})
+							m3IconBtn("mob-nd-lock", icChevronR, L.SettingsPrivacy(), mc.OnSurfaceVariant, mc.SurfaceContainer).OnClick(a.act(func() { ms.settingsSection = mobPrivacy; ms.tab = mobTabSettings }))
 						})
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(4, 0)).Children(func() {
@@ -1931,7 +1959,7 @@ func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string, showCopyRo
 		return [6]any{a.machineName(), st.editingDeviceName, st.deviceNameErr, st.deviceNameNotice, a.mygoNodeIDFormatted(), st.nodeIDCopied}
 	}, func() {
 		m3Card(mc, keyPrefix+"-card").Style(s.Padding(12, 14), s.Gap(8)).Children(func() {
-			if st.editingDeviceName && a.node != nil {
+			if !showCopyRow && st.editingDeviceName && a.node != nil {
 				ui.Text(L.SettingsDeviceName()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
 				m3TextField(mc, keyPrefix+"-in", st.editDeviceName, icSmartphone, L.SettingsDeviceNameHint(), false, false, func() {
 					a.saveDeviceName(st.editDeviceName.Peek())
@@ -1970,6 +1998,14 @@ func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string, showCopyRo
 				})
 				if a.node != nil {
 					m3TonalBtn(mc, keyPrefix+"-edit", icPencil, L.ActionEdit(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
+						if showCopyRow {
+							ms := a.ensureMobile()
+							ms.tab = mobTabSettings
+							ms.settingsSection = mobGeneral
+							if st.editingDeviceName {
+								return
+							}
+						}
 						st.editingDeviceName = true
 						st.deviceNameErr = ""
 						st.deviceNameNotice = ""
@@ -2013,7 +2049,15 @@ func (a *App) mobileClearCache() {
 	})
 }
 
-// mobileSettingsTab keeps the device editor on its own route with native Back behavior.
+const (
+	mobGeneral = iota + 1
+	mobGesture
+	mobPrivacy
+	mobOffline
+	mobDiagnostics
+)
+
+// mobileSettingsTab routes each category independently and preserves the Downloads return route.
 func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 	ms := a.ensureMobile()
 	show(a, func() bool { return ms.downloadSettings }, func(edit bool) {
@@ -2021,264 +2065,284 @@ func (a *App) mobileSettingsTab(mc mobileColors, split bool) {
 			a.mobileDownloads(mc, split, true)
 			return
 		}
-		a.mobileSettingsList(mc, split)
+		back := adaptive.BackRouter{func() bool {
+			if a.locked || ms.settingsSection == 0 {
+				return false
+			}
+			a.mobileBack()
+			return true
+		}}
+		back.FollowStack(func() []string {
+			a.rev.Get()
+			if ms.settingsSection == 0 {
+				return []string{"/"}
+			}
+			return []string{"/", "/" + strconv.Itoa(ms.settingsSection)}
+		}, nil, func(route *ui.Route) {
+			section, _ := strconv.Atoi(strings.TrimPrefix(route.Path(), "/"))
+			if section != 0 {
+				ui.Shortcut(0, ui.KeyEscape, a.mobileBack)
+			}
+			a.mobileSettingsList(mc, split, section)
+		})
 	})
 }
 
-// mobileSettingsList shows device preferences and the link to the download editor.
-func (a *App) mobileSettingsList(mc mobileColors, split bool) {
+// mobileSettingsList keeps a stable directory and separate scroll state for each section.
+func (a *App) mobileSettingsList(mc mobileColors, split bool, section int) {
 	ms := a.ensureMobile()
-	a.scrollView("mob-set-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+	a.scrollView("mob-set-"+strconv.Itoa(section)).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.MaxWidth(720), s.Padding(8, 16, 0, 16), s.Gap(14),
 				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
 			).Children(func() {
-				// Appearance & device name cards (mobile-only: no desktop sidebar/detached-window/autostart).
-				m3SectionLabel(mc, L.SettingsGeneral())
-				a.mobileDeviceNameCard(mc, "mob-set-dev", false)
+				type category struct {
+					section int
+					title   string
+					icon    *ui.SVG
+				}
+				categories := []category{{mobGeneral, L.SettingsGeneral(), prefGeneral}, {mobGesture, L.MobGestures(), icPlay}, {mobPrivacy, L.SettingsPrivacy(), icShieldCheck}}
 				if a.node != nil && a.node.Downloads != nil {
-					m3Card(mc, "mob-download-settings").Role(ui.RoleButton).Label(L.DlSettings()).OnClick(a.act(func() {
-						ms.downloadSettings = true
-						ms.returnToDownloads = false
-					})).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-							ui.Icon(icDownload).Style(s.Width(20), s.Height(20), s.TextColor(mc.Primary))
-							ui.Text(L.DlSettings()).Style(s.FontSize(14.5), s.FontWeight(600), s.Grow(1), s.TextColor(mc.OnSurface))
-							ui.Icon(icChevronR).Style(s.Width(18), s.Height(18), s.TextColor(mc.OnSurfaceVariant))
-						})
-					})
+					categories = append(categories, category{0, L.DlSettings(), icDownload})
 				}
-				a.region(func() any { return [3]string{a.prefs.Language, a.prefs.Theme, a.prefs.Accent} }, func() {
-					m3Card(mc, "mob-set-appear").Children(func() {
-						ui.Text(L.SettingsLanguage()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-							for _, o := range []struct{ key, lbl, val string }{
-								{"mlang-sys", L.SettingsLangSystem(), ""},
-								{"mlang-en", "English", "en"},
-								{"mlang-zh", "简体中文", "zh-Hans"},
-								{"mlang-tw", "繁體中文", "zh-Hant"},
-								{"mlang-ja", "日本語", "ja"},
-							} {
-								opt := o
-								m3FilterChip(mc, opt.key, nil, opt.lbl, a.prefs.Language == opt.val, false).OnClick(func() {
-									a.chooseLanguage(opt.val)
-								})
-							}
+				categories = append(categories, category{mobOffline, L.MobOfflineDownloads(), icHardDrive}, category{mobDiagnostics, L.SettingsDiagnostics(), icLog})
+				for _, entry := range categories {
+					if section == 0 {
+						ui.ButtonBase().Key("category-"+strconv.Itoa(entry.section)).Label(entry.title).Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(10, 16), s.Radius(mobileCardRadius), s.Background(mc.SurfaceContainer), s.Align(s.Center), s.Gap(12)).OnClick(a.act(func() {
+							ms.settingsSection = entry.section
+							ms.downloadSettings = entry.section == 0
+							ms.returnToDownloads = false
+						})).Children(func() {
+							ui.Icon(entry.icon).Style(s.Size(22), s.TextColor(mc.Primary))
+							ui.Text(entry.title).Style(s.Grow(1), s.MinWidth(0), s.TextColor(mc.OnSurface), s.FontWeight(600))
+							ui.Icon(icChevronR).Style(s.Size(18), s.TextColor(mc.OnSurfaceVariant))
 						})
-
-						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
-						ui.Text(L.SettingsTheme()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						m3Segmented(mc, "mth-seg", func() int {
-							a.rev.Get()
-							if a.prefs.Theme == "light" {
-								return 1
-							}
-							if a.prefs.Theme == "dark" {
-								return 2
-							}
-							return 0
-						}, func(idx int) {
-							vals := []string{"system", "light", "dark"}
-							a.setTheme(vals[idx])
-						}, L.SettingsThemeSystem(), L.SettingsThemeLight(), L.SettingsThemeDark())
-
-						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
-						ui.Text(L.SettingsAccent()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						m3Segmented(mc, "macc-seg", func() int {
-							a.rev.Get()
-							if a.prefs.Accent == accentPeach {
-								return 1
-							}
-							return 0
-						}, func(idx int) {
-							if idx == 1 {
-								a.setAccent(accentPeach)
-							} else {
-								a.setAccent(accentSystem)
-							}
-						}, L.SettingsAccentSystem(), L.SettingsAccentPeach())
-					})
-				})
-
-				a.mobileGestureSettings(mc)
-
-				// Privacy & App Lock card.
-				m3SectionLabel(mc, L.SettingsPrivacy())
-				type privKey struct {
-					lockOn    bool
-					lockMode  string
-					lockErr   string
-					blur      bool
-					hideHist  bool
-					blurStart bool
-					idleMin   int
-				}
-				show(a, func() privKey {
-					return privKey{
-						lockOn: a.prefs.Lock.Enabled, lockMode: a.lockSetupMode, lockErr: a.lockSetupErr,
-						blur: a.prefs.PrivacyBlur, hideHist: a.prefs.Lock.HideHistoryHome,
-						blurStart: a.prefs.Lock.BlurOnStart, idleMin: a.prefs.Lock.IdleMinutes,
-					}
-				}, func(_ privKey) {
-					m3Card(mc, "mob-set-priv").Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-							ui.Icon(icLock).Style(s.Width(20), s.Height(20), s.TextColor(mc.Primary))
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-								ui.Text(L.SettingsAppLock()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(mc.OnSurface))
-								ui.Text(L.SettingsAppLockDesc()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
-							})
-							if a.prefs.Lock.Enabled {
-								m3TonalBtn(mc, "mst-lock-now", icLock, L.SettingsLockNow(), false).Style(s.Height(32), s.Padding(0, 10)).OnClick(a.act(func() {
-									a.locked = true
-									a.lockPINBuf = ""
-									a.lockErr = ""
-								}))
-							}
-							m3Switch("mst-lock-sw", func() bool {
-								a.rev.Get()
-								return a.prefs.Lock.Enabled
-							}, L.SettingsAppLock(), func(_ bool) {
-								a.lockSetupFirst.Set("")
-								a.lockSetupConfirm.Set("")
-								a.lockSetupErr = ""
-								if a.prefs.Lock.Enabled {
-									a.lockSetupMode = "disable"
-								} else {
-									a.lockSetupMode = "enable"
-								}
-								a.changed()
-							})
-						})
-
-						if a.lockSetupMode != "" {
-							ui.Column().Key("mst-pin-form").Style(
-								s.Width(s.Fill), s.Padding(12), s.Gap(10),
-								s.Radius(16), s.Background(mc.SurfaceContainer),
-							).Children(func() {
-								if a.lockSetupMode == "enable" {
-									m3TextField(mc, "mst-pin-1", a.lockSetupFirst, icKey, L.LockPINPlaceholder(), false, true, nil)
-									m3TextField(mc, "mst-pin-2", a.lockSetupConfirm, icKey, L.LockPINConfirm(), false, true, func() { a.submitLockSetup() })
-								} else {
-									m3TextField(mc, "mst-pin-cur", a.lockSetupFirst, icKey, L.LockPINCurrent(), false, true, func() { a.submitLockSetup() })
-								}
-								if a.lockSetupErr != "" {
-									ui.Text(a.lockSetupErr).Style(s.FontSize(12), s.TextColor(mc.Error))
-								}
-								ui.Row().Style(s.Gap(8)).Children(func() {
-									m3FilledBtn(mc, "mst-pin-save", nil, L.ActionSave(), false).Style(s.Height(40), s.Grow(1)).OnClick(func() { a.submitLockSetup() })
-									m3OutlinedBtn(mc, "mst-pin-cancel", nil, L.ActionCancel(), mc.OnSurface).Style(s.Height(40)).OnClick(a.act(func() {
-										a.lockSetupMode = ""
-										a.lockSetupFirst.Set("")
-										a.lockSetupConfirm.Set("")
-										a.lockSetupErr = ""
-									}))
-								})
-							})
-						}
-
-						a.mobSwitchRow(mc, "mst-blur", icEye, L.SettingsPrivacyBlur(), func() bool {
-							a.rev.Get()
-							return a.prefs.PrivacyBlur
-						}, func(_ bool) {
-							a.togglePrivacy()
-						})
-						a.mobSwitchRow(mc, "mst-hide-hist", icHistory, L.SettingsHideHistory(), func() bool {
-							a.rev.Get()
-							return a.prefs.Lock.HideHistoryHome
-						}, func(v bool) {
-							pr := a.prefs
-							pr.Lock.HideHistoryHome = v
-							a.savePrefs(pr)
-						})
-						a.mobSwitchRow(mc, "mst-blur-start", icEyeOff, L.LockBlurOnStart(), func() bool {
-							a.rev.Get()
-							return a.prefs.Lock.BlurOnStart
-						}, func(v bool) {
-							pr := a.prefs
-							pr.Lock.BlurOnStart = v
-							a.savePrefs(pr)
-						})
-
-						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
-						ui.Text(L.LockIdleMinutes()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
-						m3Segmented(mc, "midle-seg", func() int {
-							a.rev.Get()
-							switch a.prefs.Lock.IdleMinutes {
-							case 1:
-								return 0
-							case 5:
-								return 1
-							case 15, 30:
-								return 2
-							default:
-								return 3
-							}
-						}, func(idx int) {
-							mins := []int{1, 5, 15, 0}
-							pr := a.prefs
-							pr.Lock.IdleMinutes = mins[idx]
-							a.savePrefs(pr)
-						}, L.IdleLock1Min(), L.IdleLock5Min(), L.IdleLock15Min(), L.IdleLockNever())
-
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4)).Children(func() {
-							ui.Icon(icShield).Style(s.Width(15), s.Height(15), s.TextColor(mc.Success))
-							ui.Text(L.SettingsZeroTelemetry()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant), s.Grow(1))
-						})
-					})
-				})
-
-				// Offline cache card.
-				m3SectionLabel(mc, L.MobOfflineDownloads())
-				a.region(func() any { return [2]any{ms.cacheBytes, ms.cacheFiles} }, func() {
-					m3Card(mc, "mob-cache-card").Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-							ui.Icon(icHardDrive).Style(s.Width(20), s.Height(20), s.TextColor(mc.OnSurfaceVariant))
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-								ui.Text(L.MobSavedOfflineCount(fmtBytes(ms.cacheBytes))).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface))
-								ui.Text(L.MobVideosOfflineCount(ms.cacheFiles)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
-							})
-							m3TonalBtn(mc, "mob-clear-cache", icTrash, L.MobTapToClear(), ms.cacheBytes <= 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
-								a.mobileClearCache()
-							})
-						})
-					})
-				})
-
-				// Diagnostics disclosure card.
-				a.region(func() any { return a.diagNotice }, func() {
-					m3Card(mc, "mob-diag-card").Children(func() {
+					} else if section == entry.section {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Text(L.SettingsDiagnostics()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface), s.Grow(1))
-							m3OutlinedBtn(mc, "mst-export-diag", icDownload, L.SettingsExportDiag(), mc.Primary).Style(s.Height(34), s.Padding(0, 12)).OnClick(func() {
-								if a.node == nil {
-									return
+							m3IconBtn("category-back", icArrowLeft, L.ActionBack(), mc.OnSurfaceVariant, mc.SurfaceContainer).OnClick(a.mobileBack)
+							ui.Text(entry.title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(18), s.FontWeight(600), s.TextColor(mc.OnSurface))
+						})
+					}
+				}
+				switch section {
+				case mobGeneral:
+					a.region(func() any { return [3]string{a.prefs.Language, a.prefs.Theme, a.prefs.Accent} }, func() {
+						m3Card(mc, "mob-set-appear").Children(func() {
+							ui.Text(L.SettingsLanguage()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
+							a.languagePicker("mobile-language")
+
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
+							ui.Text(L.SettingsTheme()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
+							m3Segmented(mc, "mth-seg", func() int {
+								a.rev.Get()
+								if a.prefs.Theme == "light" {
+									return 1
 								}
-								win := a.window
-								a.async(func() {
-									dest := filepath.Join(a.dir, "diagnostics-latest.json")
-									_, err := a.node.WriteDiagnosticsJSON(a.ctx, dest)
-									if err == nil && win != nil {
-										if saved, serr := mygo.Dialog.SaveCopy(dest, "momo-diagnostics.json"); serr == nil && saved != "" {
-											dest = saved
-										}
+								if a.prefs.Theme == "dark" {
+									return 2
+								}
+								return 0
+							}, func(idx int) {
+								vals := []string{"system", "light", "dark"}
+								a.setTheme(vals[idx])
+							}, L.SettingsThemeSystem(), L.SettingsThemeLight(), L.SettingsThemeDark())
+
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
+							ui.Text(L.SettingsAccent()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
+							m3Segmented(mc, "macc-seg", func() int {
+								a.rev.Get()
+								if a.prefs.Accent == accentPeach {
+									return 1
+								}
+								return 0
+							}, func(idx int) {
+								if idx == 1 {
+									a.setAccent(accentPeach)
+								} else {
+									a.setAccent(accentSystem)
+								}
+							}, L.SettingsAccentSystem(), L.SettingsAccentPeach())
+						})
+					})
+
+					a.mobileDeviceNameCard(mc, "mob-set-dev", false)
+				case mobGesture:
+					a.mobileGestureSettings(mc)
+				case mobPrivacy:
+					type privKey struct {
+						lockOn    bool
+						lockMode  string
+						lockErr   string
+						blur      bool
+						hideHist  bool
+						blurStart bool
+						idleMin   int
+					}
+					show(a, func() privKey {
+						return privKey{
+							lockOn: a.prefs.Lock.Enabled, lockMode: a.lockSetupMode, lockErr: a.lockSetupErr,
+							blur: a.prefs.PrivacyBlur, hideHist: a.prefs.Lock.HideHistoryHome,
+							blurStart: a.prefs.Lock.BlurOnStart, idleMin: a.prefs.Lock.IdleMinutes,
+						}
+					}, func(_ privKey) {
+						m3Card(mc, "mob-set-priv").Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+								ui.Icon(icLock).Style(s.Width(20), s.Height(20), s.TextColor(mc.Primary))
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+									ui.Text(L.SettingsAppLock()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(mc.OnSurface))
+									ui.Text(L.SettingsAppLockDesc()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
+								})
+								if a.prefs.Lock.Enabled {
+									m3TonalBtn(mc, "mst-lock-now", icLock, L.SettingsLockNow(), false).Style(s.Height(32), s.Padding(0, 10)).OnClick(a.act(func() {
+										a.enterLock()
+									}))
+								}
+								m3Switch("mst-lock-sw", func() bool {
+									a.rev.Get()
+									return a.prefs.Lock.Enabled
+								}, L.SettingsAppLock(), func(_ bool) {
+									a.lockSetupFirst.Set("")
+									a.lockSetupConfirm.Set("")
+									a.lockSetupErr = ""
+									if a.prefs.Lock.Enabled {
+										a.lockSetupMode = "disable"
+									} else {
+										a.lockSetupMode = "enable"
 									}
-									a.later(func() {
-										if err != nil {
-											a.diagNotice = uiErr(err)
-										} else {
-											a.diagNotice = L.SettingsDiagSaved(filepath.Base(dest))
+									a.changed()
+								})
+							})
+
+							if a.lockSetupMode != "" {
+								ui.Column().Key("mst-pin-form").Style(
+									s.Width(s.Fill), s.Padding(12), s.Gap(10),
+									s.Radius(16), s.Background(mc.SurfaceContainer),
+								).Children(func() {
+									if a.lockSetupMode == "enable" {
+										m3TextField(mc, "mst-pin-1", a.lockSetupFirst, icKey, L.LockPINPlaceholder(), false, true, nil)
+										m3TextField(mc, "mst-pin-2", a.lockSetupConfirm, icKey, L.LockPINConfirm(), false, true, func() { a.submitLockSetup() })
+									} else {
+										m3TextField(mc, "mst-pin-cur", a.lockSetupFirst, icKey, L.LockPINCurrent(), false, true, func() { a.submitLockSetup() })
+									}
+									if a.lockSetupErr != "" {
+										ui.Text(a.lockSetupErr).Style(s.FontSize(12), s.TextColor(mc.Error))
+									}
+									ui.Row().Style(s.Gap(8)).Children(func() {
+										m3FilledBtn(mc, "mst-pin-save", nil, L.ActionSave(), false).Style(s.Height(40), s.Grow(1)).OnClick(func() { a.submitLockSetup() })
+										m3OutlinedBtn(mc, "mst-pin-cancel", nil, L.ActionCancel(), mc.OnSurface).Style(s.Height(40)).OnClick(a.act(func() {
+											a.lockSetupMode = ""
+											a.lockSetupFirst.Set("")
+											a.lockSetupConfirm.Set("")
+											a.lockSetupErr = ""
+										}))
+									})
+								})
+							}
+
+							a.mobSwitchRow(mc, "mst-blur", icEye, L.SettingsPrivacyBlur(), func() bool {
+								a.rev.Get()
+								return a.prefs.PrivacyBlur
+							}, func(_ bool) {
+								a.togglePrivacy()
+							})
+							a.mobSwitchRow(mc, "mst-hide-hist", icHistory, L.SettingsHideHistory(), func() bool {
+								a.rev.Get()
+								return a.prefs.Lock.HideHistoryHome
+							}, func(v bool) {
+								pr := a.prefs
+								pr.Lock.HideHistoryHome = v
+								a.savePrefs(pr)
+							})
+							a.mobSwitchRow(mc, "mst-blur-start", icEyeOff, L.LockBlurOnStart(), func() bool {
+								a.rev.Get()
+								return a.prefs.Lock.BlurOnStart
+							}, func(v bool) {
+								pr := a.prefs
+								pr.Lock.BlurOnStart = v
+								a.savePrefs(pr)
+							})
+
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
+							ui.Text(L.LockIdleMinutes()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
+							m3Segmented(mc, "midle-seg", func() int {
+								a.rev.Get()
+								switch a.prefs.Lock.IdleMinutes {
+								case 1:
+									return 0
+								case 5:
+									return 1
+								case 15, 30:
+									return 2
+								default:
+									return 3
+								}
+							}, func(idx int) {
+								mins := []int{1, 5, 15, 0}
+								pr := a.prefs
+								pr.Lock.IdleMinutes = mins[idx]
+								a.savePrefs(pr)
+							}, L.IdleLock1Min(), L.IdleLock5Min(), L.IdleLock15Min(), L.IdleLockNever())
+
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(4)).Children(func() {
+								ui.Icon(icShield).Style(s.Width(15), s.Height(15), s.TextColor(mc.Success))
+								ui.Text(L.SettingsZeroTelemetry()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant), s.Grow(1))
+							})
+						})
+					})
+
+					// Offline cache card.
+				case mobOffline:
+					a.region(func() any { return [2]any{ms.cacheBytes, ms.cacheFiles} }, func() {
+						m3Card(mc, "mob-cache-card").Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+								ui.Icon(icHardDrive).Style(s.Width(20), s.Height(20), s.TextColor(mc.OnSurfaceVariant))
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+									ui.Text(L.MobSavedOfflineCount(fmtBytes(ms.cacheBytes))).Style(s.FontSize(13.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(mc.OnSurface))
+									ui.Text(L.MobVideosOfflineCount(ms.cacheFiles)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mc.OnSurfaceVariant))
+								})
+								m3TonalBtn(mc, "mob-clear-cache", icTrash, L.MobTapToClear(), ms.cacheBytes <= 0).Style(s.Height(36), s.Padding(0, 12)).OnClick(func() {
+									a.mobileClearCache()
+								})
+							})
+						})
+					})
+
+				case mobDiagnostics:
+					a.region(func() any { return a.diagNotice }, func() {
+						m3Card(mc, "mob-diag-card").Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+								ui.Text(L.SettingsDiagnostics()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface), s.Grow(1))
+								m3OutlinedBtn(mc, "mst-export-diag", icDownload, L.SettingsExportDiag(), mc.Primary).Style(s.Height(34), s.Padding(0, 12)).OnClick(func() {
+									if a.node == nil {
+										return
+									}
+									win := a.window
+									a.async(func() {
+										dest := filepath.Join(a.dir, "diagnostics-latest.json")
+										_, err := a.node.WriteDiagnosticsJSON(a.ctx, dest)
+										if err == nil && win != nil {
+											if saved, serr := mygo.Dialog.SaveCopy(dest, "momo-diagnostics.json"); serr == nil && saved != "" {
+												dest = saved
+											}
 										}
+										a.later(func() {
+											if err != nil {
+												a.diagNotice = uiErr(err)
+											} else {
+												a.diagNotice = L.SettingsDiagSaved(filepath.Base(dest))
+											}
+										})
 									})
 								})
 							})
+							ui.Text(L.SettingsDiagVersion(version.Version, core.ProtocolVersion)).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
+							if a.diagNotice != "" {
+								ui.Text(a.diagNotice).Style(s.FontSize(12), s.TextColor(mc.Primary))
+							}
 						})
-						ui.Text(L.SettingsDiagVersion(version.Version, core.ProtocolVersion)).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
-						if a.diagNotice != "" {
-							ui.Text(a.diagNotice).Style(s.FontSize(12), s.TextColor(mc.Primary))
-						}
 					})
-				})
+				}
 			})
 		})
 	})

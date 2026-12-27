@@ -22,7 +22,7 @@ func TestLibraryViewControls(t *testing.T) {
 			sizeButton := en.LibMedium()
 			if mobile {
 				tt = ui.NewTester(a.MobileView, 360, 780)
-				sizeButton = en.LibCardSize()
+				sizeButton = en.LibUpdated() + " ↓"
 			} else {
 				tt = ui.NewTester(a.view, 1220, 800)
 			}

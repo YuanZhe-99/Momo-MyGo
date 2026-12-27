@@ -305,6 +305,9 @@ func (a *App) duplicatesPage() {
 		},
 		actions: func() {
 			scanLbl := L.DupRescan()
+			if !st.dupLoaded {
+				scanLbl = L.ActionScanNow()
+			}
 			if st.dupScanning {
 				scanLbl = L.ActionScanning()
 			}
@@ -317,7 +320,7 @@ func (a *App) duplicatesPage() {
 				disabled: st.dupScanning || st.dupCleaning || a.node == nil,
 				onClick:  func() { a.scanDuplicates() },
 			})
-			if st.dupFilter != "recovery" {
+			if st.dupFilter != "recovery" && len(markedIDs) > 0 {
 				btn(p, btnOpts{
 					key:      "dup-clean-all",
 					icon:     icTrash,
@@ -340,43 +343,44 @@ func (a *App) duplicatesPage() {
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(16, 20), s.Gap(12)).Children(func() {
 		// Summary KPI strip.
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true)).Children(func() {
-			a.dupSummaryCard(p, "dup-kpi-exact", L.DupKindExact(), strconv.Itoa(rep.ExactGroups),
-				fmtBytes(exactBytes), st.dupFilter == core.DupKindExact, func() {
-					st.dupFilter = core.DupKindExact
-					st.dupConfirmTarget = ""
-					st.dupPartEditGroup = ""
-					st.dupPartOrder = nil
-					a.changed()
-				})
-			a.dupSummaryCard(p, "dup-kpi-quality", L.DupKindQuality(), strconv.Itoa(rep.QualityGroups),
-				fmtBytes(qualityBytes), st.dupFilter == core.DupKindQuality, func() {
-					st.dupFilter = core.DupKindQuality
-					st.dupConfirmTarget = ""
-					st.dupPartEditGroup = ""
-					st.dupPartOrder = nil
-					a.changed()
-				})
-			a.dupSummaryCard(p, "dup-kpi-parts", L.DupKindSuspectedParts(), strconv.Itoa(rep.SuspectedPartGroups),
-				L.DupKeptByDefault(), st.dupFilter == core.DupKindSuspectedParts, func() {
-					st.dupFilter = core.DupKindSuspectedParts
-					st.dupConfirmTarget = ""
-					st.dupPartEditGroup = ""
-					st.dupPartOrder = nil
-					a.changed()
-				})
-			a.dupSummaryCard(p, "dup-kpi-cuts", L.DupKindDifferentCuts(), strconv.Itoa(rep.DifferentCutGroups),
-				L.DupKeptByDefault(), st.dupFilter == core.DupKindDifferentCuts, func() {
-					st.dupFilter = core.DupKindDifferentCuts
-					st.dupConfirmTarget = ""
-					st.dupPartEditGroup = ""
-					st.dupPartOrder = nil
-					a.changed()
-				})
-			a.dupSummaryCard(p, "dup-kpi-reclaim", L.DupSelectedToClean(), fmtBytes(markedBytes),
-				L.DupFilesCount(len(markedIDs)), false, nil)
-		})
-
+		if len(rep.Groups) > 0 && st.dupFilter != "recovery" {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true)).Children(func() {
+				a.dupSummaryCard(p, "dup-kpi-exact", L.DupKindExact(), strconv.Itoa(rep.ExactGroups),
+					fmtBytes(exactBytes), st.dupFilter == core.DupKindExact, func() {
+						st.dupFilter = core.DupKindExact
+						st.dupConfirmTarget = ""
+						st.dupPartEditGroup = ""
+						st.dupPartOrder = nil
+						a.changed()
+					})
+				a.dupSummaryCard(p, "dup-kpi-quality", L.DupKindQuality(), strconv.Itoa(rep.QualityGroups),
+					fmtBytes(qualityBytes), st.dupFilter == core.DupKindQuality, func() {
+						st.dupFilter = core.DupKindQuality
+						st.dupConfirmTarget = ""
+						st.dupPartEditGroup = ""
+						st.dupPartOrder = nil
+						a.changed()
+					})
+				a.dupSummaryCard(p, "dup-kpi-parts", L.DupKindSuspectedParts(), strconv.Itoa(rep.SuspectedPartGroups),
+					L.DupKeptByDefault(), st.dupFilter == core.DupKindSuspectedParts, func() {
+						st.dupFilter = core.DupKindSuspectedParts
+						st.dupConfirmTarget = ""
+						st.dupPartEditGroup = ""
+						st.dupPartOrder = nil
+						a.changed()
+					})
+				a.dupSummaryCard(p, "dup-kpi-cuts", L.DupKindDifferentCuts(), strconv.Itoa(rep.DifferentCutGroups),
+					L.DupKeptByDefault(), st.dupFilter == core.DupKindDifferentCuts, func() {
+						st.dupFilter = core.DupKindDifferentCuts
+						st.dupConfirmTarget = ""
+						st.dupPartEditGroup = ""
+						st.dupPartOrder = nil
+						a.changed()
+					})
+				a.dupSummaryCard(p, "dup-kpi-reclaim", L.DupSelectedToClean(), fmtBytes(markedBytes),
+					L.DupFilesCount(len(markedIDs)), false, nil)
+			})
+		}
 		// Scope bar: library picker, category filter, recommendation preset.
 		scopeBar(p, L.ScopeLibrary(), func() {
 			a.libraryScopePicker(p, "dup-lib-sel", true, st.dupLibID, func() identity.LibraryID {
@@ -387,6 +391,10 @@ func (a *App) duplicatesPage() {
 				st.dupConfirmTarget = ""
 				a.scanDuplicates()
 			})
+			if len(rep.Groups) == 0 && st.dupFilter != "recovery" {
+				ui.Button(L.DupRecoveryTab()).OnClick(a.act(func() { st.dupFilter = "recovery" }))
+				return
+			}
 			segControl(p, "dup-filter", []segOpt{
 				{key: "dup-f-all", label: L.ReviewFilterAll(), count: strconv.Itoa(rep.TotalGroups), active: st.dupFilter == "", onClick: a.act(func() { st.dupFilter = ""; st.dupConfirmTarget = ""; st.dupPartEditGroup = ""; st.dupPartOrder = nil })},
 				{key: "dup-f-exact", label: L.DupKindExactShort(), count: strconv.Itoa(rep.ExactGroups), active: st.dupFilter == core.DupKindExact, onClick: a.act(func() {
@@ -432,7 +440,7 @@ func (a *App) duplicatesPage() {
 		})
 
 		// Recovery retention safety banner.
-		if st.dupFilter != "recovery" && st.dupLoaded {
+		if st.dupFilter != "recovery" && st.dupLoaded && len(rep.Groups) > 0 {
 			bg, brd, fg := p.surface, p.border, p.muted
 			msg := L.DupSafetyRecovery(strconv.Itoa(rep.RecoveryDays))
 			if rep.RecoveryDays == 0 {
@@ -481,6 +489,10 @@ func (a *App) duplicatesPage() {
 			return
 		}
 
+		if !st.dupLoaded {
+			emptyBox(p, icSearch, L.ScanDuplicatesHint(), "", nil)
+			return
+		}
 		var filtered []core.DuplicateGroup
 		for _, g := range rep.Groups {
 			if st.dupFilter != "" && g.Kind != st.dupFilter {
@@ -490,7 +502,11 @@ func (a *App) duplicatesPage() {
 		}
 
 		if len(filtered) == 0 {
-			emptyBox(p, icCircleCheck, L.DupEmptyTitle(), L.DupEmptyBody(), nil)
+			if len(rep.Groups) > 0 {
+				emptyBox(p, icSearch, L.NoSearchResults(), "", func() { ui.Button(L.ActionClearFilter()).OnClick(a.act(func() { st.dupFilter = "" })) })
+			} else {
+				emptyBox(p, icCircleCheck, L.DupEmptyTitle(), L.DupEmptyBody(), nil)
+			}
 			return
 		}
 

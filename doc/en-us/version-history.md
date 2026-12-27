@@ -1,5 +1,12 @@
 # Version history
 
+## 0.3.4 · 2026-12-27
+
+- Search settings by option, including playback, downloads and privacy. Clicking outside keeps the panel open. Window shortcuts stay in the active panel.
+- Pairing separates connecting from finishing setup. Media browsing, synchronization, task review, player controls and mobile navigation now give the current action more space. Existing downloads take priority and the new transfer form retains its draft in memory.
+- Reserved separate interfaces for online search, playback resolution and magnet search. No external source is configured. Downloads still require a user action.
+- Updated MyGo-MediaCore to `v0.4.0`, MyGo-UI to `v0.3.0` and MyGo-Network to `v0.3.2`. Checked Go `1.27.5`, MyGo `v1.0.0-beta.17` and MyGo-Helper `v0.1.2`.
+
 ## 0.3.3 · 2026-12-26
 
 - Keep verified addresses entered by hand after pairing, including `.local` names. A delayed announcement from a previous pairing cannot overwrite the new device address. Stopping remote access withdraws advertised routes while keeping independent local choices.

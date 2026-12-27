@@ -241,12 +241,12 @@ func (a *App) optimizerPage() {
 			// 2-column split: Library rules (left) vs This device + Recovery (right).
 			ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Start), s.Wrap(true)).Children(func() {
 				// Left column: Library rules.
-				ui.Column().Style(s.Grow(115), s.MinWidth(340), s.Gap(16)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(340), s.MinWidth(0), s.Gap(18)).Children(func() {
 					a.optimizerLibraryColumn(p, curLib, libName, pol)
 				})
 
 				// Right column: This device hardware settings + remote workers + recovery.
-				ui.Column().Style(s.Grow(100), s.MinWidth(320), s.Gap(18)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(340), s.MinWidth(0), s.Gap(18)).Children(func() {
 					a.optimizerDeviceColumn(p, st)
 					a.optimizerRecoverySection(p)
 				})
@@ -318,8 +318,8 @@ func (a *App) optimizerLibraryColumn(p *palette, curLib *storage.Library, libNam
 			},
 			// Quality preset.
 			func() {
-				insetRow(p, nil, L.OptProfile(), L.OptQualityDesc(), func() {
-					segControl(p, "opt-qual-seg", []segOpt{
+				(&forms.Rows{}).Field("opt-qual", nil, L.OptProfile(), L.OptQualityDesc(), func() {
+					preferenceChoices("opt-qual-seg", L.OptProfile(), []segOpt{
 						{
 							key: "prof-bal", label: L.OptQualityBalanced(), active: pol.Profile == storage.OptProfileBalanced,
 							onClick: func() {
@@ -349,8 +349,8 @@ func (a *App) optimizerLibraryColumn(p *palette, curLib *storage.Library, libNam
 			},
 			// Replace mode.
 			func() {
-				insetRow(p, nil, L.OptReplaceMode(), L.OptReplaceModeDesc(), func() {
-					segControl(p, "opt-mode-seg", []segOpt{
+				(&forms.Rows{}).Field("opt-mode", nil, L.OptReplaceMode(), L.OptReplaceModeDesc(), func() {
+					preferenceChoices("opt-mode-seg", L.OptReplaceMode(), []segOpt{
 						{
 							key: "mode-rep", label: L.OptModeReplace(), active: pol.ReplaceMode == storage.OptModeReplace,
 							onClick: func() {
@@ -404,7 +404,7 @@ func (a *App) optimizerLibraryColumn(p *palette, curLib *storage.Library, libNam
 							},
 						})
 					}
-					segControl(p, "opt-arc-seg", opts)
+					optimizerSelect("opt-arc-seg", L.OptArchiveNode(), opts)
 				})
 			})
 		}
@@ -412,7 +412,7 @@ func (a *App) optimizerLibraryColumn(p *palette, curLib *storage.Library, libNam
 		rows = append(rows,
 			// Minimum space saved %.
 			func() {
-				insetRow(p, nil, L.OptMinSavings(), L.OptMinSavingsDesc(), func() {
+				(&forms.Rows{}).Field("opt-sav", nil, L.OptMinSavings(), L.OptMinSavingsDesc(), func() {
 					opts := make([]segOpt, 0, 3)
 					for _, pct := range []int{15, 20, 30} {
 						v := pct
@@ -425,12 +425,12 @@ func (a *App) optimizerLibraryColumn(p *palette, curLib *storage.Library, libNam
 							},
 						})
 					}
-					segControl(p, "opt-sav-seg", opts)
+					optimizerSelect("opt-sav-seg", L.OptMinSavings(), opts)
 				})
 			},
 			// Recovery retention days (localized via L.DaysCount, never "%dd").
 			func() {
-				insetRow(p, nil, L.OptRetentionDays(), "", func() {
+				(&forms.Rows{}).Field("opt-ret", nil, L.OptRetentionDays(), "", func() {
 					opts := make([]segOpt, 0, 3)
 					for _, days := range []int{7, 14, 30} {
 						d := days
@@ -443,7 +443,7 @@ func (a *App) optimizerLibraryColumn(p *palette, curLib *storage.Library, libNam
 							},
 						})
 					}
-					segControl(p, "opt-ret-seg", opts)
+					optimizerSelect("opt-ret-seg", L.OptRetentionDays(), opts)
 				})
 			},
 			// Encode locally switch.
@@ -797,7 +797,7 @@ func (a *App) optimizerDeviceColumn(p *palette, st *manageOpsState) {
 			},
 			// CPU threads.
 			func() {
-				insetRow(p, nil, L.OptMaxThreads(), "", func() {
+				(&forms.Rows{}).Field("opt-thr", nil, L.OptMaxThreads(), "", func() {
 					opts := make([]segOpt, 0, 4)
 					for _, th := range []int{0, 2, 4, 8} {
 						v := th
@@ -813,12 +813,12 @@ func (a *App) optimizerDeviceColumn(p *palette, st *manageOpsState) {
 							},
 						})
 					}
-					segControl(p, "opt-thr-seg", opts)
+					optimizerSelect("opt-thr-seg", L.OptMaxThreads(), opts)
 				})
 			},
 			// Minimum free disk space (localized via L.GBUnit, never "%d GB").
 			func() {
-				insetRow(p, nil, L.OptMinFreeGB(), "", func() {
+				(&forms.Rows{}).Field("opt-free", nil, L.OptMinFreeGB(), "", func() {
 					opts := make([]segOpt, 0, 4)
 					for _, gb := range []int{1, 2, 5, 10} {
 						v := gb
@@ -830,7 +830,7 @@ func (a *App) optimizerDeviceColumn(p *palette, st *manageOpsState) {
 							},
 						})
 					}
-					segControl(p, "opt-free-seg", opts)
+					optimizerSelect("opt-free-seg", L.OptMinFreeGB(), opts)
 				})
 			},
 		}
@@ -1234,7 +1234,7 @@ func (a *App) saveOptimizerPolicy(pol storage.OptimizerPolicy) {
 		a.later(func() {
 			if err != nil {
 				a.optNotice = uiErr(err)
-			} else {
+			} else if a.selectedOptLib == out.LibraryID {
 				a.optPolicy = out
 				a.optNotice = ""
 			}
@@ -1333,5 +1333,37 @@ func (a *App) purgeExpiredRecoveries() {
 			}
 			a.Refresh()
 		})
+	})
+}
+
+// optimizerSelect preserves device identity even when multiple destinations share a name.
+func optimizerSelect(key, title string, opts []segOpt) {
+	keys := make([]string, 0, len(opts))
+	selected := ""
+	disabled := true
+	for _, o := range opts {
+		keys = append(keys, o.key)
+		if o.active {
+			selected = o.key
+		}
+		if !o.disabled {
+			disabled = false
+		}
+	}
+	value := ui.NewSignal(selected)
+	ui.SelectNamed(value, keys, func(id string) string {
+		for _, o := range opts {
+			if id == o.key {
+				return o.label
+			}
+		}
+		return L.OptEncoderUnavailable()
+	}).Key(key).Label(title).Disabled(disabled).Style(s.Width(s.Fill)).OnChange(func() {
+		for _, o := range opts {
+			if value.Peek() == o.key && !o.disabled {
+				o.onClick()
+				return
+			}
+		}
 	})
 }

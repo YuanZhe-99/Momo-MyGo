@@ -30,6 +30,7 @@ var trayIconDesktopPNG []byte
 type Tray struct {
 	app  *App
 	tray *mygo.Tray
+	menu *mygo.Menu
 	last string
 }
 
@@ -46,11 +47,21 @@ func (a *App) NewTray() *Tray {
 	}
 	tr := &Tray{app: a, tray: t}
 	t.OnClick(func() { a.Focus() })
+	if runtime.GOOS != "linux" {
+		t.OnRightClick(func() {
+			tr.refresh()
+			t.SetMenu(tr.menu)
+			defer t.SetMenu(nil)
+			t.PopUpMenu()
+		})
+	}
 	a.tray = tr
 	tr.refresh()
 	return tr
 }
 
+// refresh rebuilds changed status items. Linux needs an exported menu even
+// when closed. Other platforms attach it on demand to preserve primary clicks.
 func (t *Tray) refresh() {
 	if t == nil {
 		return
@@ -224,7 +235,10 @@ func (t *Tray) refresh() {
 		mygo.Separator(),
 		&mygo.MenuItem{Label: L.ActionQuit(), Click: func(*mygo.MenuItem, *mygo.Window) { a.Quit() }},
 	)
-	t.tray.SetMenu(mygo.NewMenu(items))
+	t.menu = mygo.NewMenu(items)
+	if runtime.GOOS == "linux" {
+		t.tray.SetMenu(t.menu)
+	}
 }
 
 // trayTaskLabel returns a localized, privacy-safe label (never raw media titles

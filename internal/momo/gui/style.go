@@ -55,7 +55,7 @@ var (
 		muted:        s.LightDark(s.Hex("#52525B"), s.Hex("#A1A1AA")),
 		faint:        s.LightDark(s.Hex("#71717A"), s.Hex("#84848E")),
 		accent:       s.LightDark(s.Hex("#2563EB"), s.Hex("#3B82F6")),
-		onAccent:     s.Hex("#FFFFFF"),
+		onAccent:     s.LightDark(s.Hex("#FFFFFF"), s.Hex("#000000")),
 		accentText:   s.LightDark(s.Hex("#1D4ED8"), s.Hex("#93C5FD")),
 		tint:         s.LightDark(s.RGBA(37, 99, 235, 0.10), s.RGBA(59, 130, 246, 0.20)),
 		tintBorder:   s.LightDark(s.RGBA(37, 99, 235, 0.28), s.RGBA(147, 197, 253, 0.34)),
@@ -92,7 +92,7 @@ var (
 		muted:        systemPal.muted,
 		faint:        systemPal.faint,
 		accent:       s.LightDark(s.Hex("#E2466D"), s.Hex("#F0627E")),
-		onAccent:     s.Hex("#FFFFFF"),
+		onAccent:     s.Hex("#000000"),
 		accentText:   s.LightDark(s.Hex("#B8264F"), s.Hex("#FBCFE0")),
 		tint:         s.LightDark(s.RGBA(226, 70, 109, 0.11), s.RGBA(240, 98, 126, 0.22)),
 		tintBorder:   s.LightDark(s.RGBA(226, 70, 109, 0.30), s.RGBA(251, 207, 224, 0.34)),
@@ -122,54 +122,21 @@ func palFor(accent string) *palette {
 	return &systemPal
 }
 
-// desktopUITheme builds a single light or dark *ui.Theme derived from base so
-// built-in MyGo controls (Switch, Select, TextInput, Slider, focus rings)
-// inherit Momo MyGo's v0.2 neutrals and active accent.
+// desktopUITheme uses the shared readable palette while retaining host-specific accents.
 func desktopUITheme(base *ui.Theme, dark bool, accent string) *ui.Theme {
-	r := *base
-	r.DisabledOpacity = 0.42
-	r.Radius = radiusCtl
-	if dark {
-		r.Background = s.Hex("#18181B")
-		r.Surface = s.Hex("#202024")
-		r.SurfaceHover = s.Hex("#2A2A30")
-		r.SurfacePressed = s.Hex("#32323A")
-		r.Border = s.RGBA(255, 255, 255, 0.095)
-		r.BorderStrong = s.RGBA(255, 255, 255, 0.16)
-		r.Text = s.Hex("#FAFAFA")
-		r.TextMuted = s.Hex("#A1A1AA")
-		r.Success = s.Hex("#22C55E")
-		r.Warning = s.Hex("#F59E0B")
-		r.Danger = s.Hex("#EF4444")
-	} else {
-		r.Background = s.Hex("#FFFFFF")
-		r.Surface = s.Hex("#F7F7F8")
-		r.SurfaceHover = s.Hex("#EFEFF2")
-		r.SurfacePressed = s.Hex("#E4E4E7")
-		r.Border = s.RGBA(24, 24, 27, 0.11)
-		r.BorderStrong = s.RGBA(24, 24, 27, 0.18)
-		r.Text = s.Hex("#18181B")
-		r.TextMuted = s.Hex("#52525B")
-		r.Success = s.Hex("#16A34A")
-		r.Warning = s.Hex("#D97706")
-		r.Danger = s.Hex("#DC2626")
-	}
+	brand := theme.AccentSpec{Light: s.Hex("#2563EB"), Dark: s.Hex("#3B82F6")}
 	if accent == accentPeach {
-		if dark {
-			r.Accent = s.Hex("#F0627E")
-			r.AccentHover = s.Hex("#F47B93")
-			r.AccentPressed = s.Hex("#E2466D")
-			r.Selection = s.RGBA(240, 98, 126, 0.36)
-			r.Focus = s.RGBA(251, 207, 224, 0.55)
-		} else {
-			r.Accent = s.Hex("#E2466D")
-			r.AccentHover = s.Hex("#CC355B")
-			r.AccentPressed = s.Hex("#B8264F")
-			r.Selection = s.RGBA(226, 70, 109, 0.24)
-			r.Focus = s.RGBA(226, 70, 109, 0.50)
-		}
-		r.AccentText = s.Hex("#FFFFFF")
+		brand = theme.AccentSpec{Light: s.Hex("#E2466D"), Dark: s.Hex("#F0627E")}
 	}
+	resolved := theme.Desktop(runtime.GOOS, dark, brand).Theme(dark)
+	r := *base
+	r.Background, r.Surface, r.Border = resolved.Background, resolved.Surface, resolved.Border
+	r.Text, r.TextMuted = resolved.Text, resolved.TextMuted
+	r.Accent, r.AccentText, r.AccentHover, r.AccentPressed = resolved.Accent, resolved.AccentText, resolved.AccentHover, resolved.AccentPressed
+	r.Selection, r.Focus = resolved.Selection, resolved.Focus
+	r.Success, r.Warning, r.Danger = resolved.Success, resolved.Warning, resolved.Danger
+	r.DisabledOpacity = .42
+	r.Radius = radiusCtl
 	return &r
 }
 
@@ -207,23 +174,20 @@ const (
 	radiusCard = 12
 	radiusDlg  = 14
 
-	sidebarW        float32 = 244
+	sidebarW        float32 = 248
 	railW           float32 = 56
 	railWMac        float32 = 82
 	sbTopH          float32 = 50
 	paneMargin      float32 = 8
-	paneHeaderH     float32 = 48
+	paneHeaderH     float32 = 44
 	paneButton      float32 = 28
 	navIcon         float32 = 16
-	topBarH         float32 = 44
+	topBarH         float32 = 40
 	topBarHMac      float32 = 48
 	winButtonW      float32 = 40
 	winButtonH      float32 = 30
 	winButtonGap    float32 = 4
 	winGlyph        float32 = 10
-	sheetX          float32 = 64
-	sheetTop        float32 = 44
-	sheetBottom     float32 = 30
 	trafficLightDia float32 = 14
 )
 
@@ -890,7 +854,7 @@ func segControl(p *palette, key string, opts []segOpt) {
 			if o.active {
 				bg, fg, weight = p.segOn, p.text, 600
 			}
-			el := ui.ButtonBase().Key(o.key).Label(o.label).Disabled(o.disabled).Style(
+			el := ui.ButtonBase().Key(o.key).Label(o.label).Selected(o.active).Disabled(o.disabled).Style(
 				s.Padding(4, 10), s.Radius(6), s.Background(bg),
 				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 			)

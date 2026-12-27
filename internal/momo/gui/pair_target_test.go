@@ -1,6 +1,8 @@
 package gui
 
 import (
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +108,7 @@ func TestPairPreviewRequiresConfirmation(t *testing.T) {
 		a.pairFromDiscoveredPeer(card, mobile)
 		a.pairJoinCode.Set(inv.Code)
 		a.submitPair(mobile)
+		a.submitPair(mobile)
 		drain()
 		target := a.getSettingsState().target
 		if target == nil || !target.verified || !remote.PeerServer().InviteActive(inv) || !strings.Contains(a.pairEvidence(), string(card.NodeID)) {
@@ -115,6 +118,15 @@ func TestPairPreviewRequiresConfirmation(t *testing.T) {
 		drain()
 		if remote.PeerServer().InviteActive(inv) || a.getSettingsState().target != nil || a.pairErr != "" {
 			t.Fatalf("confirmation failed: %s", a.pairErr)
+		}
+		if !mobile {
+			w := ui.NewTester(a.pairModalOverlay, 900, 680)
+			w.Frame()
+			if !w.HasExactText(L.PairDone()) || w.HasExactText(L.PairJoinBtn()) {
+				w.Close()
+				t.Fatal("successful pair did not transition to Done")
+			}
+			w.Close()
 		}
 	}
 }

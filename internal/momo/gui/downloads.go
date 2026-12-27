@@ -37,12 +37,14 @@ func (a *App) StartDownloads() {
 			return
 		}
 	}
-	title, body, name := L.AppTitle(), L.DlNotify(), L.DlDeviceLibrary()
+	name := L.DlDeviceLibrary()
+	copyText := &a.downloadNotice
+	copyText.Store(&[2]string{L.AppTitle(), L.DlNotify()})
 	service := a.node.Downloads
 	// Start tracks its own worker. Keep synchronous main-thread dispatch outside
 	// that worker so closing the node can never wait for a UI callback.
 	a.async(func() {
-		err := service.Start(ctx, name, func() (string, string) { return title, body })
+		err := service.Start(ctx, name, func() (string, string) { words := copyText.Load(); return words[0], words[1] })
 		interrupted := ctx.Err() != nil
 		cancel()
 		a.laterQuiet(func() {
@@ -67,9 +69,7 @@ func (a *App) downloadsPage() {
 		ui.Icon(icDownload).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText))
 	}, actions: func() {
 		btn(p, btnOpts{key: "download-settings", label: L.DlSettings(), icon: icGear, variant: btnDefault, small: true, onClick: a.act(func() {
-			a.settingsSearch.Set("")
-			a.settingsTab = settingsTabDownloads
-			a.settingsOpen = true
+			a.selectSetting(settingsTabDownloads, "")
 		})})
 	}})
 	a.scrollView("downloads-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {

@@ -654,24 +654,12 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 						return
 					}
 					// Subtle dark theatrical stage before the native video attaches or in headless tests.
-					heading := L.PlayerTitle()
-					if rawCode := strings.TrimSpace(sk.code); rawCode != "" {
-						heading = rawCode
-					} else if sk.blur {
-						heading = L.PrivacyHiddenTitle()
-					} else {
-						heading = displayTitle(sk.title, "", L.PlayerTitle())
-					}
 					ui.Column().Style(
 						s.Align(s.Center), s.Justify(s.Center), s.Gap(4),
 						s.MarginTop(110), s.Padding(12, 20), s.Radius(14),
 						s.Background(s.RGBA(255, 255, 255, 0.05)),
 						s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)),
 					).Children(func() {
-						ui.Text(heading).Style(
-							s.FontSize(13), s.FontWeight(700), s.TextColor(s.RGBA(255, 255, 255, 0.78)),
-							s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(280),
-						)
 						info := L.MobAV1SWFallback()
 						if sk.hasAV1HW {
 							info = L.MobAV1HWReady()

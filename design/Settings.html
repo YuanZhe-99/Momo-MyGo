@@ -22,22 +22,25 @@
   <div class="sheet">
     <div class="sheet-head">
       <span class="t">Settings</span>
-      <a class="icon-btn" href="Home.html" title="Close"><i data-icon="x"></i></a>
+      <a class="icon-btn" href="Home.html" title="Close settings"><i data-icon="x"></i></a>
     </div>
     <div class="sheet-main">
       <nav class="sheet-nav">
-        <div class="field" style="height:32px;background:var(--surface)"><i data-icon="search" class="muted" data-size="14"></i><span class="ph">Search settings</span></div>
-        <div class="grp">App</div>
-        <a class="nv on" href="Settings.html"><i data-icon="gear"></i>General</a>
+        <input class="field" type="search" aria-label="Search settings" placeholder="Search settings" style="height:34px">
+        <div class="grp">Preferences</div>
+        <a class="nv on" href="Settings.html"><i data-icon="sliders"></i>General</a>
+        <span class="nv"><i data-icon="bell"></i>Notifications</span>
+        <div class="grp">Media</div>
         <span class="nv"><i data-icon="folder"></i>Libraries</span>
         <span class="nv"><i data-icon="play"></i>Playback</span>
-        <a class="nv" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; lock</a>
-        <div class="grp" data-mac="This Mac">This PC</div>
+        <span class="nv"><i data-icon="zap"></i>AV1 &amp; hardware</span>
+        <div class="grp">This computer</div>
+        <span class="nv"><i data-icon="server"></i>Devices &amp; network</span>
+        <a class="nv" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Security &amp; privacy</a>
         <a class="nv" href="SettingsDownloads.html"><i data-icon="download"></i>Download settings</a>
-        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Devices &amp; network</a>
-        <a class="nv" href="Optimizer.html"><i data-icon="zap"></i>AV1 &amp; hardware</a>
-        <div class="grp">About</div>
-        <a class="nv" href="SettingsPrivacy.html"><i data-icon="info"></i>Updates &amp; diagnostics</a>
+        <div class="grp">Momo MyGo</div>
+        <span class="nv"><i data-icon="info"></i>About &amp; updates</span>
+        <span class="nv"><i data-icon="log"></i>Diagnostics</span>
       </nav>
 
       <div class="sheet-page"><div class="inner">
@@ -45,7 +48,6 @@
           <h1>General</h1>
           <span class="scope-tag">App</span>
         </div>
-        <p class="lead">Language, appearance, startup behavior, and playback defaults.</p>
 
         <div class="sgroup">Language &amp; appearance</div>
         <div class="list">
@@ -55,7 +57,7 @@
               <span class="t">Language</span>
               <span class="s">Follow your system language or pick one manually.</span>
             </div>
-            <span class="field select" style="min-width:175px;height:32px;font-size:13px"><span>System (English)</span><i data-icon="chevron-down" data-size="14" class="muted"></i></span>
+<select class="field select" aria-label="Language"><option value="">Use system language</option><option value="en">English</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="ja">日本語</option></select>
           </div>
           <div class="srow">
             <span class="tile"><i data-icon="contrast"></i></span>
@@ -67,7 +69,7 @@
           <div class="srow">
             <span class="tile"><i data-icon="layout"></i></span>
             <div class="col grow">
-              <span class="t">Navigation</span>
+<span class="t">Navigation layout</span>
             </div>
             <span class="seg" data-interactive="set-nav"><span class="on">Sidebar</span><span>Top tabs</span></span>
           </div>
@@ -115,25 +117,7 @@
           </div>
         </div>
 
-        <div class="sgroup">Playback defaults</div>
-        <div class="list">
-          <div class="srow">
-            <span class="tile"><i data-icon="window"></i></span>
-            <div class="col grow">
-              <span class="t">Player window</span>
-              <span class="s">You can still pop out into a separate window anytime while watching.</span>
-            </div>
-            <span class="seg" data-interactive="set-player"><span class="on">In main window</span><span>Separate window</span></span>
-          </div>
-          <div class="srow">
-            <span class="tile"><i data-icon="switch"></i></span>
-            <div class="col grow">
-              <span class="t">Preferred source</span>
-              <span class="s">Used when a video is available on more than one device.</span>
-            </div>
-            <span class="seg" data-interactive="set-src"><span class="on">Automatic</span><span>Best quality</span><span>Fastest</span></span>
-          </div>
-        </div>
+<span class="btn">Playback ›</span>
       </div></div>
     </div>
   </div>

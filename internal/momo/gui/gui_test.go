@@ -447,6 +447,11 @@ func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
 	a.page = pageTasks
 	a.changed()
 	tt.Frame()
+	if !tt.HasText(L.In("en").TaskNeedsAttention()) || tt.HasText("token=") || tt.HasText(`C:\Users\alice`) {
+		t.Fatal("task log should start collapsed while the warning remains visible")
+	}
+	mustClick(t, tt, L.In("en").ActionShowDetails())
+	tt.Frame()
 	if tt.HasText("supersecret") || tt.HasText(`C:\Users\alice`) {
 		t.Fatal("Tasks page leaked unredacted token or user path!")
 	}
@@ -672,8 +677,8 @@ func TestWorkflow10AppLockAndPrivacySettings(t *testing.T) {
 	a.settingsTab = 1
 	a.changed()
 	tt.Frame()
-	if !tt.HasText(L.In("en").SettingsAppLock()) || !tt.HasText(L.In("en").SettingsSafeUpgrade()) {
-		t.Fatal("Settings Privacy view missing App Lock or Safe Upgrade badge")
+	if !tt.HasText(L.In("en").SettingsAppLock()) || tt.HasText(L.In("en").SettingsSafeUpgrade()) {
+		t.Fatal("privacy must expose locking without duplicating updates")
 	}
 	shoot(t, tt, "w10-settings-privacy-en-light")
 
@@ -716,17 +721,21 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 	for _, want := range []string{
 		L.In("en").SettingsSecAppearance(),
 		L.In("en").SettingsSecBackground(),
-		L.In("en").SettingsSecPlayback(),
 		L.In("en").SettingsCloseWindow(),
-		L.In("en").SettingsDefaultPlayer(),
-		L.In("en").SettingsSourcePolicy(),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("Settings General missing %q", want)
 		}
 	}
 	shoot(t, tt, "settings-general-en")
-
+	if tt.HasText(L.SettingsDefaultPlayer()) {
+		t.Fatal("duplicate player editor on General")
+	}
+	a.selectSetting(settingsTabPlayback, "")
+	tt.Frame()
+	if !tt.HasText(L.SettingsSourcePolicy()) || !tt.HasText(L.SettingsDefaultPlayer()) {
+		t.Fatal("missing playback defaults")
+	}
 	// 2. Libraries & scan tab.
 	a.settingsTab = settingsTabLibraries
 	a.changed()
@@ -752,7 +761,6 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 	for _, want := range []string{
 		L.In("en").SettingsTelemetryOff(),
 		L.In("en").SettingsCredMemoryOnly(),
-		L.In("en").SettingsSafeUpgrade(),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("Settings Privacy missing %q", want)
@@ -764,9 +772,16 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 	a.settingsTab = settingsTabUpdates
 	a.changed()
 	tt.Frame()
-	if !tt.HasText(L.In("en").SettingsCheckUpdates()) || !tt.HasText(L.In("en").SettingsExportDiag()) {
-		t.Fatal("Settings Updates tab missing update or diagnostics controls")
+	if !tt.HasText(L.SettingsCheckUpdates()) || tt.HasText(L.SettingsExportDiag()) {
+		t.Fatal("updates and diagnostics should be separate")
 	}
+	a.settingsTab = settingsTabDiagnostics
+	a.changed()
+	tt.Frame()
+	if !tt.HasText(L.SettingsExportDiag()) || tt.HasText(L.SettingsCheckUpdates()) {
+		t.Fatal("missing separate diagnostics")
+	}
+
 	shoot(t, tt, "settings-updates-en")
 
 	// 6. Live search inside Settings filters across sections.
@@ -776,7 +791,11 @@ func TestSettingsMatchesDesignSectionsAndSearch(t *testing.T) {
 	if !tt.HasText(L.In("en").SettingsNotifRedacted()) {
 		t.Fatal("Settings search for 'hide titles' did not surface Notifications section")
 	}
-	a.settingsSearch.Set("")
+	mustClick(t, tt, L.SettingsNotifRedacted())
+	tt.Frame()
+	if !tt.HasText(L.SettingsNotifDesktop()) || a.settingsSearch.Peek() != "" {
+		t.Fatal("search did not open the notification editor")
+	}
 }
 
 func TestPhase6MacOSDesktopPolishRegressions(t *testing.T) {

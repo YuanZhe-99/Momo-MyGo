@@ -1,4 +1,4 @@
-# Interface design (v0.2 draft)
+# Interface design
 
 Static HTML/CSS reference screens for **Momo MyGo** (desktop: Windows, macOS, Linux; mobile: Android
 phone, foldable, tablet), following the shell of **Kyokai**, **EasyTier MyGo**, and **Nextcloud
@@ -10,9 +10,17 @@ A reviewer bar at the bottom (hidden with `?shot`) switches **screen**, **Win / 
 Choices stay in the URL query string across links. All codes, titles, people, machine names, and
 paths are synthetic placeholders.
 
-## What changed in the v0.2 redesign
+## Screen behavior
 
-The native application places [Downloads](Downloads.html) in the desktop sidebar, rail, top bar and command palette and in the Android dock and rail. Its new download form sits above a filterable queue. The settings shortcut opens [Download settings](SettingsDownloads.html) in the device settings list. The mobile settings list opens the same preferences independently of the queue. The pause-all and clear-finished commands in `Tasks.html` apply to ordinary jobs only. `Nodes.html` retains a separate download switch beside each library's mode. Bounded desktop pages center inside the available pane, excluding navigation. The reference page filters synthetic records. Transfer and configuration actions run only in the native app. See [the workflow](../doc/en-us/downloads.md).
+The HTML samples show individual states. The native views use the following rules for transitions and conditional content.
+
+- **Settings** has a 52-point header and a searchable 240-point directory. Narrow windows use the header to open the directory. General contains language, appearance, navigation, accent, startup and closing. Playback defaults, notification privacy, diagnostics and updates each have one editor. Device management and optimization tasks are explicit departures with a return action. Search reveals an existing row. Outside presses keep the sheet open. Escape clears a focused search before closing.
+- **Home, Library, Favorites, Explore and History** put warnings and progress before summaries. Unused facets stay collapsed. Active facets remain visible. Clearing History needs a second confirmation that includes filtered-out entries and sync effects. Edition progress stays beside playback and separate from file management. The command palette uses arrow keys and Enter. Locking suppresses the palette and hides detached playback.
+- **Devices, Sync and pairing** have one connect action per empty state. Show access scope before accepting a code. Review discovered device identity before connecting. During submission, block re-entry and display progress. Only a confirmed connection offers Done. Keep sync warnings, first-sync previews, removal confirmation and recovery available.
+- **Review, Organize, Duplicates, Sources, Import, AV1 and Tasks** show only actions relevant to the current step. Changes to organization inputs invalidate apply. Library policies and device limits wrap independently. Transfer errors and jobs needing attention precede completed jobs. Logs are collapsed until requested.
+- **Android** uses a 64-point top bar, 48-point icon targets, an 88-point tablet rail and the shared keyboard threshold. The settings directory opens a single category at a time. Sort and poster size share a menu. Back first closes open playback controls. A QR scan fills in a pairing request for review.
+
+The native application places [Downloads](Downloads.html) in the desktop sidebar, rail, top bar and command palette and in the Android dock and rail. The new download form starts open for an empty queue. With transfers present the destination remains visible while the form is collapsed. The settings shortcut opens [Download settings](SettingsDownloads.html) in the device settings list. The mobile settings list opens the same preferences independently of the queue. The pause-all and clear-finished commands in `Tasks.html` apply to ordinary jobs only. Pairing supplies download access automatically. Bounded desktop pages center inside the available pane, excluding navigation. The reference page filters synthetic records. Transfer and configuration actions run only in the native app. See [the workflow](../doc/en-us/downloads.md).
 
 1. **Four explicit scopes (`App` · `Library` · `Device` · `Library × Device`):**
    - **App** ([Settings.html](Settings.html), [SettingsPrivacy.html](SettingsPrivacy.html)): language,
@@ -28,8 +36,7 @@ The native application places [Downloads](Downloads.html) in the desktop sidebar
    - Renamed sidebar entry from `Backup` to `Sync` (removed obsolete `Backup.html`).
    - Within a synced library, selected PCs stay identical: video files (add, update, move/rename,
      delete), organization rules and paths, full info & covers, and user data.
-   - Each library × computer pair selects `Off | Stream | Sync` (phones use a single switch: info &
-     history sync, videos stream or download on demand).
+   - Pairing grants streaming, personal data sync and downloads. Computers can also assist with AV1 encoding. Both computers approve `Stream | Sync` changes to start file sync. Phones stream or download on demand.
    - Remote deletions default to moving into recovery (7 / 14 / 30 days); disconnected drives never
      trigger deletions.
    - Includes a clean **No devices** empty state with a direct **Connect a device** button, and a
@@ -61,8 +68,7 @@ The native application places [Downloads](Downloads.html) in the desktop sidebar
      separated leaf, exported as an antialiased Retina template icon on macOS and crisp high-DPI icon
      on Windows/Linux.
 8. **First-run language switcher & 3D computer modeling ([SetupWelcome.html](SetupWelcome.html), [SetupMore.html](SetupMore.html)):**
-   - Resolves the active locale when `Language` is empty (Follow system) and highlights the matching
-     segment; clicking any segment updates both the catalog and active highlight immediately.
+   - Use the system preference or explicitly choose English, 简体中文, 繁體中文 or 日本語. A language switch preserves user-entered library names.
    - Left tour illustration matches **Kyokai / EasyTier MyGo / Nextcloud MyGo**'s exact `boxModel`
      axonometric projection (`viewX=[0.906,-0.423]`, `viewY=[-0.211,-0.453]`, rounded Mac mini on
      macOS, rounded Windows Dev Kit on Windows, directional front-left lighting gradient,
@@ -95,7 +101,7 @@ The native application places [Downloads](Downloads.html) in the desktop sidebar
 2. **Sidebar structure:** keep all 6 `Manage` entries directly visible (`Review`, `Organize`,
    `Sources`, `Import`, `Sync`, `AV1 Optimize`).
 3. **Player window:** opens in the main window by default, can pop out into its own window anytime,
-   and has a default-behavior setting in Settings › General.
+   and has a default-behavior setting in Settings › Playback.
 4. **Symmetric peer sync (2026-12-17):** `Sync` replaces one-way non-mirroring backup; selected PCs
    per library mirror files (including moves/renames and deletions, with optional recovery retention),
    organization rules, full metadata/covers, and user data. Sync identifies files by logical identity

@@ -9,9 +9,13 @@ import (
 // event stream never piles up concurrent SQLite or network-endpoint refreshes.
 const defaultRefreshCoalesceInterval = 80 * time.Millisecond
 
-// openSettingsSheet loads diagnostics only when the settings surface is requested.
+// openSettingsSheet starts a fresh search on the general page.
 func (a *App) openSettingsSheet() {
-	a.settingsOpen = true
+	if a.locked || a.hasOverlayOpen() {
+		return
+	}
+	a.getSettingsState().returning = false
+	a.selectSetting(settingsTabGeneral, "")
 	a.refreshNow(loadSnapshots | loadLibraries | loadSync | loadFetch | loadPeers)
 }
 

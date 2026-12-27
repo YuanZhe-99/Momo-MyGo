@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -315,16 +316,16 @@ func (a *App) importPage() {
 			}, func(k impActKey) {
 				hasSource := k.peach != "" || k.jf != ""
 				canPreview := k.hasLib && hasSource && !k.busy
-				canApply := k.hasLib && k.hasRep && k.match > 0 && !k.busy
+				canApply := k.hasLib && k.hasRep && k.match > 0 && !k.busy && st.importDoneNotice == ""
 
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					segControl(p, "imp-step-seg", []segOpt{
 						{
 							key: "imp-step-0", label: L.ImportStep1Title(), active: k.step == 0, disabled: k.busy,
-							onClick: a.act(func() { a.importStep = 0 }),
+							onClick: a.act(func() { a.importStep = 0; a.importPreview = nil }),
 						},
 						{
-							key: "imp-step-1", label: L.ImportStep2Title(), active: k.step == 1, disabled: !k.hasRep && !canPreview,
+							key: "imp-step-1", label: L.ImportStep2Title(), active: k.step == 1, disabled: k.busy || (!k.hasRep && !canPreview),
 							onClick: a.act(func() {
 								if a.importPreview != nil {
 									a.importStep = 1
@@ -456,7 +457,7 @@ func (a *App) importPage() {
 			}
 
 			if step == 0 {
-				a.importStepSources(p, st, busy)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Disabled(busy).Children(func() { a.importStepSources(p, st, busy) })
 			} else {
 				a.importStepPreview(p, targetLibName)
 			}
@@ -609,59 +610,60 @@ func (a *App) importStepSources(p *palette, st *manageOpsState, busy bool) {
 					}
 				}
 			}
-			// Per-source Peach import toggles (independent from Jellyfin).
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline), s.MarginTop(4))
-			ui.Text(L.ImportPeachWhatToImport()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-			insetList(p, false,
-				func() {
-					insetRow(p, nil, L.ImportFieldMetadata(), "", func() {
-						toggleSwitch("imp-sw-meta", a.importMeta.Peek(), busy, func(v bool) {
-							a.importMeta.Set(v)
-							a.changed()
-						}).Label(L.ImportFieldMetadata())
-					})
-				},
-				func() {
-					insetRow(p, nil, L.ImportFieldCovers(), "", func() {
-						toggleSwitch("imp-sw-covers", st.importCovers.Peek(), busy, func(v bool) {
-							st.importCovers.Set(v)
-							a.changed()
-						}).Label(L.ImportFieldCovers())
-					})
-				},
-				func() {
-					insetRow(p, nil, L.ImportFieldCategories(), "", func() {
-						toggleSwitch("imp-sw-entities", st.importEntities.Peek(), busy, func(v bool) {
-							st.importEntities.Set(v)
-							a.changed()
-						}).Label(L.ImportFieldCategories())
-					})
-				},
-				func() {
-					insetRow(p, nil, L.ImportFieldFavorites(), "", func() {
-						toggleSwitch("imp-sw-favs", a.importFavs.Peek(), busy, func(v bool) {
-							a.importFavs.Set(v)
-							a.changed()
-						}).Label(L.ImportFieldFavorites())
-					})
-				},
-				func() {
-					insetRow(p, nil, L.ImportFieldProgress(), L.ImportFieldProgressDesc(), func() {
-						toggleSwitch("imp-sw-prog", a.importProg.Peek(), busy, func(v bool) {
-							a.importProg.Set(v)
-							a.changed()
-						}).Label(L.ImportFieldProgress())
-					})
-				},
-				func() {
-					ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-							ui.Text(L.ImportWatchLaterList()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+			ui.Show(func() bool { return strings.TrimSpace(a.importPeachPath.Get()) != "" || a.importPeachDir != "" }, func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline), s.MarginTop(4))
+				ui.Text(L.ImportPeachWhatToImport()).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+				insetList(p, false,
+					func() {
+						insetRow(p, nil, L.ImportFieldMetadata(), "", func() {
+							toggleSwitch("imp-sw-meta", a.importMeta.Peek(), busy, func(v bool) {
+								a.importMeta.Set(v)
+								a.changed()
+							}).Label(L.ImportFieldMetadata())
 						})
-						ui.TextInput(st.importWatchLater).Placeholder(L.FavListPlaceholder()).Key("imp-watch-later").Style(s.Width(220))
-					})
-				},
-			)
+					},
+					func() {
+						insetRow(p, nil, L.ImportFieldCovers(), "", func() {
+							toggleSwitch("imp-sw-covers", st.importCovers.Peek(), busy, func(v bool) {
+								st.importCovers.Set(v)
+								a.changed()
+							}).Label(L.ImportFieldCovers())
+						})
+					},
+					func() {
+						insetRow(p, nil, L.ImportFieldCategories(), "", func() {
+							toggleSwitch("imp-sw-entities", st.importEntities.Peek(), busy, func(v bool) {
+								st.importEntities.Set(v)
+								a.changed()
+							}).Label(L.ImportFieldCategories())
+						})
+					},
+					func() {
+						insetRow(p, nil, L.ImportFieldFavorites(), "", func() {
+							toggleSwitch("imp-sw-favs", a.importFavs.Peek(), busy, func(v bool) {
+								a.importFavs.Set(v)
+								a.changed()
+							}).Label(L.ImportFieldFavorites())
+						})
+					},
+					func() {
+						insetRow(p, nil, L.ImportFieldProgress(), L.ImportFieldProgressDesc(), func() {
+							toggleSwitch("imp-sw-prog", a.importProg.Peek(), busy, func(v bool) {
+								a.importProg.Set(v)
+								a.changed()
+							}).Label(L.ImportFieldProgress())
+						})
+					},
+					func() {
+						ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Text(L.ImportWatchLaterList()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
+							})
+							ui.TextInput(st.importWatchLater).Placeholder(L.FavListPlaceholder()).Key("imp-watch-later").Style(s.Width(220))
+						})
+					},
+				)
+			})
 		})
 	})
 
@@ -1360,6 +1362,9 @@ func (a *App) runImportPreview() {
 		return
 	}
 	st := a.getManageState()
+	if st.importBusy || st.importApplying {
+		return
+	}
 	req := a.buildMigrateRequest()
 	if req.TargetLibraryID == "" || (req.PeachDataPath == "" && req.JellyfinURL == "") {
 		return
@@ -1381,6 +1386,9 @@ func (a *App) runImportPreview() {
 		rep, err := migrate.Preview(a.ctx, a.node.Store(), req)
 		a.later(func() {
 			st.importBusy = false
+			if !reflect.DeepEqual(req, a.buildMigrateRequest()) {
+				return
+			}
 			if err != nil {
 				a.importErr = formatMigrateErr(err)
 				return
@@ -1410,6 +1418,9 @@ func (a *App) runImportApply() {
 		return
 	}
 	st := a.getManageState()
+	if st.importBusy || st.importApplying || a.importPreview == nil || a.importPreview.MatchedCount == 0 || a.importStep != 1 || st.importDoneNotice != "" {
+		return
+	}
 	req := a.buildMigrateRequest()
 	if req.TargetLibraryID == "" || (req.PeachDataPath == "" && req.JellyfinURL == "") {
 		return

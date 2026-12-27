@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
@@ -87,7 +88,7 @@ func (a *App) submitPair(mobile bool) {
 		return
 	}
 	s := a.getSettingsState()
-	if s.pairSubmitting || mobile && a.ensureMobile().pairBusy {
+	if a.locked || s.pairedName != "" || s.pairSubmitting || mobile && a.ensureMobile().pairBusy {
 		return
 	}
 	addr := strings.TrimSpace(a.pairJoinAddr.Peek())
@@ -126,7 +127,19 @@ func (a *App) submitPair(mobile bool) {
 				return
 			}
 			if err != nil {
-				a.pairErr = uiErr(err)
+				switch {
+				case errors.Is(err, peer.ErrPairIdentityMismatch), errors.Is(err, peer.ErrCertPinMismatch):
+					s.target = nil
+					a.pairJoinCode.Set("")
+					a.pairJoinAddr.Set("")
+					a.pairErr = L.PairIdentityChanged()
+				case errors.Is(err, peer.ErrPeerRevoked):
+					a.pairErr = L.ErrPeerRevoked()
+				case preview:
+					a.pairErr = L.PairReviewFailed()
+				default:
+					a.pairErr = L.PairFailed()
+				}
 				return
 			}
 			if preview {
@@ -143,14 +156,29 @@ func (a *App) submitPair(mobile bool) {
 				ms.targetPeer = rec.NodeID
 				a.mobileRefreshPeerPerms()
 			} else {
-				a.pairOpen = false
 				name := strings.TrimSpace(rec.DisplayName)
 				if name == "" {
 					name = L.ScopeAnotherDevice()
 				}
+				s.pairedName = name
 				a.setSyncNotice("ok", L.NodesPairedSuccessNotice(name))
 			}
 			a.Refresh()
 		})
 	})
+}
+
+// closePairDialog releases the submitted destination without abandoning an in-flight request.
+func (a *App) closePairDialog() {
+	st := a.getSettingsState()
+	if st.pairSubmitting {
+		return
+	}
+	st.pairedName = ""
+	st.target = nil
+	a.pairJoinAddr.Set("")
+	a.pairJoinCode.Set("")
+	a.pairErr = ""
+	a.pairOpen = false
+	a.changed()
 }

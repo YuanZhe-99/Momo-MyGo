@@ -4,8 +4,10 @@ Momo MyGo's Android application (`com.yuanzhe.momomygo`, ARM64, Android 8.0+ / A
 
 ## Adaptive Material 3 Expressive UI
 
+The settings directory opens one section at a time. Back returns to the directory, or directly to Downloads when its shortcut opened download settings. Language selection distinguishes the system preference from the four explicit choices. On phones the navigation dock hides when the bottom inset reaches 120 points. A scanned pairing link fills the connection form for confirmation. During playback, Back dismisses the source or track picker first.
+
 - **Phone, foldable & tablet layouts**:
-  - **Phones**: Edge-to-edge safe-area layout with a floating Material 3 Expressive bottom dock (**Library**, **Favorites**, **Downloads**, **Devices**, **Settings**), predictive system back (`KeyBack` / `KeyEscape`), responsive 3–4 column landscape grids, and top-bar Privacy Blur and App Lock actions.
+  - **Phones**: Edge-to-edge safe-area layout with a floating Material 3 Expressive bottom dock (**Library**, **Favorites**, **Downloads**, **Devices**, **Settings**), layered system back (`KeyBack` / `KeyEscape`), responsive 3–4 column landscape grids, and top-bar Privacy Blur and App Lock actions.
   - **Foldables & tablets**: Switches automatically to a left Navigation Rail and two-pane master-detail split whenever `width >= 600 dp`, `height >= 480 dp`, and `width / height >= 0.82` (or when Jetpack Window reports a vertical half-opened `FoldingFeature`), clamping bottom insets cleanly while the software keyboard is open.
 - **Library browsing, filters & gestures**:
   - The Library toolbar switches between **Grid** and **List** views, adjusts poster card size (**Small**, **Medium**, **Large**), orders items ascending or descending by **Updated**, **Name**, or **Year** (or a stable **Random** shuffle with **Shuffle again**), and scopes searchable **Studio**, **Performer**, **Series**, and multi-select **Tags** filters to the selected local or paired computer library alongside search, **Playable**, and **AV1** chips.

@@ -3,8 +3,8 @@ package gui
 import (
 	"fmt"
 	"strings"
+	"time"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -39,30 +39,37 @@ func (a *App) mygoNodeIDFormatted() string {
 // copyMyGoNodeID copies the formatted 4x4 MyGo NodeID to the OS clipboard and
 // updates inline copied state for immediate user feedback.
 func (a *App) copyMyGoNodeID() {
-	id := a.mygoNodeIDFormatted()
-	if id == "" {
-		return
-	}
-	if mygo.App.IsReady() {
-		mygo.Clipboard.WriteText(id)
-	}
-	sst := a.getSettingsState()
-	sst.nodeIDCopied = true
-	a.changed()
+	a.copyNetworkID(a.mygoNodeIDFormatted(), true)
 }
 
 // copyPeerNodeID copies a discovered peer's formatted 4x4 MyGo NodeID to the
 // OS clipboard and tracks inline copied feedback.
 func (a *App) copyPeerNodeID(formatted string) {
-	id := strings.TrimSpace(formatted)
-	if id == "" {
+	a.copyNetworkID(strings.TrimSpace(formatted), false)
+}
+
+// copyNetworkID copies the displayed value and replaces any older feedback timer.
+func (a *App) copyNetworkID(id string, local bool) {
+	if id == "" || a.locked {
 		return
 	}
-	if mygo.App.IsReady() {
-		mygo.Clipboard.WriteText(id)
-	}
+	c := ui.Current()
+	c.WriteClipboard(id)
 	sst := a.getSettingsState()
-	sst.copiedPeerNodeID = id
+	if sst.stopCopyNotice != nil {
+		sst.stopCopyNotice()
+	}
+	sst.nodeIDCopied = local
+	sst.copiedPeerNodeID = ""
+	if !local {
+		sst.copiedPeerNodeID = id
+	}
+	sst.stopCopyNotice = c.After(2*time.Second, func() {
+		sst.stopCopyNotice = nil
+		sst.nodeIDCopied = false
+		sst.copiedPeerNodeID = ""
+		a.changed()
+	})
 	a.changed()
 }
 
@@ -168,6 +175,10 @@ func discoveredPeersForNetwork(st peer.NetworkStatus, keys ...string) []peer.Dis
 // pairFromDiscoveredPeer prefills the pairing form/dialog with the discovered
 // peer's 4x4 MyGo NodeID (or PeerAddr fallback) and opens pairing controls.
 func (a *App) pairFromDiscoveredPeer(dp peer.DiscoveredPeer, mobile bool) {
+	if a.locked || a.getSettingsState().pairSubmitting {
+		return
+	}
+	a.getSettingsState().pairedName = ""
 	target := identity.FormatMyGoNodeID(dp.MyGoNodeID)
 	if target == "" {
 		target = strings.TrimSpace(dp.PeerAddr)
@@ -542,7 +553,6 @@ func (a *App) renderNodeIDInlineBadge(p *palette, keyPrefix string) {
 // coexistence badge when active, and shared EasyTier & Tailscale networks.
 func (a *App) renderDesktopAssistantCard(p *palette) {
 	as := a.networkStatus.Assistant
-	sst := a.getSettingsState()
 	stTone, stLabel := assistantStatusBadge(as)
 	tileTone := ""
 	if as.Enabled && as.Connected {
@@ -572,9 +582,7 @@ func (a *App) renderDesktopAssistantCard(p *palette) {
 				}
 				ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 			})
-			toggleSwitch("nodes-assistant-toggle", as.Enabled, sst.assistantToggleBusy || a.node == nil, func(next bool) {
-				a.toggleAppAssistant(next)
-			}).Label(L.NetAssistantTitle())
+			a.iconBtn("network-prefs", icGear, L.SettingsNavNodeNetwork(), false, func() { a.selectSetting(settingsTabNetwork, L.NetAssistantTitle()) })
 		})
 
 		if as.Connected && (as.ServiceRegistered || as.ActiveLease) {

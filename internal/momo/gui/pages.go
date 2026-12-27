@@ -22,6 +22,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	fetch "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
@@ -135,6 +136,9 @@ func (fs *pageFilterState) scrollScope() string {
 // state, and explicit edition-selection markers without modifying App's struct
 // layout.
 type pagesViewState struct {
+	facetsOpen      map[string]bool
+	historyBusy     bool
+	historyError    string
 	mu              sync.Mutex
 	lastDetailWork  identity.MediaID
 	userPickedWork  identity.MediaID
@@ -347,7 +351,6 @@ func (a *App) buildHistoryQuery(st *pagesViewState) core.HistoryQuery {
 func (a *App) homePage() {
 	p := a.pal()
 	sp := a.scanProgress()
-	remoteOn := a.remoteAccessEnabled()
 
 	a.paneHeader(paneHead{
 		lead:  func() { brandMark(18) },
@@ -382,15 +385,7 @@ func (a *App) homePage() {
 				label:   L.NodesPairDevice(),
 				variant: btnPrimary,
 				small:   true,
-				onClick: func() {
-					a.pairOpen = true
-					a.pairErr = ""
-					a.pairCopied = false
-					if remoteOn && !a.currentInvite() {
-						a.issuePairingCode()
-					}
-					a.changed()
-				},
+				onClick: a.openPairDialog,
 			})
 		},
 	})
@@ -414,7 +409,36 @@ func (a *App) homePage() {
 					a.renderHomeSyncBar(p, syncPct, syncDet, syncSummary)
 				}
 
-				// 4 clickable overview tiles matching design/Home.html.
+				// Continue watching shelf.
+				if len(a.continueW) > 0 && !a.prefs.Lock.HideHistoryHome {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Text(L.HomeContinueWatching()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.text))
+							ui.Text(strconv.Itoa(len(a.continueW))).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1))
+							btn(p, btnOpts{
+								key:     "home-view-history",
+								label:   L.HomeViewHistory(),
+								variant: btnGhost,
+								small:   true,
+								onClick: func() { a.navigateTo(pageHistory) },
+							})
+						})
+						ui.Box().Key("home-cw-grid").Style(
+							s.Width(s.Fill),
+							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(220))),
+							s.Gap(14), s.Align(s.Start),
+						).Children(func() {
+							for i, cw := range a.continueW {
+								if i >= 4 {
+									break
+								}
+								a.renderContinueCard(p, cw)
+							}
+						})
+					})
+				}
+
+				// Compact overview links keep playback and safety notices first.
 				ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					a.statTileBtn(
 						"home-st-cat",
@@ -440,7 +464,20 @@ func (a *App) homePage() {
 							syncSub = syncSummary
 						}
 					case len(a.peerOverview.Paired) > 0:
-						syncDot, syncVal = p.successDot, L.SyncUpToDate()
+						syncDot, syncVal = p.faint, L.SyncStateStreamOnly()
+					devices:
+						for _, pr := range a.peerOverview.Paired {
+							for _, perm := range a.peerOverview.Permissions[pr.NodeID] {
+								if mediagui.EffectiveSyncMode(perm) == storage.SyncModeSync {
+									if pr.Online {
+										syncDot, syncVal = p.successDot, L.SyncUpToDate()
+									} else {
+										syncDot, syncVal = p.warnDot, L.BadgeOffline()
+										break devices
+									}
+								}
+							}
+						}
 					}
 					a.statTileDotBtn(
 						"home-st-sync",
@@ -566,35 +603,6 @@ func (a *App) homePage() {
 						a.renderHomeLibrariesSection(p, sp)
 					}
 					return
-				}
-
-				// Continue watching shelf.
-				if len(a.continueW) > 0 && !a.prefs.Lock.HideHistoryHome {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Text(L.HomeContinueWatching()).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.text))
-							ui.Text(strconv.Itoa(len(a.continueW))).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1))
-							btn(p, btnOpts{
-								key:     "home-view-history",
-								label:   L.HomeViewHistory(),
-								variant: btnGhost,
-								small:   true,
-								onClick: func() { a.navigateTo(pageHistory) },
-							})
-						})
-						ui.Box().Key("home-cw-grid").Style(
-							s.Width(s.Fill),
-							s.Columns(s.RepeatAutoFill(s.Fr(1).Min(220))),
-							s.Gap(14), s.Align(s.Start),
-						).Children(func() {
-							for i, cw := range a.continueW {
-								if i >= 4 {
-									break
-								}
-								a.renderContinueCard(p, cw)
-							}
-						})
-					})
 				}
 
 				// Recently added grid.
@@ -792,37 +800,21 @@ func (a *App) renderHomeLibrariesSection(p *palette, sp scanProgress) {
 	})
 }
 
+// statTileDotBtn summarizes a destination in the home strip.
 func (a *App) statTileDotBtn(key, label string, dotColor s.Color, value, sub string, onClick func()) {
 	p := a.pal()
-	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Grow(1), s.MinWidth(0), s.Padding(13, 16), s.Radius(radiusCard),
-		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-		s.Hover(s.Of(s.Background(p.surface2), s.BorderColor(p.borderStrong))),
-	).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-			ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true))
-			ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(dotColor), s.NoShrink(true))
-				ui.Text(value).Style(s.FontSize(17), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
-			})
-			ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-		})
-	}).OnClick(onClick)
+	ui.ButtonBase().Key(key).Label(label).Tooltip(sub).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8), s.Radius(radiusCtl), s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(6)).OnClick(onClick).Children(func() {
+		if dotColor.IsSet() {
+			ui.Box().Style(s.Size(7), s.Radius(4), s.Background(dotColor), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(value).Style(s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+	})
 }
 
+// statTileBtn links a home summary to its details.
 func (a *App) statTileBtn(key, label, value, sub string, onClick func()) {
-	p := a.pal()
-	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Grow(1), s.MinWidth(0), s.Padding(13, 16), s.Radius(radiusCard),
-		s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-		s.Hover(s.Of(s.Background(p.surface2), s.BorderColor(p.borderStrong))),
-	).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-			ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true))
-			ui.Text(value).Style(s.FontSize(17), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"))
-			ui.Text(sub).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-		})
-	}).OnClick(onClick)
+	a.statTileDotBtn(key, label, s.Color{}, value, sub, onClick)
 }
 
 func (a *App) statTile(label, value, sub string) {
@@ -1777,14 +1769,35 @@ func (a *App) renderLibraryFilterRow(p *palette) {
 
 func (a *App) renderFacetFilterRow(p *palette, st *pagesViewState, t *facetFilterTarget) {
 	ui.Row().Key(t.prefix+"-filters").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		if len(a.libraries) > 0 {
+		if st.facetsOpen == nil {
+			st.facetsOpen = map[string]bool{}
+		}
+		open := st.facetsOpen[t.prefix]
+		count := t.facetCount()
+		label := L.LibFilters()
+		if count > 0 {
+			label += " · " + strconv.Itoa(count)
+		}
+		a.filterDropdownPill(p, t.prefix+"-toggle-filters", icSliders, label, open || count > 0, a.act(func() { st.closeFilterPopovers(nil); st.facetsOpen[t.prefix] = !open })).Expanded(open)
+		if !open && !t.hasFacets() {
+			return
+		}
+		if len(a.libraries) > 0 && (open || *t.libraryID != "") {
 			a.renderLibraryPickerPopoverFor(p, st, t)
 		}
 		if a.node != nil || t.hasFacets() {
-			a.renderEntityFilterPopoverFor(p, st, t, storage.EntityStudio, icBuilding, L.WorkStudio(), t.studioPopOpen, t.studioSearch, false)
-			a.renderEntityFilterPopoverFor(p, st, t, storage.EntityPerformer, icUser, L.WorkPerformers(), t.perfPopOpen, t.perfSearch, false)
-			a.renderEntityFilterPopoverFor(p, st, t, storage.EntitySeries, icLayers, L.WorkSeries(), t.seriesPopOpen, t.seriesSearch, false)
-			a.renderEntityFilterPopoverFor(p, st, t, storage.EntityTag, icTag, L.WorkTags(), t.tagPopOpen, t.tagSearch, true)
+			if open || t.filter.StudioID != "" {
+				a.renderEntityFilterPopoverFor(p, st, t, storage.EntityStudio, icBuilding, L.WorkStudio(), t.studioPopOpen, t.studioSearch, false)
+			}
+			if open || t.filter.PerformerID != "" {
+				a.renderEntityFilterPopoverFor(p, st, t, storage.EntityPerformer, icUser, L.WorkPerformers(), t.perfPopOpen, t.perfSearch, false)
+			}
+			if open || t.filter.SeriesID != "" {
+				a.renderEntityFilterPopoverFor(p, st, t, storage.EntitySeries, icLayers, L.WorkSeries(), t.seriesPopOpen, t.seriesSearch, false)
+			}
+			if open || len(t.activeTagIDSet()) > 0 {
+				a.renderEntityFilterPopoverFor(p, st, t, storage.EntityTag, icTag, L.WorkTags(), t.tagPopOpen, t.tagSearch, true)
+			}
 		}
 		if t.hasFacets() {
 			btn(p, btnOpts{
@@ -2817,6 +2830,9 @@ func (a *App) workDetailPage() {
 	} else if selectedEdDetail != nil {
 		if selectedEdDetail.Progress.PositionMs > 0 && !selectedEdDetail.Progress.Completed {
 			playLabel = L.HistResume() + " · " + fmtDurationMs(selectedEdDetail.Progress.PositionMs)
+			if name := localizedEditionLabel(selectedEdDetail.Edition.Label); name != "" {
+				playLabel += " · " + name
+			}
 		} else if selectedEdDetail.Edition.Label != "" {
 			playLabel = L.ActionPlay() + " " + localizedEditionLabel(selectedEdDetail.Edition.Label)
 		}
@@ -2979,6 +2995,9 @@ func (a *App) workDetailPage() {
 									variant: btnDefault,
 									onClick: a.act(func() { a.workDetailListPicker = !a.workDetailListPicker }),
 								})
+							})
+							ui.Divider()
+							ui.Row().Key("work-management").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 								if a.node != nil && len(a.libraries) >= 2 && workHasMovableLocalFiles(d.Files) {
 									btn(p, btnOpts{
 										key:     "wd-move-lib",
@@ -4941,9 +4960,6 @@ func (a *App) favoritesPage() {
 	if a.favTab != 2 && (hasAnyFilter || a.favTab == 1) && total != totalFavored {
 		headSub = fmt.Sprintf("%d / %d", total, totalFavored)
 	}
-	if hasPeers {
-		headSub += " · " + L.StatusSynced()
-	}
 
 	a.paneHeader(paneHead{
 		lead:  func() { ui.Icon(icHeart).Style(s.Width(18), s.Height(18), s.TextColor(p.muted)) },
@@ -5018,7 +5034,7 @@ func (a *App) favoritesPage() {
 				}
 			})
 
-			if a.favTab != 2 {
+			if a.favTab != 2 && (totalFavored > 0 || hasAnyFilter || a.favTab != 0) {
 				a.renderWorkScopeToolbar(p, st, favTarget, nil)
 				if st.favFilter.nodeID == "" && st.favFilter.scope != "remote" && (len(a.libraries) > 0 || favTarget.hasFacets()) {
 					a.renderFacetFilterRow(p, st, favTarget)
@@ -5426,22 +5442,7 @@ func (a *App) historyPage() {
 				label:   L.HistoryPrivacyBtn(),
 				variant: btnDefault,
 				small:   true,
-				onClick: a.act(func() { a.settingsOpen = true; a.settingsTab = settingsTabPrivacy }),
-			})
-			btn(p, btnOpts{
-				key:      "hist-clear-all",
-				icon:     icTrash,
-				label:    L.HistClearAll(),
-				variant:  btnDanger,
-				small:    true,
-				disabled: totalSessions == 0 || a.node == nil,
-				onClick: func() {
-					a.async(func() {
-						_ = a.node.Store().ClearWatchHistory(a.ctx)
-						a.pushUserdataToPeersAsync()
-						a.later(func() { a.refreshResults() })
-					})
-				},
+				onClick: func() { a.selectSetting(settingsTabPrivacy, L.SettingsHideHistory()) },
 			})
 		},
 	})
@@ -5462,19 +5463,27 @@ func (a *App) historyPage() {
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MaxWidth(1080), s.MinHeight(0), s.Padding(8, 24, 16, 24), s.Gap(12)).Children(func() {
-			ui.Row().Key("hist-tabs-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-				segControl(p, "hist-filter-seg", []segOpt{
-					{key: "hist-f-all", label: L.HistFilterAll(), active: a.histFilter == "", onClick: setHistStatus("")},
-					{key: "hist-f-prog", label: L.HistFilterInProgress(), count: strconv.Itoa(inProgressCount), active: a.histFilter == "in_progress", onClick: setHistStatus("in_progress")},
-					{key: "hist-f-done", label: L.HistFilterCompleted(), active: a.histFilter == "completed", onClick: setHistStatus("completed")},
+			if totalSessions > 0 || hasAnyFilter || a.histFilter != "" {
+				ui.Row().Key("hist-tabs-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+					segControl(p, "hist-filter-seg", []segOpt{
+						{key: "hist-f-all", label: L.HistFilterAll(), active: a.histFilter == "", onClick: setHistStatus("")},
+						{key: "hist-f-prog", label: L.HistFilterInProgress(), count: strconv.Itoa(inProgressCount), active: a.histFilter == "in_progress", onClick: setHistStatus("in_progress")},
+						{key: "hist-f-done", label: L.HistFilterCompleted(), active: a.histFilter == "completed", onClick: setHistStatus("completed")},
+					})
+					ui.Box().Style(s.Grow(1))
+					if totalSessions > 0 && a.node != nil {
+						a.historyClearAction(st, totalSessions)
+					}
 				})
-			})
+				if st.historyError != "" {
+					ui.Text(st.historyError).Style(s.TextColor(p.danger))
+				}
 
-			a.renderWorkScopeToolbar(p, st, histTarget, nil)
-			if st.histFilterState.nodeID == "" && st.histFilterState.scope != "remote" && (len(a.libraries) > 0 || histTarget.hasFacets()) {
-				a.renderFacetFilterRow(p, st, histTarget)
+				a.renderWorkScopeToolbar(p, st, histTarget, nil)
+				if st.histFilterState.nodeID == "" && st.histFilterState.scope != "remote" && (len(a.libraries) > 0 || histTarget.hasFacets()) {
+					a.renderFacetFilterRow(p, st, histTarget)
+				}
 			}
-
 			a.scrollViewScoped("hist-scroll", scrollScope).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				type histGroup struct {
 					label string
@@ -5906,4 +5915,61 @@ func displayCodeAliases(canonical string, rawCodes []string) []string {
 		out = append(out, c)
 	}
 	return out
+}
+
+// facetCount counts distinct selected values, including each selected tag once.
+func (t *facetFilterTarget) facetCount() int {
+	n := len(t.activeTagIDSet())
+	for _, on := range []bool{*t.libraryID != "", t.filter.StudioID != "", t.filter.SeriesID != "", t.filter.PerformerID != ""} {
+		if on {
+			n++
+		}
+	}
+	return n
+}
+
+// historyClearAction makes the unfiltered scope and propagation explicit before deletion.
+func (a *App) historyClearAction(st *pagesViewState, total int) {
+	confirm := ui.NewSignal(false)
+	ui.Button(L.HistClearAll()).Key("hist-clear-all").Disabled(st.historyBusy).OnClick(func() { confirm.Set(true) })
+	ui.Show(confirm, func() {
+		ui.Overlay(func() {
+			cancel := func() { confirm.Set(false) }
+			ui.Box().Key("clear-history").Modal().OverlayShortcut(0, ui.KeyEscape, cancel).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(a.pal().scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
+				ui.Column().Role(ui.RoleDialog).Label(L.HistClearAll()).Style(s.Width(s.Fill), s.MaxWidth(460), s.Padding(20), s.Background(a.pal().pane), s.Gap(14), s.Radius(radiusDlg)).Children(func() {
+					ui.Text(L.HistClearAll()).Style(s.FontSize(fontSection), s.FontWeight(600))
+					if total < 2000 {
+						ui.Text(L.HistorySessionCount(total))
+					}
+					ui.Text(L.HistoryClearRisk())
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Button(L.ActionCancel()).AutoFocus().OnClick(cancel)
+						btn(a.pal(), btnOpts{key: "history-confirm", label: L.HistoryClearConfirm(), variant: btnDanger, onClick: func() {
+							if a.locked || st.historyBusy || !confirm.Peek() {
+								return
+							}
+							cancel()
+							st.historyBusy = true
+							st.historyError = ""
+							a.changed()
+							a.async(func() {
+								err := a.node.Store().ClearWatchHistory(a.ctx)
+								if err == nil {
+									a.pushUserdataToPeersAsync()
+								}
+								a.later(func() {
+									st.historyBusy = false
+									if err != nil {
+										st.historyError = uiErr(err)
+										return
+									}
+									a.refreshResults()
+								})
+							})
+						}})
+					})
+				})
+			})
+		})
+	})
 }

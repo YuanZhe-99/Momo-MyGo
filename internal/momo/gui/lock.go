@@ -11,11 +11,24 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/privacy"
 )
 
+// enterLock discards window-only links and search results before the lock
+// screen replaces the current view. Callers notify the window after the transition.
+func (a *App) enterLock() {
+	a.locked = true
+	a.lockPINBuf = ""
+	a.lockErr = ""
+	a.downloadDraft = nil
+	a.paletteOpen = false
+	a.paletteWorks = nil
+	a.paletteEntities = nil
+	if a.paletteQuery != nil && a.paletteQuery.Peek() != "" {
+		a.paletteQuery.Set("")
+	}
+}
+
 // lockWall renders the full-window App Lock PIN overlay matching
 // design/AppLock.html while keeping background sync and scheduled backups active.
 func (a *App) lockWall() {
-	a.downloadDraft = nil
-
 	a.region(func() any {
 		type lk struct {
 			buf   string

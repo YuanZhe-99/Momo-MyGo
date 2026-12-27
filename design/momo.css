@@ -173,7 +173,7 @@ svg.tray-glyph { display: block; flex-shrink: 0; }
 
 /* ---------- navigation: sidebar, rail, top tabs ---------- */
 .sidebar {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 244px;
+  position: absolute; left: 0; top: 0; bottom: 0; width: 248px;
   display: flex; flex-direction: column; padding-bottom: 6px;
 }
 .sb-top { height: 50px; display: flex; align-items: center; gap: 4px; padding: 8px 12px 0 14px; flex-shrink: 0; }
@@ -288,7 +288,7 @@ svg.tray-glyph { display: block; flex-shrink: 0; }
 
 /* ---------- the floating pane ---------- */
 .pane {
-  position: absolute; left: 252px; top: 8px; right: 8px; bottom: 8px;
+  position: absolute; left: 248px; top: 8px; right: 8px; bottom: 8px;
   background: var(--pane); border: 1px solid var(--border); border-radius: var(--r-pane);
   box-shadow: var(--pane-shadow); display: flex; flex-direction: column; overflow: hidden;
 }
@@ -297,7 +297,7 @@ svg.tray-glyph { display: block; flex-shrink: 0; }
 .nav-tabs .pane { left: 8px; top: 44px; }
 .os-mac.nav-tabs .pane { top: 48px; }
 .pane-header {
-  height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 10px;
+  height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 10px;
   padding: 0 12px 0 18px;
 }
 .pane-header .ph-title { font-weight: 700; font-size: 14.5px; white-space: nowrap; }
@@ -535,21 +535,30 @@ svg.tray-glyph { display: block; flex-shrink: 0; }
 /* ---------- sheets, dialogs, palette ---------- */
 .scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 50; }
 .sheet {
-  position: absolute; left: 64px; right: 64px; top: 44px; bottom: 30px; z-index: 55;
+  position: absolute; left: 64px; right: 64px; top: 48px; bottom: 32px; z-index: 55;
   background: var(--pane); border-radius: var(--r-sheet); box-shadow: var(--pop-shadow);
   display: flex; flex-direction: column; overflow: hidden;
 }
-.sheet-head { height: 50px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); }
+.sheet-head { height: 52px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); }
 .sheet-head .t { font-size: 15.5px; font-weight: 700; flex: 1; }
 .sheet-main { flex: 1; min-height: 0; display: flex; }
-.sheet-nav { width: 228px; flex-shrink: 0; border-right: 1px solid var(--hairline); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+.sheet-nav { overflow: auto; width: 240px; flex-shrink: 0; border-right: 1px solid var(--hairline); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
 .sheet-nav .grp { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 14px 10px 5px; }
 .sheet-nav .nv { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 13.5px; text-decoration: none !important; cursor: pointer; }
 .sheet-nav .nv:hover { background: var(--hover); color: var(--text); }
 .sheet-nav .nv.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
-.sheet-page { flex: 1; min-width: 0; overflow: auto; padding: 24px 32px 32px; }
-.sheet-page > .inner { max-width: 680px; margin: 0 auto; }
-.sheet-page h1 { font-size: 21px; margin: 0; font-weight: 700; }
+.sheet-page { flex: 1; min-width: 0; overflow: auto; padding: 18px 24px 24px; }
+.sheet-page > .inner { max-width: 720px; container-type: inline-size; margin: 0 auto; }
+.sheet-page h1 { font-size: 20px; margin: 0; font-weight: 700; }
+.sheet-nav > * { flex-shrink: 0; }
+.sheet-nav input { position: sticky; top: 0; z-index: 1; }
+.sheet-page .list .srow { min-height: 54px; padding: 9px 16px; gap: 14px; }
+.sheet-page .srow > :is(.field, .seg) { width: 224px; flex-shrink: 0; }
+.sheet-page .srow .seg > span { flex: 1; text-align: center; white-space: normal; }
+@container (max-width: 490px) {
+  .sheet-page .list .srow { flex-wrap: wrap; }
+  .sheet-page .srow > :is(.field,.seg) { margin-left: 46px; width: calc(100% - 46px); }
+}
 .sheet-page .lead { color: var(--muted); font-size: 13.5px; margin: 4px 0 18px; }
 
 .dialog {

@@ -304,6 +304,7 @@ type App struct {
 	pairErr             string
 	downloadStartFailed bool
 	downloadStarting    bool
+	downloadNotice      atomic.Pointer[[2]string]
 	downloadDraft       *mediagui.DownloadDraft
 
 	backupRules        []storage.BackupRule
@@ -417,7 +418,7 @@ type App struct {
 	playerPopped           bool
 
 	settingsOpen     bool
-	settingsTab      int // 0: General, 1: Privacy & Security, 2: Libraries & Scan, 3: Playback, 4: Notifications, 5: Updates & Diagnostics
+	settingsTab      int
 	settingsSearch   *ui.Signal[string]
 	diagBundle       *core.DiagnosticsBundle
 	localSnapshots   []updater.BackupInfo
@@ -430,6 +431,7 @@ type App struct {
 	setupName     *ui.Signal[string]
 	setupRoot     *ui.Signal[string]
 	setupOrganize bool
+	setupBusy     bool
 	setupErr      string
 	setupStep     int // 0: Step 1 (Welcome / Add library), 1: Step 2 (SetupMore)
 	addingLibrary bool
@@ -686,7 +688,7 @@ func machineNameForOS(goos string) string {
 	}
 }
 
-var supportedLanguages = []string{"en", "zh-Hans", "zh-Hant", "ja"}
+var supportedLanguages = preferenceLanguages()
 
 // resolveAppLanguage maps an explicit saved preference or live locale tag to a
 // supported catalog language ("en", "zh-Hans", "zh-Hant", or "ja").
@@ -758,6 +760,10 @@ func (a *App) chooseLanguage(lang string) {
 // rebuilds the tray menu after a startup or OS-level locale change.
 // Side effects: mutates a.setupName if unedited, bumps a.rev, refreshes tray.
 func (a *App) OnLocaleChanged() {
+	a.downloadNotice.Store(&[2]string{L.AppTitle(), L.DlNotify()})
+	if a.playerW != nil {
+		a.playerW.SetTitle(L.PlayerTitle())
+	}
 	a.syncDefaultSetupName("")
 	a.changed()
 	a.tray.refresh()
@@ -922,9 +928,7 @@ func (a *App) LockNow() {
 			a.setPlayerFullscreen(false, a.playerPopped)
 		}
 		a.restoreMobileDisplay()
-		a.locked = true
-		a.lockPINBuf = ""
-		a.lockErr = ""
+		a.enterLock()
 		a.changed()
 	}
 }
@@ -952,7 +956,13 @@ func (a *App) routeDeepLink(uri string) {
 	if !strings.HasPrefix(strings.ToLower(uri), "momo://pair") {
 		return
 	}
-	a.getSettingsState().target = nil
+	st := a.getSettingsState()
+	if a.locked || st.pairSubmitting || a.removePeerOpen() || a.downgradeConfirmOpen() || a.settingsOpen {
+		return
+	}
+	a.paletteOpen = false
+	st.pairedName = ""
+	st.target = nil
 	a.pairJoinCode.Set("")
 	if runtime.GOOS == "android" || a.mobile != nil {
 		ms := a.ensureMobile()
@@ -1334,9 +1344,7 @@ func (a *App) onMobileBackground() {
 		}
 	}
 	if a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" {
-		a.locked = true
-		a.lockPINBuf = ""
-		a.lockErr = ""
+		a.enterLock()
 		a.changed()
 	}
 }
@@ -1367,23 +1375,15 @@ func (a *App) togglePrivacy() {
 	}
 }
 
-func (a *App) toggleTheme() {
-	p := a.prefs
-	if p.Theme == "dark" {
-		p.Theme = "light"
-	} else {
-		p.Theme = "dark"
-	}
-	ApplyTheme(p.Theme)
-	a.savePrefs(p)
-}
-
 // navigateTo switches the active desktop page, flushing playback progress and
 // releasing the inline native video player when leaving the player screen.
 // Inputs: target, the destination page.
 // Side effects: updates a.page, saves edition progress and closes the inline
 // video player if leaving pagePlayer while docked, and triggers a view update.
 func (a *App) navigateTo(target page) {
+	if st := a.getSettingsState(); st.returning && target != st.managementPage {
+		st.returning = false
+	}
 	if a.page == pageDownloads && target != pageDownloads {
 		a.downloadDraft = nil
 	}
@@ -1426,11 +1426,6 @@ func (a *App) navigateTo(target page) {
 			if a.node != nil && l.Mode == storage.ModeOrganize && (a.organizePlan == nil || a.organizePlan.LibraryID != l.LibraryID) {
 				a.runOrganizeDryRun()
 			}
-		}
-	}
-	if target == pageDuplicates && a.node != nil {
-		if st := a.getManageState(); !st.dupLoaded && !st.dupScanning {
-			a.scanDuplicates()
 		}
 	}
 	if target == pageOptimizer && a.node != nil {

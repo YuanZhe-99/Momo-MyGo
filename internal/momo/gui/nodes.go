@@ -23,6 +23,10 @@ import (
 // bitmap outside view build when an invite already exists or issuing a fresh
 // pairing invite when remote access is enabled.
 func (a *App) openPairDialog() {
+	if a.locked || a.getSettingsState().pairSubmitting {
+		return
+	}
+	a.getSettingsState().pairedName = ""
 	a.pairOpen = true
 	a.pairErr = ""
 	a.pairCopied = false
@@ -107,6 +111,9 @@ func (a *App) nodesPage() {
 				busy:     sst.nodesSyncBusy,
 				onClick:  func() { a.runNodesSyncAll() },
 			})
+			if !hasPeers {
+				return
+			}
 			btn(p, btnOpts{
 				key:     "nodes-pair-open",
 				icon:    icQrCode,
@@ -127,6 +134,11 @@ func (a *App) nodesPage() {
 				a.renderToneNoticeBanner(p, "nodes-notice", a.syncNoticeTone(), a.backupNotice, a.act(func() { a.clearSyncNotice() }))
 			}
 
+			if !hasPeers && a.peerReadError == "" {
+				emptyBox(p, icServer, L.DevicesNoDevices(), L.NodesNoPeers(), func() {
+					btn(p, btnOpts{key: "nodes-empty-pair", icon: icQrCode, label: L.NodesPairDevice(), variant: btnPrimary, onClick: a.openPairDialog})
+				})
+			}
 			// This device card with Allow connections switch and expandable local
 			// auto/manual address panel matching design/Nodes.html.
 			localIcon := icMonitor
@@ -158,50 +170,13 @@ func (a *App) nodesPage() {
 					}
 					iconTile(p, localIcon, 40, tone)
 					ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(4)).Children(func() {
-						if localSt.editingDeviceName && a.node != nil {
-							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-								ui.TextInput(localSt.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("nodes-dev-name-in").Style(s.Width(220))
-								saveLbl := L.ActionSave()
-								if localSt.deviceNameBusy {
-									saveLbl = L.ActionSavingBusy()
-								}
-								btn(p, btnOpts{
-									key:     "nodes-dev-name-save",
-									label:   saveLbl,
-									variant: btnPrimary,
-									small:   true,
-									busy:    localSt.deviceNameBusy,
-									onClick: func() { a.saveDeviceName(localSt.editDeviceName.Peek()) },
-								})
-								btn(p, btnOpts{
-									key:      "nodes-dev-name-cancel",
-									label:    L.ActionCancel(),
-									variant:  btnDefault,
-									small:    true,
-									disabled: localSt.deviceNameBusy,
-									onClick: a.act(func() {
-										localSt.editingDeviceName = false
-										localSt.deviceNameErr = ""
-									}),
-								})
-							})
-							if localSt.deviceNameErr != "" {
-								ui.Text(localSt.deviceNameErr).Style(s.FontSize(fontSmall), s.TextColor(p.warn))
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+							ui.Text(a.machineName()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.text))
+							scopeTag(p, L.ScopeThisDevice())
+							if a.node != nil {
+								a.iconBtn("nodes-dev-name-edit", icPencil, L.SettingsDeviceName(), false, func() { a.selectSetting(settingsTabNetwork, L.SettingsDeviceName()) })
 							}
-						} else {
-							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-								ui.Text(a.machineName()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.text))
-								scopeTag(p, L.ScopeThisDevice())
-								if a.node != nil {
-									a.iconBtn("nodes-dev-name-edit", icPencil, L.SettingsDeviceName(), false, a.act(func() {
-										localSt.editingDeviceName = true
-										localSt.deviceNameErr = ""
-										localSt.deviceNameNotice = ""
-										localSt.editDeviceName.Set(a.machineName())
-									}))
-								}
-							})
-						}
+						})
 						a.renderNodeIDInlineBadge(p, "nodes-local")
 						ui.Text(localDesc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 					})
@@ -301,25 +276,15 @@ func (a *App) nodesPage() {
 			a.renderDesktopEasyTierCard(p)
 
 			// Connected devices heading.
+			if !hasPeers {
+				return
+			}
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(L.DevicesConnectedTitle()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.muted))
 				if hasPeers {
 					ui.Textf("· %d", len(ov.Paired)).Style(s.FontSize(12.5), s.TextColor(p.faint))
 				}
 			})
-
-			if !hasPeers {
-				emptyBox(p, icServer, L.DevicesNoDevices(), L.NodesNoPeers(), func() {
-					btn(p, btnOpts{
-						key:     "nodes-empty-pair",
-						icon:    icQrCode,
-						label:   L.NodesPairDevice(),
-						variant: btnPrimary,
-						onClick: func() { a.openPairDialog() },
-					})
-				})
-				return
-			}
 
 			// Resolve currently selected device without mutating App during build.
 			selID := a.selectedDeviceID
@@ -788,74 +753,79 @@ func (a *App) pairModalOverlay() {
 			return
 		}
 		p := a.pal()
-		ui.Box().Key("pair-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
-		).Children(func() {
-			ui.Column().Key("pair-modal").Style(
-				s.Width(600), s.MaxWidth(640), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+		sst := a.getSettingsState()
+		ui.Overlay(func() {
+			ui.Box().Key("pair-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closePairDialog).Style(
+				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+				s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
 			).Children(func() {
-				// Modal header.
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12),
+				ui.Column().Key("pair-modal").Role(ui.RoleDialog).Label(L.PairDialogTitle()).Style(
+					s.Width(s.Fill), s.MaxWidth(600), s.MaxHeight(s.Fill), s.Radius(radiusDlg), s.Overflow(s.Clip),
+					s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
 				).Children(func() {
-					iconTile(p, icQrCode, 34, "accent")
-					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-						ui.Text(L.PairDialogTitle()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
-						ui.Text(L.PairDialogSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-					})
-					a.iconBtn("pair-close", icClose, L.WindowClose(), false, a.act(func() { a.pairOpen = false }))
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-
-				// 3-tab switcher matching design/NodesPair.html.
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18, 0, 18), s.Align(s.Center)).Children(func() {
-					segControl(p, "pair-tabs", []segOpt{
-						{key: "pair-tab-qr", label: L.PairTabShowQR(), active: a.pairTab == 0, onClick: a.act(func() { a.pairTab = 0 })},
-						{key: "pair-tab-lan", label: L.PairTabJoinLAN(), active: a.pairTab == 1, onClick: a.act(func() { a.pairTab = 1 })},
-						{key: "pair-tab-man", label: L.PairTabManual(), active: a.pairTab == 2, onClick: a.act(func() { a.pairTab = 2 })},
-					})
-				})
-
-				// Body.
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
-					switch a.pairTab {
-					case 0:
-						a.pairShowQRTab()
-					case 1:
-						a.pairJoinLANTab()
-					default:
-						a.pairManualTab()
-					}
-
-					if a.pairErr != "" {
-						ui.Text(a.pairErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
-					}
-
-					// Keychain / Credential Manager note.
+					// Modal header.
 					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
-						s.Background(p.surface), s.Align(s.Center), s.Gap(8),
+						s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12),
 					).Children(func() {
-						ui.Icon(icShieldCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.success), s.NoShrink(true))
-						ui.Text(L.PairKeychainNote()).Style(s.FontSize(11.5), s.TextColor(p.muted), s.Grow(1))
+						iconTile(p, icQrCode, 34, "accent")
+						ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+							ui.Text(L.PairDialogTitle()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
+							ui.Text(L.PairDialogSubtitle()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						})
+						if !sst.pairSubmitting {
+							a.iconBtn("pair-close", icClose, L.PairCancel(), false, a.closePairDialog)
+						}
 					})
-				})
+					if sst.pairedName != "" {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(12)).Children(func() {
+							ui.Text(L.NodesPairedSuccessNotice(sst.pairedName))
+							btn(p, btnOpts{key: "pair-done", label: L.PairDone(), variant: btnPrimary, onClick: a.closePairDialog})
+						})
+						return
+					}
+					ui.Divider()
 
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-					btn(p, btnOpts{
-						key:     "pair-cancel",
-						label:   L.PairCancel(),
-						variant: btnDefault,
-						onClick: a.act(func() { a.pairOpen = false }),
+					// 3-tab switcher matching design/NodesPair.html.
+					ui.Row().Disabled(sst.pairSubmitting).Style(s.Width(s.Fill), s.Padding(12, 18, 0, 18), s.Align(s.Center)).Children(func() {
+						segControl(p, "pair-tabs", []segOpt{
+							{key: "pair-tab-qr", label: L.PairTabShowQR(), active: a.pairTab == 0, onClick: a.act(func() { a.pairTab = 0 })},
+							{key: "pair-tab-lan", label: L.PairTabJoinLAN(), active: a.pairTab == 1, onClick: a.act(func() { a.pairTab = 1 })},
+							{key: "pair-tab-man", label: L.PairTabManual(), active: a.pairTab == 2, onClick: a.act(func() { a.pairTab = 2 })},
+						})
 					})
-					btn(p, btnOpts{
-						key:     "pair-done",
-						label:   L.PairDone(),
-						variant: btnPrimary,
-						onClick: a.act(func() { a.pairOpen = false }),
+
+					// Body.
+					a.scrollViewScoped("pair-content", strconv.Itoa(a.pairTab)).Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(16, 18), s.Gap(14)).Children(func() {
+						switch a.pairTab {
+						case 0:
+							a.pairShowQRTab()
+						case 1:
+							a.pairJoinLANTab()
+						default:
+							a.pairManualTab()
+						}
+
+						if a.pairErr != "" {
+							ui.Text(a.pairErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger))
+						}
+
+						// Keychain / Credential Manager note.
+						ui.Row().Style(
+							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+							s.Background(p.surface), s.Align(s.Center), s.Gap(8),
+						).Children(func() {
+							ui.Icon(icShieldCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.success), s.NoShrink(true))
+							ui.Text(L.PairKeychainNote()).Style(s.FontSize(11.5), s.TextColor(p.muted), s.Grow(1))
+						})
+					})
+
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+						btn(p, btnOpts{
+							key:      "pair-cancel",
+							label:    L.PairCancel(),
+							variant:  btnDefault,
+							disabled: sst.pairSubmitting, onClick: a.closePairDialog})
 					})
 				})
 			})
@@ -1072,13 +1042,17 @@ func (a *App) pairManualTab() {
 	p := a.pal()
 	sst := a.getSettingsState()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.TextInput(a.pairJoinAddr).Placeholder(L.NetPairNodeIDPlaceholder()).Key("pair-addr").OnChange(a.pairTargetEdited).Disabled(sst.pairSubmitting).Style(s.Width(s.Fill))
+		ui.TextInput(a.pairJoinAddr).Placeholder(L.NetPairNodeIDPlaceholder()).OnSubmit(func() {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.pairJoinAddr.Peek())), "momo://pair") {
+				a.submitPair(false)
+			}
+		}).Key("pair-addr").Label(L.PairJoinAddr()).OnChange(a.pairTargetEdited).Disabled(sst.pairSubmitting).Style(s.Width(s.Fill))
 		ui.Text(L.NetPairNodeIDHint()).Style(s.FontSize(11.5), s.TextColor(p.faint))
 		if msg := a.pairEvidence(); msg != "" {
 			ui.Text(msg).Style(s.FontSize(12), s.TextColor(p.muted), s.Width(s.Fill))
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.TextInput(a.pairJoinCode).Placeholder(L.PairJoinCode()).Key("pair-code").Disabled(sst.pairSubmitting).Style(s.Grow(1))
+			ui.TextInput(a.pairJoinCode).Placeholder(L.PairJoinCode()).OnSubmit(func() { a.submitPair(false) }).Label(L.PairJoinCode()).Key("pair-code").Disabled(sst.pairSubmitting).Style(s.Grow(1), s.MinWidth(0))
 			joinLbl := a.pairAction()
 			if sst.pairSubmitting {
 				joinLbl = L.ActionConnectingBusy()

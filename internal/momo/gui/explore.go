@@ -65,7 +65,17 @@ func (a *App) explorePage() {
 
 			a.scrollViewScoped("explore-scroll", a.exploreKind).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 				if len(a.exploreItems) == 0 {
-					emptyBox(p, exploreEntityIcon(a.exploreKind), L.ExploreEmpty(), "", nil)
+					if strings.TrimSpace(a.exploreSearch.Peek()) != "" {
+						emptyBox(p, exploreEntityIcon(a.exploreKind), L.NoSearchResults(), "", func() { ui.Button(L.ActionClear()).OnClick(func() { a.exploreSearch.Set(""); a.Refresh() }) })
+					} else {
+						emptyBox(p, exploreEntityIcon(a.exploreKind), L.ExploreEmpty(), "", func() {
+							if len(a.libraries) == 0 {
+								ui.Button(L.NavAddLibrary()).OnClick(a.act(func() { a.addingLibrary = true; a.setupErr = "" }))
+								return
+							}
+							ui.Button(L.ActionScanNow()).Disabled(a.scanning).OnClick(a.triggerScanAll)
+						})
+					}
 					return
 				}
 				canMerge := len(a.exploreItems) >= 2 && a.node != nil

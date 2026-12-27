@@ -2,6 +2,7 @@ package gui
 
 import (
 	adaptive "github.com/YuanZhe-99/MyGo-UI/mobile"
+	"github.com/YuanZhe-99/MyGo-UI/theme"
 	"hash/fnv"
 	"strings"
 
@@ -17,22 +18,21 @@ import (
 // Mobile Material Design 3 Expressive geometry tokens matching design/Mobile.html
 // and Kyokai's adaptive Android shell.
 const (
-	mobileKeyboardThreshold float32 = 120
-	mobileDockH             float32 = 64
-	mobileDockBottom        float32 = 12
-	mobileRailW             float32 = 84
-	mobileTopBarH           float32 = 58
-	mobileFoldLeftW         float32 = 340
-	mobilePosterHeight      float32 = 216
-	mobileFoldPosterHeight  float32 = 186
-	mobileWidePosterHeight  float32 = 172
-	mobileMenuRowHeight     float32 = 42
-	mobileCardRadius        float32 = 22
-	mobileBtnRadius         float32 = 25
-	mobileChipRadius        float32 = 16
-	mobilePressOpacity              = 0.78
-	mobileTileRadius        float32 = 16
-	mobilePillRadius        float32 = 999
+	mobileDockH            float32 = 64
+	mobileDockBottom       float32 = 12
+	mobileRailW            float32 = 88
+	mobileTopBarH          float32 = 64
+	mobileFoldLeftW        float32 = 340
+	mobilePosterHeight     float32 = 216
+	mobileFoldPosterHeight float32 = 186
+	mobileWidePosterHeight float32 = 172
+	mobileMenuRowHeight    float32 = 48
+	mobileCardRadius       float32 = 22
+	mobileBtnRadius        float32 = 25
+	mobileChipRadius       float32 = 16
+	mobilePressOpacity             = 0.78
+	mobileTileRadius       float32 = 16
+	mobilePillRadius       float32 = 999
 )
 
 var (
@@ -78,12 +78,6 @@ type mobileColors struct {
 	OnErrorContainer s.Color
 }
 
-// argbToColor converts a packed 0xAARRGGBB Android Material You integer into an
-// s.Color value.
-func argbToColor(v uint32) s.Color {
-	return s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), float32(uint8(v>>24))/255)
-}
-
 // resolveMobileColors returns Android 12+ Material You dynamic colors when
 // pal.Available is true, otherwise Momo MyGo's Material 3 Expressive peach
 // palette (#FCF8F8/#A2385A light, #161213/#FFB0C5 dark from design/README.md).
@@ -95,62 +89,62 @@ func resolveMobileColors(dark bool, pal androidhost.MaterialPalette) mobileColor
 // the user's explicit Momo Peach accent choice on Android.
 func resolveMobileColorsForAccent(dark bool, pal androidhost.MaterialPalette, accent string) mobileColors {
 	if pal.Available && accent != accentPeach {
-		if dark {
-			surf := argbToColor(pal.SurfaceDark)
-			high := argbToColor(pal.SurfaceContainerHighDark)
-			outVar := argbToColor(pal.OutlineVariantDark)
-			return mobileColors{
-				Dark:                    true,
-				Primary:                 argbToColor(pal.PrimaryDark),
-				OnPrimary:               argbToColor(pal.OnPrimaryDark),
-				PrimaryContainer:        argbToColor(pal.PrimaryContainerDark),
-				OnPrimaryContainer:      argbToColor(pal.OnPrimaryContainerDark),
-				SecondaryContainer:      argbToColor(pal.SecondaryContainerDark),
-				OnSecondaryContainer:    argbToColor(pal.OnSecondaryContainerDark),
-				Surface:                 surf,
-				SurfaceContainerLowest:  surf.Mix(s.Hex("#000000"), 0.35),
-				SurfaceContainerLow:     argbToColor(pal.SurfaceContainerLowDark),
-				SurfaceContainer:        argbToColor(pal.SurfaceContainerDark),
-				SurfaceContainerHigh:    high,
-				SurfaceContainerHighest: high.Mix(s.Hex("#FFFFFF"), 0.08),
-				OnSurface:               argbToColor(pal.OnSurfaceDark),
-				OnSurfaceVariant:        argbToColor(pal.OnSurfaceVariantDark),
-				Outline:                 outVar.Mix(argbToColor(pal.OnSurfaceVariantDark), 0.55),
-				OutlineVariant:          outVar,
-				Success:                 s.Hex("#6DD58C"),
-				Warning:                 s.Hex("#FFB74D"),
-				Error:                   s.Hex("#FFB4AB"),
-				ErrorContainer:          s.Hex("#93000A"),
-				OnErrorContainer:        s.Hex("#FFDAD6"),
-			}
+		base := resolveMobileColorsForAccent(dark, androidhost.MaterialPalette{}, accentPeach)
+		palette := theme.MaterialPalette{
+			Available:                 true,
+			PrimaryLight:              pal.PrimaryLight,
+			OnPrimaryLight:            pal.OnPrimaryLight,
+			PrimaryContainerLight:     pal.PrimaryContainerLight,
+			OnPrimaryContainerLight:   pal.OnPrimaryContainerLight,
+			SecondaryContainerLight:   pal.SecondaryContainerLight,
+			OnSecondaryContainerLight: pal.OnSecondaryContainerLight,
+			SurfaceLight:              pal.SurfaceLight,
+			SurfaceContainerLowLight:  pal.SurfaceContainerLowLight,
+			SurfaceContainerLight:     pal.SurfaceContainerLight,
+			SurfaceContainerHighLight: pal.SurfaceContainerHighLight,
+			OnSurfaceLight:            pal.OnSurfaceLight,
+			OnSurfaceVariantLight:     pal.OnSurfaceVariantLight,
+			OutlineVariantLight:       pal.OutlineVariantLight,
+			PrimaryDark:               pal.PrimaryDark,
+			OnPrimaryDark:             pal.OnPrimaryDark,
+			PrimaryContainerDark:      pal.PrimaryContainerDark,
+			OnPrimaryContainerDark:    pal.OnPrimaryContainerDark,
+			SecondaryContainerDark:    pal.SecondaryContainerDark,
+			OnSecondaryContainerDark:  pal.OnSecondaryContainerDark,
+			SurfaceDark:               pal.SurfaceDark,
+			SurfaceContainerLowDark:   pal.SurfaceContainerLowDark,
+			SurfaceContainerDark:      pal.SurfaceContainerDark,
+			SurfaceContainerHighDark:  pal.SurfaceContainerHighDark,
+			OnSurfaceDark:             pal.OnSurfaceDark,
+			OnSurfaceVariantDark:      pal.OnSurfaceVariantDark,
+			OutlineVariantDark:        pal.OutlineVariantDark,
 		}
-		surf := argbToColor(pal.SurfaceLight)
-		high := argbToColor(pal.SurfaceContainerHighLight)
-		outVar := argbToColor(pal.OutlineVariantLight)
-		return mobileColors{
-			Dark:                    false,
-			Primary:                 argbToColor(pal.PrimaryLight),
-			OnPrimary:               argbToColor(pal.OnPrimaryLight),
-			PrimaryContainer:        argbToColor(pal.PrimaryContainerLight),
-			OnPrimaryContainer:      argbToColor(pal.OnPrimaryContainerLight),
-			SecondaryContainer:      argbToColor(pal.SecondaryContainerLight),
-			OnSecondaryContainer:    argbToColor(pal.OnSecondaryContainerLight),
-			Surface:                 surf,
-			SurfaceContainerLowest:  s.Hex("#FFFFFF"),
-			SurfaceContainerLow:     argbToColor(pal.SurfaceContainerLowLight),
-			SurfaceContainer:        argbToColor(pal.SurfaceContainerLight),
-			SurfaceContainerHigh:    high,
-			SurfaceContainerHighest: high.Mix(outVar, 0.25),
-			OnSurface:               argbToColor(pal.OnSurfaceLight),
-			OnSurfaceVariant:        argbToColor(pal.OnSurfaceVariantLight),
-			Outline:                 outVar.Mix(argbToColor(pal.OnSurfaceVariantLight), 0.55),
-			OutlineVariant:          outVar,
-			Success:                 s.Hex("#146C2E"),
-			Warning:                 s.Hex("#B25E00"),
-			Error:                   s.Hex("#BA1A1A"),
-			ErrorContainer:          s.Hex("#FFDAD6"),
-			OnErrorContainer:        s.Hex("#410002"),
-		}
+		c := palette.Resolve(theme.MaterialColors{
+			Dark:                 dark,
+			Primary:              base.Primary,
+			OnPrimary:            base.OnPrimary,
+			PrimaryContainer:     base.PrimaryContainer,
+			OnPrimaryContainer:   base.OnPrimaryContainer,
+			SecondaryContainer:   base.SecondaryContainer,
+			OnSecondaryContainer: base.OnSecondaryContainer,
+			Surface:              base.Surface,
+			SurfaceLowest:        base.SurfaceContainerLowest,
+			SurfaceLow:           base.SurfaceContainerLow,
+			SurfaceContainer:     base.SurfaceContainer,
+			SurfaceHigh:          base.SurfaceContainerHigh,
+			SurfaceHighest:       base.SurfaceContainerHighest,
+			OnSurface:            base.OnSurface,
+			OnSurfaceVariant:     base.OnSurfaceVariant,
+			Outline:              base.Outline,
+			OutlineVariant:       base.OutlineVariant,
+		})
+		base.Primary, base.OnPrimary = c.Primary, c.OnPrimary
+		base.PrimaryContainer, base.OnPrimaryContainer = c.PrimaryContainer, c.OnPrimaryContainer
+		base.SecondaryContainer, base.OnSecondaryContainer = c.SecondaryContainer, c.OnSecondaryContainer
+		base.Surface, base.SurfaceContainerLowest, base.SurfaceContainerLow = c.Surface, c.SurfaceLowest, c.SurfaceLow
+		base.SurfaceContainer, base.SurfaceContainerHigh, base.SurfaceContainerHighest = c.SurfaceContainer, c.SurfaceHigh, c.SurfaceHighest
+		base.OnSurface, base.OnSurfaceVariant, base.Outline, base.OutlineVariant = c.OnSurface, c.OnSurfaceVariant, c.Outline, c.OutlineVariant
+		return base
 	}
 	if dark {
 		return mobileColors{
@@ -252,23 +246,20 @@ func isMobileSplitLayout(w, h float32, posture androidhost.Posture) bool {
 // keyboard or side navigation rail is active.
 func mobileNavBottomPad(split, detail bool) float32 {
 	c := ui.Current()
-	if split || detail || c.SafeArea().Get().Bottom > mobileKeyboardThreshold {
-		return 24
-	}
-	return mobileDockH + mobileDockBottom + 24
+	return adaptive.NavInset(split || detail, c.SafeArea().Get().Bottom)
 }
 
 // m3IconBtn renders a 42 dp circular Material 3 Expressive icon button with
 // press-shape morphing, Ink ripple, and a human-readable accessibility label.
 func m3IconBtn(key string, icon *ui.SVG, label string, fg, bg s.Color) ui.Element {
 	b := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
-		s.Width(42), s.Height(42), s.NoShrink(true),
+		s.Size(48), s.NoShrink(true),
 		s.Background(bg), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
-		m3Morph(21),
+		m3Morph(24),
 	)
 	mobile.Ink(b)
 	b.Children(func() {
-		ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(fg))
+		ui.Icon(icon).Style(s.Size(24), s.TextColor(fg))
 	})
 	return b
 }

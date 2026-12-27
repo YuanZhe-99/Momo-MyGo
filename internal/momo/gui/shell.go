@@ -42,8 +42,6 @@ type navShape struct {
 	localWorks   int
 	favCount     int
 	blur         bool
-	settingsOpen bool
-	overlayOpen  bool
 	playerFS     bool
 }
 
@@ -88,7 +86,7 @@ func (a *App) runningCounts() (tasks, opt int) {
 }
 
 func (a *App) hasOverlayOpen() bool {
-	return a.settingsOpen || a.pairOpen || a.paletteOpen || a.removePeerOpen() || a.downgradeConfirmOpen()
+	return (a.page == pageBackup && a.syncInitModalOpen) || a.settingsOpen || a.pairOpen || a.paletteOpen || a.removePeerOpen() || a.downgradeConfirmOpen()
 }
 
 func (a *App) remoteAccessEnabled() bool {
@@ -137,14 +135,17 @@ func (a *App) view() {
 
 	// Global Ctrl+K / Cmd+K opens the Command Palette overlay (design/Search.html).
 	ui.Shortcut(ui.Cmd, ui.KeyK, a.act(func() {
-		a.paletteOpen = !a.paletteOpen
-		if a.paletteOpen {
-			a.runPaletteSearch()
+		if a.locked || a.hasOverlayOpen() || a.showSetup() {
+			return
 		}
+		a.paletteOpen = true
+		a.runPaletteSearch()
 	}))
 	// Global Ctrl+Shift+B / Cmd+Shift+B toggles privacy blur instantly.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyB, func() {
-		a.togglePrivacy()
+		if !a.locked && !a.hasOverlayOpen() {
+			a.togglePrivacy()
+		}
 	})
 	// Global Ctrl+Shift+L / Cmd+Shift+L locks the app immediately when enabled.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyL, func() {
@@ -152,9 +153,14 @@ func (a *App) view() {
 	})
 	// Standard Cmd+, / Ctrl+, opens Settings; Escape closes active overlay.
 	ui.Shortcut(ui.Cmd, ui.KeyComma, a.act(func() {
-		a.settingsOpen = !a.settingsOpen
+		if !a.locked && !a.hasOverlayOpen() {
+			a.openSettingsSheet()
+		}
 	}))
 	ui.Shortcut(0, ui.KeyEscape, func() {
+		if a.locked {
+			return
+		}
 		if a.paletteOpen {
 			a.paletteOpen = false
 			a.changed()
@@ -163,11 +169,11 @@ func (a *App) view() {
 		} else if a.removePeerOpen() {
 			a.closeRemovePeerModal()
 		} else if a.pairOpen {
-			a.pairOpen = false
-			a.changed()
+			a.closePairDialog()
 		} else if a.settingsOpen {
-			a.settingsOpen = false
-			a.changed()
+			return
+		} else if st := a.getSettingsState(); st.returning && st.managementPage == a.page {
+			a.backToSettings()
 		} else if a.isPlayerFullscreen() {
 			a.setPlayerFullscreen(false, false)
 		}
@@ -183,6 +189,7 @@ func (a *App) view() {
 			lang          string
 			setupStep     int
 			setupOrganize bool
+			setupBusy     bool
 			addingLibrary bool
 			theme         string
 			accent        string
@@ -196,6 +203,7 @@ func (a *App) view() {
 				lang:          a.effectiveLanguage(),
 				setupStep:     a.setupStep,
 				setupOrganize: a.setupOrganize,
+				setupBusy:     a.setupBusy,
 				addingLibrary: a.addingLibrary,
 				theme:         a.prefs.Theme,
 				accent:        a.prefs.Accent,
@@ -234,8 +242,6 @@ func (a *App) view() {
 					localWorks:   a.status.LocalWorks,
 					favCount:     a.favoriteCount(),
 					blur:         a.prefs.PrivacyBlur,
-					settingsOpen: a.settingsOpen,
-					overlayOpen:  a.hasOverlayOpen(),
 					playerFS:     a.isPlayerFullscreen(),
 				}
 			}, func(n navShape) {
@@ -375,6 +381,9 @@ func (a *App) paneHeader(h paneHead) {
 			s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill),
 			s.Gap(8), s.Align(s.Center), s.Overflow(s.Clip),
 		).DragWindow().Children(func() {
+			if st := a.getSettingsState(); st.returning && st.managementPage == a.page {
+				a.iconBtn("back-settings", icArrowLeft, L.BackToSettings(), false, a.backToSettings)
+			}
 			if h.lead != nil {
 				ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
 			}
@@ -404,7 +413,7 @@ func (a *App) paneHeader(h paneHead) {
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(h.actions)
 		}
 		if isTB {
-			ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
+			ui.Row().AccessHidden(a.overlayActive).IgnoreInput(a.overlayActive).Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
 				a.rev.Get()
 				if a.hasOverlayOpen() {
 					return 0
@@ -556,11 +565,7 @@ func (a *App) sidebar() {
 				privIcon, privTip = icEyeOff, L.NavPrivacyShow()
 			}
 			a.iconBtn("ft-privacy", privIcon, privTip, a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
-			themeIcon := icSun
-			if a.prefs.Theme == "dark" {
-				themeIcon = icMoon
-			}
-			a.iconBtn("ft-theme", themeIcon, L.NavAppearance(), false, func() { a.toggleTheme() })
+			a.appearanceButton("ft-theme")
 			a.iconBtn("ft-settings", icGear, L.NavSettings(), a.settingsOpen, a.act(a.openSettingsSheet))
 			ui.Box().Style(s.Grow(1))
 			netLabel, netCol := a.networkStatusSummary(p)
@@ -688,6 +693,7 @@ func (a *App) rail() {
 			privIcon = icEyeOff
 		}
 		a.iconBtn("rl-priv", privIcon, L.NavPrivacyBlur(), a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
+		a.appearanceButton("rl-theme")
 		a.iconBtn("rl-set", icGear, L.NavSettings(), a.settingsOpen, a.act(a.openSettingsSheet))
 	})
 }
@@ -718,21 +724,24 @@ func (a *App) topBar() {
 			if active {
 				bg, fg = p.tint, p.accentText
 			}
-			ui.ButtonBase().Key(key).Label(label).Style(
-				s.Height(28), s.Padding(0, 10), s.Radius(radiusCtl),
+			item := ui.ButtonBase().Key(key).Label(label).Selected(active).Style(
+				s.NoShrink(true), s.Height(28), s.Padding(0, 10), s.Radius(radiusCtl),
+				s.Checked(s.Background(bg), s.TextColor(fg)),
 				s.Background(bg), s.Hover(s.Background(p.hover)), s.Align(s.Center),
 			).Children(func() {
 				ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg))
 			}).OnClick(func() { a.navigateTo(target) })
+			if active {
+				item.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			}
 		}
-		ui.Row().Style(
-			s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill),
-			s.Gap(4), s.Align(s.Center), s.Overflow(s.Clip),
-		).DragWindow().Children(func() {
+		a.scrollView("top-tabs").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(4), s.Align(s.Center)).DragWindow().Children(func() {
 			brandMark(18)
 			tab("tb-home", pageHome, L.NavHome())
 			tab("tb-lib", pageLibrary, L.NavLibrary())
 			tab("tb-fav", pageFavorites, L.NavFavorites())
+			tab("tb-history", pageHistory, L.NavHistory())
+			tab("tb-explore", pageExplore, L.NavExplore())
 			tab("tb-rev", pageReview, L.NavReview())
 			tab("tb-org", pageOrganize, L.NavOrganize())
 			tab("tb-dup", pageDuplicates, L.NavDuplicates())
@@ -743,6 +752,9 @@ func (a *App) topBar() {
 			tab("tb-sync", pageBackup, syncTabLabel)
 			tab("tb-nodes", pageNodes, L.NavDevices())
 			tab("tb-opt", pageOptimizer, L.NavOptimizer())
+			tab("tb-sources", pageSources, L.NavSources())
+			tab("tb-import", pageImport, L.NavImport())
+			tab("tb-tasks", pageTasks, L.NavTasks())
 			ui.Box().Style(s.Grow(1), s.MinWidth(4), s.Height(s.Fill)).DragWindow()
 		})
 		a.iconBtn("tb-downloads", icDownload, L.DlTitle(), a.page == pageDownloads, func() { a.navigateTo(pageDownloads) })
@@ -751,8 +763,9 @@ func (a *App) topBar() {
 			privIcon = icEyeOff
 		}
 		a.iconBtn("tb-priv", privIcon, L.NavPrivacyBlur(), a.prefs.PrivacyBlur, func() { a.togglePrivacy() })
+		a.appearanceButton("tb-theme")
 		a.iconBtn("tb-set", icGear, L.NavSettings(), a.settingsOpen, a.act(a.openSettingsSheet))
-		ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
+		ui.Row().AccessHidden(a.overlayActive).IgnoreInput(a.overlayActive).Style(s.Align(s.Center), s.NoShrink(true), s.Opacity(func() float32 {
 			a.rev.Get()
 			if a.hasOverlayOpen() {
 				return 0
@@ -771,7 +784,7 @@ func (a *App) iconBtn(key string, ic *ui.SVG, tip string, active bool, onClick f
 		bg, fg = p.tint, p.accentText
 	}
 	ui.ButtonBase().Key(key).Label(tip).Tooltip(tip).Style(
-		s.Width(paneButton), s.Height(paneButton), s.Radius(6),
+		s.Width(paneButton), s.Height(paneButton), s.Radius(7),
 		s.Background(bg), s.Hover(s.Background(p.hover)),
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 	).Children(func() {
@@ -801,3 +814,11 @@ func countBadge(n int) string {
 	}
 	return strconv.Itoa(n)
 }
+
+// appearanceButton exposes the same selection cycle across navigation layouts.
+func (a *App) appearanceButton(key string) {
+	preferenceAppearance(key, func() string { a.rev.Get(); return a.prefs.Theme }, a.setTheme)
+}
+
+// overlayActive keeps concealed captions out of the accessible tree.
+func (a *App) overlayActive() bool { a.rev.Get(); return a.hasOverlayOpen() }

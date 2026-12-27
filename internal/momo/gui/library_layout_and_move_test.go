@@ -77,13 +77,17 @@ func TestLibraryGridFlushAlignmentAndFilters(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	en := L.In("en")
-
+	if _, ok := tt.Find(en.WorkStudio()); ok {
+		t.Fatal("unused filters were expanded")
+	}
+	mustClick(t, tt, en.LibFilters())
+	tt.Frame()
 	// Toolbar search input left edge (inside wrap padding) and rightmost chip (AV1) right edge.
 	av1Rect, ok := tt.Find(en.LibFilterAV1())
 	if !ok {
 		t.Fatal("AV1 filter chip missing")
 	}
-	libPillRect, ok := tt.Find(en.ScopeAllLibraries())
+	libPillRect, ok := tt.Find(en.LibFilters())
 	if !ok {
 		t.Fatal("All libraries filter pill missing")
 	}
@@ -286,14 +290,15 @@ func TestFavoritesAndHistoryGridListFiltersAndPaneSymmetry(t *testing.T) {
 	a.navigateTo(pageFavorites)
 	a.Refresh()
 	tt.Frame()
-
+	mustClick(t, tt, en.LibFilters())
+	tt.Frame()
 	for _, want := range []string{en.ScopeAllLibraries(), en.WorkStudio(), en.WorkPerformers(), en.WorkSeries(), en.WorkTags(), en.LibFilterPlayable(), en.LibFilterAV1(), en.ViewGrid(), en.ViewList()} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("Favorites missing expected control %q", want)
 		}
 	}
 	av1Rect, _ := tt.Find(en.LibFilterAV1())
-	libPillRect, _ := tt.Find(en.ScopeAllLibraries())
+	libPillRect, _ := tt.Find(en.LibFilters())
 	firstRect, ok := tt.Find(codes[0])
 	if !ok {
 		t.Fatalf("Favorites grid missing card %s", codes[0])
@@ -360,7 +365,8 @@ func TestFavoritesAndHistoryGridListFiltersAndPaneSymmetry(t *testing.T) {
 	a.navigateTo(pageHistory)
 	a.Refresh()
 	tt.Frame()
-
+	mustClick(t, tt, en.LibFilters())
+	tt.Frame()
 	for _, want := range []string{en.ScopeAllLibraries(), en.WorkStudio(), en.WorkPerformers(), en.WorkSeries(), en.WorkTags(), en.LibFilterPlayable(), en.LibFilterAV1(), en.ViewGrid(), en.ViewList()} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("History missing expected control %q", want)
@@ -386,7 +392,7 @@ func TestFavoritesAndHistoryGridListFiltersAndPaneSymmetry(t *testing.T) {
 		t.Fatalf("History Grid view missing day header or Watched badge: %v", tt.Texts())
 	}
 	histAV1Rect, _ := tt.Find(en.LibFilterAV1())
-	histLibRect, _ := tt.Find(en.ScopeAllLibraries())
+	histLibRect, _ := tt.Find(en.LibFilters())
 	hRowY := float32(1e9)
 	for _, code := range codes {
 		if r, ok := tt.Find(code); ok && r.Y < hRowY {

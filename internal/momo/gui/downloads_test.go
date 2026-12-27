@@ -76,7 +76,7 @@ func TestCenteredDesktopPages(t *testing.T) {
 		anchor string
 	}{
 		{"downloads", a.downloadsPage, L.DlLink()},
-		{"tasks", a.tasksPage, L.TasksFilterAll()},
+		{"tasks", a.tasksPage, L.TasksEmpty()},
 		{"organize", a.organizePage, strings.ToUpper(L.ScopeLibrary())},
 		{"sources", a.sourcesPage, strings.ToUpper(L.ScopeLibrary())},
 		{"optimizer", a.optimizerPage, strings.ToUpper(L.ScopeLibrary())},
@@ -110,7 +110,7 @@ func TestCenteredDesktopPages(t *testing.T) {
 func TestDownloadSettingsList(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
 		a, n := newTestApp(t, true)
-		view, width, height := a.view, float32(1440), float32(1120)
+		view, width, height := a.view, float32(1200), float32(760)
 		if mobile {
 			n.Downloads.Engine.Mobile = true
 			view, width, height = a.MobileView, 390, 844
@@ -158,6 +158,13 @@ func TestDownloadSettingsList(t *testing.T) {
 		if !w.Focused(L.DlDownloadLimit()) {
 			t.Fatal("device refresh replaced the settings editor")
 		}
+		// Exercise the page scroll itself at a regular desktop height. The
+		// fixed search field and the rate editor should survive the scroll.
+		w.Scroll(ui.Point{X: width * .7, Y: height * .6}, 0, height*2)
+		w.Frame()
+		if save, ok := w.AccessByRole(ui.RoleButton, L.DlSave()); !ok || save.Offscreen || save.Bounds.Y+save.Bounds.H > height {
+			t.Fatal("the download settings cannot scroll to Save")
+		}
 		mustClick(t, w, L.DlSave())
 		for end := time.Now().Add(3 * time.Second); time.Now().Before(end) && !w.HasText(L.DlDone()); {
 			w.Frame()
@@ -184,7 +191,7 @@ func TestDownloadDraftLock(t *testing.T) {
 	if input, ok := w.AccessByRole(ui.RoleTextField, L.DlLink()); !ok || input.Value != link {
 		t.Fatal("draft not entered")
 	}
-	a.locked = true
+	a.enterLock()
 	a.changed()
 	w.Frame()
 	a.locked = false
@@ -367,7 +374,7 @@ func TestDownloadEntrypoints(t *testing.T) {
 					shoot(t, w, "wide-dark-"+lang)
 					mustClick(t, w, L.NavTasks())
 					w.Frame()
-					if _, hasQueue := w.Find(L.DlLink()); hasQueue || !w.HasText(L.TasksPauseAll()) {
+					if _, hasQueue := w.Find(L.DlLink()); hasQueue || w.HasText(L.DlQueued()) || !w.HasText(L.TasksEmpty()) || w.HasText(L.TasksPauseAll()) {
 						t.Fatal("ordinary tasks and downloads share controls")
 					}
 					mustClick(t, w, L.DlTitle())

@@ -289,11 +289,15 @@ func TestMobileDisabledControlsAndSyncedSignals(t *testing.T) {
 	}
 
 	ms.tab = mobTabSettings
+	ms.settingsSection = mobOffline
 	a.changed()
 	tta.Frame()
 	if info, ok := tta.AccessNamed(L.In("en").MobTapToClear()); !ok || !info.Disabled {
 		t.Fatalf("Settings clear cache should be disabled when cacheBytes==0, got ok=%v disabled=%v", ok, info.Disabled)
 	}
+	ms.settingsSection = mobPrivacy
+	a.changed()
+	tta.Frame()
 	for _, want := range []string{L.In("en").IdleLock1Min(), L.In("en").IdleLock5Min(), L.In("en").IdleLock15Min(), L.In("en").IdleLockNever()} {
 		if !tta.HasText(want) {
 			t.Fatalf("Settings idle lock missing localized option %q; texts=%v", want, tta.Texts())
@@ -648,6 +652,7 @@ func TestMobilePlayerHUDTapToggleAutoHideDeviceNameAndPeerAddrs(t *testing.T) {
 	}
 
 	ms.tab = mobTabSettings
+	ms.settingsSection = mobGeneral
 	a.changed()
 	tt.Frame()
 	if !tt.HasText(en.SettingsDeviceName()) {

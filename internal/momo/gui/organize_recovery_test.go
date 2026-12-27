@@ -241,6 +241,12 @@ func TestOrganizeProgressBarAndManualRecoveryDeleteUI(t *testing.T) {
 	if a.organizePlan == nil || a.organizePlan.ReadyCount != 2 {
 		t.Fatalf("expected unsaved missing-code folder preview ReadyCount=2, got %+v", a.organizePlan)
 	}
+	a.organizeMissingCode.Set("Another folder")
+	a.applyOrRunOrganize()
+	if _, err := os.Stat(rawPath); err != nil {
+		t.Fatal("changed inputs applied a stale preview", err)
+	}
+	a.organizeMissingCode.Set("0000/Unknown")
 	a.applyOrRunOrganize()
 	if _, err := os.Stat(filepath.Join(root, "0000", "Unknown", "uncoded-clip.mp4")); err != nil {
 		t.Fatalf("expected uncoded-clip.mp4 moved to 0000/Unknown: %v", err)

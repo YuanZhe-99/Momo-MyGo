@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -21,21 +22,34 @@ func (a *App) mobileLibraryToolbar(mc mobileColors) {
 	type controls struct {
 		prefs                libraryPrefs
 		grid, open, filtered bool
+		count                int
 	}
-	show(a, func() controls { return controls{a.prefs.Library, a.libraryGrid, ms.filtersOpen, a.mobileHasFilters()} }, func(st controls) {
+	show(a, func() controls {
+		return controls{a.prefs.Library, a.libraryGrid, ms.filtersOpen, a.mobileHasFilters(), a.activeFilterCount()}
+	}, func(st controls) {
 		ui.Row().Key("mob-library-tools").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.PaddingTop(8)).Children(func() {
-			m3FilterChip(mc, "mob-filter", icSliders, L.LibFilters(), st.open || st.filtered, false).Style(s.NoShrink(false), s.MinWidth(0)).OnClick(a.act(func() {
+			label := L.LibFilters()
+			if st.count > 0 {
+				label += " · " + strconv.Itoa(st.count)
+			}
+			m3FilterChip(mc, "mob-filter", icSliders, label, st.open || st.filtered, false).Style(s.NoShrink(false), s.MinWidth(0)).OnClick(a.act(func() {
 				ms.filtersOpen = !ms.filtersOpen
-				a.resetScroll("mob-lib-scroll")
+
 				if ms.filtersOpen {
 					a.mobileRefreshPeerPerms()
 				}
 			}))
 			menu := ui.PopoverMenuButtonOptions{Item: s.Height(mobileMenuRowHeight)}
-			m3FilterChip(mc, "mob-sort", nil, st.prefs.libraryOrderLabel(), false, false).Style(s.NoShrink(false), s.MinWidth(0)).Tooltip(L.LibOrder()).PopoverMenuButton(a.libraryOrderMenu, menu)
+			m3FilterChip(mc, "mob-sort", nil, st.prefs.libraryOrderLabel(), false, false).Style(s.NoShrink(false), s.MinWidth(0)).Tooltip(L.LibOrder()).PopoverMenuButton(func(m *ui.Menu) {
+				a.libraryOrderMenu(m)
+				if st.grid {
+					m.Separator()
+					a.librarySizeMenu(m)
+				}
+			}, menu)
 			ui.Box().Style(s.Grow(1))
 			if st.grid {
-				m3IconBtn("mob-card-size", icGrid, L.LibCardSize(), mc.OnSurface, mc.SurfaceContainer).PopoverMenuButton(a.librarySizeMenu, menu)
+
 				m3IconBtn("mob-change-list", icList, L.ViewList(), mc.OnSurface, mc.SurfaceContainer).OnClick(func() { a.setLibraryGrid(false) })
 			} else {
 				m3IconBtn("mob-change-grid", icGrid, L.ViewGrid(), mc.OnSurface, mc.SurfaceContainer).OnClick(func() { a.setLibraryGrid(true) })
@@ -382,4 +396,15 @@ func (a *App) mobileLibraryRow(it core.CatalogSummary, mc mobileColors) {
 		fields = append(fields, codec)
 	}
 	a.mobWorkListRow("mob-work-"+string(it.MediaID), it.MediaID, it.Code, title, strings.Join(fields, " · "), it.CoverAsset, mc)
+}
+
+// activeFilterCount includes scope and availability even with the full filter panel closed.
+func (a *App) activeFilterCount() int {
+	n := a.libraryFilterTarget(a.getPagesState()).facetCount()
+	for _, on := range []bool{a.libraryNodeID != "" || a.libraryScope != "all", a.libraryAV1Only, a.libraryPlayableOnly, a.libraryMissingOnly} {
+		if on {
+			n++
+		}
+	}
+	return n
 }

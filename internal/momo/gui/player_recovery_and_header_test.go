@@ -216,7 +216,15 @@ func TestRememberedVolumeAppliesImmediatelyAndPersists(t *testing.T) {
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 
-	mustClick(t, tt, L.In("zh-Hans").MobRememberVolume())
+	mustClick(t, tt, L.In("zh-Hans").MobGestures())
+	// Let the category finish sliding in before tapping the switch.
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	volume, ok := tt.AccessByRole(ui.RoleSwitch, L.In("zh-Hans").MobRememberVolume())
+	if !ok || volume.Offscreen || volume.Disabled || volume.Checked {
+		t.Fatal("remember volume is not available in gesture settings")
+	}
+	tt.ClickAt(volume.Bounds.Center())
 	tt.Frame()
 	if !a.prefs.Gestures.RememberVolume || a.prefs.Gestures.Volume == nil || *a.prefs.Gestures.Volume != 35 {
 		t.Fatalf("expected RememberVolume to capture current volume 35 immediately, got %+v", a.prefs.Gestures)

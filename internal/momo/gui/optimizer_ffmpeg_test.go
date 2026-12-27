@@ -139,7 +139,7 @@ func TestOptimizerManagedFFmpegProbeDetailsAndSettingsDiagnostics(t *testing.T) 
 
 	// Settings Diagnostics disclosure surfaces FFmpeg & encoder health summary.
 	a.settingsOpen = true
-	a.settingsTab = settingsTabUpdates
+	a.settingsTab = settingsTabDiagnostics
 	a.getSettingsState().diagOpen = true
 	a.diagBundle = &core.DiagnosticsBundle{
 		FFmpeg: core.DiagnosticsFFmpeg{

@@ -145,6 +145,14 @@ func TestDesktopUnifiedNetworking3WayUI(t *testing.T) {
 	if !tt.HasText(zh.NetNodeIDCopied()) {
 		t.Fatalf("expected Copy ID feedback %q after click; texts=%v", zh.NetNodeIDCopied(), tt.Texts())
 	}
+	if tt.Clipboard() != "e4a9 1c08 7b3d 2f10" {
+		t.Fatal("copied ID differed from the visible device ID")
+	}
+	tt.Advance(3 * time.Second)
+	tt.Frame()
+	if tt.HasText(zh.NetNodeIDCopied()) {
+		t.Fatal("copy feedback did not expire")
+	}
 
 	// Channel 1 + Channel 3 coexistence (#165): expanding This device's addresses must still display
 	// LAN, mDNS, Tailscale, and EasyTier direct endpoints even while EasyTier MyGo Assistant is connected.

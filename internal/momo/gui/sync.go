@@ -784,6 +784,9 @@ func (a *App) syncPage() {
 						busy:     syncAllBusy,
 						onClick:  func() { a.runSyncNow(selLibID, "") },
 					})
+					if !hasPeers {
+						return
+					}
 					btn(p, btnOpts{
 						key:     "sync-connect-device",
 						icon:    icPlus,
@@ -864,7 +867,9 @@ func (a *App) syncPage() {
 					}
 
 					// Device-local sync options (always scoped to This device).
-					a.renderSyncDeviceOptions(p, rateSig)
+					if hasPeers {
+						a.renderSyncDeviceOptions(p, rateSig)
+					}
 
 					// Sync recovery area (restorable deleted/pruned files).
 					a.renderSyncRecoverySection(p, selLibID, recoveries)
@@ -1805,188 +1810,195 @@ func (a *App) syncInitModal(p *palette, st *syncViewState) {
 		libName = L.NavLibrary()
 	}
 
-	ui.Box().Key("sync-init-scrim").Style(
-		s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-		s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(24),
-	).Children(func() {
-		ui.Column().Key("sync-init-modal").Style(
-			s.Width(640), s.MaxWidth(680), s.MaxHeight(700), s.Radius(radiusDlg), s.Overflow(s.Clip),
-			s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+	dismiss := a.act(func() {
+		if !starting {
+			a.syncInitModalOpen = false
+		}
+	})
+	ui.Overlay(func() {
+		ui.Box().Key("sync-init-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, dismiss).Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(24),
 		).Children(func() {
-			// Header.
-			ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
-				iconTile(p, icLayers, 34, "accent")
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(L.SyncInitTitle()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
-					ui.Text(L.SyncInitSubtitle(peerName, libName)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				})
-				a.iconBtn("sync-init-close", icClose, L.WindowClose(), false, a.act(func() {
-					a.syncInitModalOpen = false
-				}))
-			})
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-
-			// Scrollable body.
-			a.scrollViewScoped("sync-init-scroll", a.syncInitPeerID).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
-					// Three initial-sync strategy cards (#22).
-					ui.Column().Key("sync-init-modes").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-						modeOptionCard(p, "sync-init-mode-merge", mode == initialModeMerge, starting,
-							L.SyncInitMergeTitle(), L.SyncInitMergeDesc(),
-							func() { a.selectSyncInitMode(initialModeMerge, remoteLibID) },
-						)
-						modeOptionCard(p, "sync-init-mode-local", mode == initialModeBaselineLocal, starting,
-							L.SyncInitBaselineLocalTitle(localName), L.SyncInitBaselineLocalDesc(localName, peerName),
-							func() { a.selectSyncInitMode(initialModeBaselineLocal, remoteLibID) },
-						)
-						modeOptionCard(p, "sync-init-mode-remote", mode == initialModeBaselineRemote, starting,
-							L.SyncInitBaselineRemoteTitle(peerName), L.SyncInitBaselineRemoteDesc(localName, peerName),
-							func() { a.selectSyncInitMode(initialModeBaselineRemote, remoteLibID) },
-						)
+			ui.Column().Key("sync-init-modal").Role(ui.RoleDialog).Label(L.SyncInitTitle()).Style(
+				s.Width(s.Fill), s.MaxWidth(640), s.MaxHeight(s.Fill), s.Radius(radiusDlg), s.Overflow(s.Clip),
+				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+			).Children(func() {
+				// Header.
+				ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
+					iconTile(p, icLayers, 34, "accent")
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Text(L.SyncInitTitle()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
+						ui.Text(L.SyncInitSubtitle(peerName, libName)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 					})
+					if !starting {
+						a.iconBtn("sync-init-close", icClose, L.ActionCancel(), false, dismiss)
+					}
+				})
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
-					// #23 alternate-encode policy picker (merge mode only).
-					if mode == initialModeMerge {
-						ui.Column().Key("sync-init-encode").Style(
-							s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
-						).Children(func() {
-							ui.Text(L.SyncEncodePolicyLabel()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
-							policies := []struct {
-								val   string
-								label string
-							}{
-								{storage.EncodeDiffRetainLocal, L.SyncEncodeKeepEach()},
-								{storage.EncodeDiffPreferAV1, L.SyncEncodePreferAV1()},
-								{storage.EncodeDiffPreferLocal, L.SyncEncodePreferLocal()},
-								{storage.EncodeDiffPreferRemote, L.SyncEncodePreferRemote()},
-								{storage.EncodeDiffKeepBoth, L.SyncEncodeKeepBoth()},
-							}
-							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-								for _, pol := range policies {
-									pv := pol.val
-									v := btnDefault
-									if encPolicy == pv {
-										v = btnPrimary
+				// Scrollable body.
+				a.scrollViewScoped("sync-init-scroll", a.syncInitPeerID).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
+						// Three initial-sync strategy cards (#22).
+						ui.Column().Key("sync-init-modes").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+							modeOptionCard(p, "sync-init-mode-merge", mode == initialModeMerge, starting,
+								L.SyncInitMergeTitle(), L.SyncInitMergeDesc(),
+								func() { a.selectSyncInitMode(initialModeMerge, remoteLibID) },
+							)
+							modeOptionCard(p, "sync-init-mode-local", mode == initialModeBaselineLocal, starting,
+								L.SyncInitBaselineLocalTitle(localName), L.SyncInitBaselineLocalDesc(localName, peerName),
+								func() { a.selectSyncInitMode(initialModeBaselineLocal, remoteLibID) },
+							)
+							modeOptionCard(p, "sync-init-mode-remote", mode == initialModeBaselineRemote, starting,
+								L.SyncInitBaselineRemoteTitle(peerName), L.SyncInitBaselineRemoteDesc(localName, peerName),
+								func() { a.selectSyncInitMode(initialModeBaselineRemote, remoteLibID) },
+							)
+						})
+
+						// #23 alternate-encode policy picker (merge mode only).
+						if mode == initialModeMerge {
+							ui.Column().Key("sync-init-encode").Style(
+								s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
+								s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8),
+							).Children(func() {
+								ui.Text(L.SyncEncodePolicyLabel()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
+								policies := []struct {
+									val   string
+									label string
+								}{
+									{storage.EncodeDiffRetainLocal, L.SyncEncodeKeepEach()},
+									{storage.EncodeDiffPreferAV1, L.SyncEncodePreferAV1()},
+									{storage.EncodeDiffPreferLocal, L.SyncEncodePreferLocal()},
+									{storage.EncodeDiffPreferRemote, L.SyncEncodePreferRemote()},
+									{storage.EncodeDiffKeepBoth, L.SyncEncodeKeepBoth()},
+								}
+								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+									for _, pol := range policies {
+										pv := pol.val
+										v := btnDefault
+										if encPolicy == pv {
+											v = btnPrimary
+										}
+										btn(p, btnOpts{
+											key:      "sync-enc-" + pv,
+											label:    pol.label,
+											variant:  v,
+											small:    true,
+											disabled: starting,
+											onClick:  func() { a.selectSyncInitEncodePolicy(pv, remoteLibID) },
+										})
 									}
-									btn(p, btnOpts{
-										key:      "sync-enc-" + pv,
-										label:    pol.label,
-										variant:  v,
-										small:    true,
-										disabled: starting,
-										onClick:  func() { a.selectSyncInitEncodePolicy(pv, remoteLibID) },
+								})
+							})
+						}
+
+						// Preview panel.
+						ui.Text(L.SyncInitPreviewTitle()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.muted))
+						if loading {
+							ui.Row().Key("sync-init-loading").Style(
+								s.Width(s.Fill), s.Padding(14), s.Radius(radiusCard),
+								s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+								s.Align(s.Center), s.Gap(10),
+							).Children(func() {
+								ui.Spinner().Style(s.Width(16), s.Height(16), s.TextColor(p.accent))
+								ui.Text(L.SyncStatePreparing()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+							})
+						}
+						if stale {
+							ui.Row().Key("sync-init-stale").Style(
+								s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+								s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
+								s.Align(s.Center), s.Gap(10),
+							).Children(func() {
+								ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.warn), s.NoShrink(true))
+								ui.Text(L.SyncInitPlanStale()).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
+								btn(p, btnOpts{
+									key:      "sync-init-stale-refresh",
+									icon:     icRefresh,
+									label:    L.SyncInitRefreshPlanBtn(),
+									variant:  btnDefault,
+									small:    true,
+									disabled: loading || starting,
+									onClick:  func() { a.requestInitialSyncPlan() },
+								})
+							})
+						} else if errMsg != "" {
+							ui.Row().Key("sync-init-err").Style(
+								s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
+								s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
+								s.Align(s.Center), s.Gap(8),
+							).Children(func() {
+								ui.Text(errMsg).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.Grow(1))
+							})
+						}
+
+						if plan != nil {
+							previewRow := func(label, value string, tone s.Color) func() {
+								return func() {
+									ui.Row().Style(s.Width(s.Fill), s.Padding(8, 14), s.Align(s.Center), s.Gap(10)).Children(func() {
+										ui.Text(label).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+										ui.Text(value).Style(s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(tone), s.NoWrap(true))
 									})
 								}
-							})
-						})
-					}
-
-					// Preview panel.
-					ui.Text(L.SyncInitPreviewTitle()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.muted))
-					if loading {
-						ui.Row().Key("sync-init-loading").Style(
-							s.Width(s.Fill), s.Padding(14), s.Radius(radiusCard),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Align(s.Center), s.Gap(10),
-						).Children(func() {
-							ui.Spinner().Style(s.Width(16), s.Height(16), s.TextColor(p.accent))
-							ui.Text(L.SyncStatePreparing()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-						})
-					}
-					if stale {
-						ui.Row().Key("sync-init-stale").Style(
-							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
-							s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder),
-							s.Align(s.Center), s.Gap(10),
-						).Children(func() {
-							ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.warn), s.NoShrink(true))
-							ui.Text(L.SyncInitPlanStale()).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
-							btn(p, btnOpts{
-								key:      "sync-init-stale-refresh",
-								icon:     icRefresh,
-								label:    L.SyncInitRefreshPlanBtn(),
-								variant:  btnDefault,
-								small:    true,
-								disabled: loading || starting,
-								onClick:  func() { a.requestInitialSyncPlan() },
-							})
-						})
-					} else if errMsg != "" {
-						ui.Row().Key("sync-init-err").Style(
-							s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCard),
-							s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
-							s.Align(s.Center), s.Gap(8),
-						).Children(func() {
-							ui.Text(errMsg).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.Grow(1))
-						})
-					}
-
-					if plan != nil {
-						previewRow := func(label, value string, tone s.Color) func() {
-							return func() {
-								ui.Row().Style(s.Width(s.Fill), s.Padding(8, 14), s.Align(s.Center), s.Gap(10)).Children(func() {
-									ui.Text(label).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
-									ui.Text(value).Style(s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(tone), s.NoWrap(true))
-								})
 							}
-						}
-						insetList(p, false,
-							previewRow(L.SyncInitIdentical(), L.SyncInitCountSize(plan.IdenticalCount, fmtBytes(0)), p.success),
-							previewRow(L.SyncInitLocalRenames(), L.SyncInitCountOnly(plan.LocalRenameCount), p.muted),
-							previewRow(L.SyncInitRemoteRenames(peerName), L.SyncInitCountOnly(plan.RemoteRenameCount), p.muted),
-							previewRow(L.SyncInitSend(peerName), L.SyncInitCountSize(plan.SendCount, fmtBytes(plan.SendBytes)), p.accentText),
-							previewRow(L.SyncInitRecv(peerName), L.SyncInitCountSize(plan.RecvCount, fmtBytes(plan.RecvBytes)), p.accentText),
-							previewRow(L.SyncInitAltEncode(), L.SyncInitCountOnly(plan.AlternateEncodeCount), p.text),
-							previewRow(L.SyncInitRecoveryLocal(), L.SyncInitCountSize(plan.RecoveryLocalCount, fmtBytes(plan.RecoveryLocalBytes)), p.warn),
-							previewRow(L.SyncInitRecoveryRemote(peerName), L.SyncInitCountSize(plan.RecoveryRemoteCount, fmtBytes(plan.RecoveryRemoteBytes)), p.warn),
-							previewRow(L.SyncInitConflicts(), L.SyncInitCountOnly(plan.ConflictCount), p.warn),
-						)
+							insetList(p, false,
+								previewRow(L.SyncInitIdentical(), L.SyncInitCountSize(plan.IdenticalCount, fmtBytes(0)), p.success),
+								previewRow(L.SyncInitLocalRenames(), L.SyncInitCountOnly(plan.LocalRenameCount), p.muted),
+								previewRow(L.SyncInitRemoteRenames(peerName), L.SyncInitCountOnly(plan.RemoteRenameCount), p.muted),
+								previewRow(L.SyncInitSend(peerName), L.SyncInitCountSize(plan.SendCount, fmtBytes(plan.SendBytes)), p.accentText),
+								previewRow(L.SyncInitRecv(peerName), L.SyncInitCountSize(plan.RecvCount, fmtBytes(plan.RecvBytes)), p.accentText),
+								previewRow(L.SyncInitAltEncode(), L.SyncInitCountOnly(plan.AlternateEncodeCount), p.text),
+								previewRow(L.SyncInitRecoveryLocal(), L.SyncInitCountSize(plan.RecoveryLocalCount, fmtBytes(plan.RecoveryLocalBytes)), p.warn),
+								previewRow(L.SyncInitRecoveryRemote(peerName), L.SyncInitCountSize(plan.RecoveryRemoteCount, fmtBytes(plan.RecoveryRemoteBytes)), p.warn),
+								previewRow(L.SyncInitConflicts(), L.SyncInitCountOnly(plan.ConflictCount), p.warn),
+							)
 
-						retDays := plan.RecoveryLocalRetentionDays
-						if mode == initialModeBaselineLocal && plan.RecoveryRemoteCount > 0 {
-							retDays = plan.RecoveryRemoteRetentionDays
-						} else if retDays == 0 && plan.RecoveryRemoteRetentionDays > 0 && plan.RecoveryLocalCount == 0 {
-							retDays = plan.RecoveryRemoteRetentionDays
+							retDays := plan.RecoveryLocalRetentionDays
+							if mode == initialModeBaselineLocal && plan.RecoveryRemoteCount > 0 {
+								retDays = plan.RecoveryRemoteRetentionDays
+							} else if retDays == 0 && plan.RecoveryRemoteRetentionDays > 0 && plan.RecoveryLocalCount == 0 {
+								retDays = plan.RecoveryRemoteRetentionDays
+							}
+							note := L.SyncInitRecoveryNoteOff()
+							if retDays > 0 {
+								note = L.SyncInitRecoveryNote(retDays)
+							}
+							ui.Text(note).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 						}
-						note := L.SyncInitRecoveryNoteOff()
-						if retDays > 0 {
-							note = L.SyncInitRecoveryNote(retDays)
-						}
-						ui.Text(note).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+					})
+				})
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+					btn(p, btnOpts{
+						key:      "sync-init-cancel",
+						label:    L.ActionCancel(),
+						variant:  btnDefault,
+						disabled: starting,
+						onClick:  a.act(func() { a.syncInitModalOpen = false }),
+					})
+					btn(p, btnOpts{
+						key:      "sync-init-refresh",
+						icon:     icRefresh,
+						label:    L.SyncInitRefreshPlanBtn(),
+						variant:  btnDefault,
+						disabled: loading || starting || libID == "" || peerID == "",
+						onClick:  func() { a.requestInitialSyncPlan() },
+					})
+					canStart := plan != nil && plan.PlanID != "" && !loading && !starting && !stale
+					planID := ""
+					if plan != nil {
+						planID = plan.PlanID
 					}
-				})
-			})
-
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-			ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-				btn(p, btnOpts{
-					key:      "sync-init-cancel",
-					label:    L.ActionCancel(),
-					variant:  btnDefault,
-					disabled: starting,
-					onClick:  a.act(func() { a.syncInitModalOpen = false }),
-				})
-				btn(p, btnOpts{
-					key:      "sync-init-refresh",
-					icon:     icRefresh,
-					label:    L.SyncInitRefreshPlanBtn(),
-					variant:  btnDefault,
-					disabled: loading || starting || libID == "" || peerID == "",
-					onClick:  func() { a.requestInitialSyncPlan() },
-				})
-				canStart := plan != nil && plan.PlanID != "" && !loading && !starting && !stale
-				planID := ""
-				if plan != nil {
-					planID = plan.PlanID
-				}
-				btn(p, btnOpts{
-					key:      "sync-init-start",
-					icon:     icCheck,
-					label:    L.SyncInitStartBtn(),
-					variant:  btnPrimary,
-					disabled: !canStart,
-					onClick:  func() { a.startInitialSync(libID, peerID, planID) },
+					btn(p, btnOpts{
+						key:      "sync-init-start",
+						icon:     icCheck,
+						label:    L.SyncInitStartBtn(),
+						variant:  btnPrimary,
+						disabled: !canStart,
+						onClick:  func() { a.startInitialSync(libID, peerID, planID) },
+					})
 				})
 			})
 		})

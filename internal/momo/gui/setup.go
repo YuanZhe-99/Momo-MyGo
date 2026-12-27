@@ -34,7 +34,6 @@ func setupArtLabelsForApp() setupArtLabels {
 // material beside the floating setup pane.
 func (a *App) setupView() {
 	p := a.pal()
-	curLang := a.effectiveLanguage()
 	isMore := a.setupStep == 1 && !a.addingLibrary
 
 	ui.Row().Key("setup-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -58,12 +57,7 @@ func (a *App) setupView() {
 							ui.Text(L.SetupOptional()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.NoWrap(true))
 							return
 						}
-						segControl(p, "setup-lang", []segOpt{
-							{key: "setup-lang-en", label: "EN", active: curLang == "en", onClick: func() { a.chooseLanguage("en") }},
-							{key: "setup-lang-zh", label: "简中", active: curLang == "zh-Hans", onClick: func() { a.chooseLanguage("zh-Hans") }},
-							{key: "setup-lang-tw", label: "繁中", active: curLang == "zh-Hant", onClick: func() { a.chooseLanguage("zh-Hant") }},
-							{key: "setup-lang-ja", label: "日本語", active: curLang == "ja", onClick: func() { a.chooseLanguage("ja") }},
-						})
+						ui.Column().Style(s.Width(190), s.MaxWidth(s.Fill)).Children(func() { a.languagePicker("setup-lang") })
 					},
 				}
 				if a.addingLibrary {
@@ -105,16 +99,14 @@ func (a *App) setupWelcomeBody() {
 		submitLabel = L.ActionCreate()
 	}
 
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Gap(16)).Children(func() {
+	ui.Column().Disabled(a.setupBusy).Style(s.Width(s.Fill), s.MaxWidth(560), s.Gap(16)).Children(func() {
 		brandMark(64)
 		ui.Text(headTitle).Style(s.FontSize(26), s.FontWeight(700), s.TextColor(p.text))
-		ui.Text(L.SetupSubtitle()).Style(s.FontSize(14.5), s.TextColor(p.muted))
+		if !a.addingLibrary {
+			ui.Text(L.SetupSubtitle()).Style(s.FontSize(14.5), s.TextColor(p.muted))
+		}
 
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.PaddingTop(4)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-				ui.Text(L.SetupLibNameLabel()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
-				ui.TextInput(a.setupName).Key("setup-name").Label(L.SetupLibNameLabel()).Style(s.Width(s.Fill), s.Height(38))
-			})
 
 			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 				ui.Text(L.SetupRootLabel()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
@@ -129,6 +121,10 @@ func (a *App) setupWelcomeBody() {
 					}).Style(s.Height(38))
 				})
 				ui.Text(L.SetupPathHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			})
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				ui.Text(L.SetupLibNameLabel()).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
+				ui.TextInput(a.setupName).Key("setup-name").Label(L.SetupLibNameLabel()).Style(s.Width(s.Fill), s.Height(38))
 			})
 		})
 
@@ -151,13 +147,21 @@ func (a *App) setupWelcomeBody() {
 		})
 
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.PaddingTop(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			skipLabel := L.ActionSkipSetup()
+			if a.addingLibrary {
+				skipLabel = L.ActionCancel()
+			}
 			btn(p, btnOpts{
 				key:     "setup-skip",
-				label:   L.ActionSkipSetup(),
+				label:   skipLabel,
 				variant: btnGhost,
 				onClick: a.act(func() {
+					adding := a.addingLibrary
 					a.addingLibrary = false
 					a.setupStep = 0
+					if adding {
+						return
+					}
 					pr := a.prefs
 					pr.SkippedSetup = true
 					a.savePrefs(pr)
@@ -174,6 +178,7 @@ func (a *App) setupWelcomeBody() {
 			}
 			btn(p, btnOpts{
 				key:       "setup-create",
+				busy:      a.setupBusy,
 				label:     submitLabel,
 				trailIcon: icArrowRight,
 				variant:   btnPrimary,
@@ -198,7 +203,7 @@ func (a *App) setupMoreBody() {
 			a.savePrefs(pr)
 			a.navigateTo(target)
 			if openPair {
-				a.pairOpen = true
+				a.openPairDialog()
 			}
 		})
 	}
@@ -288,11 +293,12 @@ func (a *App) pickSetupFolder() {
 		return
 	}
 	win := a.window
+	title := L.ActionChooseFolder()
 	cur := strings.TrimSpace(a.setupRoot.Peek())
 	a.async(func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            win,
-			Title:             L.ActionChooseFolder(),
+			Title:             title,
 			DefaultPath:       cur,
 			Directory:         true,
 			CreateDirectories: true,
@@ -308,14 +314,17 @@ func (a *App) pickSetupFolder() {
 	})
 }
 
+// submitSetup validates the folder and creates a library once, off the window thread.
 func (a *App) submitSetup() {
+	if a.setupBusy || a.node == nil {
+		return
+	}
 	name := strings.TrimSpace(a.setupName.Peek())
 	if name == "" {
 		name = L.SetupLibNameDefault()
 	}
 	root := strings.TrimSpace(a.setupRoot.Peek())
-	info, err := os.Stat(root)
-	if root == "" || err != nil || !info.IsDir() {
+	if root == "" {
 		a.setupErr = L.SetupErrorPath()
 		a.changed()
 		return
@@ -325,13 +334,20 @@ func (a *App) submitSetup() {
 		mode = storage.ModeOrganize
 	}
 	a.setupErr = ""
+	a.setupBusy = true
+	a.changed()
 	a.async(func() {
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			a.later(func() { a.setupBusy = false; a.setupErr = L.SetupErrorPath() })
+			return
+		}
 		lib, err := a.node.CreateLibrary(a.ctx, core.CreateLibraryInput{
 			Name:  name,
 			Roots: []string{root},
 			Mode:  mode,
 		})
 		a.later(func() {
+			a.setupBusy = false
 			if err != nil {
 				a.setupErr = L.SetupErrorPath()
 				return

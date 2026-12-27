@@ -21,7 +21,6 @@ type gesturePrefs struct {
 
 // mobileGestureSettings keeps the axis and memory choices independent.
 func (a *App) mobileGestureSettings(mc mobileColors) {
-	m3SectionLabel(mc, L.MobGestures())
 	m3Card(mc, "mob-gestures").Children(func() {
 		row := func(key string, icon *ui.SVG, label string, get func(gesturePrefs) bool, set func(*gesturePrefs, bool)) {
 			a.mobSwitchRow(mc, key, icon, label, func() bool { a.rev.Get(); return get(a.prefs.Gestures) }, func(v bool) {

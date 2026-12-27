@@ -186,9 +186,7 @@ func (a *App) armIdleLock() {
 func (a *App) checkIdleLock(now time.Time) bool {
 	if !a.locked && a.prefs.Lock.Enabled && a.prefs.Lock.PINHashHex != "" && a.prefs.Lock.ShouldIdleLock(a.lastActivity, now) {
 		a.setPlaybackAwake(false)
-		a.locked = true
-		a.lockPINBuf = ""
-		a.lockErr = ""
+		a.enterLock()
 		return true
 	}
 	return false
@@ -198,6 +196,10 @@ func (a *App) checkIdleLock(now time.Time) bool {
 // closes video players, and cancels background work.
 func (a *App) Stop() {
 	a.clearInvite()
+	if st := a.getSettingsState(); st.stopCopyNotice != nil {
+		st.stopCopyNotice()
+		st.stopCopyNotice = nil
+	}
 	a.started = false
 	if a.node != nil && a.unsub != nil {
 		a.node.SetTaskNotifier(nil)

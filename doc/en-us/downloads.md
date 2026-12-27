@@ -2,7 +2,7 @@
 
 **Downloads** is a primary destination in the desktop sidebar, compact rail, top tabs, Command Palette, and Android dock or tablet rail. Users submit direct HTTP(S) links, `magnet:` URIs, or `.torrent` files into either a local library or an authorized library on a paired computer. Use only sources you own or are licensed to download; metadata providers never search for or supply download links.
 
-The queue filters transfers across **All**, **Active**, **Needs attention** (paused or failed jobs), and **Finished** items, keeping its controls independent from the general **Tasks** center. Opening **Download settings** from the queue navigates to the unified settings page while preserving any unfinished link and destination draft; locking the application clears unsaved drafts immediately.
+The queue filters transfers across **All**, **Active**, **Needs attention** (paused or failed jobs), and **Finished** items, keeping its controls independent from the general **Tasks** center. Opening **Download settings** from the queue navigates to the unified settings page while preserving any unfinished link and destination draft; locking the application clears unsaved drafts immediately. Open **New download** to show or hide the form. It opens automatically for an empty queue. When collapsed, the summary shows the selected device and library.
 
 ## Download on another device
 

@@ -219,136 +219,138 @@ func (a *App) removePeerModalOverlay() {
 		}
 		anyBusy := sst.removePeerBusy || sst.removePeerDowngradeBusy
 
-		ui.Box().Key("remove-peer-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
-		).Children(func() {
-			ui.Column().Key("remove-peer-modal").Style(
-				s.Width(520), s.MaxWidth(560), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+		ui.Overlay(func() {
+			ui.Box().Key("remove-peer-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeRemovePeerModal).Style(
+				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+				s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
 			).Children(func() {
-				// Header.
-				ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
-					iconTile(p, icShieldAlert, 34, iconTone)
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(L.NodesRemoveTitle(peerName)).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
-						ui.Text(mobPlatformLabel(peerRec.Platform)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+				a.scrollViewScoped("remove-peer-modal", string(peerID)).Role(ui.RoleDialog).Label(L.NodesRemoveTitle(peerName)).Style(
+					s.Width(s.Fill), s.MaxWidth(520), s.MaxHeight(s.Fill), s.Radius(radiusDlg),
+					s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+				).Children(func() {
+					// Header.
+					ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
+						iconTile(p, icShieldAlert, 34, iconTone)
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(L.NodesRemoveTitle(peerName)).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text))
+							ui.Text(mobPlatformLabel(peerRec.Platform)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						})
+						a.iconBtn("rm-peer-close", icClose, L.ActionCancel(), anyBusy, func() { a.closeRemovePeerModal() })
 					})
-					a.iconBtn("rm-peer-close", icClose, L.WindowClose(), anyBusy, func() { a.closeRemovePeerModal() })
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
 
-				// Body.
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
-					if !hasSynced {
-						ui.Text(L.NodesRemoveSubtitleSimple(peerName)).Style(s.FontSize(13), s.TextColor(p.muted))
-					} else {
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
-							s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
-							s.Align(s.Start), s.Gap(10),
-						).Children(func() {
-							ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.danger), s.NoShrink(true))
-							ui.Text(L.NodesRemoveSubtitleSynced(peerName)).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
-						})
-
-						if len(affectedLibs) > 0 {
-							ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-								ui.Text(L.NodesRemoveAffectedTitle(len(affectedLibs))).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
-								rows := make([]func(), 0, len(affectedLibs))
-								for _, lib := range affectedLibs {
-									l := lib
-									activeXfer := transferByLib[l.LibraryID]
-									rows = append(rows, func() {
-										insetRow(p,
-											func() { iconTile(p, icFolder, 28, "accent") },
-											l.Name,
-											L.SyncTwoWay(),
-											func() {
-												if activeXfer {
-													statusPill(p, "sync", L.NodesRemoveActiveTransferNote())
-												}
-											},
-										)
-									})
-								}
-								insetList(p, false, rows...)
+					// Body.
+					ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(14)).Children(func() {
+						if !hasSynced {
+							ui.Text(L.NodesRemoveSubtitleSimple(peerName)).Style(s.FontSize(13), s.TextColor(p.muted))
+						} else {
+							ui.Row().Style(
+								s.Width(s.Fill), s.Padding(12, 14), s.Radius(radiusCard),
+								s.Background(p.dangerBg), s.BorderWidth(1), s.BorderColor(p.dangerBorder),
+								s.Align(s.Start), s.Gap(10),
+							).Children(func() {
+								ui.Icon(icAlertTriangle).Style(s.Width(16), s.Height(16), s.TextColor(p.danger), s.NoShrink(true))
+								ui.Text(L.NodesRemoveSubtitleSynced(peerName)).Style(s.FontSize(fontSmall), s.TextColor(p.text), s.Grow(1))
 							})
-						}
 
-						// Non-destructive alternative: switch all to Stream only.
-						ui.Row().Style(
-							s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Align(s.Center), s.Gap(10), s.Wrap(true),
-						).Children(func() {
-							dgLbl := L.NodesRemoveDowngradeBtn()
-							if sst.removePeerDowngradeBusy {
-								dgLbl = L.NodesRemoveDowngradeBusy()
-							}
-							btn(p, btnOpts{
-								key:      "rm-peer-downgrade",
-								icon:     icSwitch,
-								label:    dgLbl,
-								variant:  btnDefault,
-								wide:     true,
-								disabled: sst.removePeerBusy,
-								busy:     sst.removePeerDowngradeBusy,
-								onClick:  func() { a.downgradePeerAllSyncToStream(peerID, peerName) },
-							})
-						})
-
-						// Explicit acknowledgement checkbox required before permanent removal.
-						chkCount := len(affectedLibs)
-						if chkCount == 0 {
-							chkCount = 1
-						}
-						chkLabel := L.NodesRemoveConfirmCheck(chkCount, peerName)
-						ui.ButtonBase().Key("rm-peer-check-row").Label(chkLabel).Disabled(anyBusy).Style(
-							s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
-							s.Background(p.surface), s.Hover(s.Background(p.hover)),
-						).OnClick(a.act(func() {
-							if !anyBusy {
-								sst.removePeerConfirmed = !sst.removePeerConfirmed
-							}
-						})).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-								renderCheckBoxGlyph(p, "rm-peer-check", chkLabel, sst.removePeerConfirmed, anyBusy, a.act(func() {
-									if !anyBusy {
-										sst.removePeerConfirmed = !sst.removePeerConfirmed
+							if len(affectedLibs) > 0 {
+								ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+									ui.Text(L.NodesRemoveAffectedTitle(len(affectedLibs))).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted))
+									rows := make([]func(), 0, len(affectedLibs))
+									for _, lib := range affectedLibs {
+										l := lib
+										activeXfer := transferByLib[l.LibraryID]
+										rows = append(rows, func() {
+											insetRow(p,
+												func() { iconTile(p, icFolder, 28, "accent") },
+												l.Name,
+												L.SyncTwoWay(),
+												func() {
+													if activeXfer {
+														statusPill(p, "sync", L.NodesRemoveActiveTransferNote())
+													}
+												},
+											)
+										})
 									}
-								}))
-								ui.Text(chkLabel).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
-							})
-						})
-					}
-				})
+									insetList(p, false, rows...)
+								})
+							}
 
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-					btn(p, btnOpts{
-						key:      "rm-peer-cancel",
-						label:    L.ActionCancel(),
-						variant:  btnDefault,
-						disabled: anyBusy,
-						onClick:  func() { a.closeRemovePeerModal() },
+							// Non-destructive alternative: switch all to Stream only.
+							ui.Row().Style(
+								s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusCtl),
+								s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+								s.Align(s.Center), s.Gap(10), s.Wrap(true),
+							).Children(func() {
+								dgLbl := L.NodesRemoveDowngradeBtn()
+								if sst.removePeerDowngradeBusy {
+									dgLbl = L.NodesRemoveDowngradeBusy()
+								}
+								btn(p, btnOpts{
+									key:      "rm-peer-downgrade",
+									icon:     icSwitch,
+									label:    dgLbl,
+									variant:  btnDefault,
+									wide:     true,
+									disabled: sst.removePeerBusy,
+									busy:     sst.removePeerDowngradeBusy,
+									onClick:  func() { a.downgradePeerAllSyncToStream(peerID, peerName) },
+								})
+							})
+
+							// Explicit acknowledgement checkbox required before permanent removal.
+							chkCount := len(affectedLibs)
+							if chkCount == 0 {
+								chkCount = 1
+							}
+							chkLabel := L.NodesRemoveConfirmCheck(chkCount, peerName)
+							ui.ButtonBase().Key("rm-peer-check-row").Label(chkLabel).Disabled(anyBusy).Style(
+								s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+								s.Background(p.surface), s.Hover(s.Background(p.hover)),
+							).OnClick(a.act(func() {
+								if !anyBusy {
+									sst.removePeerConfirmed = !sst.removePeerConfirmed
+								}
+							})).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+									renderCheckBoxGlyph(p, "rm-peer-check", chkLabel, sst.removePeerConfirmed, anyBusy, a.act(func() {
+										if !anyBusy {
+											sst.removePeerConfirmed = !sst.removePeerConfirmed
+										}
+									}))
+									ui.Text(chkLabel).Style(s.FontSize(12.5), s.TextColor(p.text), s.Grow(1))
+								})
+							})
+						}
 					})
-					confirmLbl := L.NodesRemoveConfirmBtn()
-					if hasSynced {
-						confirmLbl = L.NodesRemoveConfirmBtnDanger()
-					}
-					if sst.removePeerBusy {
-						confirmLbl = L.NodesRemovingBusy()
-					}
-					confirmDisabled := sst.removePeerDowngradeBusy || (hasSynced && !sst.removePeerConfirmed)
-					btn(p, btnOpts{
-						key:      "rm-peer-confirm",
-						icon:     icTrash,
-						label:    confirmLbl,
-						variant:  btnDanger,
-						disabled: confirmDisabled,
-						busy:     sst.removePeerBusy,
-						onClick:  func() { a.confirmRemovePeer(peerID, peerName) },
+
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+						btn(p, btnOpts{
+							key:      "rm-peer-cancel",
+							label:    L.ActionCancel(),
+							variant:  btnDefault,
+							disabled: anyBusy,
+							onClick:  func() { a.closeRemovePeerModal() },
+						})
+						confirmLbl := L.NodesRemoveConfirmBtn()
+						if hasSynced {
+							confirmLbl = L.NodesRemoveConfirmBtnDanger()
+						}
+						if sst.removePeerBusy {
+							confirmLbl = L.NodesRemovingBusy()
+						}
+						confirmDisabled := sst.removePeerDowngradeBusy || (hasSynced && !sst.removePeerConfirmed)
+						btn(p, btnOpts{
+							key:      "rm-peer-confirm",
+							icon:     icTrash,
+							label:    confirmLbl,
+							variant:  btnDanger,
+							disabled: confirmDisabled,
+							busy:     sst.removePeerBusy,
+							onClick:  func() { a.confirmRemovePeer(peerID, peerName) },
+						})
 					})
 				})
 			})
@@ -390,42 +392,44 @@ func (a *App) downgradeConfirmModalOverlay() {
 		peerName := a.peerNameByID(sst.downgradePeerID)
 		p := a.pal()
 
-		ui.Box().Key("downgrade-sync-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
-		).Children(func() {
-			ui.Column().Key("downgrade-sync-modal").Style(
-				s.Width(460), s.MaxWidth(500), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+		ui.Overlay(func() {
+			ui.Box().Key("downgrade-sync-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeDowngradeConfirmModal).Style(
+				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+				s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
 			).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
-					iconTile(p, icSwitch, 32, "warn")
-					ui.Text(L.SyncDowngradeConfirmTitle(libName)).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Grow(1))
-					a.iconBtn("dg-sync-close", icClose, L.WindowClose(), sst.downgradeBusy, func() { a.closeDowngradeConfirmModal() })
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(10)).Children(func() {
-					ui.Text(L.SyncDowngradeConfirmBody(libName, peerName)).Style(s.FontSize(13), s.TextColor(p.muted))
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
-					btn(p, btnOpts{
-						key:      "dg-sync-cancel",
-						label:    L.ActionCancel(),
-						variant:  btnDefault,
-						disabled: sst.downgradeBusy,
-						onClick:  func() { a.closeDowngradeConfirmModal() },
+				ui.Column().Key("downgrade-sync-modal").Role(ui.RoleDialog).Label(L.SyncDowngradeConfirmTitle(libName)).Style(
+					s.Width(s.Fill), s.MaxWidth(460), s.Radius(radiusDlg), s.Overflow(s.Clip),
+					s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
+				).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
+						iconTile(p, icSwitch, 32, "warn")
+						ui.Text(L.SyncDowngradeConfirmTitle(libName)).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Grow(1))
+						a.iconBtn("dg-sync-close", icClose, L.ActionCancel(), sst.downgradeBusy, func() { a.closeDowngradeConfirmModal() })
 					})
-					confirmLbl := L.SyncDowngradeConfirmBtn()
-					if sst.downgradeBusy {
-						confirmLbl = L.NodesRemoveDowngradeBusy()
-					}
-					btn(p, btnOpts{
-						key:     "dg-sync-confirm",
-						label:   confirmLbl,
-						variant: btnPrimary,
-						busy:    sst.downgradeBusy,
-						onClick: func() { a.confirmDowngradeSyncToStream() },
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					ui.Column().Style(s.Width(s.Fill), s.Padding(16, 18), s.Gap(10)).Children(func() {
+						ui.Text(L.SyncDowngradeConfirmBody(libName, peerName)).Style(s.FontSize(13), s.TextColor(p.muted))
+					})
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
+					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+						btn(p, btnOpts{
+							key:      "dg-sync-cancel",
+							label:    L.ActionCancel(),
+							variant:  btnDefault,
+							disabled: sst.downgradeBusy,
+							onClick:  func() { a.closeDowngradeConfirmModal() },
+						})
+						confirmLbl := L.SyncDowngradeConfirmBtn()
+						if sst.downgradeBusy {
+							confirmLbl = L.NodesRemoveDowngradeBusy()
+						}
+						btn(p, btnOpts{
+							key:     "dg-sync-confirm",
+							label:   confirmLbl,
+							variant: btnPrimary,
+							busy:    sst.downgradeBusy,
+							onClick: func() { a.confirmDowngradeSyncToStream() },
+						})
 					})
 				})
 			})

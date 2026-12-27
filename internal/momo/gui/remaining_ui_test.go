@@ -59,11 +59,11 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	}
 
 	// Updates tab renders 3-DB snapshot export/import & list header.
-	a.settingsTab = settingsTabUpdates
+	a.settingsTab = settingsTabDiagnostics
 	a.changed()
 	tt.Frame()
 	if !tt.HasText(L.In("en").SettingsSnapListTitle()) || !tt.HasText(L.In("en").SettingsSnapExport()) {
-		t.Fatal("Settings Updates tab missing local snapshot export/list controls")
+		t.Fatal("Settings Diagnostics tab missing local snapshot export/list controls")
 	}
 	shoot(t, tt, "refined-settings-updates")
 
@@ -72,7 +72,7 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	a.changed()
 	tt.Frame()
 	if !tt.HasText(L.In("en").SettingsSnapListTitle()) {
-		t.Fatal("Settings search for 'snapshot' did not return Updates snapshot section")
+		t.Fatal("Settings search for 'snapshot' did not return Diagnostics snapshot section")
 	}
 	a.settingsSearch.Set("")
 
@@ -598,13 +598,8 @@ func TestSettingsSearchNoDuplicateKeysIdleLockAndLibraryCRUD(t *testing.T) {
 	a.settingsTab = settingsTabPrivacy
 	a.changed()
 	tt.Frame()
-	for _, want := range []string{
-		L.In("en").IdleLock1Min(), L.In("en").IdleLock5Min(),
-		L.In("en").IdleLock15Min(), L.In("en").IdleLockNever(),
-	} {
-		if !tt.HasText(want) {
-			t.Fatalf("Settings Privacy missing idle lock option %q", want)
-		}
+	if !tt.HasText(L.LockIdleMinutes()) {
+		t.Fatal("missing idle timeout selector")
 	}
 	for _, old := range []string{"5m", "15m", "30m"} {
 		if tt.HasExactText(old) {
@@ -623,6 +618,9 @@ func TestSettingsSearchNoDuplicateKeysIdleLockAndLibraryCRUD(t *testing.T) {
 	if info, ok := tt.AccessNamed(L.In("en").SettingsCheckUpdates()); !ok || !info.Disabled {
 		t.Fatalf("st-check-upd must be disabled while updateBusy, got ok=%v disabled=%v", ok, info.Disabled)
 	}
+	a.settingsTab = settingsTabDiagnostics
+	a.changed()
+	tt.Frame()
 	if tt.HasText("catalog.db") {
 		t.Fatal("DB filenames must stay hidden inside collapsed Diagnostics disclosure")
 	}

@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## Working with shared modules
 
-Momo MyGo consumes [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore) (`v0.3.2`), [`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network) (`v0.3.1`), and [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI) (`v0.2.0`) as standard versioned Go modules. A fresh clone needs no sibling checkouts or `replace` directives. For joint multi-repo development, use an external `go.work` file outside the repository and disable it (`GOWORK=off`) before running final verification:
+Momo MyGo consumes [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore) (`v0.4.0`), [`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network) (`v0.3.2`), and [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI) (`v0.3.0`) as standard versioned Go modules. A fresh clone needs no sibling checkouts or `replace` directives. For joint multi-repo development, use an external `go.work` file outside the repository and disable it (`GOWORK=off`) before running final verification:
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly
@@ -50,6 +50,10 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
   github.com/YuanZhe-99/MyGo-UI
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
+
+The [online adapter guide](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.4.0/doc/en-us/online-adapters.md) describes the reserved `online` interfaces. A host can implement `Searcher` for media queries, `PlaybackResolver` for a selected item and `MagnetSearcher` for a separate magnet request. The app registers no source, makes no requests through these interfaces and exposes no corresponding controls or automatic downloads. Keep source-scoped references and transient links in memory. Cancel work and clear temporary results on lock, exit and account changes.
+
+Keep future implementations separate from metadata enrichment in `internal/momo/providers`. Check authorization for the chosen source. Validate expiry, redirects and player support before playback. Magnet results require independent review and user confirmation of the destination library before normal download permission and source checks. Exclude queries, full addresses and credentials from the catalog, sync records and diagnostic bundles.
 
 All shared module replacements must print `<nil>` before committing `go.mod` and `go.sum`.
 

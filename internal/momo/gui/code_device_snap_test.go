@@ -75,28 +75,28 @@ func TestCodeEditDeviceRenameOrganizeGuardAndSnapshotCleanupUI(t *testing.T) {
 		t.Fatalf("expected OrganizeSkippedMissingCode label in organize preview")
 	}
 
-	// 3. Settings Updates tab renders snapshot prune & per-row delete controls.
+	// 3. Settings Diagnostics tab renders snapshot prune & per-row delete controls.
 	now := time.Now().UTC()
 	a.localSnapshots = []updater.BackupInfo{
 		{Name: "upgrade-backup-0.1.3", Dir: "/tmp/a", TotalBytes: 2048, CreatedAt: now},
 		{Name: "upgrade-backup-0.1.2", Dir: "/tmp/b", TotalBytes: 1024, CreatedAt: now.Add(-time.Hour)},
 	}
 	a.settingsOpen = true
-	a.settingsTab = settingsTabUpdates
+	a.settingsTab = settingsTabDiagnostics
 	a.changed()
 	tt.Frame()
 	if _, ok := tt.AccessNamed(L.In("en").SettingsSnapPrune()); !ok {
-		t.Fatalf("expected %q button in Settings Updates tab", L.In("en").SettingsSnapPrune())
+		t.Fatalf("expected %q button in Settings Diagnostics tab", L.In("en").SettingsSnapPrune())
 	}
 	if _, ok := tt.AccessNamed(L.In("en").SettingsSnapDelete()); !ok {
-		t.Fatalf("expected %q button in Settings Updates tab", L.In("en").SettingsSnapDelete())
+		t.Fatalf("expected %q button in Settings Diagnostics tab", L.In("en").SettingsSnapDelete())
 	}
 
-	// 4. Settings General tab renders device name edit control.
-	a.settingsTab = settingsTabGeneral
+	// 4. Settings Network tab renders device name edit control.
+	a.settingsTab = settingsTabNetwork
 	a.changed()
 	tt.Frame()
 	if !tt.HasText(L.In("en").SettingsDeviceName()) {
-		t.Fatalf("expected %q row in Settings General tab", L.In("en").SettingsDeviceName())
+		t.Fatalf("expected %q row in Settings Network tab", L.In("en").SettingsDeviceName())
 	}
 }

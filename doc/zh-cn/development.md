@@ -38,7 +38,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## 共享模块协作与校验
 
-Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.3.2`）、[`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network)（`v0.3.1`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.2.0`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
+Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.4.0`）、[`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network)（`v0.3.2`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.3.0`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly
@@ -50,6 +50,10 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
   github.com/YuanZhe-99/MyGo-UI
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
+
+[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.4.0/doc/zh-cn/online-adapters.md)说明了预留的 `online` 接口。宿主可按需实现 `Searcher`、`PlaybackResolver` 和 `MagnetSearcher`，分别用于查找内容、解析用户选定的播放源和单独检索磁力链接。当前应用没有注册来源，也没有对应的网络请求、界面入口或自动下载。检索使用来源内标识，临时地址只保存在内存中。锁定、退出或切换账号时取消请求并清除临时结果。
+
+后续实现应与 `internal/momo/providers` 的元数据补全分开。授权检查由宿主按来源执行。播放前检查有效期、重定向和播放器支持。磁力候选需要单独预览并由用户确认目标媒体库，再走原有下载权限与来源校验。不得将检索词、完整地址或凭据写入目录、同步记录或诊断包。
 
 提交 `go.mod` 与 `go.sum` 前，所有共享模块的 `Replace` 字段输出均必须为 `<nil>`。
 

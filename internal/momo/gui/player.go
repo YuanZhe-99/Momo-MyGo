@@ -1550,6 +1550,10 @@ func (a *App) detachedPlayerView() {
 			fs:   a.isDetachedPlayerFullscreen(),
 		}
 	}, func(k detachedKey) {
+		if a.locked {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Button(L.SettingsAppLock()).OnClick(a.Focus) })
+			return
+		}
 		p := a.pal()
 		st := a.getPlayerState()
 		title, sub, edLabel := a.playerHeaderMeta()
@@ -1871,7 +1875,7 @@ func (a *App) playerSurface(detached bool) {
 			s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.MaxWidth(520)).Children(func() {
-				emptyBox(p, icPlayFilled, L.PlayerSubtitle(), L.PlayerNoMedia(), nil)
+				emptyBox(p, icPlayFilled, L.PlayerSubtitle(), L.PlayerNoMedia(), func() { ui.Button(L.LibraryReturn()).OnClick(func() { a.Focus(); a.navigateTo(pageLibrary) }) })
 			})
 		})
 		return
@@ -2200,7 +2204,7 @@ func (a *App) playerSurface(detached bool) {
 	}
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(outerPad), s.Gap(outerGap)).Children(func() {
-		if detached || (!a.settingsOpen && !a.paletteOpen && !a.locked) {
+		if !a.locked && (detached || !a.hasOverlayOpen()) {
 			ui.Shortcut(0, ui.KeyF, func() {
 				a.togglePlayerFullscreen(detached)
 			})

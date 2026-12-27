@@ -2,9 +2,10 @@ package gui
 
 import (
 	"fmt"
+	"github.com/YuanZhe-99/MyGo-UI/forms"
 	"runtime"
-	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,173 +14,124 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
 
-// commandPaletteOverlay renders the Ctrl+K / Cmd+K global search & quick-action
-// palette matching design/Search.html.
+// paletteAction keeps each keyboard selection bound to the same visible destination.
+type paletteAction struct {
+	key, group, label, hint string
+	icon                    *ui.SVG
+	invoke                  func()
+}
+
+// paletteActions groups media, commands and pages. Privacy hides search previews entirely.
+func (a *App) paletteActions(q string) []paletteAction {
+	var out []paletteAction
+	add := func(key, group, label, hint string, icon *ui.SVG, do func()) {
+		out = append(out, paletteAction{key, group, label, hint, icon, do})
+	}
+	if !a.prefs.PrivacyBlur {
+		for _, item := range a.paletteWorks {
+			label := strings.TrimSpace(item.Code + "  " + item.Title)
+			add("work-"+string(item.MediaID), L.PaletteWorks(), displayTitle(label, "", L.NavLibrary()), "", icFilm, func() { a.openWork(item.MediaID) })
+		}
+		for _, item := range a.paletteEntities {
+			add("entity-"+item.Kind+"-"+item.ID, L.PaletteEntities(), item.Name, L.ExploreWorksCount(item.WorkCount), icCompass, func() { a.filterLibraryByEntity(item.Kind, item.ID, item.Name) })
+		}
+	}
+	if q != "" {
+		add("search", L.PaletteQuickActions(), L.NavLibrary()+" · "+q, "↵", icSearch, func() { a.searchInput.Set(q); a.libraryPageNum = 1; a.navigateTo(pageLibrary); a.Refresh() })
+	}
+	if len(a.libraries) > 0 && !a.scanning {
+		add("scan", L.PaletteQuickActions(), L.ActionScanNow(), "", icRefresh, a.triggerScanAll)
+	}
+	add("pair", L.PaletteQuickActions(), L.NodesPairDevice(), "", icQrCode, func() { a.navigateTo(pageNodes); a.openPairDialog() })
+	label := L.NavPrivacyBlur()
+	if a.prefs.PrivacyBlur {
+		label = L.NavPrivacyShow()
+	}
+	add("blur", L.PaletteQuickActions(), label, cmdShortcutForOS(runtime.GOOS, true, "B"), icEyeOff, a.togglePrivacy)
+	if a.prefs.Lock.Enabled {
+		add("lock", L.PaletteQuickActions(), L.SettingsLockNow(), cmdShortcutForOS(runtime.GOOS, true, "L"), icLock, a.LockNow)
+	}
+	add("settings", L.PalettePages(), L.NavSettings(), cmdShortcutForOS(runtime.GOOS, false, ","), icGear, a.openSettingsSheet)
+	add("downloads", L.PalettePages(), L.DlTitle(), "", icDownload, func() { a.navigateTo(pageDownloads) })
+	add("organize", L.PalettePages(), L.NavOrganize(), "", icFolderTree, func() { a.navigateTo(pageOrganize) })
+	add("duplicates", L.PalettePages(), L.NavDuplicates(), "", icCopy, func() { a.navigateTo(pageDuplicates) })
+	return out
+}
+
+// commandPaletteOverlay keeps one focused input while results change below it.
 func (a *App) commandPaletteOverlay() {
-	a.region(func() any {
-		type key struct {
-			open   bool
-			q      string
-			worksN int
-			entsN  int
-			accent string
-			theme  string
-			lang   string
-			rev    uint64
-		}
-		if !a.paletteOpen {
-			return key{open: false}
-		}
-		return key{
-			open: true, q: strings.TrimSpace(a.paletteQuery.Get()),
-			worksN: len(a.paletteWorks), entsN: len(a.paletteEntities),
-			accent: a.prefs.Accent, theme: a.prefs.Theme,
-			lang: a.effectiveLanguage(), rev: a.rev.Get(),
-		}
-	}, func() {
+	a.region(func() any { return [2]any{a.paletteOpen, a.effectiveLanguage()} }, func() {
 		if !a.paletteOpen {
 			return
 		}
 		p := a.pal()
-		q := strings.TrimSpace(a.paletteQuery.Peek())
-		ui.Box().Key("pal-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim), s.Padding(72, 24, 32, 24),
-			s.Align(s.Center), s.Justify(s.Start),
-		).Children(func() {
-			ui.Column().Key("pal-card").Style(
-				s.Width(640), s.MaxWidth(680), s.MaxHeight(540), s.Radius(radiusDlg), s.Overflow(s.Clip),
-				s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
-			).Children(func() {
-				// Search header bar.
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(12, 14), s.Align(s.Center), s.Gap(8),
-				).Children(func() {
-					ui.Row().Style(s.Grow(1), s.Height(36)).Children(func() {
-						a.deskSearchBar("pal-input", a.paletteQuery, L.PalettePlaceholder(), func() {
-							a.runPaletteSearch()
-						})
-					})
-					scopeBadge := L.ScopeLocal()
-					if a.status.OnlinePeers > 0 {
-						scopeBadge = fmt.Sprintf("%s + %d", L.ScopeLocal(), a.status.OnlinePeers)
-					}
-					a.pill(scopeBadge, p.accentText, p.tint)
-					a.iconBtn("pal-close", icClose, L.WindowClose(), false, a.act(func() { a.paletteOpen = false }))
-				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-
-				// Scrollable results & quick actions.
-				a.scrollViewScoped("pal-scroll", strings.TrimSpace(a.paletteQuery.Peek())).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(12)).Children(func() {
-						// Works results.
-						if len(a.paletteWorks) > 0 {
-							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-								ui.Text(L.PaletteWorks()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
-								for i, w := range a.paletteWorks {
-									item := w
-									code := strings.TrimSpace(item.Code)
-									wKey := string(item.MediaID)
-									if wKey == "" {
-										wKey = strconv.Itoa(i)
-									}
-									btnLabel := code
-									if btnLabel == "" {
-										btnLabel = a.displayTitle(displayTitle(item.Title, "", L.NavLibrary()))
-									}
-									ui.ButtonBase().Key("pal-w-"+wKey).Label(btnLabel).Style(
-										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
-										s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
-									).Children(func() {
-										ui.Icon(icFilm).Style(s.Width(15), s.Height(15), s.TextColor(p.accentText), s.NoShrink(true))
-										if code != "" {
-											ui.Text(code).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.accentText), s.NoShrink(true))
-											ui.Text(a.displayTitle(item.Title)).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
-										} else {
-											primary := a.displayTitle(displayTitle(item.Title, "", L.NavLibrary()))
-											ui.Text(primary).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1))
-										}
-										if item.StudioName != "" && !a.prefs.PrivacyBlur {
-											ui.Text(item.StudioName).Style(s.FontSize(11.5), s.TextColor(p.muted), s.NoShrink(true))
-										}
-									}).OnClick(func() {
-										a.paletteOpen = false
-										a.openWork(item.MediaID)
-									})
-								}
-							})
-						}
-
-						// Entity results.
-						if len(a.paletteEntities) > 0 {
-							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-								ui.Text(L.PaletteEntities()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
-								for i, ent := range a.paletteEntities {
-									e := ent
-									eKey := e.Kind + "-" + e.ID
-									if e.ID == "" {
-										eKey = strconv.Itoa(i)
-									}
-									ui.ButtonBase().Key("pal-e-"+eKey).Label(e.Name).Style(
-										s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
-										s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
-									).Children(func() {
-										ui.Icon(icCompass).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
-										ui.Text(e.Name).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.Grow(1))
-										ui.Text(L.ExploreWorksCount(e.WorkCount)).Style(s.FontSize(11.5), s.TextColor(p.muted))
-									}).OnClick(func() {
-										a.paletteOpen = false
-										a.filterLibraryByEntity(e.Kind, e.ID, e.Name)
-									})
-								}
-							})
-						}
-
-						// Quick actions matching design/Search.html.
-						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-							ui.Text(L.PaletteQuickActions()).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(6))
-							a.paletteActionRow("pal-act-scan", icRefresh, L.ActionScanNow(), "", func() {
-								a.paletteOpen = false
-								a.triggerScanAll()
-							})
-							a.paletteActionRow("pal-act-downloads", icDownload, L.DlTitle(), "", func() {
-								a.paletteOpen = false
-								a.navigateTo(pageDownloads)
-							})
-							a.paletteActionRow("pal-act-org", icFolderTree, L.NavOrganize(), "", func() {
-								a.paletteOpen = false
-								a.navigateTo(pageOrganize)
-							})
-							a.paletteActionRow("pal-act-dup", icCopy, L.NavDuplicates(), "", func() {
-								a.paletteOpen = false
-								a.navigateTo(pageDuplicates)
-							})
-							a.paletteActionRow("pal-act-pair", icQrCode, L.NodesPairDevice(), "", func() {
-								a.paletteOpen = false
-								a.pairOpen = true
-								a.navigateTo(pageNodes)
-							})
-							a.paletteActionRow("pal-act-blur", icEyeOff, L.NavPrivacyBlur(), cmdShortcutForOS(runtime.GOOS, true, "B"), func() {
-								a.paletteOpen = false
-								a.togglePrivacy()
-							})
-							if a.prefs.Lock.Enabled {
-								a.paletteActionRow("pal-act-lock", icLock, L.SettingsLockNow(), cmdShortcutForOS(runtime.GOOS, true, "L"), func() {
-									a.paletteOpen = false
-									a.LockNow()
-								})
+		close := a.act(func() { a.paletteOpen = false })
+		selected := ui.NewSignal(0)
+		var entries []paletteAction
+		choose := func(i int) {
+			if !a.paletteOpen || a.locked || i < 0 || i >= len(entries) {
+				return
+			}
+			entry := entries[i]
+			a.paletteOpen = false
+			entry.invoke()
+			a.changed()
+		}
+		ui.Overlay(func() {
+			ui.Box().Key("pal-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, close).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.Background(p.scrim), s.Padding(72, 24, 32, 24), s.Align(s.Center)).Children(func() {
+				ui.Column().Key("pal-card").Role(ui.RoleDialog).Label(L.PalettePlaceholder()).Style(s.Width(s.Fill), s.MaxWidth(640), s.MaxHeight(540), s.Radius(radiusDlg), s.Overflow(s.Clip), s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 14), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.TextInput(a.paletteQuery).Placeholder(L.PalettePlaceholder()).OnTextKey(func(k ui.TextKey) bool {
+							if k.Mods != 0 || len(entries) == 0 {
+								return false
 							}
-							a.paletteActionRow("pal-act-set", icGear, L.NavSettings(), cmdShortcutForOS(runtime.GOOS, false, ","), a.act(func() {
-								a.paletteOpen = false
-								a.openSettingsSheet()
-							}))
-							if q != "" {
-								a.paletteActionRow("pal-act-lib", icSearch, L.NavLibrary()+": "+q, "↵", func() {
-									a.paletteOpen = false
-									a.searchInput.Set(q)
-									a.libraryPageNum = 1
-									a.navigateTo(pageLibrary)
-									a.Refresh()
+							switch k.Key {
+							case ui.KeyUp:
+								selected.Set((selected.Peek() + len(entries) - 1) % len(entries))
+							case ui.KeyDown:
+								selected.Set((selected.Peek() + 1) % len(entries))
+							default:
+								return false
+							}
+							return true
+						}).OnSubmit(func() { choose(selected.Peek()) }).Key("pal-input").Label(L.PalettePlaceholder()).AutoFocus().Style(s.Grow(1), s.MinWidth(0)).OnChange(func() { selected.Set(0); a.paletteWorks = nil; a.paletteEntities = nil; a.changed() })
+						forms.TextSlot(a.paletteQuery, 150*time.Millisecond, func(string) { a.runPaletteSearch() })
+						scope := L.ScopeLocal()
+						if a.status.OnlinePeers > 0 {
+							scope = fmt.Sprintf("%s + %d", scope, a.status.OnlinePeers)
+						}
+						a.pill(scope, p.accentText, p.tint)
+						a.iconBtn("pal-close", icClose, L.ActionCancel(), false, close)
+					})
+					ui.Divider()
+					ui.Dynamic(func() {
+						a.rev.Get()
+						q := strings.TrimSpace(a.paletteQuery.Get())
+						entries = a.paletteActions(q)
+						a.scrollViewScoped("pal-scroll", q).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(12, 14), s.Gap(4)).Children(func() {
+							group := ""
+							for i, item := range entries {
+								if group != item.group {
+									group = item.group
+									forms.NavGroup(group)
+								}
+								active := func() bool { return selected.Get() == i }
+								b := ui.ButtonBase().Key("pal-"+item.key).Label(item.label).Selected(active).Style(
+									s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl), s.Hover(s.Background(p.hover)),
+									s.Checked(s.Background(p.tint), s.TextColor(p.text)), s.When(active, s.Background(p.tint)),
+									s.Align(s.Center), s.Gap(10),
+								).OnClick(func() { choose(i) })
+								b.Children(func() {
+									ui.Icon(item.icon).Style(s.Size(15), s.TextColor(p.muted))
+									ui.Text(item.label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+									if item.hint != "" {
+										ui.Text(item.hint).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+									}
+								})
+								ui.Watch(active, func(on, _ bool) {
+									if on {
+										b.ScrollIntoView(ui.ScrollIntoViewOptions{})
+									}
 								})
 							}
 						})
@@ -205,22 +157,9 @@ func cmdShortcutForOS(goos string, shift bool, key string) string {
 	return "Ctrl+" + key
 }
 
-func (a *App) paletteActionRow(key string, ic *ui.SVG, label, shortcut string, onClick func()) {
-	p := a.pal()
-	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
-		s.Hover(s.Background(p.hover)), s.Align(s.Center), s.Gap(10),
-	).Children(func() {
-		ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.Grow(1))
-		if shortcut != "" {
-			ui.Text(shortcut).Style(s.FontSize(11), s.TextColor(p.muted))
-		}
-	}).OnClick(onClick)
-}
-
+// runPaletteSearch publishes only current, unlocked results.
 func (a *App) runPaletteSearch() {
-	if !a.canReadPage() {
+	if !a.canReadPage() || a.locked || a.prefs.PrivacyBlur || !a.paletteOpen {
 		return
 	}
 	q := strings.TrimSpace(a.paletteQuery.Peek())
@@ -248,7 +187,7 @@ func (a *App) runPaletteSearch() {
 		}
 		a.laterQuiet(func() {
 			defer cancel()
-			if err != nil || ctx.Err() != nil || strings.TrimSpace(a.paletteQuery.Peek()) != q {
+			if err != nil || ctx.Err() != nil || a.locked || a.prefs.PrivacyBlur || !a.paletteOpen || strings.TrimSpace(a.paletteQuery.Peek()) != q {
 				return
 			}
 			a.paletteWorks = page.Items

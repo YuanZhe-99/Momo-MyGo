@@ -11,7 +11,7 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/i18n"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -24,7 +24,6 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/YuanZhe-99/MyGo-MediaCore/updater"
-	"github.com/YuanZhe-99/MyGo-UI/forms"
 )
 
 const (
@@ -35,69 +34,77 @@ const (
 	settingsTabNotifications = 4
 	settingsTabUpdates       = 5
 	settingsTabDownloads     = 6
+	settingsTabNetwork       = 7
+	settingsTabOptimizer     = 8
+	settingsTabDiagnostics   = 9
 )
 
 // settingsViewState stores transient per-App Settings sheet UI state (inline
 // library rename/delete confirmation, collapsible Diagnostics disclosure, and
 // inline CRUD feedback) without modifying App's struct layout.
 type settingsViewState struct {
-	diagOpen                bool
-	editingDeviceName       bool
-	editDeviceName          *ui.Signal[string]
-	deviceNameNotice        string
-	deviceNameErr           string
-	editLibID               identity.LibraryID
-	editLibName             *ui.Signal[string]
-	confirmDelID            identity.LibraryID
-	confirmPruneID          identity.LibraryID
-	confirmDelSnap          string
-	confirmPruneSnap        bool
-	libNotice               string
-	libErr                  string
-	editPeerAddrID          identity.NodeID
-	editPeerAddrName        string
-	editPeerAddrSig         *ui.Signal[string]
-	editPeerAddrBusy        bool
-	editPeerAddrErr         string
-	pairAdvAddrsSig         *ui.Signal[string]
-	pairAdvBusy             bool
-	pairAdvErr              string
-	target                  *pairTarget
-	localAddrOpen           bool
-	localAddrRefreshBusy    bool
-	nodeIDCopied            bool
-	copiedPeerNodeID        string
-	discRefreshBusy         bool
-	assistantToggleBusy     bool
-	etFormOpen              bool
-	etEditID                string
-	etNameSig               *ui.Signal[string]
-	etSecretSig             *ui.Signal[string]
-	etPeersSig              *ui.Signal[string]
-	etEditHasSecret         bool
-	etKeepSecret            bool
-	etJoinEnabled           bool
-	etFormBusy              bool
-	etFormErr               string
-	etToggleBusy            map[string]bool
-	etDeleteBusy            map[string]bool
-	deviceNameBusy          bool
-	nodesSyncBusy           bool
-	remoteToggleBusy        bool
-	pairSubmitting          bool
-	pairCodeBusy            bool
-	probeBusy               map[identity.NodeID]bool
-	removePeerID            identity.NodeID
-	removePeerConfirmed     bool
-	removePeerBusy          bool
-	removePeerDowngradeBusy bool
-	downgradeLibID          identity.LibraryID
-	downgradePeerID         identity.NodeID
-	downgradeBusy           bool
-	tasksNotice             string
-	tasksNoticeTone         string
-	tasksBusy               bool
-	taskDismissBusy         map[string]bool
+	stopCopyNotice               func()
+	pairedName                   string
+	focus                        *ui.Signal[settingFocus]
+	managementPage, previousPage page
+	returning                    bool
+	diagOpen                     bool
+	editingDeviceName            bool
+	editDeviceName               *ui.Signal[string]
+	deviceNameNotice             string
+	deviceNameErr                string
+	editLibID                    identity.LibraryID
+	editLibName                  *ui.Signal[string]
+	confirmDelID                 identity.LibraryID
+	confirmPruneID               identity.LibraryID
+	confirmDelSnap               string
+	confirmPruneSnap             bool
+	libNotice                    string
+	libErr                       string
+	editPeerAddrID               identity.NodeID
+	editPeerAddrName             string
+	editPeerAddrSig              *ui.Signal[string]
+	editPeerAddrBusy             bool
+	editPeerAddrErr              string
+	pairAdvAddrsSig              *ui.Signal[string]
+	pairAdvBusy                  bool
+	pairAdvErr                   string
+	target                       *pairTarget
+	localAddrOpen                bool
+	localAddrRefreshBusy         bool
+	nodeIDCopied                 bool
+	copiedPeerNodeID             string
+	discRefreshBusy              bool
+	assistantToggleBusy          bool
+	etFormOpen                   bool
+	etEditID                     string
+	etNameSig                    *ui.Signal[string]
+	etSecretSig                  *ui.Signal[string]
+	etPeersSig                   *ui.Signal[string]
+	etEditHasSecret              bool
+	etKeepSecret                 bool
+	etJoinEnabled                bool
+	etFormBusy                   bool
+	etFormErr                    string
+	etToggleBusy                 map[string]bool
+	etDeleteBusy                 map[string]bool
+	deviceNameBusy               bool
+	nodesSyncBusy                bool
+	remoteToggleBusy             bool
+	pairSubmitting               bool
+	pairCodeBusy                 bool
+	probeBusy                    map[identity.NodeID]bool
+	removePeerID                 identity.NodeID
+	removePeerConfirmed          bool
+	removePeerBusy               bool
+	removePeerDowngradeBusy      bool
+	downgradeLibID               identity.LibraryID
+	downgradePeerID              identity.NodeID
+	downgradeBusy                bool
+	tasksNotice                  string
+	tasksNoticeTone              string
+	tasksBusy                    bool
+	taskDismissBusy              map[string]bool
 }
 
 var (
@@ -114,7 +121,7 @@ func (a *App) getSettingsState() *settingsViewState {
 	if st, ok := settingsStates[wp]; ok {
 		return st
 	}
-	st := &settingsViewState{
+	st := &settingsViewState{focus: ui.NewSignal(settingFocus{}),
 		editDeviceName:  ui.NewSignal(""),
 		editLibName:     ui.NewSignal(""),
 		editPeerAddrSig: ui.NewSignal(""),
@@ -137,391 +144,9 @@ func (a *App) getSettingsState() *settingsViewState {
 	return st
 }
 
-// languageAutonym returns the native display name for a supported locale tag.
-func languageAutonym(tag string) string {
-	switch tag {
-	case "zh-Hans":
-		return "简体中文"
-	case "zh-Hant":
-		return "繁體中文"
-	case "ja":
-		return "日本語"
-	case "en":
-		return "English"
-	}
-	if name := strings.TrimSpace(i18n.Autonym(tag)); name != "" {
-		return name
-	}
-	return tag
-}
-
-// settingsSheet renders Settings as a floating sheet overlay matching
-// design/Settings.html and design/SettingsPrivacy.html with grouped navigation,
-// duplicate-free live settings search, v0.2 toggles and selects, library CRUD,
-// and a collapsible Diagnostics disclosure.
-func (a *App) settingsSheet() {
-	a.region(func() any {
-		st := a.getSettingsState()
-		type key struct {
-			open         bool
-			tab          int
-			search       string
-			accent       string
-			theme        string
-			lang         string
-			effLang      string
-			nav          string
-			rail         bool
-			det          bool
-			extPl        bool
-			srcPol       string
-			startMin     bool
-			cq           bool
-			hideDock     bool
-			notifOff     bool
-			notifRed     bool
-			blur         bool
-			lockOn       bool
-			lockMode     string
-			lockErr      string
-			blurStart    bool
-			idleMin      int
-			hideHist     bool
-			autostart    bool
-			diag         string
-			diagOpen     bool
-			updNotice    string
-			updBusy      bool
-			updInst      bool
-			hasDiag      bool
-			libCount     int
-			scanning     bool
-			editLib      string
-			confirmDel   string
-			confirmPrune string
-			libNotice    string
-			libErr       string
-			deviceName   string
-			editDevName  bool
-			devNotice    string
-			devErr       string
-			delSnap      string
-			pruneSnap    bool
-			snapCount    int
-			settingsRv   uint64
-		}
-		// A scan or playback tick must not remount the device editor and lose a draft.
-		if a.settingsOpen && a.settingsTab == settingsTabDownloads && strings.TrimSpace(a.settingsSearch.Get()) == "" {
-			return key{open: true, tab: settingsTabDownloads, accent: a.prefs.Accent, theme: a.prefs.Theme,
-				effLang: a.effectiveLanguage(), deviceName: a.machineName(), nav: a.prefs.NavLayout}
-		}
-		return key{
-			open: a.settingsOpen, tab: a.settingsTab,
-			search: strings.TrimSpace(a.settingsSearch.Get()),
-			accent: a.prefs.Accent, theme: a.prefs.Theme,
-			lang: a.prefs.Language, effLang: a.effectiveLanguage(),
-			nav: a.prefs.NavLayout, rail: a.prefs.SidebarRail,
-			det: a.prefs.PlayerDetached, extPl: a.prefs.ExternalPlayerDefault, srcPol: a.prefs.effectiveSourcePolicy(),
-			startMin: a.prefs.StartMinimized, cq: a.prefs.CloseQuits, hideDock: a.prefs.HideDockWhenClosed,
-			notifOff: a.prefs.NotificationsDisabled, notifRed: a.prefs.notificationsRedacted(),
-			blur:   a.prefs.PrivacyBlur,
-			lockOn: a.prefs.Lock.Enabled, lockMode: a.lockSetupMode, lockErr: a.lockSetupErr,
-			blurStart: a.prefs.Lock.BlurOnStart, idleMin: a.prefs.Lock.IdleMinutes,
-			hideHist: a.prefs.Lock.HideHistoryHome, autostart: a.prefs.Autostart,
-			diag: a.diagNotice, diagOpen: st.diagOpen,
-			updNotice: a.updateNotice, updBusy: a.updateBusy, updInst: a.updateInstalling,
-			hasDiag: a.diagBundle != nil, libCount: len(a.libraries), scanning: a.scanning,
-			editLib: string(st.editLibID), confirmDel: string(st.confirmDelID), confirmPrune: string(st.confirmPruneID),
-			libNotice: st.libNotice, libErr: st.libErr,
-			deviceName: a.machineName(), editDevName: st.editingDeviceName,
-			devNotice: st.deviceNameNotice, devErr: st.deviceNameErr,
-			delSnap: st.confirmDelSnap, pruneSnap: st.confirmPruneSnap,
-			snapCount:  len(a.localSnapshots),
-			settingsRv: a.rev.Get(),
-		}
-	}, func() {
-		if !a.settingsOpen {
-			return
-		}
-		p := a.pal()
-		query := strings.ToLower(strings.TrimSpace(a.settingsSearch.Peek()))
-
-		ui.Box().Key("settings-scrim").Style(
-			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-			s.Background(p.scrim),
-		).Children(func() {
-			if ownWindowButtons {
-				topOff := paneMargin + 1
-				rightOff := paneMargin + 1 + 12
-				barH := paneHeaderH
-				if a.prefs.NavLayout == navTabs {
-					topOff = 0
-					rightOff = 12
-					barH = topBarH
-				}
-				ui.Row().Key("set-win-bar").Style(
-					s.Position(s.Absolute), s.Top(topOff), s.Left(0), s.Right(0),
-					s.Height(barH), s.Padding(0, rightOff, 0, 0), s.Align(s.Center),
-				).Children(func() {
-					ui.Box().Style(s.Grow(1), s.Height(barH)).DragWindow()
-					a.windowButtons("set-win", true)
-				})
-			}
-			ui.Box().Key("settings-frame").Style(
-				s.Width(s.Fill), s.Height(s.Fill), s.Padding(sheetTop, sheetX, sheetBottom, sheetX),
-			).Children(func() {
-				ui.Row().Key("settings-sheet").Style(
-					s.Width(s.Fill), s.Height(s.Fill), s.Radius(radiusDlg), s.Overflow(s.Clip),
-					s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow),
-				).Children(func() {
-					// Left Settings navigation rail matching design/Settings.html.
-					ui.Column().Style(
-						s.Width(232), s.NoShrink(true), s.Height(s.Fill),
-						s.Background(p.surface), s.Padding(14, 12), s.Gap(4),
-					).Children(func() {
-						ui.Text(L.NavSettings()).Style(s.FontSize(fontSection), s.FontWeight(700), s.TextColor(p.text), s.Padding(2, 8, 6, 8))
-						ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true)).Children(func() {
-							a.deskSearchBar("st-search", a.settingsSearch, L.SettingsSearchPlaceholder(), nil)
-						})
-
-						a.scrollView("st-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.PaddingTop(6)).Children(func() {
-							ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-								a.settingsNavGroup(L.ScopeApp())
-								a.settingsTabBtn("st-gen", settingsTabGeneral, icGear, L.SettingsGeneral())
-								a.settingsTabBtn("st-libs", settingsTabLibraries, icFolder, L.SettingsNavLibraries())
-								a.settingsTabBtn("st-play", settingsTabPlayback, icPlay, L.SettingsNavPlayback())
-								a.settingsTabBtn("st-priv", settingsTabPrivacy, icShieldCheck, L.SettingsPrivacy())
-								a.settingsTabBtn("st-notif", settingsTabNotifications, icBell, L.SettingsNavNotifications())
-
-								a.settingsNavGroup(a.machineName())
-								if a.node != nil && a.node.Downloads != nil {
-									a.settingsTabBtn("st-downloads", settingsTabDownloads, icDownload, L.DlSettings())
-								}
-								a.settingsPageLink("st-node", icServer, L.SettingsNavNodeNetwork(), pageNodes)
-								a.settingsPageLink("st-av1", icZap, L.SettingsNavAV1Hardware(), pageOptimizer)
-
-								a.settingsNavGroup(L.NavSectionAbout())
-								a.settingsTabBtn("st-upd", settingsTabUpdates, icInfo, L.SettingsNavUpdatesDiag())
-							})
-						})
-					})
-					ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.border))
-
-					// Right single-column content area.
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
-						ui.Row().Style(
-							s.Width(s.Fill), s.Height(48), s.Padding(0, 18), s.Align(s.Center), s.Gap(8),
-						).Children(func() {
-							ui.Text(a.settingsTabTitle(query)).Style(s.FontSize(fontSection), s.FontWeight(600), s.TextColor(p.text))
-							if tag := a.settingsTabScope(query); tag != "" {
-								scopeTag(p, tag)
-							}
-							ui.Box().Style(s.Grow(1))
-							a.iconBtn("st-close", icClose, L.WindowClose(), false, a.act(func() { a.settingsOpen = false }))
-						})
-						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border))
-
-						a.scrollViewScoped("set-scroll", strconv.Itoa(a.settingsTab)+"\x00"+query).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-							forms.CenteredColumn("settings-content", 760).Style(s.Padding(20, 24), s.Gap(18)).Children(func() {
-								if query != "" {
-									a.settingsSearchResults(query)
-									return
-								}
-								switch a.settingsTab {
-								case settingsTabDownloads:
-									a.downloadPanel(false, true)
-								case settingsTabLibraries:
-									a.settingsLibrariesBody()
-								case settingsTabPlayback:
-									a.settingsPlaybackBody()
-								case settingsTabNotifications:
-									a.settingsNotificationsBody()
-								case settingsTabPrivacy:
-									a.settingsPrivacyBody()
-								case settingsTabUpdates:
-									a.settingsUpdatesBody()
-								default:
-									a.settingsGeneralBody()
-								}
-							})
-						})
-					})
-				})
-			})
-		})
-	})
-}
-
-func (a *App) settingsTabTitle(query string) string {
-	if query != "" {
-		return L.SettingsSearchPlaceholder()
-	}
-	switch a.settingsTab {
-	case settingsTabDownloads:
-		return L.DlSettings()
-	case settingsTabLibraries:
-		return L.SettingsNavLibraries()
-	case settingsTabPlayback:
-		return L.SettingsNavPlayback()
-	case settingsTabNotifications:
-		return L.SettingsNavNotifications()
-	case settingsTabPrivacy:
-		return L.SettingsPrivacy()
-	case settingsTabUpdates:
-		return L.SettingsNavUpdatesDiag()
-	default:
-		return L.SettingsGeneral()
-	}
-}
-
-func (a *App) settingsTabScope(query string) string {
-	if query != "" {
-		return ""
-	}
-	switch a.settingsTab {
-	case settingsTabDownloads:
-		return L.ScopeThisDevice()
-	case settingsTabLibraries:
-		return L.ScopeLibrary()
-	case settingsTabUpdates:
-		return L.NavSectionAbout()
-	default:
-		return L.ScopeApp()
-	}
-}
-
-func (a *App) settingsNavGroup(label string) {
+// settingsNetworkBody keeps device identity and network preferences in the sheet.
+func (a *App) settingsNetworkBody() {
 	p := a.pal()
-	ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.muted), s.Padding(10, 8, 4, 8))
-}
-
-func (a *App) settingsTabBtn(key string, tab int, ic *ui.SVG, label string) {
-	p := a.pal()
-	bg, fg := s.Transparent, p.text
-	if a.settingsTab == tab && strings.TrimSpace(a.settingsSearch.Peek()) == "" {
-		bg, fg = p.tint, p.accentText
-	}
-	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(radiusCtl),
-		s.Background(bg), s.Hover(s.Background(p.hover)),
-		s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
-	).Children(func() {
-		if ic != nil {
-			ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(fg), s.NoShrink(true))
-		}
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg), s.SingleLine(true))
-	}).OnClick(func() {
-		a.touchActivity()
-		a.settingsTab = tab
-		a.settingsSearch.Set("")
-		if tab == settingsTabUpdates && a.diagBundle == nil && a.node != nil {
-			a.loadDiagnostics()
-		}
-		a.changed()
-	})
-}
-
-func (a *App) settingsPageLink(key string, ic *ui.SVG, label string, target page) {
-	p := a.pal()
-	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(radiusCtl),
-		s.Background(s.Transparent), s.Hover(s.Background(p.hover)),
-		s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
-	).Children(func() {
-		if ic != nil {
-			ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(p.muted), s.NoShrink(true))
-		}
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.text), s.SingleLine(true), s.Grow(1))
-		ui.Icon(icChevronR).Style(s.Width(13), s.Height(13), s.TextColor(p.muted), s.NoShrink(true))
-	}).OnClick(func() {
-		a.touchActivity()
-		a.settingsOpen = false
-		a.navigateTo(target)
-	})
-}
-
-// settingsGroup renders a labeled settings group card matching design/Settings.html.
-func (a *App) settingsGroup(title string, body func()) {
-	p := a.pal()
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.PaddingLeft(2))
-		ui.Column().Style(
-			s.Width(s.Fill), s.Radius(radiusCard), s.Overflow(s.Clip),
-			s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border),
-		).Children(body)
-	})
-}
-
-func (a *App) settingsDivider() {
-	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.pal().hairline))
-}
-
-// settingsRow renders a single icon-tile + title/subtitle + right-control row
-// matching the .srow layout in design/Settings.html and SettingsPrivacy.html.
-func (a *App) settingsRow(ic *ui.SVG, tileTint string, title, desc string, control func()) {
-	p := a.pal()
-	ui.Row().Style(
-		s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Align(s.Center), s.Wrap(true),
-	).Children(func() {
-		if ic != nil {
-			iconTile(p, ic, 32, tileTint)
-		}
-		ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
-			if desc != "" {
-				ui.Text(desc).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-			}
-		})
-		if control != nil {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true), s.NoShrink(true)).Children(control)
-		}
-	})
-}
-
-// segButtons preserves the legacy segmented-button helper signature used by
-// sibling desktop pages (automation.go).
-func (a *App) segButtons(opts []choiceOpt) {
-	p := a.pal()
-	ui.Row().Style(
-		s.Gap(3), s.Padding(3), s.Radius(radiusCtl+2),
-		s.Background(p.subtle), s.BorderWidth(1), s.BorderColor(p.border),
-		s.Align(s.Center), s.Wrap(true),
-	).Children(func() {
-		for _, o := range opts {
-			bg, fg := s.Transparent, p.muted
-			if o.active {
-				bg, fg = p.pane, p.accentText
-			}
-			ui.ButtonBase().Key(o.key).Label(o.label).Style(
-				s.Padding(5, 10), s.Radius(radiusCtl-1), s.Background(bg),
-			).Children(func() {
-				ui.Text(o.label).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(fg), s.NoWrap(true))
-			}).OnClick(o.onClick)
-		}
-	})
-}
-
-func (a *App) settingsGeneralBody() {
-	p := a.pal()
-	ui.Text(L.SettingsGeneralLead()).Style(s.FontSize(13), s.TextColor(p.muted))
-	a.settingsGeneralCoreGroups()
-	a.settingsPlaybackGroup()
-}
-
-// settingsGeneralCoreGroups renders Language & appearance and Startup &
-// background without the Playback group so live settings search never emits
-// duplicate playback widget keys.
-func (a *App) settingsGeneralCoreGroups() {
-	p := a.pal()
-	c := ui.Current()
-	live := i18n.Locale()
-	if c != nil && c.Locale() != "" {
-		live = c.Locale()
-	}
-	if live == "" {
-		live = mygo.App.Locale()
-	}
-	sysLang := resolveAppLanguage("", live)
 
 	st := a.getSettingsState()
 	localIcon := icMonitor
@@ -531,16 +156,16 @@ func (a *App) settingsGeneralCoreGroups() {
 	a.settingsGroup(L.ScopeThisDevice(), func() {
 		a.settingsRow(localIcon, "accent", L.SettingsDeviceName(), L.SettingsDeviceNameDesc(), func() {
 			if st.editingDeviceName && a.node != nil {
-				ui.TextInput(st.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("st-dev-name-in").Style(s.Width(200))
+				ui.TextInput(st.editDeviceName).Placeholder(L.SettingsDeviceNameHint()).Key("st-dev-name-in").Style(s.Width(200), s.MaxWidth(s.Fill))
 				btn(p, btnOpts{
-					key:     "st-dev-name-save",
+					key: "st-dev-name-save", busy: st.deviceNameBusy,
 					label:   L.ActionSave(),
 					variant: btnPrimary,
 					small:   true,
 					onClick: func() { a.saveDeviceName(st.editDeviceName.Peek()) },
 				})
 				btn(p, btnOpts{
-					key:     "st-dev-name-cancel",
+					key: "st-dev-name-cancel", disabled: st.deviceNameBusy,
 					label:   L.ActionCancel(),
 					variant: btnDefault,
 					small:   true,
@@ -579,44 +204,39 @@ func (a *App) settingsGeneralCoreGroups() {
 		}
 	})
 
+	as := a.networkStatus.Assistant
+	a.settingsGroup(L.SettingsNavNodeNetwork(), func() {
+		_, status := assistantStatusBadge(as)
+		a.settingsRow(icGlobe, "", L.NetAssistantTitle(), status+" · "+L.NetAssistantDesc(), func() {
+			toggleSwitch("st-assistant", as.Enabled, st.assistantToggleBusy || a.node == nil, a.toggleAppAssistant).Label(L.NetAssistantTitle())
+		})
+		a.settingsDivider()
+		a.settingsRow(icServer, "", L.DevicesAllowConn(), L.NetEasyTierTitle(), func() { a.settingsManagementLink(pageNodes, L.OpenDeviceManager()) })
+	})
+}
+
+// settingsGeneralBody keeps startup and closing beside appearance preferences.
+func (a *App) settingsGeneralBody() {
 	a.settingsGroup(L.SettingsSecAppearance(), func() {
-		a.settingsRow(icLanguage, "", L.SettingsLanguage(), L.SettingsLangDesc(), func() {
-			langSig := syncedSignal(func() string {
-				a.rev.Get()
-				return a.prefs.Language
-			})
-			langOpts := []string{"", "en", "zh-Hans", "zh-Hant", "ja"}
-			ui.SelectNamed(langSig, langOpts, func(code string) string {
-				if code == "" {
-					return L.SettingsLangSystemNamed(languageAutonym(sysLang))
-				}
-				return languageAutonym(code)
-			}).Key("st-lang-select").Style(s.MinWidth(180)).OnChange(func() {
-				next := langSig.Peek()
-				if next != a.prefs.Language {
-					a.chooseLanguage(next)
-				}
+		a.settingsField(prefLanguage, L.SettingsLanguage(), L.SettingsLangDesc(), func() { a.languagePicker("st-lang-select") })
+		a.settingsDivider()
+		a.settingsField(prefSystem, L.SettingsTheme(), "", func() {
+			preferenceChoices("st-theme-seg", L.SettingsTheme(), []segOpt{
+				{label: L.SettingsThemeSystem(), active: a.prefs.Theme == "system", onClick: func() { a.setTheme("system") }},
+				{label: L.SettingsThemeLight(), active: a.prefs.Theme == "light", onClick: func() { a.setTheme("light") }},
+				{label: L.SettingsThemeDark(), active: a.prefs.Theme == "dark", onClick: func() { a.setTheme("dark") }},
 			})
 		})
 		a.settingsDivider()
-		a.settingsRow(icContrast, "", L.SettingsTheme(), L.SettingsThemeDesc(), func() {
-			segControl(p, "st-theme-seg", []segOpt{
-				{key: "th-sys", label: L.SettingsThemeSystem(), active: a.prefs.Theme == "system", onClick: func() { a.setTheme("system") }},
-				{key: "th-lt", label: L.SettingsThemeLight(), active: a.prefs.Theme == "light", onClick: func() { a.setTheme("light") }},
-				{key: "th-dk", label: L.SettingsThemeDark(), active: a.prefs.Theme == "dark", onClick: func() { a.setTheme("dark") }},
+		a.settingsField(prefLayout, L.SettingsNavLayout(), "", func() {
+			preferenceChoices("st-nav-seg", L.SettingsNavLayout(), []segOpt{
+				{label: L.SettingsNavSidebar(), active: a.prefs.NavLayout != navTabs, onClick: func() { a.setNav(navSidebar, a.prefs.SidebarRail) }},
+				{label: L.SettingsNavTabs(), active: a.prefs.NavLayout == navTabs, onClick: func() { a.setNav(navTabs, a.prefs.SidebarRail) }},
 			})
 		})
 		a.settingsDivider()
-		a.settingsRow(icLayout, "", L.SettingsNavLayout(), L.SettingsNavLayoutDesc(), func() {
-			segControl(p, "st-nav-seg", []segOpt{
-				{key: "nv-sb", label: L.SettingsNavSidebar(), active: a.prefs.NavLayout == navSidebar && !a.prefs.SidebarRail, onClick: func() { a.setNav(navSidebar, false) }},
-				{key: "nv-rl", label: L.SettingsNavRail(), active: a.prefs.NavLayout == navSidebar && a.prefs.SidebarRail, onClick: func() { a.setNav(navSidebar, true) }},
-				{key: "nv-tb", label: L.SettingsNavTabs(), active: a.prefs.NavLayout == navTabs, onClick: func() { a.setNav(navTabs, false) }},
-			})
-		})
-		a.settingsDivider()
-		a.settingsRow(icSparkles, "accent", L.SettingsAccent(), L.SettingsAccentDesc(), func() {
-			segControl(p, "st-accent-seg", []segOpt{
+		a.settingsField(icSparkles, L.SettingsAccent(), L.SettingsAccentDesc(), func() {
+			preferenceChoices("st-accent-seg", L.SettingsAccent(), []segOpt{
 				{key: "ac-sys", label: L.SettingsAccentSystem(), active: a.prefs.Accent == accentSystem, onClick: func() { a.setAccent(accentSystem) }},
 				{key: "ac-peach", label: L.SettingsAccentPeach(), active: a.prefs.Accent == accentPeach, onClick: func() { a.setAccent(accentPeach) }},
 			})
@@ -644,8 +264,8 @@ func (a *App) settingsGeneralCoreGroups() {
 			}).Label(startTrayTitle)
 		})
 		a.settingsDivider()
-		a.settingsRow(icClose, "", L.SettingsCloseWindow(), L.SettingsCloseWindowDesc(), func() {
-			segControl(p, "st-close-seg", []segOpt{
+		a.settingsField(prefClose, L.SettingsCloseWindow(), L.SettingsCloseWindowDesc(), func() {
+			preferenceChoices("st-close-seg", L.SettingsCloseWindow(), []segOpt{
 				{key: "st-close-tray", label: keepLabel, active: !a.prefs.CloseQuits, onClick: func() {
 					pr := a.prefs
 					pr.CloseQuits = false
@@ -669,13 +289,15 @@ func (a *App) settingsGeneralCoreGroups() {
 			})
 		}
 	})
+
+	a.settingsLink(settingsTabPlayback, L.SettingsDefaultPlayer())
 }
 
 func (a *App) settingsPlaybackGroup() {
-	p := a.pal()
+
 	a.settingsGroup(L.SettingsSecPlayback(), func() {
-		a.settingsRow(icPlay, "accent", L.SettingsDefaultPlayer(), L.SettingsDefaultPlayerDesc(), func() {
-			segControl(p, "pl-def-seg", []segOpt{
+		a.settingsField(icPlay, L.SettingsDefaultPlayer(), L.SettingsDefaultPlayerDesc(), func() {
+			preferenceChoices("pl-def-seg", L.SettingsDefaultPlayer(), []segOpt{
 				{key: "pl-def-builtin", label: L.SettingsPlayerBuiltin(), active: !a.prefs.ExternalPlayerDefault, onClick: func() {
 					pr := a.prefs
 					pr.ExternalPlayerDefault = false
@@ -689,8 +311,8 @@ func (a *App) settingsPlaybackGroup() {
 			})
 		})
 		a.settingsDivider()
-		a.settingsRow(icWindow, "", L.SettingsPlayerMode(), L.SettingsPlayerWindowDesc(), func() {
-			segControl(p, "pl-mode-seg", []segOpt{
+		a.settingsField(icWindow, L.SettingsPlayerMode(), L.SettingsPlayerWindowDesc(), func() {
+			preferenceChoices("pl-mode-seg", L.SettingsPlayerMode(), []segOpt{
 				{key: "pl-pane", label: L.SettingsPlayerPane(), active: !a.prefs.PlayerDetached, onClick: func() {
 					pr := a.prefs
 					pr.PlayerDetached = false
@@ -705,8 +327,8 @@ func (a *App) settingsPlaybackGroup() {
 		})
 		a.settingsDivider()
 		pol := a.prefs.effectiveSourcePolicy()
-		a.settingsRow(icSwitch, "", L.SettingsSourcePolicy(), L.SettingsSourcePolicyDesc(), func() {
-			segControl(p, "pl-pol-seg", []segOpt{
+		a.settingsField(icSwitch, L.SettingsSourcePolicy(), L.SettingsSourcePolicyDesc(), func() {
+			preferenceChoices("pl-pol-seg", L.SettingsSourcePolicy(), []segOpt{
 				{key: "pl-pol-auto", label: L.SettingsSourceAuto(), active: pol == resolver.PolicyBestOverall, onClick: func() {
 					pr := a.prefs
 					pr.SourcePolicy = resolver.PolicyBestOverall
@@ -1014,19 +636,15 @@ func (a *App) settingsNotificationsBody() {
 	})
 }
 
+// settingsPrivacyBody links to the sole notification and diagnostics controls.
 func (a *App) settingsPrivacyBody() {
-	a.settingsPrivacyBodyFor(false)
-}
-
-func (a *App) settingsPrivacyBodyFor(isMobile bool) {
-	p := a.pal()
-	ui.Text(L.SettingsPrivacyLead()).Style(s.FontSize(13), s.TextColor(p.muted))
 	a.settingsPrivacyCoreGroups()
-	a.settingsUpdatesGroup(isMobile)
+	a.settingsLink(settingsTabNotifications, L.SettingsNotifRedacted())
+	a.settingsLink(settingsTabDiagnostics, L.SettingsDiagnostics())
 }
 
-// settingsPrivacyCoreGroups renders Screen & lock and Data & privacy without
-// the Updates group so live settings search never emits duplicate update keys.
+// settingsPrivacyCoreGroups renders lock, blur and credential status.
+
 func (a *App) settingsPrivacyCoreGroups() {
 	p := a.pal()
 
@@ -1041,9 +659,7 @@ func (a *App) settingsPrivacyCoreGroups() {
 					small:   true,
 					onClick: a.act(func() {
 						a.settingsOpen = false
-						a.locked = true
-						a.lockPINBuf = ""
-						a.lockErr = ""
+						a.enterLock()
 					}),
 				})
 			} else {
@@ -1078,7 +694,7 @@ func (a *App) settingsPrivacyCoreGroups() {
 			})
 		}
 		a.settingsDivider()
-		a.settingsRow(icClock, "", L.LockIdleMinutes(), "", func() {
+		a.settingsField(icClock, L.LockIdleMinutes(), "", func() {
 			idleOpts := []struct {
 				mins  int
 				label string
@@ -1106,7 +722,7 @@ func (a *App) settingsPrivacyCoreGroups() {
 					},
 				})
 			}
-			segControl(p, "st-idle-seg", opts)
+			preferenceChoices("st-idle-seg", L.LockIdleMinutes(), opts)
 		})
 		a.settingsDivider()
 		blurHint := L.SettingsBlurShortcutPC()
@@ -1152,37 +768,15 @@ func (a *App) settingsPrivacyCoreGroups() {
 				statusPill(p, "warn", L.SettingsCredMemoryOnly())
 			}
 		})
-		a.settingsDivider()
-		a.settingsRow(icBell, "", L.SettingsNotifRedacted(), L.SettingsNotifRedactedDesc(), func() {
-			toggleSwitch("st-priv-redact", a.prefs.notificationsRedacted(), false, func(next bool) {
-				pr := a.prefs
-				val := next
-				pr.RedactedNotifications = &val
-				a.savePrefs(pr)
-			}).Label(L.SettingsNotifRedacted())
-		})
 	})
 }
 
+// settingsUpdatesBody keeps update progress with the installed version.
 func (a *App) settingsUpdatesBody() {
-	a.settingsUpdatesGroup(false)
-}
-
-func (a *App) settingsUpdatesGroup(isMobile bool) {
 	p := a.pal()
-	st := a.getSettingsState()
-	a.settingsGroup(L.SettingsSecUpdates(), func() {
-		a.settingsRow(icDownload, "accent", L.AppTitle()+" v"+version.Version, L.SettingsUpdateDesc(), func() {
-			if !isMobile {
-				btn(p, btnOpts{
-					key:     "st-snap-db",
-					label:   L.SettingsCreateSnapshot(),
-					variant: btnDefault,
-					small:   true,
-					onClick: func() { a.createPreUpgradeSnapshot() },
-				})
-			}
-			if !isMobile && a.appUpdate != nil && !a.updateInstalling {
+	a.settingsGroup(L.SettingsNavUpdatesDiag(), func() {
+		a.settingsRow(icDownload, "", L.AppTitle()+" v"+version.Version, L.SettingsUpdateDesc(), func() {
+			if a.appUpdate != nil && !a.updateInstalling {
 				btn(p, btnOpts{
 					key:     "st-install-upd",
 					label:   L.SettingsUpdateInstall(),
@@ -1207,114 +801,129 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 				ui.Text(a.updateNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
 			}
 		})
-		if !isMobile {
-			a.settingsDivider()
-			ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(8)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-					ui.Text(L.SettingsSnapListTitle()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+	})
+}
+
+// settingsDiagnosticsBody separates local data recovery from software updates.
+func (a *App) settingsDiagnosticsBody() {
+	p := a.pal()
+	st := a.getSettingsState()
+	a.settingsGroup(L.ScopeThisDevice(), func() {
+		a.settingsRow(icHardDrive, "", L.SettingsSnapListTitle(), "", func() {
+			btn(p, btnOpts{
+				key:     "st-snap-db",
+				label:   L.SettingsCreateSnapshot(),
+				variant: btnDefault,
+				small:   true,
+				onClick: func() { a.createPreUpgradeSnapshot() },
+			})
+
+			btn(p, btnOpts{
+				key:     "st-snap-export",
+				label:   L.SettingsSnapExport(),
+				variant: btnDefault,
+				small:   true,
+				onClick: func() { a.exportLocalDBSnapshot() },
+			})
+			btn(p, btnOpts{
+				key:     "st-snap-import",
+				label:   L.SettingsSnapImport(),
+				variant: btnDefault,
+				small:   true,
+				onClick: func() { a.importLocalDBSnapshot() },
+			})
+			if len(a.localSnapshots) > 1 {
+				if st.confirmPruneSnap {
 					btn(p, btnOpts{
-						key:     "st-snap-export",
-						label:   L.SettingsSnapExport(),
-						variant: btnDefault,
+						key:     "st-snap-prune-confirm",
+						icon:    icTrash,
+						label:   L.SettingsSnapPruneConfirm(),
+						variant: btnDanger,
 						small:   true,
-						onClick: func() { a.exportLocalDBSnapshot() },
+						onClick: func() { a.pruneLocalDBSnapshots(1) },
 					})
 					btn(p, btnOpts{
-						key:     "st-snap-import",
-						label:   L.SettingsSnapImport(),
+						key:     "st-snap-prune-cancel",
+						label:   L.ActionCancel(),
 						variant: btnDefault,
 						small:   true,
-						onClick: func() { a.importLocalDBSnapshot() },
+						onClick: a.act(func() { st.confirmPruneSnap = false }),
 					})
-					if len(a.localSnapshots) > 1 {
-						if st.confirmPruneSnap {
+				} else {
+					btn(p, btnOpts{
+						key:     "st-snap-prune",
+						icon:    icTrash,
+						label:   L.SettingsSnapPrune(),
+						variant: btnGhost,
+						small:   true,
+						onClick: a.act(func() {
+							st.confirmPruneSnap = true
+							st.confirmDelSnap = ""
+						}),
+					})
+				}
+			}
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(8)).Children(func() {
+			if a.updateNotice != "" {
+				ui.Text(a.updateNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText))
+			}
+			ui.Text(L.SettingsSnapAutoKeepHint(updater.DefaultMaxBackups)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			if len(a.localSnapshots) == 0 {
+				ui.Text(L.SettingsSnapEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			} else {
+				for i, sn := range a.localSnapshots {
+					snap := sn
+					ui.Row().Key("st-snap-row-"+snap.Name+"-"+strconv.Itoa(i)).Style(
+						s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
+						s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
+						s.Align(s.Center), s.Gap(10),
+					).Children(func() {
+						ui.Text(snap.Name).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
+						ui.Text(fmtBytes(snap.TotalBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						if !snap.CreatedAt.IsZero() {
+							ui.Text(snap.CreatedAt.Format("2006-01-02 15:04")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+						}
+						btn(p, btnOpts{
+							key:     "st-snap-rst-" + snap.Name + "-" + strconv.Itoa(i),
+							label:   L.SettingsSnapRestore(),
+							variant: btnDefault,
+							small:   true,
+							onClick: func() { a.restoreLocalDBSnapshotDir(snap.Dir) },
+						})
+						if st.confirmDelSnap == snap.Name {
 							btn(p, btnOpts{
-								key:     "st-snap-prune-confirm",
+								key:     "st-snap-del-confirm-" + snap.Name + "-" + strconv.Itoa(i),
 								icon:    icTrash,
-								label:   L.SettingsSnapPruneConfirm(),
+								label:   L.SettingsSnapDeleteConfirm(),
 								variant: btnDanger,
 								small:   true,
-								onClick: func() { a.pruneLocalDBSnapshots(1) },
+								onClick: func() { a.deleteLocalDBSnapshot(snap.Name) },
 							})
 							btn(p, btnOpts{
-								key:     "st-snap-prune-cancel",
+								key:     "st-snap-del-cancel-" + snap.Name + "-" + strconv.Itoa(i),
 								label:   L.ActionCancel(),
 								variant: btnDefault,
 								small:   true,
-								onClick: a.act(func() { st.confirmPruneSnap = false }),
+								onClick: a.act(func() { st.confirmDelSnap = "" }),
 							})
 						} else {
 							btn(p, btnOpts{
-								key:     "st-snap-prune",
+								key:     "st-snap-del-" + snap.Name + "-" + strconv.Itoa(i),
 								icon:    icTrash,
-								label:   L.SettingsSnapPrune(),
+								label:   L.SettingsSnapDelete(),
 								variant: btnGhost,
 								small:   true,
 								onClick: a.act(func() {
-									st.confirmPruneSnap = true
-									st.confirmDelSnap = ""
+									st.confirmDelSnap = snap.Name
+									st.confirmPruneSnap = false
 								}),
 							})
 						}
-					}
-				})
-				ui.Text(L.SettingsSnapAutoKeepHint(updater.DefaultMaxBackups)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				if len(a.localSnapshots) == 0 {
-					ui.Text(L.SettingsSnapEmpty()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				} else {
-					for i, sn := range a.localSnapshots {
-						snap := sn
-						ui.Row().Key("st-snap-row-"+snap.Name+"-"+strconv.Itoa(i)).Style(
-							s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusCtl),
-							s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
-							s.Align(s.Center), s.Gap(10),
-						).Children(func() {
-							ui.Text(snap.Name).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.Grow(1))
-							ui.Text(fmtBytes(snap.TotalBytes)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-							if !snap.CreatedAt.IsZero() {
-								ui.Text(snap.CreatedAt.Format("2006-01-02 15:04")).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-							}
-							btn(p, btnOpts{
-								key:     "st-snap-rst-" + snap.Name + "-" + strconv.Itoa(i),
-								label:   L.SettingsSnapRestore(),
-								variant: btnDefault,
-								small:   true,
-								onClick: func() { a.restoreLocalDBSnapshotDir(snap.Dir) },
-							})
-							if st.confirmDelSnap == snap.Name {
-								btn(p, btnOpts{
-									key:     "st-snap-del-confirm-" + snap.Name + "-" + strconv.Itoa(i),
-									icon:    icTrash,
-									label:   L.SettingsSnapDeleteConfirm(),
-									variant: btnDanger,
-									small:   true,
-									onClick: func() { a.deleteLocalDBSnapshot(snap.Name) },
-								})
-								btn(p, btnOpts{
-									key:     "st-snap-del-cancel-" + snap.Name + "-" + strconv.Itoa(i),
-									label:   L.ActionCancel(),
-									variant: btnDefault,
-									small:   true,
-									onClick: a.act(func() { st.confirmDelSnap = "" }),
-								})
-							} else {
-								btn(p, btnOpts{
-									key:     "st-snap-del-" + snap.Name + "-" + strconv.Itoa(i),
-									icon:    icTrash,
-									label:   L.SettingsSnapDelete(),
-									variant: btnGhost,
-									small:   true,
-									onClick: a.act(func() {
-										st.confirmDelSnap = snap.Name
-										st.confirmPruneSnap = false
-									}),
-								})
-							}
-						})
-					}
+					})
 				}
-			})
-		}
+			}
+		})
 		a.settingsDivider()
 
 		// Collapsible technical Diagnostics disclosure (only place internal DB
@@ -1370,47 +979,6 @@ func (a *App) settingsUpdatesGroup(isMobile bool) {
 			})
 		}
 	})
-}
-
-// settingsSearchResults renders each matching Settings group at most once so
-// broad queries never emit duplicate widget keys across General/Playback or
-// Privacy/Updates.
-func (a *App) settingsSearchResults(query string) {
-	p := a.pal()
-	matched := false
-	match := func(terms ...string) bool {
-		for _, t := range terms {
-			if strings.Contains(strings.ToLower(t), query) {
-				matched = true
-				return true
-			}
-		}
-		return false
-	}
-	if match(L.SettingsGeneral(), L.ScopeThisDevice(), L.SettingsDeviceName(), L.SettingsDeviceNameDesc(), L.SettingsLanguage(), L.SettingsTheme(), L.SettingsAccent(), L.SettingsNavLayout(), L.SettingsAutostart(), L.SettingsCloseWindow(), L.SettingsHideDock(), L.SettingsStartTrayMac(), L.SettingsStartTrayPC()) {
-		a.settingsGeneralCoreGroups()
-	}
-	if match(L.SettingsNavLibraries(), L.StatLibraries(), L.ActionScanNow(), L.SettingsLibsAutoFetch()) {
-		a.settingsLibrariesBody()
-	}
-	if match(L.SettingsNavPlayback(), L.SettingsDefaultPlayer(), L.SettingsPlayerMode(), L.SettingsSourcePolicy()) {
-		a.settingsPlaybackGroup()
-	}
-	if match(L.SettingsNavNotifications(), L.SettingsNotifDesktop(), L.SettingsNotifRedacted()) {
-		a.settingsNotificationsBody()
-	}
-	if a.node != nil && a.node.Downloads != nil && match(L.DlSettings(), L.DlTitle(), L.DlConcurrency(), L.DlLimits(), L.DlDownloadLimit(), L.DlUploadLimit(), L.DlSeed(), L.DlPeerSettings(), L.DlRpc(), L.DlCustom(), L.DlUpdateTrackers()) {
-		a.settingsTabBtn("st-result-downloads", settingsTabDownloads, icDownload, L.DlSettings())
-	}
-	if match(L.SettingsPrivacy(), L.SettingsAppLock(), L.SettingsPrivacyBlur(), L.SettingsHideHistory(), L.LockIdleMinutes(), L.SettingsTelemetryTitle(), L.SettingsCredTitle(), L.SettingsNotifRedacted()) {
-		a.settingsPrivacyCoreGroups()
-	}
-	if match(L.SettingsNavUpdatesDiag(), L.SettingsDiagnostics(), L.SettingsCheckUpdates(), L.SettingsCreateSnapshot(), L.SettingsExportDiag(), L.SettingsSnapListTitle(), L.SettingsSnapExport(), L.SettingsSnapImport(), L.SettingsSnapDelete(), L.SettingsSnapPrune()) {
-		a.settingsUpdatesGroup(false)
-	}
-	if !matched {
-		ui.Text(L.LibraryEmpty()).Style(s.FontSize(fontBody), s.TextColor(p.muted))
-	}
 }
 
 func (a *App) saveDeviceName(name string) {

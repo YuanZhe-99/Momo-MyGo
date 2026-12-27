@@ -74,19 +74,16 @@ func TestOrganizeModeIndexOnlyVsOrganizeAndLibraryScoping(t *testing.T) {
 	if tt.HasText(en.OrganizeExampleLabel()) {
 		t.Fatal("Organize index-only should hide the template editor and live example")
 	}
-	if info, ok := tt.AccessNamed(en.OrganizePreviewBtn()); !ok || !info.Disabled {
-		t.Fatalf("expected Preview disabled in index-only mode, ok=%v info=%+v", ok, info)
-	}
-	if info, ok := tt.AccessNamed(en.OrganizeApplyBtn()); !ok || !info.Disabled {
-		t.Fatalf("expected Apply disabled in index-only mode, ok=%v info=%+v", ok, info)
-	}
-	if info, ok := tt.AccessNamed(en.OrganizeUndoBtn()); !ok || !info.Disabled {
-		t.Fatalf("expected Undo disabled when no batches exist, ok=%v info=%+v", ok, info)
+	for _, label := range []string{en.OrganizePreviewBtn(), en.OrganizeApplyBtn(), en.OrganizeUndoBtn()} {
+		if _, ok := tt.AccessNamed(label); ok {
+			t.Fatalf("index-only mode offered %q", label)
+		}
 	}
 
 	// 2. Organize library: shows template editor, live synthetic example, and
 	// MoveSidecars/SanitizeFilenames switches; preview never leaks "SHA-256".
 	a.selectedOrgLib = libOrg.LibraryID
+	a.syncOrganizeInputs(&libOrg)
 	a.organizePlan = &organize.Plan{
 		LibraryID:     libOrg.LibraryID,
 		LibraryName:   libOrg.Name,
@@ -122,7 +119,7 @@ func TestOrganizeModeIndexOnlyVsOrganizeAndLibraryScoping(t *testing.T) {
 	}
 
 	// 3. Zero libraries (with SkippedSetup so shell stays on the main pane):
-	// disables organize actions and shows ScopeNoLibraries.
+	// omits actions with no target and shows ScopeNoLibraries.
 	a.prefs.SkippedSetup = true
 	a.libraries = nil
 	a.selectedOrgLib = ""
@@ -134,8 +131,10 @@ func TestOrganizeModeIndexOnlyVsOrganizeAndLibraryScoping(t *testing.T) {
 	if !tt.HasText(en.ScopeNoLibraries()) {
 		t.Fatalf("expected ScopeNoLibraries when 0 libraries exist")
 	}
-	if info, ok := tt.AccessNamed(en.OrganizePreviewBtn()); !ok || !info.Disabled {
-		t.Fatalf("expected Preview disabled with 0 libraries, ok=%v info=%+v", ok, info)
+	for _, label := range []string{en.OrganizePreviewBtn(), en.OrganizeApplyBtn(), en.OrganizeUndoBtn()} {
+		if _, ok := tt.AccessNamed(label); ok {
+			t.Fatalf("an action without a library was offered: %q", label)
+		}
 	}
 }
 
@@ -386,11 +385,7 @@ func TestOptimizerLibraryVsDeviceSplitAndDisabledPurgeWhenEmpty(t *testing.T) {
 	for _, want := range []string{
 		en.OptLibraryRulesTitle(libName),
 		en.OptDeviceSectionTitle(),
-		en.OptQualityBalanced(),
-		en.OptQualityHigh(),
-		en.OptQualityArchival(),
-		en.DaysCount(14),
-		en.GBUnit(2),
+		en.OptProfile(), en.OptRetentionDays(), en.OptMinFreeGB(),
 		en.OptEncodeLocally(),
 		en.OptWorkerDevices(),
 		en.DevicesNoDevices(),
@@ -452,8 +447,8 @@ func TestReviewAndTasksRenderWithoutPanicsAndLocalizeTokens(t *testing.T) {
 	if !tt.HasText(zh.ReviewEmpty()) {
 		t.Fatalf("Review empty state missing %q", zh.ReviewEmpty())
 	}
-	if info, ok := tt.AccessNamed(zh.ReviewApplyNext()); !ok || !info.Disabled {
-		t.Fatalf("expected Review Apply & next disabled when empty, ok=%v info=%+v", ok, info)
+	if _, ok := tt.AccessNamed(zh.ReviewApplyNext()); ok {
+		t.Fatal("empty review queue offers apply")
 	}
 
 	// Review with match (including "title"), encode_diff, and sync_path_conflict.
@@ -512,11 +507,10 @@ func TestReviewAndTasksRenderWithoutPanicsAndLocalizeTokens(t *testing.T) {
 	if !tt.HasText(zh.TasksEmpty()) {
 		t.Fatalf("Tasks empty state missing %q", zh.TasksEmpty())
 	}
-	if info, ok := tt.AccessNamed(zh.TasksPauseAll()); !ok || !info.Disabled {
-		t.Fatalf("expected Tasks Pause all disabled when empty, ok=%v info=%+v", ok, info)
-	}
-	if info, ok := tt.AccessNamed(zh.TasksClearFinished()); !ok || !info.Disabled {
-		t.Fatalf("expected Tasks Clear finished disabled when empty, ok=%v info=%+v", ok, info)
+	for _, label := range []string{zh.TasksPauseAll(), zh.TasksClearFinished(), zh.TasksFilterAll()} {
+		if _, ok := tt.AccessNamed(label); ok {
+			t.Fatalf("empty task queue offers %q", label)
+		}
 	}
 
 	// Tasks across all 6 kinds and statuses localize cleanly.
@@ -865,6 +859,7 @@ func TestScrollPositionPreservedAcrossCollapsibleCardsAndRebuilds(t *testing.T) 
 	st := a.getManageState()
 	a.page = pageImport
 	a.importStep = 0
+	a.importPeachPath.Set("sample")
 	a.changed()
 
 	tt := ui.NewTester(a.view, 1280, 620)
@@ -971,9 +966,13 @@ func TestTasksFinishedLogCollapsedByDefaultAndScrollable(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	// Attention log is expanded by default, redacted, and capped/scrollable.
+	if tt.HasText("att-line-001") {
+		t.Fatal("attention log visible before disclosure")
+	}
+	mustClick(t, tt, fmt.Sprintf("%s (120)", en.ActionShowDetails()))
+	tt.Frame()
 	if !tt.HasText("att-line-001") {
-		t.Fatal("expected attention task log expanded by default")
+		t.Fatal("attention log did not expand")
 	}
 	if tt.HasText("secret1") {
 		t.Fatal("attention task log leaked unredacted token")

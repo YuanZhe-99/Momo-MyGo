@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Settings · Privacy &amp; Updates — Momo MyGo</title>
+<title>Security &amp; privacy — Momo MyGo</title>
 <link rel="stylesheet" href="momo.css">
 </head>
 <body data-page="settings">
@@ -21,30 +21,32 @@
   <div class="sheet">
     <div class="sheet-head">
       <span class="t">Settings</span>
-      <a class="icon-btn" href="Home.html" title="Close"><i data-icon="x"></i></a>
+      <a class="icon-btn" href="Home.html" title="Close settings"><i data-icon="x"></i></a>
     </div>
     <div class="sheet-main">
       <nav class="sheet-nav">
-        <div class="field" style="height:32px;background:var(--surface)"><i data-icon="search" class="muted" data-size="14"></i><span class="ph">Search settings</span></div>
-        <div class="grp">App</div>
-        <a class="nv" href="Settings.html"><i data-icon="gear"></i>General</a>
+        <input class="field" type="search" aria-label="Search settings" placeholder="Search settings" style="height:34px">
+        <div class="grp">Preferences</div>
+        <a class="nv" href="Settings.html"><i data-icon="sliders"></i>General</a>
+        <span class="nv"><i data-icon="bell"></i>Notifications</span>
+        <div class="grp">Media</div>
         <span class="nv"><i data-icon="folder"></i>Libraries</span>
         <span class="nv"><i data-icon="play"></i>Playback</span>
-        <a class="nv on" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Privacy &amp; lock</a>
-        <div class="grp" data-mac="This Mac">This PC</div>
+        <span class="nv"><i data-icon="zap"></i>AV1 &amp; hardware</span>
+        <div class="grp">This computer</div>
+        <span class="nv"><i data-icon="server"></i>Devices &amp; network</span>
+        <a class="nv on" href="SettingsPrivacy.html"><i data-icon="shield-check"></i>Security &amp; privacy</a>
         <a class="nv" href="SettingsDownloads.html"><i data-icon="download"></i>Download settings</a>
-        <a class="nv" href="Nodes.html"><i data-icon="server"></i>Devices &amp; network</a>
-        <a class="nv" href="Optimizer.html"><i data-icon="zap"></i>AV1 &amp; hardware</a>
-        <div class="grp">About</div>
-        <a class="nv" href="SettingsPrivacy.html"><i data-icon="info"></i>Updates &amp; diagnostics</a>
+        <div class="grp">Momo MyGo</div>
+        <span class="nv"><i data-icon="info"></i>About &amp; updates</span>
+        <span class="nv"><i data-icon="log"></i>Diagnostics</span>
       </nav>
 
       <div class="sheet-page"><div class="inner">
         <div class="row" style="gap:8px;margin-bottom:2px">
-          <h1>Privacy &amp; lock</h1>
-          <span class="scope-tag">App</span>
+<h1>Security &amp; privacy</h1>
         </div>
-        <p class="lead">Lock the app, hide covers, and manage updates.</p>
+<p class="lead">Choose when to lock the app and what to hide on this device.</p>
 
         <div class="sgroup">Screen &amp; lock</div>
         <div class="list">
@@ -79,34 +81,8 @@
             </div>
             <span class="switch"></span>
           </div>
-          <div class="srow">
-            <span class="tile"><i data-icon="bell"></i></span>
-            <div class="col grow">
-              <span class="t">Hide titles in notifications</span>
-            </div>
-            <span class="switch on"></span>
-          </div>
-        </div>
-
-        <div class="sgroup">Updates &amp; diagnostics</div>
-        <div class="list">
-          <div class="srow">
-            <span class="tile"><i data-icon="download"></i></span>
-            <div class="col grow">
-              <span class="t">Momo MyGo</span>
-              <span class="s">Version 0.1.0 · Up to date</span>
-            </div>
-            <button class="btn sm"><i data-icon="refresh"></i>Check for updates</button>
-          </div>
-          <div class="srow">
-            <span class="tile"><i data-icon="log"></i></span>
-            <div class="col grow">
-              <span class="t">Diagnostics</span>
-              <span class="s">View internal IDs, storage details, and export a support bundle.</span>
-            </div>
-            <button class="btn sm">Open</button>
-          </div>
-        </div>
+</div>
+<p><span class="btn">Notifications ›</span> <span class="btn">Diagnostics ›</span></p>
       </div></div>
     </div>
   </div>

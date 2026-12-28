@@ -126,6 +126,68 @@ func TestWebPlaybackContinuity(t *testing.T) {
 	}
 }
 
+// TestWebPlayerRecommendations exercises resizing, privacy and the return path from a related film.
+func TestWebPlayerRecommendations(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		t.Run(fmt.Sprint(mobile), func(t *testing.T) {
+			a := New(nil, "", t.TempDir())
+			defer a.Stop()
+			a.async = func(func()) {}
+			w, h := float32(1180), float32(720)
+			if mobile {
+				w, h = 390, 844
+				a.ensureMobile()
+			}
+			o := a.onlineModel()
+			item := sampleOnlineFilm(webmedia.MissAV, 1)
+			for i := 2; i <= 11; i++ {
+				item.Related = append(item.Related, sampleOnlineFilm(webmedia.MissAV, i))
+			}
+			parent := newOnlineRoute(webmedia.MissAV, "detail")
+			parent.film = item
+			parent.accept(onlineResponse{films: []webmedia.Film{item}}, false)
+			o.push(parent)
+			a.playWeb(item)
+			p := a.webPlayer
+			tt := ui.NewTester(func() { a.webPlayerPage(mobile) }, w, h)
+			defer tt.Close()
+			frame := func() { tt.Frame(); tt.Frame() }
+			frame()
+			next := item.Related[0]
+			if _, ok := tt.Find(next.Title); !ok {
+				t.Fatal("related film missing from player")
+			}
+			shoot(t, tt, fmt.Sprint("web-recommendations-", w))
+			a.webFullscreen(p, true)
+			frame()
+			if tt.HasText(next.Title) || !a.webPlayerBack() || a.webPlayer != p {
+				t.Fatal("fullscreen did not isolate and restore the original player")
+			}
+			a.prefs.PrivacyBlur = true
+			a.changed()
+			frame()
+			if tt.HasText(next.Title) {
+				t.Fatal("private recommendation was exposed")
+			}
+			a.prefs.PrivacyBlur = false
+			a.changed()
+			tt.Resize(h, w)
+			frame()
+			if err := tt.Click(next.Title); err != nil {
+				t.Fatal(err)
+			}
+			frame()
+			if a.webPlayerActive() || p.ctx.Err() == nil || o.top().film.Ref != next.Ref || parent.selected != next.Ref {
+				t.Fatal("recommendation did not retire playback and push its own detail")
+			}
+			o.pop()
+			if o.top() != parent || !parent.restore || parent.selectedSection != "related" {
+				t.Fatal("lost the original film or selection")
+			}
+		})
+	}
+}
+
 // TestWebPlayerView drives actual controls, including Back priority, privacy,
 // retry and canonical website handoff on phone and desktop-sized surfaces.
 func TestWebPlayerView(t *testing.T) {

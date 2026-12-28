@@ -1,5 +1,11 @@
 # Version history
 
+## 0.4.2 — 2026-12-28
+
+- Fixed MissAV listings that included numbered channels as films and missed cover images. MissAV and Jable now show recommendations from the selected film in a native list beside or below the player. Full screen hides the list.
+- The embedded view expands the site's own player and controls when uniquely identified. Linux supports optional WebKitGTK 6.0. Android supports separate WebView profiles, in-app verification and cleanup on close or backgrounding. See [platform requirements](platform-notes.md) and [online playback](webmedia.md).
+- Updated MyGo-MediaCore to `v0.6.0`. Go `1.27.5`, MyGo `v1.0.0-beta.17`, MyGo-UI `v0.3.1`, MyGo-Network `v0.4.0` and MyGo-Helper `v0.1.2` checked, unchanged.
+
 ## 0.4.1 — 2026-12-28
 
 - Online browsing and magnet search open directly with persistent source switches. MissAV and Jable support editable domains, same-host redirects and variable path prefixes. Windows and macOS use WebView2 and WKWebView respectively for film pages when available. Play hands off to the website automatically when its own player is required.

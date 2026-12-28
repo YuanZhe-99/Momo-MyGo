@@ -12,6 +12,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	fetch "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -162,6 +163,10 @@ func (a *App) siteLookupRow(p *palette, sp fetch.SiteSpec, status fetch.SiteStat
 // verificationWindow associates one untrusted webview with one outstanding site generation.
 type verificationWindow struct {
 	window     *mygo.Window
+	mobile     *mediagui.SiteVerification
+	label      string
+	done       func([]mygo.Cookie, error)
+	cancel     func()
 	generation string
 }
 
@@ -204,7 +209,14 @@ func (a *App) closeVerification() {
 	a.fetchCredProv = ""
 	if v := st.verification; v != nil {
 		st.verification = nil
-		v.window.Destroy()
+		if v.cancel != nil {
+			v.cancel()
+		}
+		if v.mobile != nil {
+			v.mobile.Close()
+		} else {
+			v.window.Destroy()
+		}
 	}
 }
 
@@ -228,7 +240,9 @@ func (a *App) openVerification(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 	}
 	st := a.getManageState()
 	if v := st.verification; v != nil && v.generation == ch.Generation {
-		v.window.Focus()
+		if v.window != nil {
+			v.window.Focus()
+		}
 		return
 	}
 	post := ui.Current().Post
@@ -253,10 +267,23 @@ func (a *App) openVerification(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 	}
 }
 
-// openPrivateSite opens a caller-approved HTTPS origin in a visible, ephemeral, untrusted view.
-// The caller owns generation and site checks. Closing normally delivers only cookies for target.
+// privateSiteAvailable checks desktop runtime availability. Android checks profile support when opening.
+func privateSiteAvailable() bool {
+	return runtime.GOOS == "android" || mygo.App.IsReady() && (runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "linux") && mygo.WebViewAvailable()
+}
+
+// verificationHint describes the action that submits a private check on the current platform.
+func (a *App) verificationHint() string {
+	if a.mobile != nil {
+		return L.VerifyFlowMobileHint()
+	}
+	return L.VerifyFlowPrivateHint()
+}
+
+// openPrivateSite opens a caller-approved HTTPS origin in a visible, isolated, untrusted view.
+// The caller owns generation and site checks. A completed check returns only cookies for target.
 func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, error)) bool {
-	if a.locked || (runtime.GOOS != "windows" && runtime.GOOS != "darwin") || !mygo.App.IsReady() || a.ctx.Err() != nil {
+	if a.locked || !privateSiteAvailable() || a.ctx.Err() != nil {
 		return false
 	}
 	u, err := url.Parse(target)
@@ -265,8 +292,24 @@ func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, err
 	}
 	st := a.getManageState()
 	if st.verification != nil {
-		st.verification.window.Focus()
+		if st.verification.window != nil {
+			st.verification.window.Focus()
+		}
 		return false
+	}
+	if a.mobile != nil {
+		if a.mobile.background {
+			return false
+		}
+		v := &verificationWindow{label: label, done: done}
+		view, err := mediagui.NewSiteVerification(target, a.laterQuiet, func() { a.finishMobileCheck(v, webmedia.ErrNetwork) })
+		if err != nil {
+			return false
+		}
+		v.mobile = view
+		st.verification = v
+		a.changed()
+		return true
 	}
 	session := mygo.NewEphemeralSession()
 	w := privateSiteWindow(mygo.WindowOptions{Title: label + " · " + L.SourcesVerifyBannerTitle(), Width: 720, Height: 680, URL: target, ContentProtection: true, Page: mygo.PageOptions{Session: session, Untrusted: true}})
@@ -294,6 +337,34 @@ func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, err
 		}
 	})
 	return true
+}
+
+// finishMobileCheck accepts one explicit recheck while the original private surface is still active.
+func (a *App) finishMobileCheck(v *verificationWindow, err error) {
+	st := a.getManageState()
+	if st.verification != v || a.locked || a.mobile == nil || a.mobile.background || a.ctx.Err() != nil {
+		return
+	}
+	st.verification = nil
+	var values []mygo.Cookie
+	if err == nil {
+		values, err = v.mobile.Cookies()
+	}
+	v.mobile.Close()
+	a.changed()
+	v.done(values, err)
+}
+
+// mobileSiteCheck keeps verification inside the current activity and above its interrupted route.
+func (a *App) mobileSiteCheck(v *verificationWindow) {
+	ui.Column().Key("mobile-site-check").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(onlineGap), s.Gap(onlineSmallGap), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			btn(a.pal(), btnOpts{key: "verify-cancel", label: L.ActionCancel(), onClick: a.mobileBack}).Style(s.Height(onlineTouchH))
+			ui.Text(v.label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+			btn(a.pal(), btnOpts{key: "verify-recheck", label: L.SourcesVerifyResume(), variant: btnPrimary, onClick: func() { a.finishMobileCheck(v, nil) }}).Style(s.Height(onlineTouchH))
+		})
+		ui.NativeView(v.mobile.View()).Key("verify-webview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	})
 }
 
 // submitVerification retries only the original generation, outside the UI thread.
@@ -347,7 +418,7 @@ func (a *App) verifyPanel(p *palette, st *manageOpsState, key string, list []fet
 		}
 		target := verificationURL(sp, ch.URL)
 		manual := target != "" && sp.AuthMode == fetch.SiteAuthOptionalCookie && ch.AffectedWorks > 0
-		private := manual && (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && mygo.App.IsReady()
+		private := manual && privateSiteAvailable()
 		busy := ch.Rechecking || st.verifyBusy[ch.SiteID]
 		prefix := key + "-verify-" + ch.SiteID
 		ui.Column().Key(prefix).Style(s.Width(s.Fill), s.Padding(onlineGap), s.Radius(radiusCard), s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder), s.Gap(onlineSmallGap)).Children(func() {
@@ -362,7 +433,7 @@ func (a *App) verifyPanel(p *palette, st *manageOpsState, key string, list []fet
 			if target == "" {
 				hint = L.SourcesVerifyNeededHint()
 			} else if private {
-				hint = L.VerifyFlowPrivateHint()
+				hint = a.verificationHint()
 			}
 			if failure := st.verifyFailure[ch.SiteID]; failure != "" {
 				hint = failure

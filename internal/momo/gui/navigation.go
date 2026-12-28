@@ -193,6 +193,8 @@ func (a *App) back() bool {
 		return false
 	}
 	switch {
+	case a.mobile != nil && a.getManageState().verification != nil:
+		a.closeVerification()
 	case a.paletteOpen:
 		a.paletteOpen = false
 		a.nav.paletteKey = ""

@@ -5,15 +5,13 @@
 
 ## 尚未实现的功能
 
-- Linux 暂不启用内嵌网站播放器和网页渲染。待能按需使用 WebKitGTK 且不影响未安装该组件的用户后，验证临时会话、网页播放和浏览器回退。
-- Android 暂不共用默认 WebView 数据目录。待 MyGo 支持独立临时会话后，在真机验证跨站 Cookie 隔离、锁定和后台清理、系统返回与折叠屏切换。两个平台当前均直接读取影片页，必要时由系统浏览器接管播放。详见[平台说明](doc/zh-cn/platform-notes.md)。
-
 桌面内置播放器还不能直接枚举和切换多音轨、字幕轨。已核对 MyGo `v1.0.0-beta.17` 的 `ui.VideoPlayer` 公开接口，仍缺少相应能力。桌面可交给外部播放器，Android 已通过 Media3 提供轨道选择。
 
 ## 尚未完成的验收与发布配置
 
 | 类别 | 待验收事项 | 当前状态 |
 |---|---|---|
+| 内嵌网页 | 使用获授权样本核对四端网站音视频、人工验证及返回，补测 Android 真机锁定、后台与折叠屏切换 | Linux 按需加载 WebKitGTK，Android 使用独立 WebView 配置。支持条件与验证范围见[平台说明](doc/zh-cn/platform-notes.md)。 |
 | 实体多机网络 | 两台以上实体 PC 的局域网（mDNS/UDP）及跨网联测，覆盖对等同步 `#19`–`#23` 全场景（含 Windows↔WSL2 真实空挂载点）与 `duplicate_cleanup` 墓碑传播 | 已通过同机双进程、双向 TLS、隔离网络配对下载和 WSL2 竞态测试，仍需实体多机实测 |
 | 桌面真机视觉与交互 | Windows（含 `x64` 与 >100% DPI / IME）、macOS（Apple Silicon / Intel）与 Linux `x64` 实机窗口走查：真全屏视频播放与 `OnLeaveFullScreen`、重复清理页多宽度排版、托盘/菜单栏渲染与四语言换行 | `ui.NewTester` 无头单测及 GitHub Actions CI 已通过；待对应实体桌面复核 |
 | Android 实体设备 | 手机、折叠屏与平板真机运行、实体摄像头 ZXing 扫码配对、真机生物识别解锁与长期后台漫游恢复 | Android 16 模拟器端到端联测与 16 KB 正式签名 APK/AAB 已通过；待 Android 真机 |

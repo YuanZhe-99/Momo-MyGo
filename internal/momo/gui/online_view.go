@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -443,7 +442,7 @@ func (v onlineView) pageFailure(parent, r *onlineRoute) {
 // its cookies only to the requesting website. The route cancels this handoff in
 // the same slot as its reads, including when it is hidden and later reopened.
 func (a *App) siteVerification(source string, problem error, slot *context.CancelFunc, retry func()) {
-	if retry == nil || a.mobile != nil || runtime.GOOS != "windows" && runtime.GOOS != "darwin" || !mygo.App.IsReady() {
+	if retry == nil || !privateSiteAvailable() {
 		return
 	}
 	client := a.siteClient()
@@ -452,12 +451,14 @@ func (a *App) siteVerification(source string, problem error, slot *context.Cance
 		return
 	}
 	failed := ui.NewSignal(false)
-	ui.Button(L.VerifyFlowPrivate()).Key("site-check").Tooltip(L.VerifyFlowPrivateHint()).OnClick(func() {
+	ui.Button(L.VerifyFlowPrivate()).Key("site-check").Tooltip(a.verificationHint()).OnClick(func() {
 		if a.locked || !a.canReadPage() || a.webClient != client || !client.Enabled(source) {
 			return
 		}
 		if other := a.getManageState().verification; other != nil {
-			other.window.Focus()
+			if other.window != nil {
+				other.window.Focus()
+			}
 			return
 		}
 		ctx, cancel, ok := a.pageContext()
@@ -495,6 +496,7 @@ func (a *App) siteVerification(source string, problem error, slot *context.Cance
 			(*slot)()
 		}
 		*slot = cancel
+		a.getManageState().verification.cancel = cancel
 	})
 	ui.Show(failed.Get, func() { ui.Text(L.VerifyFlowFailed()).Style(s.Width(s.Fill)) })
 }

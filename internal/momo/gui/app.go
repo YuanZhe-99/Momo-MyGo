@@ -1325,6 +1325,10 @@ func (a *App) flushDockedPlayer() {
 // onMobileBackground stops foreground-only requests, notifies the network
 // manager to enter Android BackgroundSuspend idle policy, and saves playback.
 func (a *App) onMobileBackground() {
+	if a.getManageState().verification != nil {
+		a.closeVerification()
+		a.changed()
+	}
 	a.pauseWebPlayer()
 	a.setPlaybackAwake(false)
 	if a.node != nil {

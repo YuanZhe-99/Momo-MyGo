@@ -2,8 +2,8 @@ github.com/ProtonMail/go-crypto v1.4.1 h1:9RfcZHqEQUvP8RzecWEUafnZVtEvrBVL9BiF67
 github.com/ProtonMail/go-crypto v1.4.1/go.mod h1:e1OaTyu5SYVrO9gKOEhTc+5UcXtTUa+P3uLudwcgPqo=
 github.com/YuanZhe-99/MyGo-Helper v0.1.2 h1:lpj0n4QKEFulKQ35NQy7sqxRp3TidwGv31+znOf+gKg=
 github.com/YuanZhe-99/MyGo-Helper v0.1.2/go.mod h1:pkI4HpBnygInqDNnPOxg+xsY6NepqQn562r8PWtxaqM=
-github.com/YuanZhe-99/MyGo-MediaCore v0.5.1 h1:ThWgRw4T6qmnvOVKxIJ7BwsmtEg0SwDJL4A1oyGJo9M=
-github.com/YuanZhe-99/MyGo-MediaCore v0.5.1/go.mod h1:8RszmGsrMOzhJJoqFuae4ioviqpcAHi8+BCjGIhReCE=
+github.com/YuanZhe-99/MyGo-MediaCore v0.6.0 h1:Eg2FszaJpHznHEHVUamkZwFB8Zx60ZA5mmp3Js2DjfU=
+github.com/YuanZhe-99/MyGo-MediaCore v0.6.0/go.mod h1:8RszmGsrMOzhJJoqFuae4ioviqpcAHi8+BCjGIhReCE=
 github.com/YuanZhe-99/MyGo-Network v0.4.0 h1:P3/iNAejhgHPH6Dg2TmLqG+NWRePAkeeKkojxqPuH2c=
 github.com/YuanZhe-99/MyGo-Network v0.4.0/go.mod h1:hdFSTUHTTnlc0ZKuK39sQr+4rzfadqN0+JihP7BqaY4=
 github.com/YuanZhe-99/MyGo-UI v0.3.1 h1:+cQp0sopLYPQwMUX7WnW39vP5HJQzysk78+8hlQ63XU=

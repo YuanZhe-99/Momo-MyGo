@@ -14,7 +14,7 @@ It indexes media you own or are licensed to use across local disks, external dri
 |---|---|---|---|
 | **Windows** | x64, ARM64 | Per-user NSIS installer (`.exe`), portable `.zip` | Windows 11 Mica shell, Media Foundation player, NTFS atomic no-overwrite moves, Windows Credential Manager |
 | **macOS** | Apple silicon (`arm64`), Intel (`x64`) | `.dmg` (`Momo MyGo.app`, macOS 14+) | Sidebar vibrancy, AVFoundation player, VideoToolbox live transcoding, Keychain & LaunchAgent integration |
-| **Linux** | x64, ARM64 | `.deb`, `.tar.gz` (`install.sh`) | GTK 3 native UI (no WebKitGTK dependency), GStreamer player, StatusNotifier tray, Secret Service keychain |
+| **Linux** | x64, ARM64 | `.deb`, `.tar.gz` (`install.sh`) | GTK 4 native UI, optional WebKitGTK 6.0 for website playback, GStreamer player, StatusNotifier tray, Secret Service keychain |
 | **Headless / Docker** | x64, ARM64 | `momo --headless`, multi-stage `Dockerfile` | Exact same node core, local bearer API, mutual-TLS 1.3 peer listener, and download service without a GUI window |
 | **Android** | ARM64 (Android 8.0+) | `.apk`, `.aab` (unified 16 KB build) | Material 3 Expressive phone, foldable & tablet UI, AndroidX Media3 player, bundled `libaria2c.so` & `libeasytier_ffi.so`, camera QR pairing, biometric lock |
 
@@ -91,7 +91,7 @@ curl -sH "Authorization: Bearer $MOMO_API_TOKEN" http://127.0.0.1:18080/api/v1/s
 
 - **Go 1.27.5+** (`mygo` runs automatically via `go tool mygo`; desktop and headless builds work with `CGO_ENABLED=0`).
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`).
-- **Linux GUI**: GTK 3 development headers and `libayatana-appindicator3-1`.
+- **Linux GUI** requires GTK 4.14 or newer. Install WebKitGTK 6.0 to use embedded web pages.
 - **Android**: JDK 17, Android SDK (Platform 36, Build Tools `36.0.0`), Android NDK `29.0.14206865` (`ANDROID_HOME` and `ANDROID_NDK_HOME`), Rust (`stable` with `aarch64-linux-android` target), `protobuf-compiler`, and `libclang` (for building bundled `libeasytier_ffi.so`).
 - **Optional runtime media tools**: `ffmpeg` and `ffprobe` on `PATH` for extended stream probing, live playback transcoding, and permanent AV1 encoding.
 

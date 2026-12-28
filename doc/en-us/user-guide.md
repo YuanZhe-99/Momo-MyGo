@@ -61,7 +61,9 @@ Open **Online** and choose a source you have permission to use. Start with disco
 
 When a site moves, open **Sources → Browsing**, enter its trusted new domain and save. Clear the field and save to restore the default. Browsing and magnet search no longer ask for permission each session. Disable either in Sources. Downloads still require confirmation.
 
-Select a film to see its details. Use the favorite action to keep it under **Favorites → Online**. This does not import a library file. Press **Play** to try native playback. If the website's player is required, its page opens automatically in the playback area or the system browser. The site may require another tap to start. Use Back to retrace the list, film and player screens in order. Playing directly from History returns to History in one step.
+Select a film to see its details. Use the favorite action to keep it under **Favorites → Online**. This does not import a library file. Press **Play** to try native playback. When the website's player is required, its controls automatically fill the playback area. The site may require another tap to start. Choose a related film beside or below the player to open its details. Full screen hides recommendations. Back retraces the list, film and player screens. Playing directly from History returns to History in one step.
+
+On Linux, install WebKitGTK 6.0 and restart Momo to enable embedded browsing. On Android, keep the system WebView up to date. If an isolated engine is unavailable, the website opens in your system browser. See [platform requirements](platform-notes.md).
 
 ### Offline Drives vs. Missing Files
 
@@ -79,7 +81,7 @@ All online metadata providers start disabled so Momo MyGo never sends unsolicite
 2. Enable only the source groups you want to use, adjust their priority order, and click **Configure** on keyed sites (such as StashDB, ThePornDB, or optional cookie-authenticated sites) to save credentials in your OS keychain. You can also add custom HTTP(S) JSON catalog endpoints.
 3. Click **Check sources** to verify connectivity and latency.
 4. Under **This device**, toggle **Background auto-fetch** and choose a rate-limit profile (**Gentle**, **Balanced**, or **Fast**). Per-library source overrides can also be configured when a library needs different providers from the global default.
-5. Open a pending verification request in **Sources**, **Tasks** or the affected work. Each site shows how many works are waiting. Where available, choose **Verify in a private window**, complete the check and close the window. The app retries the original requests. External browsers keep their own sessions. You can recheck, skip the site or cancel an affected task. See [verification and credentials](automation-and-fetch.md).
+5. Open a pending verification request in **Sources**, **Tasks** or the affected work. Each site shows how many works are waiting. Where available, choose **Verify in a private window**, complete the check and close the desktop window or tap **Recheck** on Android. The app retries the original requests. External browsers keep their own sessions. You can recheck, skip the site or cancel an affected task. See [verification and credentials](automation-and-fetch.md).
 
 You can trigger metadata updates for an entire library, click **Fetch info** on any card or **Work Detail** header, or open **Targeted fetch** in **Work Detail** to refresh specific fields from a chosen source.
 

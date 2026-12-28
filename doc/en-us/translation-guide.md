@@ -71,6 +71,7 @@ Write clear, natural, idiomatic prose aimed at users and external developers rat
 | online favorites | 在线收藏 | 線上收藏 |
 | release date | 发行日期 | 發行日期 |
 | date added (website) | 上架日期 | 上架日期 |
+| isolated WebView profile | 独立 WebView 配置 | 獨立 WebView 設定檔 |
 | resource search | 资源检索 | 資源搜尋 |
 | review (queue) | 待审核 | 待審核 |
 | lock (a field) | 锁定 | 鎖定 |

@@ -12,10 +12,42 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	fetch "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+// TestMobileSiteCheck closes the private surface first and never retries on Back, background or lock.
+func TestMobileSiteCheck(t *testing.T) {
+	for _, action := range []string{"back", "background", "lock"} {
+		t.Run(action, func(t *testing.T) {
+			a := New(nil, "", t.TempDir())
+			defer a.Stop()
+			ms := a.ensureMobile()
+			ms.tab = mobTabOnline
+			st := a.getManageState()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			v := &verificationWindow{mobile: &mediagui.SiteVerification{}, cancel: cancel, done: func([]mygo.Cookie, error) { t.Fatal("cancelled verification retried") }}
+			st.verification = v
+			switch action {
+			case "back":
+				if !a.back() || ms.tab != mobTabOnline {
+					t.Fatal("Back changed the interrupted route")
+				}
+			case "background":
+				a.onMobileBackground()
+			case "lock":
+				a.enterLock()
+			}
+			a.finishMobileCheck(v, nil)
+			if ctx.Err() == nil || st.verification != nil {
+				t.Fatal("pending site authorization survived cancellation")
+			}
+		})
+	}
+}
 
 // verifyProvider simulates an original request, one failed retry and a final usable response.
 type verifyProvider struct {

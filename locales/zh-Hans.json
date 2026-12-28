@@ -1411,6 +1411,7 @@
   "VerifyFlowCancel": "取消任务",
   "VerifyFlowPrivate": "在独立窗口验证",
   "VerifyFlowPrivateHint": "请亲自完成验证后关闭窗口。Momo 将使用此临时会话复查该站点的原请求。",
+  "VerifyFlowMobileHint": "请亲自完成验证后点按「复查」。返回或切到后台会取消本次验证。",
   "VerifyFlowManual": "手动授权",
   "VerifyFlowFallback": "外部浏览器无法移交会话。请在这里复查或跳过此站。",
   "VerifyFlowFailed": "仍未确认访问权限，可重试或跳过此站。",

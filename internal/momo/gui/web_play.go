@@ -46,6 +46,11 @@ type webPlayerState struct {
 // webPlayerActive reports whether web playback covers its originating page.
 func (a *App) webPlayerActive() bool { return a.webPlayer != nil }
 
+// embedded reports whether the site's own controls currently own input and playback.
+func (p *webPlayerState) embedded() bool {
+	return p.website.View() != nil || p.website.AndroidView() != nil
+}
+
 // webPlayerFullscreen requests the shell's edge-to-edge player surface.
 func (a *App) webPlayerFullscreen() bool { return a.webPlayerActive() && a.webPlayer.fullscreen }
 
@@ -224,7 +229,7 @@ func (a *App) attachWebDecoder(p *webPlayerState, addr string) {
 // webFailure retries transient failures once and hands website-only playback
 // to the original film page. A revoked or hidden player cannot open a browser.
 func (a *App) webFailure(p *webPlayerState, err error) {
-	if a.webPlayer != p || p.suspended || p.website.View() != nil || a.locked || a.ctx.Err() != nil || !a.siteClient().Enabled(p.ref.AdapterID) {
+	if a.webPlayer != p || p.suspended || p.embedded() || a.locked || a.ctx.Err() != nil || !a.siteClient().Enabled(p.ref.AdapterID) {
 		return
 	}
 	if !p.retried && (errors.Is(err, online.ErrExpired) || errors.Is(err, webmedia.ErrNetwork)) {
@@ -252,6 +257,7 @@ func (a *App) websitePlayback(p *webPlayerState) {
 	if target == "" {
 		return
 	}
+	p.website.Selector = webmedia.PlayerSelector(p.ref.AdapterID)
 	err := p.website.Open(a.window, a.siteClient().Client, p.ref.AdapterID, target, a.getManageState().openExternalFn, a.laterQuiet, func(reason error) {
 		if a.webPlayer == p {
 			p.problem = reason
@@ -259,7 +265,7 @@ func (a *App) websitePlayback(p *webPlayerState) {
 		}
 	})
 	if err == nil && a.webPlayer == p {
-		if p.website.View() == nil {
+		if !p.embedded() {
 			a.closeWebPlayer()
 		} else {
 			p.problem = nil
@@ -326,7 +332,7 @@ func (a *App) observeWebPosition(p *webPlayerState, pos, dur time.Duration, play
 
 // seekWeb submits the latest target immediately, including a deliberate seek to zero.
 func (a *App) seekWeb(p *webPlayerState, pos time.Duration) {
-	if a.webPlayer != p || p.website.View() != nil || p.duration <= 0 {
+	if a.webPlayer != p || p.embedded() || p.duration <= 0 {
 		return
 	}
 	p.position = max(0, min(pos, p.duration))
@@ -348,7 +354,7 @@ func (a *App) seekWeb(p *webPlayerState, pos time.Duration) {
 
 // toggleWebPlayback resumes a paused player or re-resolves after suspension.
 func (a *App) toggleWebPlayback(p *webPlayerState) {
-	if a.webPlayer != p || p.website.View() != nil {
+	if a.webPlayer != p || p.embedded() {
 		return
 	}
 	if p.ended {

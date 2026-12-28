@@ -16801,6 +16801,18 @@ func (msgs Messages) VerifyFlowPrivateHint() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowPrivateHint", nil)
 }
 
+// VerifyFlowMobileHint says "Complete the check and tap Recheck. Going back or leaving the app cancels this check."
+// in the language the app shows.
+func VerifyFlowMobileHint() string {
+	return Catalog.Say("VerifyFlowMobileHint", nil)
+}
+
+// VerifyFlowMobileHint says "Complete the check and tap Recheck. Going back or leaving the app cancels this check."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowMobileHint() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowMobileHint", nil)
+}
+
 // VerifyFlowManual says "Manual authorization"
 // in the language the app shows.
 func VerifyFlowManual() string {

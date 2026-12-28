@@ -1411,6 +1411,7 @@
   "VerifyFlowCancel": "タスクをキャンセル",
   "VerifyFlowPrivate": "専用ウィンドウで認証",
   "VerifyFlowPrivateHint": "認証が済んだらウィンドウを閉じてください。一時セッションを使い、このサイトへの元のリクエストを再確認します。",
+  "VerifyFlowMobileHint": "認証が済んだら「再確認」をタップしてください。前の画面に戻るか、アプリをバックグラウンドに移すと認証はキャンセルされます。",
   "VerifyFlowManual": "手動で認証",
   "VerifyFlowFallback": "外部ブラウザのセッションは引き継げません。ここで再確認するか、このサイトをスキップしてください。",
   "VerifyFlowFailed": "まだアクセスを確認できません。再試行するか、このサイトをスキップしてください。",

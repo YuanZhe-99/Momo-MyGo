@@ -1,5 +1,11 @@
 # 版本历史
 
+## 0.4.2 — 2026-12-28
+
+- 修复 MissAV 把带数字的栏目当作影片以及无法显示封面的问题。MissAV 和 Jable 的播放页会在播放器右侧或下方用原生列表展示所选影片的相关推荐，全屏时自动收起。
+- 能唯一识别播放器时，内嵌视图会放大网站原有的播放器和控件。Linux 可按需加载 WebKitGTK 6.0。Android 支持独立 WebView 配置和应用内验证，关闭或切换到后台时清理会话。详见[平台要求](platform-notes.md)与[在线播放](webmedia.md)。
+- 升级至 MyGo-MediaCore `v0.6.0`。已核对 Go `1.27.5`、MyGo `v1.0.0-beta.17`、MyGo-UI `v0.3.1`、MyGo-Network `v0.4.0` 和 MyGo-Helper `v0.1.2`，版本未变。
+
 ## 0.4.1 — 2026-12-28
 
 - 在线浏览和磁力检索可直接使用，来源开关保存在本机。MissAV 和 Jable 支持修改域名、跟随同站跳转和识别路径前缀变化。Windows 和 macOS 在可用时分别使用 WebView2 和 WKWebView 加载影片页。需要网站播放器时自动切换到影片页。

@@ -22,6 +22,8 @@ Visible rows share cover requests by asset or remote work. Up to four jobs can b
 
 **Online** keeps browsing and searches separate from the local **Explore** index. Each source has its own channels, terms and pagination. Opening a related list from details adds another return step. A release date describes the film, an added date describes the site listing and a resource date describes a download candidate. A missing date remains unknown. **Favorites** separates personal library entries, including paired libraries, from online entries.
 
+During playback, related films appear in a native scrollable list beside the player on wide screens and below it in portrait layouts. Full screen and Privacy Blur hide recommendations. Selecting a card closes playback and opens that film's details. Back restores the original film and the selected recommendation.
+
 Returning from native playback cancels pending source and reconnect work. Closing a player revokes its own loopback ticket. A late reply releases its ticket without reopening the player. If a user successfully hands a stream to an external player, the ticket keeps its normal lifetime.
 
 - **Library, Favorites & History controls**:

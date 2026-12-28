@@ -8,7 +8,7 @@ var sites = map[string]web.Site{
 		PathKey: func(p string) string { return logicalPath(MissAV, p) },
 		AllowAsset: func(origin, host string, role web.Purpose) bool {
 			if role == web.Cover {
-				return host == "fourhoi.com" || host == "cdn-missav.net" || host == "static."+origin
+				return host == "d.surrit.com" || host == "fourhoi.com" || host == "cdn-missav.net" || host == "static."+origin
 			}
 			return host == "surrit.com"
 		}},
@@ -22,6 +22,17 @@ var sites = map[string]web.Site{
 
 // Name returns the default domain for a known adapter.
 func Name(source string) string { return sites[source].Domain }
+
+// PlayerSelector selects the site's main control container, excluding related previews.
+func PlayerSelector(source string) string {
+	switch source {
+	case MissAV:
+		return `.plyr:has(video.player)`
+	case Jable:
+		return `.plyr:has(video#player)`
+	}
+	return ""
+}
 
 // Domain validates a film domain override separately from resource search.
 func Domain(source, value string) (string, bool) {

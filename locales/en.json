@@ -2011,6 +2011,7 @@
   "VerifyFlowCancel": "Cancel task",
   "VerifyFlowPrivate": "Verify in a private window",
   "VerifyFlowPrivateHint": "Finish the check and close the window. Momo will use this temporary session to retry only this site.",
+  "VerifyFlowMobileHint": "Complete the check and tap Recheck. Going back or leaving the app cancels this check.",
   "VerifyFlowManual": "Manual authorization",
   "VerifyFlowFallback": "The external browser cannot share its session. Retry here or skip this site.",
   "VerifyFlowFailed": "Access is still unconfirmed. Retry or skip this site.",

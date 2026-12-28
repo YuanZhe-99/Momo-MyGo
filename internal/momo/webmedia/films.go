@@ -50,7 +50,7 @@ func (c *Client) PageURL(ref online.Ref) string {
 	return c.PageAddress(ref.AdapterID, u)
 }
 
-// filmRef accepts only an actual card path on the selected domain.
+// filmRef checks the origin and path. MissAV also uses this path shape for channels.
 func filmRef(source, origin string, u *url.URL) online.Ref {
 	if !sites[source].Allows(origin, u, web.Page) {
 		return online.Ref{}
@@ -64,6 +64,19 @@ func filmRef(source, origin string, u *url.URL) online.Ref {
 		return online.Ref{}
 	}
 	return r
+}
+
+// cardLink drops in-page placement markers from recommendations before checking the origin.
+func cardLink(base *url.URL, el *html.Node) *url.URL {
+	href := web.Attr(el, "href")
+	if href == "" || strings.HasPrefix(href, "#") {
+		return nil
+	}
+	u := web.Resolve(base, href)
+	if u != nil {
+		u.Fragment, u.RawFragment = "", ""
+	}
+	return u
 }
 
 // terms reads only same-site taxonomy links and preserves distinct kinds.
@@ -159,8 +172,8 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 		}
 		switch el.Data {
 		case "a":
-			if filmRef(source, base.Host, web.Resolve(base, web.Attr(el, "href"))) == f.Ref {
-				label := cmp.Or(web.Attr(el, "title"), text(el))
+			if filmRef(source, base.Host, cardLink(base, el)) == f.Ref {
+				label := cmp.Or(web.Attr(el, "title", "alt"), text(el))
 				if label != "" && duration(label) == 0 {
 					linked = label
 				}
@@ -171,7 +184,12 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 			}
 		case "img":
 			if !detail && f.Cover.Raw() == "" {
-				f.Cover = imageLink(source, base, web.Attr(el, "data-src", "data-original", "src"))
+				for _, attr := range []string{"data-src", "data-original", "src"} {
+					if link := imageLink(source, base, web.Attr(el, attr)); link.Raw() != "" {
+						f.Cover = link
+						break
+					}
+				}
 				alt = web.Attr(el, "alt")
 			}
 		case "video":
@@ -186,7 +204,9 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 			case "og:description", "description":
 				f.Summary = content
 			case "og:image", "thumbnailUrl":
-				f.Cover = imageLink(source, base, content)
+				if link := imageLink(source, base, content); link.Raw() != "" {
+					f.Cover = link
+				}
 			case "video:release_date", "releaseDate":
 				f.Released = date(content)
 			case "article:published_time", "uploadDate", "datePublished":
@@ -250,15 +270,28 @@ func (p listing) accepts(f Film) bool {
 
 // cardRoot finds the enclosing site card without including adjacent results.
 func cardRoot(anchor *html.Node) *html.Node {
-	for el, depth := anchor.Parent, 0; el != nil && depth < 6; el, depth = el.Parent, depth+1 {
-		if el.Data == "article" || class(el, "video-img-box") || class(el, "thumbnail") || class(el, "video-card") || class(el, "group") && class(el, "relative") {
-			return el
+	card := anchor
+	search := true
+	for el := range anchor.Ancestors() {
+		if outsideCatalog(el) {
+			return nil
 		}
-		if class(el, "grid") || el.Data == "body" {
-			break
+		if search && (el.Data == "article" || class(el, "video-img-box") || class(el, "thumbnail") || class(el, "video-card") || class(el, "group") && class(el, "relative")) {
+			card, search = el, false
+		} else if search && (class(el, "grid") || el.Data == "body") {
+			search = false
 		}
 	}
-	return anchor
+	return card
+}
+
+// outsideCatalog excludes navigation, inert templates and non-catalog widgets.
+func outsideCatalog(el *html.Node) bool {
+	switch el.Data {
+	case "nav", "header", "footer", "template", "noscript":
+		return true
+	}
+	return class(el, "comments") || class(el, "advertisement")
 }
 
 // filmPage extracts display metadata only. Video source URLs are resolved later.
@@ -269,15 +302,20 @@ func filmPage(p listing) ([]Film, error) {
 		if el.Data != "a" {
 			continue
 		}
-		u := web.Resolve(p.base, web.Attr(el, "href"))
+		u := cardLink(p.base, el)
 		ref := filmRef(p.Source, p.base.Host, u)
 		if ref.ItemID == "" || seen[ref] {
+			continue
+		}
+		card := cardRoot(el)
+		// Numbered menu routes share the film URL namespace. Require a card
+		// before marking a reference seen, even when the menu has a title.
+		if card == nil || p.Source == MissAV && card == el {
 			continue
 		}
 		u.RawQuery = ""
 		u.ForceQuery = false
 		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(u.String())}
-		card := cardRoot(el)
 		metadata(&f, card, p.base, false)
 		if card == el {
 			f.Title = cmp.Or(web.Attr(el, "title"), f.Title, text(el))
@@ -319,6 +357,10 @@ func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film
 	if raw == "" {
 		return nil, nil, online.ErrInvalid
 	}
+	if related != nil && ref.AdapterID == MissAV {
+		// The first render already has empty bindings and placeholder links.
+		ctx = web.WithReadySelector(ctx, `.thumbnail a[href*="/en/"] img[data-src*=".jpg"]`)
+	}
 	root, base, err := c.Document(ctx, ref.AdapterID, raw)
 	if err != nil {
 		return nil, nil, err
@@ -336,21 +378,33 @@ func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film
 	}
 	// Related cards often contain their own preview players, durations and
 	// taxonomies. Remove them from this transient document before extraction.
-	var unrelated []*html.Node
-	var recommendations *html.Node
-	for el := range root.Descendants() {
-		if el.Type != html.ElementNode {
-			continue
-		}
-		isRelated := class(el, "related") || class(el, "related-videos") || class(el, "recommendations")
-		if isRelated && related != nil && recommendations == nil {
-			recommendations = el
-		}
-		if el.Data == "nav" || el.Data == "aside" || el.Data == "footer" || el.Data == "template" || isRelated || class(el, "preview") || class(el, "video-img-box") || class(el, "thumbnail") || class(el, "comments") || class(el, "advertisement") {
-			unrelated = append(unrelated, el)
+	recommendations := &html.Node{Type: html.ElementNode, Data: "section"}
+	var separate func(*html.Node)
+	separate = func(parent *html.Node) {
+		for el := parent.FirstChild; el != nil; {
+			next := el.NextSibling
+			if el.Type == html.ElementNode {
+				switch {
+				case outsideCatalog(el), class(el, "preview"):
+					parent.RemoveChild(el)
+				case class(el, "related"), class(el, "related-videos"), class(el, "recommendations"),
+					ref.AdapterID == Jable && class(el, "video-img-box"), ref.AdapterID == MissAV && class(el, "thumbnail"):
+					parent.RemoveChild(el)
+					if related != nil {
+						recommendations.AppendChild(el)
+					}
+				default:
+					separate(el)
+					if el.Data == "aside" {
+						parent.RemoveChild(el)
+					}
+				}
+			}
+			el = next
 		}
 	}
-	if recommendations != nil {
+	separate(root)
+	if recommendations.FirstChild != nil {
 		// Only parse links already on this page. No additional requests, and no
 		// recommendation player can become a source of the selected film.
 		cards, _ := filmPage(listing{Query: Query{Source: ref.AdapterID}, root: recommendations, base: base})
@@ -362,9 +416,6 @@ func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film
 				break
 			}
 		}
-	}
-	for _, node := range unrelated {
-		node.Parent.RemoveChild(node)
 	}
 	return root, base, nil
 }

@@ -47,6 +47,56 @@ func fixture(t *testing.T, h http.HandlerFunc) *Client {
 	return c
 }
 
+// TestFilmCardIdentity separates numbered channels and navigation from actual film cards.
+func TestFilmCardIdentity(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<a href="/route/en/123channel">Category</a><a href="/en/genre-01">Directory</a>
+		<nav><div class="thumbnail"><a href="/en/nav-001">Menu</a></div></nav>
+		<template><div class="thumbnail"><a href="/en/sample-001">Unbound</a></div></template>
+		<div class="thumbnail group"><div class="relative"><a href="/one/en/sample-001"><img data-src="https://d.surrit.com/fixture/cover.jpg" alt="Artwork"><video class="preview"></video></a>
+		<a href="/one/en/sample-001"><span>01:12:01</span></a></div><a href="/two/en/sample-001">Sample 1</a></div>
+		<article><a href="/en/sample-002"><img data-src="https://other.invalid/x.jpg" src="/actual.webp">Sample 2</a></article>
+		<article><a href="/en/sample-003"><img data-src="https://other.surrit.com/x.jpg">Sample 3</a></article>`)
+	})
+	c.SetEnabled(MissAV, true)
+	p, err := c.Browse(t.Context(), Query{Source: MissAV, Channel: "added"})
+	if err != nil || len(p.Items) != 3 {
+		t.Fatalf("got %d films, want three cards: %v", len(p.Items), err)
+	}
+	f := p.Items[0]
+	if f.Ref.ItemID != "sample-001" || f.Title != "Sample 1" || f.Duration != 4321*time.Second || f.Cover.Raw() != "https://d.surrit.com/fixture/cover.jpg" {
+		t.Fatal("selected a menu item, preview or template instead of the film")
+	}
+	if p.Items[1].Cover.Raw() != Website(MissAV)+"actual.webp" || p.Items[2].Cover.Raw() != "" || c.AllowedStream(MissAV, "https://d.surrit.com/fixture/video.mp4") {
+		t.Fatal("incorrect artwork fallback or asset permission")
+	}
+}
+
+// TestRenderedRecommendations checks sibling grids and sidebars outside explicitly named related sections.
+func TestRenderedRecommendations(t *testing.T) {
+	for _, tc := range []struct{ source, prefix, card string }{{MissAV, "/dynamic/en/", "thumbnail group"}, {Jable, "/videos/", "video-img-box"}} {
+		t.Run(tc.source, func(t *testing.T) {
+			c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+				card := func(id string) string {
+					return `<div class="` + tc.card + `"><a href="` + tc.prefix + id + `#side" alt="Another film"><img data-src="/related.jpg"></a><video src="/preview.mp4"></video><span>01:12</span></div>`
+				}
+				io.WriteString(w, `<h1>Film</h1><meta property="og:image" content="/main.jpg"><video class="player" id="player" src="/main.mp4"></video>`+
+					`<template>`+card("fake-10")+`</template><div class="right-sidebar">`+card("sample-1")+card("sample-2")+`</div><section>`+card("sample-2")+card("sample-3")+`</section><footer>`+card("fake-12")+`</footer>`)
+			})
+			c.SetEnabled(tc.source, true)
+			ref := online.Ref{AdapterID: tc.source, ItemID: "sample-1"}
+			f, err := c.Detail(t.Context(), ref)
+			if err != nil || f.Duration != 0 || f.Cover.Raw() != Website(tc.source)+"main.jpg" || len(f.Related) != 2 || f.Related[0].Ref.ItemID != "sample-2" || f.Related[1].Ref.ItemID != "sample-3" || strings.Contains(f.Related[0].PageURL.Raw(), "#") {
+				t.Fatalf("bad detail or related cards (%d): %v", len(f.Related), err)
+			}
+			streams, err := c.ResolvePlayback(t.Context(), online.PlaybackRequest{Item: ref})
+			if err != nil || len(streams) != 1 || streams[0].URL.Raw() != Website(tc.source)+"main.mp4" {
+				t.Fatal("preview affected selected stream", err)
+			}
+		})
+	}
+}
+
 // TestMovingSite checks origin changes, independent route prefixes and session isolation.
 func TestMovingSite(t *testing.T) {
 	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {

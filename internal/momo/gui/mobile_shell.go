@@ -383,8 +383,12 @@ func (a *App) MobileView() {
 	)
 
 	// Predictive Android system Back / Escape handling.
+	manage := a.getManageState()
 	ui.Show(func() bool {
 		a.rev.Get()
+		if manage.verification != nil {
+			return !a.locked
+		}
 		if ms.tab == mobTabSettings && ms.settingsSection != 0 && !ms.playing && !ms.detailOpen && !a.webPlayerActive() && !a.resourceActive() {
 			return false
 		}
@@ -400,7 +404,7 @@ func (a *App) MobileView() {
 	})
 	ui.Shortcut(ui.Alt, ui.KeyLeft, a.mobileBack)
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		if !a.locked && ms.tab == mobTabOnline && !a.resourceActive() && !a.webPlayerActive() {
+		if !a.locked && manage.verification == nil && ms.tab == mobTabOnline && !a.resourceActive() && !a.webPlayerActive() {
 			a.openOnlineSearch()
 		}
 	})
@@ -409,6 +413,7 @@ func (a *App) MobileView() {
 	// insets, tab switches, or data refreshes — so TextInputs keep focus when
 	// the keyboard animates and the floating dock animates smoothly.
 	type mobShellMode struct {
+		check         *verificationWindow
 		locked        bool
 		playing       bool
 		web, resource bool
@@ -422,6 +427,7 @@ func (a *App) MobileView() {
 	show(a, func() mobShellMode {
 		sz := c.Size().Get()
 		return mobShellMode{
+			check:   manage.verification,
 			locked:  a.locked,
 			playing: ms.playing,
 			web:     a.webPlayerActive(), resource: !a.nav.resourceCovered && a.resourceActive(),
@@ -435,6 +441,10 @@ func (a *App) MobileView() {
 	}, func(mode mobShellMode) {
 		if mode.locked {
 			a.lockWall()
+			return
+		}
+		if mode.check != nil && mode.check.mobile != nil {
+			a.mobileSiteCheck(mode.check)
 			return
 		}
 		mc := resolveMobileColorsForAccent(mode.dark, ms.palette, mode.accent)

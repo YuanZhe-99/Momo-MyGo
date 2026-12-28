@@ -8,7 +8,7 @@ Momo MyGo builds and runs natively on **Windows**, **macOS**, and **Linux** (`x6
 - **Desktop GUI prerequisites**:
   - **Windows** (`x64` / `ARM64`): No C compiler required for `CGO_ENABLED=0` builds and unit tests; install NSIS (`makensis`) only when packaging the standalone `.exe` setup installer.
   - **macOS** (Apple silicon / Intel, macOS 14+): Xcode Command Line Tools (`xcode-select --install`).
-  - **Linux** (`x64` / `ARM64`): GTK 3 development headers and `libayatana-appindicator3-1` for system tray support (no WebKitGTK dependency).
+  - **Linux** (`x64` / `ARM64`) uses GTK 4.14 or newer. WebKitGTK 6.0 is optional for embedded browsing and website playback. Keep `linux.webview` false to avoid a mandatory package dependency. Building with the `mygo_nowebview` tag removes browser support entirely.
 - **Android prerequisites** (`arm64-v8a`): JDK 17, Android SDK (Platform 36, Build Tools `36.0.0`), Android NDK `29.0.14206865` (`ANDROID_HOME` and `ANDROID_NDK_HOME`), Rust (`stable` with `aarch64-linux-android` target), `protobuf-compiler`, `libclang`, Bash, and Python 3.
 - **Optional runtime media tools**: `ffmpeg` and `ffprobe` on `PATH` to exercise live transcoding, lossless remuxing, and permanent AV1 encoder tests.
 
@@ -55,7 +55,7 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-The [online adapter guide](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.1/doc/en-us/online-adapters.md) describes the common `online` contracts. `internal/momo/webmedia` owns the site adapters. Keep references scoped to their original source and temporary links in memory. A channel can be browsed without a keyword. A keyword search requires nonempty input. Cancel obsolete requests when changing the source or closing the view.
+The [online adapter guide](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.6.0/doc/en-us/online-adapters.md) describes the common `online` contracts. `internal/momo/webmedia` owns the site adapters. Keep references scoped to their original source and temporary links in memory. A channel can be browsed without a keyword. A keyword search requires nonempty input. Cancel obsolete requests when changing the source or closing the view.
 
 Shared origin checks, sessions and playback relay belong in `online/web`. Native browser and website player lifetimes belong in `mediagui`. The application owns concrete domains, routes, selectors, preferences and views.
 

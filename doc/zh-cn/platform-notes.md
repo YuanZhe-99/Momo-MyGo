@@ -26,7 +26,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## Linux 与无界面部署
 
-- **轻量桌面依赖**：`.deb` 与 `.tar.gz` 构建在 `mygo.json` 中设置 `linux.webview: false`，仅依赖 GTK 3 与可选托盘库 `libayatana-appindicator3-1`（缺失托盘宿主时自动平稳降级），完全不依赖 WebKitGTK；内置视频播放使用 GStreamer（`ui/video`）。
+- **桌面依赖。** Linux 桌面安装包需要 GTK 4.14 或更高版本。托盘通过 D-Bus 使用 StatusNotifier，原生播放器使用 GStreamer。打包设置 `linux.webview: false` 让 WebKitGTK 保持可选。
 - **文件系统与无界面同构性**：使用 `renameat2(..., RENAME_NOREPLACE)` 实现无竞态原子移动，并在每次扫描与同步前通过 `.momo-root-id` 标记与 `CheckRootHealth` 识别未挂载或空挂载的 SMB/NFS 目录。运行 `momo --headless`（无论直接部署在服务器 / NAS 上还是通过 `UID 10001` 非特权 `Dockerfile` 容器运行）均执行同一套纯 Go（`CGO_ENABLED=0`）核心、三库存储、下载服务与固定指纹双向 TLS 1.3 `/peer/v1` 服务；在缺少桌面 Secret Service 钥匙串的服务器上，`SecretStore.IsAvailable()` 自动回退为内存态凭据并在设置中如实提示。
 
 ## Android
@@ -46,9 +46,10 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## 已知限制
 
-- **在线来源。** Windows 的 WebView2 和 macOS 的 WKWebView 支持隔离的验证窗口和内嵌网站播放器，使用已安装内核的默认用户代理。直接发送的 HTTP 请求标明应用版本和操作系统。Linux 构建关闭了网页视图，Android 无法创建单独的 MyGo 网页会话。这两个平台会在系统浏览器中打开网站播放器，其 Cookie 与应用相互独立。详见[在线来源与访问权限](webmedia.md)。
-  - Linux 直接读取影片列表和详情。内嵌播放需要可选的 WebKitGTK 支持，并保证未安装该组件时应用仍能正常使用。
-  - Android 同样直接读取影片页。目前 MyGo 只支持 Android WebView 的默认存储。启用内嵌播放需要独立的临时存储，并验证锁定和切到后台时能清理会话。
+- **在线来源。** Windows 使用 WebView2，macOS 使用 WKWebView，Linux 使用 WebKitGTK，Android 使用系统 WebView，各自保留原生用户代理。隔离视图支持渲染文档、人工验证和[网站播放](webmedia.md)。没有可用的隔离内核时，应用直接读取 HTML，标明应用和操作系统，网站播放交给系统浏览器。
+  - Linux 按需加载 `libwebkitgtk-6.0.so.4`（Debian 与 Ubuntu 的包名为 `libwebkitgtk-6.0-4`）。请按媒体格式安装相应的 GStreamer 解码器。ARM64 已验证有无 WebKitGTK 两种环境下的启动、独立存储、实网列表和详情，以及合成 WebM 的播放。
+  - Android 需要 AndroidX WebKit 的 `MULTI_PROFILE` 和 `DELETE_BROWSING_DATA` 能力，验证还需要 `GET_COOKIE_INFO`。每个视图使用全新的配置。关闭、锁定和切到后台时销毁视图，异步清除 Cookie、缓存和站点存储。Chromium 可能将配置保留在磁盘上，直到下次进程初始化浏览器。Android 16 ARM64 模拟器验证覆盖 Cookie 与存储隔离、动态文档、控件布局和清理。设备解码能力、厂商 WebView 及折叠屏切换仍需真机验证。
+  - ARM64 上的 WebView2、WebKitGTK 和 Android 桥接均已读取两个站点的列表并播放合成 WebM 短片。网站脚本、登录要求和媒体格式仍可能影响具体影片的播放。第三方网站实际音视频和 WKWebView 运行情况需要另行验证。
 - **桌面内置播放器多音轨 / 字幕切换**：上游 MyGo `ui/video`（`v1.0.0-beta.17`）在桌面端尚未提供多音轨与内封字幕轨枚举及切换接口。桌面端可在应用内切换版本与转码画质，并通过一键**外部播放器打开**将多轨道影片交给 MPV、VLC 等外部播放器；Android 端已通过 Media3 原生支持应用内音轨与字幕轨切换。
 - **Windows 首帧缩略图读取偏移**：在 Windows Media Foundation（`IMFSourceReader`）下，带 MPEG-4 编辑列表的 H.264 视频通过 `ui/video.NewReader` 读取首帧时可能受 B 帧重排影响返回后续帧；Momo MyGo 不依赖该接口做精确首帧校验。
 - **桌面与无界面主机的外部 `ffmpeg` / `ffprobe` 依赖**：桌面安装包不内置 FFmpeg 二进制（官方 `Dockerfile` 已包含 Debian `ffmpeg`）。桌面端在 **AV1 优化**页会自动检测缺失状态并提供一键下载校验安装至 `<dataDir>/bin`（GPL-3.0 FFmpeg `9.1`）、手动选择自定义路径，或自动探测 `PATH`、Windows 最新注册表 `Path` / WinGet / Scoop / Chocolatey 与 macOS/Linux Homebrew 目录；硬件 AV1 编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）仍需主机具备对应显卡驱动并通过实时合成编码探测后方可启用（Windows NVENC/AMF 探测参数与并发检测已通过模拟 FFmpeg 单元测试验证，实体 NVIDIA/AMD 独立显卡硬件有待对应设备实测）。

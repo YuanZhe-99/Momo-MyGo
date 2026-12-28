@@ -8,7 +8,7 @@ Momo MyGo 支持在 **Windows**、**macOS** 与 **Linux**（`x64` 与 `ARM64`）
 - **桌面图形界面构建依赖**：
   - **Windows**（`x64` / `ARM64`）：标准 `CGO_ENABLED=0` 编译与单测无需 C 编译器；仅在打包独立 `.exe` 安装程序时需安装 NSIS（`makensis`）。
   - **macOS**（Apple silicon / Intel，macOS 14+）：Xcode Command Line Tools（`xcode-select --install`）。
-  - **Linux**（`x64` / `ARM64`）：GTK 3 开发头文件与用于系统托盘的 `libayatana-appindicator3-1`（无需 WebKitGTK）。
+  - **Linux**（`x64` / `ARM64`）使用 GTK 4.14 或更高版本。按需安装 WebKitGTK 6.0 即可使用内嵌浏览和网站播放。保留 `linux.webview` 为 false 可避免引入强制安装依赖。使用 `mygo_nowebview` 构建标签会完全移除网页视图支持。
 - **Android 构建依赖**（`arm64-v8a`）：JDK 17、Android SDK（Platform 36、Build Tools `36.0.0`）、Android NDK `29.0.14206865`（配置 `ANDROID_HOME` 与 `ANDROID_NDK_HOME`）、Rust（`stable` 与 `aarch64-linux-android` 目标）、`protobuf-compiler`、`libclang`、Bash 与 Python 3。
 - **可选运行时媒体工具**：在 `PATH` 中安装 `ffmpeg` 与 `ffprobe`，用于运行实时转码、无损重封装与永久 AV1 编码实测用例。
 
@@ -55,7 +55,7 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.1/doc/zh-cn/online-adapters.md)说明了共用的 `online` 接口。`internal/momo/webmedia` 负责具体站点适配。条目标识只在原来源有效，临时地址只保存在内存中。浏览栏目无需关键词，提交搜索则要求输入非空。切换来源或关闭页面时取消过时请求。
+[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.6.0/doc/zh-cn/online-adapters.md)说明了共用的 `online` 接口。`internal/momo/webmedia` 负责具体站点适配。条目标识只在原来源有效，临时地址只保存在内存中。浏览栏目无需关键词，提交搜索则要求输入非空。切换来源或关闭页面时取消过时请求。
 
 通用域名检查、网页会话与播放中继归 `online/web`，网页内核与网站播放器生命周期归 `mediagui`。具体域名、路由、选择器、偏好和界面由应用维护。
 

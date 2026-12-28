@@ -10,6 +10,7 @@ Momo MyGo 是面向 **Windows、macOS、Linux、无界面 NAS / Docker 与 Andro
 |---|---|---|
 | [user-guide.md](user-guide.md) | 一般用户 | 下载安装、添加媒体库、Fetch 与待审核、预演（Dry Run）/ 撤销整理、设备配对与同步、下载中心、数据迁移、播放、AV1 优化、无界面 CLI |
 | [downloads.md](downloads.md) | 用户与开发者 | 本机 HTTP(S) 与 BitTorrent / 磁力下载、跨设备按库允许下载授权、内置与外部 `aria2`、Android 统一包内置引擎及归档副本 |
+| [webmedia.md](webmedia.md) | 用户与开发者 | 在线来源的启用、新片与分类浏览、播放选项、站点验证和资源复核 |
 | [migration.md](migration.md) | 用户与开发者 | 只读且幂等的 `Peach Data` 目录与 Jellyfin REST 导入器、目标库在线文件匹配、时间轴保护与预览决策说明 |
 | [backup-and-sync.md](backup-and-sync.md) | 用户与开发者 | 按库 × 按设备 `Stream \| Sync`、同步请求重试/取消、零重传去重、存储异常保护、首次同步策略、恢复区、本地快照与 `userdata_oplog` 用户数据同步 |
 | [optimizer.md](optimizer.md) | 用户与开发者 | 永久 AV1 优化器：实时合成编码探测、五阶段校验流水线、VMAF/SSIM 与空间节省门槛、恢复区还原与跨节点算力协作 |
@@ -38,8 +39,8 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.17` | `go.mod` |
-| MyGo-MediaCore | `v0.4.0` | `go.mod` |
-| MyGo-Network | `v0.3.2` | `go.mod` |
+| MyGo-MediaCore | `v0.5.0` | `go.mod` |
+| MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | 内置视频播放器 | MyGo `ui/video`（`Media Foundation` / `AVFoundation` / `GStreamer`）与 AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |

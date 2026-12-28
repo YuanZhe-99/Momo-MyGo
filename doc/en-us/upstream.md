@@ -51,4 +51,4 @@ The 29 amane official studio keys are `ATTACKERS`, `BEFREE`, `BI`, `BIBIAN`, `DA
 
 ## Interface family
 
-`design/` and `internal/momo/gui` share the MyApps native desktop and mobile design language used across Kyokai, EasyTier MyGo, and Nextcloud MyGo: frameless window material with Sidebar, Rail, or Top tabs navigation, an `8 pt`-inset floating content pane whose `48 pt` header integrates title and actions, Settings as a modal sheet, zinc neutrals paired with OS accent or **Momo Peach**, Lucide vector icons, and adaptive Material 3 Expressive phone/foldable/tablet layouts on Android.
+`internal/momo/gui` follows the MyApps native design language used across Kyokai, EasyTier MyGo, and Nextcloud MyGo. The frameless window supports Sidebar, Rail, or Top tabs navigation. The floating content pane has an `8 pt` inset and a `44 pt` header for the title and actions. Settings opens as a modal sheet. Zinc neutrals pair with the OS accent or **Momo Peach** and Lucide vector icons. Android uses adaptive Material 3 Expressive layouts for phones, foldables and tablets.

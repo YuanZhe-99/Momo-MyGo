@@ -15,8 +15,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 )
 
-// Mobile Material Design 3 Expressive geometry tokens matching design/Mobile.html
-// and Kyokai's adaptive Android shell.
+// Material Design 3 Expressive geometry tokens for the adaptive Android shell.
 const (
 	mobileDockH            float32 = 64
 	mobileDockBottom       float32 = 12
@@ -80,7 +79,7 @@ type mobileColors struct {
 
 // resolveMobileColors returns Android 12+ Material You dynamic colors when
 // pal.Available is true, otherwise Momo MyGo's Material 3 Expressive peach
-// palette (#FCF8F8/#A2385A light, #161213/#FFB0C5 dark from design/README.md).
+// palette (#FCF8F8/#A2385A light, #161213/#FFB0C5 dark).
 func resolveMobileColors(dark bool, pal androidhost.MaterialPalette) mobileColors {
 	return resolveMobileColorsForAccent(dark, pal, accentSystem)
 }

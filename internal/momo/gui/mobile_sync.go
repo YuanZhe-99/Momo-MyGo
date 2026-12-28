@@ -3,11 +3,12 @@ package gui
 import (
 	"context"
 	"strings"
-	"sync"
-	"time"
 
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // onMobileForeground restores brightness and delegates automatic recovery to the node.
@@ -27,25 +28,54 @@ func (a *App) onMobileForeground() {
 	}
 }
 
-// syncMobileLibrary coalesces launch, network, resume and manual requests. Node events
-// publish each computer's catalog as it arrives, independently of unreachable peers.
+// mobileConnectionBar reports live activity without blocking local browsing or search.
+func (a *App) mobileConnectionBar(mc mobileColors) {
+	show(a, func() core.CatalogRecovery {
+		if a.node == nil || a.locked || a.mobile.background {
+			return core.CatalogRecovery{}
+		}
+		return a.node.CatalogRecovery()
+	}, func(state core.CatalogRecovery) {
+		var text string
+		switch {
+		case state.Updating > 0:
+			text = L.PhoneConnUpdating()
+		case state.Connecting > 0:
+			text = L.PhoneConnConnecting()
+		case state.Unavailable > 0 && state.Ready > 0:
+			text = L.PhoneConnPartial()
+		case state.Unavailable > 0:
+			text = L.PhoneConnUnavailable()
+		default:
+			return
+		}
+		const inset, gap, label, spinner = 16, 8, 13, 14
+		ui.Row().Key("mobile-connection").Style(s.Width(s.Fill), s.Padding(gap, inset), s.Gap(gap), s.NoShrink(true), s.Align(s.Center), s.Background(mc.SecondaryContainer)).Children(func() {
+			if state.Connecting+state.Updating > 0 {
+				ui.Spinner().Style(s.Width(spinner), s.Height(spinner), s.NoShrink(true), s.TextColor(mc.OnSecondaryContainer))
+			}
+			ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.FontSize(label), s.TextColor(mc.OnSecondaryContainer))
+		})
+	})
+}
+
+// syncMobileLibrary lets pull-to-refresh join the node's current catalog work.
 func (a *App) syncMobileLibrary() {
 	a.syncMobileLibraryWithFeedback(false)
 }
 
-// syncMobileLibraryWithFeedback runs the coalesced mobile peer catalog and
-// userdata sync, reflecting live busy state on Devices and posting a concise
-// result notice when initiated manually by the user.
+// syncMobileLibraryWithFeedback waits for catalog results only. Devices shows
+// a summary while the library uses the connection bar and pull indicator.
 func (a *App) syncMobileLibraryWithFeedback(manual bool) {
 	ms := a.ensureMobile()
-	if a.node == nil || ms.background {
+	if a.node == nil || ms.background || a.locked {
 		ms.refreshing.Set(false)
 		return
 	}
 	if ms.syncCancel != nil {
 		return
 	}
-	ctx, cancel, ok := a.node.BackgroundWorkContext(a.ctx)
+	ctx, cancel, ok := a.pageContext()
 	if !ok {
 		cancel()
 		ms.refreshing.Set(false)
@@ -59,79 +89,21 @@ func (a *App) syncMobileLibraryWithFeedback(manual bool) {
 		a.changed()
 	}
 	a.runRead(func() {
-		defer cancel()
-		a.node.RefreshPeerAddresses(ctx)
-		paired, _ := a.node.Store().ListPairedPeers(ctx)
-		var ids []identity.NodeID
-		for _, p := range paired {
-			if len(p.EffectiveAddresses()) != 0 {
-				ids = append(ids, p.NodeID)
-			}
-		}
-		totalPeers := len(ids)
-		syncedCount := 0
-		for round := 0; round < 2 && len(ids) > 0; round++ {
-			if round > 0 {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(3 * time.Second):
-				}
-				a.node.RefreshPeerAddresses(ctx)
-			}
-			failed := make(chan identity.NodeID, len(ids))
-			var wg sync.WaitGroup
-			slots := make(chan struct{}, 4)
-			for _, id := range ids {
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					wg.Wait()
-					return
-				}
-				wg.Go(func() {
-					defer func() { <-slots }()
-					pctx, stop := context.WithTimeout(ctx, 15*time.Second)
-					defer stop()
-					if _, err := a.node.SyncPeer(pctx, id); err != nil {
-						failed <- id
-					}
-				})
-			}
-			wg.Wait()
-			close(failed)
-			if ctx.Err() != nil {
-				return
-			}
-			roundFailed := len(failed)
-			roundSynced := len(ids) - roundFailed
-			syncedCount += roundSynced
-			if roundSynced > 0 {
-				a.laterQuiet(func() {
-					if ms.syncGen == gen {
-						a.clearMissingCovers()
-						a.mobileRefreshPeerPerms()
-					}
-				})
-				uctx, stop := context.WithTimeout(ctx, 12*time.Second)
-				_, _ = a.node.SyncUserdataAllPeers(uctx)
-				_, _ = a.node.PushUserdataAllPeers(uctx)
-				stop()
-			}
-			ids = nil
-			for id := range failed {
-				ids = append(ids, id)
-			}
-		}
-		offlineCount := max(0, totalPeers-syncedCount)
+		summary, err := a.node.RefreshPairedCatalogs(ctx)
 		a.laterQuiet(func() {
+			defer cancel()
 			if ms.syncGen != gen || a.ctx.Err() != nil {
 				return
 			}
 			ms.syncCancel = nil
 			ms.mobSyncBusy = false
 			ms.refreshing.Set(false)
-			if manual && totalPeers > 0 {
+			if ctx.Err() != nil || ms.background || a.locked || err != nil {
+				a.changed()
+				return
+			}
+			syncedCount, offlineCount := summary.PeersSynced, summary.PeersOffline
+			if manual && syncedCount+offlineCount > 0 {
 				switch {
 				case syncedCount == 0 && offlineCount > 0:
 					ms.nodesNotice = L.NodesSyncAllOfflineNotice()
@@ -144,7 +116,11 @@ func (a *App) syncMobileLibraryWithFeedback(manual bool) {
 					ms.nodesNoticeTone = "ok"
 				}
 			}
-			a.Refresh()
+			if !a.started || syncedCount+offlineCount == 0 {
+				a.Refresh()
+			} else {
+				a.changed()
+			}
 		})
 	})
 }

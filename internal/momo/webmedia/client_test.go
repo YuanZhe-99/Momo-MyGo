@@ -1,0 +1,482 @@
+package webmedia
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+)
+
+// siteFixture routes only this client's validated addresses to a local TLS
+// server. No public DNS query, tracker or external browser session is involved.
+type siteFixture struct{ server *httptest.Server }
+
+// RoundTrip keeps the original request URL for cookie, base and redirect checks.
+func (f siteFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	u, _ := url.Parse(f.server.URL)
+	req := r.Clone(r.Context())
+	req.URL.Host = u.Host
+	req.Host = r.URL.Host
+	resp, err := f.server.Client().Transport.RoundTrip(req)
+	if resp != nil {
+		resp.Request = r
+	}
+	return resp, err
+}
+
+// fixture sets a deterministic clock and an isolated network boundary.
+func fixture(t *testing.T, h http.HandlerFunc) *Client {
+	t.Helper()
+	s := httptest.NewTLSServer(h)
+	t.Cleanup(s.Close)
+	c := New()
+	c.transport = siteFixture{s}
+	c.now = func() time.Time { return time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC) }
+	return c
+}
+
+// TestBrowseContracts covers permission, source routes, term traversal, paging,
+// date semantics and invalidation on changes to the session or local filters.
+func TestBrowseContracts(t *testing.T) {
+	var calls atomic.Int32
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.URL.RequestURI() {
+		case "/en/genres":
+			io.WriteString(w, `<a href="/en/genres/a">A</a><a href="https://other.invalid/en/genres/other">wrong site</a><a href="/en/genres/a">duplicate</a>`)
+		case "/en/genres/a":
+			io.WriteString(w, `<article><a href="/en/test-001">Fixture 1</a><a href="/en/series/s">Series</a></article>`)
+		case "/en/release":
+			io.WriteString(w, `<div class="thumbnail group relative"><a href="/en/test-001"><img data-src="https://fourhoi.com/a.jpg" alt="Thumbnail"><span>01:02:00</span></a><a href="/en/test-001">TEST-001 Fixture</a><time class="release-date" datetime="2026-01-06"></time><time datetime="2025-11-02"></time><a href="/en/genres/a">A</a></div>
+			<article><a href="/en/test-002">Unknown release</a><time datetime="2026-01-12"></time></article>
+			<article><a href="/en/test-003">Old release</a><time class="release-date" datetime="2026-01-05"></time></article>
+			<a href="?page=2">Next</a>`)
+		case "/en/release?page=2":
+			io.WriteString(w, `<p>No results</p><a href="?page=2">Repeat</a><a href="https://other.invalid/en/release?page=3">Other</a>`)
+		case "/search/test%20query/":
+			io.WriteString(w, `<div class="video-img-box"><a href="/videos/test-001/"><img data-src="https://fourhoi.com/cross.jpg"></a><h6><a href="/videos/test-001/">Fixture</a></h6><span class="label">11:05</span><time datetime="2026-01-12"></time></div><a href="/search/test%20query/2/">Next</a>`)
+		default:
+			t.Error("unexpected listing route")
+			http.NotFound(w, r)
+		}
+	})
+	ctx := t.Context()
+	q := Query{Source: MissAV, Channel: "released", Range: "7d", MinDuration: time.Hour, Filters: []Term{{Kind: "genre", Ref: online.Ref{AdapterID: MissAV, ItemID: "a"}}}}
+	if _, err := c.Browse(ctx, q); err != ErrDisabled || calls.Load() != 0 {
+		t.Fatal("opt-in bypass")
+	}
+	c.SetEnabled(MissAV, true)
+	dir, err := c.Categories(ctx, Query{Source: MissAV, Term: Term{Kind: "genre"}})
+	if err != nil || len(dir.Items) != 1 || dir.Items[0].Ref != (online.Ref{AdapterID: MissAV, ItemID: "a"}) {
+		t.Fatal("directory", err)
+	}
+	list, err := c.Browse(ctx, Query{Source: MissAV, Channel: "categories", Term: dir.Items[0]})
+	if err != nil || len(list.Items) != 1 || len(list.Items[0].Terms) != 2 {
+		t.Fatal("term navigation", err)
+	}
+	first, err := c.Browse(ctx, q)
+	if err != nil || len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatal("filtered page", err)
+	}
+	f := first.Items[0]
+	if f.Ref.AdapterID != MissAV || f.Ref.ItemID != "test-001" || f.Code != "TEST-001" || f.Duration != 62*time.Minute || f.Item.Released.Day() != 6 || f.Item.Added.Month() != 11 || f.Cover.Raw() == "" {
+		t.Fatal("lost distinct page fields")
+	}
+	q.Cursor = first.NextCursor
+	other := fixture(t, func(w http.ResponseWriter, r *http.Request) { t.Error("cursor from another client made a request") })
+	other.SetEnabled(MissAV, true)
+	if _, err := other.Browse(ctx, q); err != online.ErrInvalid {
+		t.Fatal("cross-profile cursor")
+	}
+	last, err := c.Browse(ctx, q)
+	if err != nil || len(last.Items) != 0 || last.NextCursor != "" {
+		t.Fatal("bad terminal page", err)
+	}
+	q.Range = "day"
+	if _, err := c.Browse(ctx, q); err != online.ErrInvalid {
+		t.Fatal("cross-filter cursor")
+	}
+	q.Range = "7d"
+	c.SetEnabled(MissAV, false)
+	c.SetEnabled(MissAV, true)
+	if _, err := c.Browse(ctx, q); err != online.ErrInvalid || calls.Load() != 4 {
+		t.Fatal("cross-session cursor")
+	}
+	c.SetEnabled(Jable, true)
+	search, err := c.Browse(ctx, Query{Source: Jable, Text: "test query", Range: "month", Month: "2026-01"})
+	if err != nil || len(search.Items) != 1 || search.NextCursor == "" || !search.Items[0].Released.IsZero() || search.Items[0].Cover.Raw() != "" {
+		t.Fatal("independent second source", err)
+	}
+	if _, err := c.Browse(ctx, Query{Source: Jable, Channel: "released"}); err != online.ErrUnsupported {
+		t.Fatal("advertised unverified release dates")
+	}
+}
+
+// TestCategoryScopeAndCalendar protects category ownership even for two sites
+// with the same directory kind and preserves a date window across midnight.
+func TestCategoryScopeAndCalendar(t *testing.T) {
+	var calls atomic.Int32
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.URL.RequestURI() {
+		case "/en/genres":
+			io.WriteString(w, `<a href="/en/genres/common">Fixture</a>`)
+		case "/en/release":
+			io.WriteString(w, `<article><a href="/en/test-001">First</a><time class="release-date" datetime="2026-01-12"></time></article><a href="?page=2">Next</a>`)
+		case "/en/release?page=2":
+			io.WriteString(w, `<article><a href="/en/test-002">Second</a><time class="release-date" datetime="2026-01-12"></time></article><article><a href="/en/test-003">Future</a><time class="release-date" datetime="2026-01-13"></time></article>`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ctx := t.Context()
+	c.SetEnabled(MissAV, true)
+	c.SetEnabled(Jable, true)
+	dir, err := c.Categories(ctx, Query{Source: MissAV, Term: Term{Kind: "genre"}})
+	if err != nil || len(dir.Items) != 1 {
+		t.Fatal("directory", err)
+	}
+	for _, q := range []Query{
+		{Source: Jable, Channel: "categories", Term: dir.Items[0]},
+		{Source: Jable, Channel: "added", Filters: dir.Items},
+		{Source: Jable, Text: "sample", Filters: dir.Items},
+		{Source: Jable, Text: "   "},
+		{Source: MissAV, Channel: "released", Text: "unexpected"},
+	} {
+		if _, err := c.Browse(ctx, q); !errors.Is(err, online.ErrInvalid) || calls.Load() != 1 {
+			t.Errorf("invalid source, scope or operation reached the network or returned %v", err)
+		}
+	}
+	q := Query{Source: MissAV, Channel: "released", Range: "day"}
+	first, err := c.Browse(ctx, q)
+	if err != nil || first.NextCursor == "" || len(first.Items) != 1 {
+		t.Fatal("first day", err)
+	}
+	q.Cursor = first.NextCursor
+	c.now = func() time.Time { return time.Date(2026, 1, 13, 1, 0, 0, 0, time.UTC) }
+	second, err := c.Browse(ctx, q)
+	if err != nil || len(second.Items) != 1 || second.Items[0].Ref.ItemID != "test-002" {
+		t.Fatal("second page changed its date window", err)
+	}
+}
+
+// TestDetailAndPlayback ensures that media is not contacted by browse or resolve,
+// addresses stay source-scoped and a new resolution observes expiry and gates.
+func TestDetailAndPlayback(t *testing.T) {
+	var streams atomic.Int32
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/videos/test-001/":
+			http.SetCookie(w, &http.Cookie{Name: "fixture", Value: "session", Path: "/", Secure: true})
+			io.WriteString(w, `<aside><video src="/other.mp4"></video><a href="/tags/other/">Other</a></aside>`)
+			io.WriteString(w, `<section class="related-videos"><article><a href="/videos/test-006/">TEST-006 Another film</a><video src="/preview.mp4"></video><span>04:15</span><a href="/tags/preview/">Preview tag</a></article><a href="/videos/test-001/">Self</a><a href="https://other.invalid/videos/test-007/">Foreign</a></section>`)
+			io.WriteString(w, `<meta property="og:title" content="TEST-001 Fixture"><meta property="video:duration" content="3600"><meta property="og:image" content="/cover.png"><a href="/tags/fixture/">Fixture tag</a><video><source src="/one.mp4?expires=2000000000" label="1080p"><source src="https://cdn.jable.tv/two.m3u8"><source src="https://other.invalid/wrong.mp4"></video>`)
+		case "/videos/test-002/":
+			io.WriteString(w, `<iframe src="/embed/thing"></iframe><script>var source="/protected.mp4"</script><video data-drm="protected"><source src="/locked.mp4"></video>`)
+		case "/videos/test-003/":
+			io.WriteString(w, `<video src="/one.mp4?exp=1"></video>`)
+		case "/videos/test-004/":
+			io.WriteString(w, `<link rel="canonical" href="/videos/something-else/">`)
+		case "/videos/test-005/":
+			io.WriteString(w, `<video src="/one.mp4"></video><video src="/unrelated.mp4"></video>`)
+		case "/one.mp4", "/cover.png":
+			if r.Header.Get("Cookie") != "" || r.Referer() != "" || r.Header.Get("Authorization") != "" {
+				t.Error("page credentials forwarded")
+			}
+			if r.URL.Path == "/cover.png" {
+				png.Encode(w, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+				return
+			}
+			streams.Add(1)
+			if r.Header.Get("Range") != "bytes=1-3" {
+				t.Error("missing range")
+			}
+			w.WriteHeader(http.StatusPartialContent)
+			io.WriteString(w, "abc")
+		default:
+			t.Error("unexpected access to protected or unrelated item")
+		}
+	})
+	c.SetEnabled(Jable, true)
+	ctx := t.Context()
+	ref := online.Ref{AdapterID: Jable, ItemID: "test-001"}
+	f, err := c.Detail(ctx, ref)
+	if err != nil || f.Duration != time.Hour || len(f.Terms) != 1 || f.PageURL.Raw() != PageURL(ref) {
+		t.Fatal("detail", err)
+	}
+	if len(f.Related) != 1 || f.Related[0].Ref != (online.Ref{AdapterID: Jable, ItemID: "test-006"}) || f.Related[0].Duration != 255*time.Second {
+		t.Fatal("related cards must be distinct from the selected film and restricted to its source")
+	}
+	if b, err := c.Cover(ctx, f.Cover); err != nil || !bytes.HasPrefix(b, []byte("\x89PNG")) {
+		t.Fatal("cover", err)
+	}
+	choices, err := c.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref})
+	if err != nil || len(choices) != 2 || choices[0].Label != "1080p" || choices[1].Format != online.HLS || streams.Load() != 0 {
+		t.Fatal("resolve", err)
+	}
+	resp, err := c.OpenStream(ctx, Jable, choices[0].URL.Raw(), "bytes=1-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 206 || streams.Load() != 1 {
+		t.Fatal("range response")
+	}
+	for id, want := range map[string]error{"test-002": ErrWebsite, "test-003": online.ErrExpired, "test-004": online.ErrNotFound, "test-005": ErrWebsite, "../invalid": online.ErrInvalid} {
+		ref.ItemID = id
+		if _, err := c.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref}); err != want {
+			t.Errorf("resolution failure category = %v, want %v", err, want)
+		}
+	}
+}
+
+// TestResourceSelection verifies that listing never requests every result and
+// that the explicit detail request cannot add trackers or replace a selection.
+func TestResourceSelection(t *testing.T) {
+	var details atomic.Int32
+	const magnet = `magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567`
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/listing", "/search?q=TEST-001":
+			io.WriteString(w, `<table class="table file-list"><tbody><tr><td><a href="/!abcd">TEST-001 Fixture 1080p</a><time datetime="2026-03-07"></time></td><td class="td-size">1.5 GB</td><td class="seeders">0</td></tr><tr><td><a href="/!efgh">Other</a></td><td class="td-size">unknown</td></tr></tbody></table><a href="/listing?page=2">Next</a>`)
+		case "/!abcd", "/!efgh":
+			details.Add(1)
+			io.WriteString(w, `<h2 class="magnet-title">TEST-001 Fixture 1080p</h2><div class="input-group magnet-box"><input value="`+magnet+`&amp;tr=https://tracker.invalid/private&amp;ws=https://other.invalid"><a href="`+magnet+`">Link</a></div>`)
+		case "/search?q=none":
+			io.WriteString(w, `<table class="file-list"><tr><td>我们未能找到相关结果。</td></tr></table>`)
+		default:
+			t.Error("unexpected resource request")
+		}
+	})
+	c.SetEnabled(Mag18, true)
+	ctx := t.Context()
+	latest, err := c.Magnets(ctx, Query{Source: Mag18, Channel: "latest"})
+	if err != nil || len(latest.Items) != 2 || latest.NextCursor == "" {
+		t.Fatal("resource listing", err)
+	}
+	results, err := c.Magnets(ctx, Query{Source: Mag18, Text: "TEST-001"})
+	if err != nil || len(results.Items) != 2 || results.NextCursor != "" || details.Load() != 0 {
+		t.Fatal("resource search", err)
+	}
+	r := results.Items[0]
+	if r.Magnet.Published.Day() != 7 || !results.Items[1].Magnet.Published.IsZero() {
+		t.Fatal("missing or incorrect resource publication date")
+	}
+	if r.Seeders == nil || *r.Seeders != 0 || r.SizeBytes == nil || *r.SizeBytes != 1536<<20 || r.URI.Raw() != "" || results.Items[1].SizeBytes != nil || results.Items[1].Seeders != nil {
+		t.Fatal("missing or unknown fields conflated")
+	}
+	selected, err := c.Resource(ctx, r)
+	if err != nil || selected.URI.Raw() != magnet || details.Load() != 1 || selected.Validate(Mag18) != nil {
+		t.Fatal("unexpected validated magnet", err)
+	}
+	if _, err := c.Resource(ctx, results.Items[1]); err != online.ErrNotFound {
+		t.Fatal("selection replaced")
+	}
+	empty, err := c.Magnets(ctx, Query{Source: Mag18, Text: "none"})
+	if err != nil || len(empty.Items) != 0 {
+		t.Fatal("legitimate empty page", err)
+	}
+}
+
+// TestAccessAndIsolation covers revocation, cookie jars, redirects and sanitized errors.
+func TestAccessAndIsolation(t *testing.T) {
+	started := make(chan struct{})
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/en/search/set":
+			http.SetCookie(w, &http.Cookie{Name: "fixture", Value: "session", Secure: true, Path: "/"})
+			io.WriteString(w, `<p>No results</p>`)
+		case "/en/search/check":
+			if r.Header.Get("Cookie") == "" {
+				t.Error("missing scoped cookie")
+			}
+			io.WriteString(w, `<p>No results</p>`)
+		case "/search/isolate/", "/en/search/isolate":
+			if r.Header.Get("Cookie") != "" {
+				t.Error("cookie leaked")
+			}
+			io.WriteString(w, `<p>No results</p>`)
+		case "/en/search/private":
+			http.Redirect(w, r, "https://127.0.0.1/private", 302)
+		case "/en/search/cross":
+			http.Redirect(w, r, Website(Jable), 302)
+		case "/en/search/login":
+			http.Redirect(w, r, "/login/", 302)
+		case "/en/search/verify":
+			w.WriteHeader(403)
+			io.WriteString(w, `<title>Just a moment...</title>`)
+		case "/en/search/deny":
+			w.WriteHeader(403)
+		case "/en/search/limit":
+			w.WriteHeader(429)
+		case "/en/search/layout":
+			io.WriteString(w, `<div>Different page</div>`)
+		case "/en/search/wait":
+			close(started)
+			<-r.Context().Done()
+		default:
+			t.Error("redirect escaped policy")
+		}
+	})
+	ctx := t.Context()
+	c.SetEnabled(MissAV, true)
+	c.SetEnabled(Jable, true)
+	for _, tc := range []struct {
+		source, word string
+		want         error
+	}{
+		{MissAV, "set", nil}, {MissAV, "check", nil}, {Jable, "isolate", nil}, {MissAV, "private", ErrRestricted}, {MissAV, "cross", ErrRestricted}, {MissAV, "login", online.ErrUnauthorized}, {MissAV, "verify", ErrVerification}, {MissAV, "deny", ErrRestricted}, {MissAV, "limit", online.ErrRateLimited}, {MissAV, "layout", ErrLayout},
+	} {
+		_, err := c.Browse(ctx, Query{Source: tc.source, Text: tc.word})
+		if !errors.Is(err, tc.want) || c.Status(tc.source).Err != tc.want {
+			t.Errorf("unexpected access category = %v, want %v", err, tc.want)
+		}
+	}
+	done := make(chan error, 1)
+	go func() { _, err := c.Browse(ctx, Query{Source: MissAV, Text: "wait"}); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("request did not start")
+	}
+	c.SetEnabled(MissAV, false)
+	c.SetEnabled(MissAV, true)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("revocation", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("revocation left an active request")
+	}
+	if !c.Status(MissAV).Checked.IsZero() {
+		t.Fatal("stale access result")
+	}
+	if _, err := c.Browse(ctx, Query{Source: MissAV, Text: "isolate"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPrivatePageRecheck requires the original page to succeed after a visible
+// check. Other sites, paths, clients and subsequent permissions stay separate.
+func TestPrivatePageRecheck(t *testing.T) {
+	var checks atomic.Int32
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/en/search/fixture":
+			checks.Add(1)
+			if r.Header.Get("Cookie") != "passed=one" {
+				w.WriteHeader(http.StatusForbidden)
+				io.WriteString(w, "<title>Security verification</title>")
+				return
+			}
+		case "/en/new", "/search/fixture/":
+			if r.Header.Get("Cookie") != "" {
+				t.Error("private cookies escaped their site or path")
+			}
+		default:
+			t.Error("unexpected verification target")
+		}
+		io.WriteString(w, "<p>No results</p>")
+	})
+	ctx := t.Context()
+	c.SetEnabled(MissAV, true)
+	c.SetEnabled(Jable, true)
+	q := Query{Source: MissAV, Text: "fixture"}
+	_, err := c.Browse(ctx, q)
+	if !errors.Is(err, ErrVerification) || strings.Contains(err.Error(), q.Text) {
+		t.Fatal("missing or unredacted verification prompt")
+	}
+	target, resume := c.Verification(err)
+	if target.Raw() != Website(MissAV)+"en/search/fixture" || resume == nil {
+		t.Fatal("did not retain the blocked request")
+	}
+	values := []*http.Cookie{
+		{Name: "passed", Value: "one", Domain: ".missav.live", Path: "/en/search", Secure: true},
+		{Name: "other", Value: "two", Domain: Name(Jable), Path: "/"},
+		{Name: "expired", Value: "three", Domain: Name(MissAV), Expires: c.now()},
+		{Name: "unknown", Value: "four"},
+	}
+	if !resume(values) || resume(values) || c.Status(MissAV).Err != ErrVerification || checks.Load() != 1 {
+		t.Fatal("a browser handoff must be single-use and cannot establish successful access")
+	}
+	if result, err := c.Browse(ctx, q); err != nil || len(result.Items) != 0 || c.Status(MissAV).Err != nil || checks.Load() != 2 {
+		t.Fatal("failed to recheck original operation", err)
+	}
+	for _, other := range []Query{{Source: MissAV, Channel: "added"}, {Source: Jable, Text: "fixture"}} {
+		if _, err := c.Browse(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.SetEnabled(MissAV, false)
+	c.SetEnabled(MissAV, true)
+	_, err = c.Browse(ctx, q)
+	_, stale := c.Verification(err)
+	c.SetEnabled(MissAV, false)
+	c.SetEnabled(MissAV, true)
+	if stale == nil || stale(values) {
+		t.Fatal("old browser handoff survived revocation")
+	}
+}
+
+// TestImageAndStreamGuards checks each redirect, MIME confusion, size and Range.
+func TestImageAndStreamGuards(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect.jpg", "/redirect.mp4":
+			http.Redirect(w, r, "https://other.invalid"+r.URL.Path, 302)
+		case "/wrong.jpg":
+			w.Header().Set("Content-Type", "audio/mpeg")
+		case "/oversized.png":
+			w.Header().Set("Content-Length", "6000000")
+		case "/invalid.png":
+			io.WriteString(w, "not an image")
+		default:
+			t.Error("invalid request reached the transport")
+		}
+	})
+	ctx := t.Context()
+	c.SetEnabled(Jable, true)
+	for name, want := range map[string]error{"redirect.jpg": ErrRestricted, "wrong.jpg": ErrRestricted, "oversized.png": ErrLayout, "invalid.png": ErrLayout, "logout": ErrRestricted} {
+		if _, err := c.Cover(ctx, online.NewLink(Website(Jable)+name)); err != want {
+			t.Errorf("cover category %v, want %v", err, want)
+		}
+	}
+	if _, err := c.OpenStream(ctx, Jable, Website(Jable)+"redirect.mp4", ""); err != ErrRestricted {
+		t.Fatal("stream redirect", err)
+	}
+	if _, err := c.OpenStream(ctx, Jable, Website(Jable)+"item.mp4", "bytes=0-3,20-30"); err != online.ErrInvalid {
+		t.Fatal("multi-range request", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := c.Browse(cancelled, Query{Source: Jable}); err != context.Canceled {
+		t.Fatal("lost cancellation", err)
+	}
+}
+
+// TestDestinations covers DNS rebinding targets and confused URL forms.
+func TestDestinations(t *testing.T) {
+	for _, ip := range strings.Fields("127.0.0.1 127.7.8.9 ::1 ::ffff:10.1.1.1 169.254.169.254 fc00::1 100.64.0.7 192.168.1.1 2001:db8::1 64:ff9b::7f00:1 0.0.0.0 192.0.2.1 198.18.1.4 2002:7f00:1::1") {
+		if publicIP(netip.MustParseAddr(ip)) {
+			t.Errorf("non-public destination %s", ip)
+		}
+	}
+	for _, raw := range []string{"http://jable.tv/a.mp4", "https://other.invalid/a.mp4", "https://jable.tv:444/a.mp4", "https://jable.tv.evil.invalid/a.mp4", "https://user@jable.tv/a.mp4", "https://jable.tv/a.mp4#secret", "https://jable.tv/key.bin", "https://surrit.com/item.mp4", "https://jable.tv/%2e%2e/a.mp4"} {
+		if AllowedStream(Jable, raw) {
+			t.Error("untrusted stream accepted")
+		}
+	}
+}

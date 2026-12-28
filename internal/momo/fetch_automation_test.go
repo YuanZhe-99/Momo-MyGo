@@ -170,11 +170,11 @@ func TestBackgroundAutoFetchSpeedAndChallengePauseResume(t *testing.T) {
 	if len(node.ListFetchChallenges()) != 1 {
 		t.Fatalf("expected 1 pending challenge, got %+v", node.ListFetchChallenges())
 	}
-	if err := node.ResolveFetchChallenge(ctx, "custom", "sid=synthetic"); err != nil {
+	if err := node.ResolveFetchChallenge(ctx, "custom", ""); err != nil {
 		t.Fatalf("ResolveFetchChallenge: %v", err)
 	}
-	if !node.HasFetchCredential("custom") {
-		t.Fatal("expected optional cookie saved in memory/keychain")
+	if node.HasFetchCredential("custom") {
+		t.Fatal("retry must not install a cookie on a JSON endpoint")
 	}
 	select {
 	case err := <-doneCh:
@@ -183,6 +183,12 @@ func TestBackgroundAutoFetchSpeedAndChallengePauseResume(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for verify-paused fetch task to resume")
+	}
+	for _, mid := range []identity.MediaID{w3.MediaID, w4.MediaID} {
+		detail, err := node.GetWorkDetail(ctx, mid)
+		if err != nil || detail.Relations.StudioName != "Kaze" {
+			t.Fatalf("incomplete resumed batch, studio=%q err=%v", detail.Relations.StudioName, err)
+		}
 	}
 
 	// 3. ResolveReviewItem applies translated_title.

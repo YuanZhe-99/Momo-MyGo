@@ -37,6 +37,7 @@ Momo MyGo supports **Windows**, **macOS**, **Linux**, **headless Linux / NAS / D
 
 ## Verification coverage
 
+- The native MyGo UI tests exercise desktop, narrow, phone and foldable layouts. They cover nested online lists, restoring a scrolled second page after resource review, removing a selected favorite and returning directly from History playback. Synthetic site responses exercise source isolation, cancellation, cursor handling and destination checks.
 Continuous integration (`.github/workflows/ci.yml`) executes on every push and pull request across Linux (`x64`, `ARM64`), macOS (`arm64`, plus universal `arm64` + `amd64` `.dmg`/`.app` packaging checks), Windows (`x64`, `ARM64`), and Android (`arm64-v8a` unified package):
 
 - Static and structural gates: `gofmt`, cross-OS `go vet`, `go tool mygo vet .`, four-locale ARB checks (`go tool mygo i18n check -generated`), `go run ./tools/checkdocs`, `govulncheck`, and `gitleaks`.
@@ -45,6 +46,7 @@ Continuous integration (`.github/workflows/ci.yml`) executes on every push and p
 
 ## Known limitations
 
+- **Online sources.** Windows and macOS can use an isolated MyGo verification window when the system webview is available. This Linux build disables the webview. Android cannot create a separate MyGo web session. External browsers keep their own cookies. A site can restrict access or require its own player. See [online sources and access](webmedia.md).
 - **Desktop in-app audio/subtitle track switching**: Upstream MyGo `ui/video` (`v1.0.0-beta.17`) does not yet expose multi-track audio or subtitle enumeration/selection APIs on desktop. Desktop users can switch editions and transcode quality in-app and hand off multi-track playback to external players (such as MPV or VLC) in one click; Android supports in-app audio and subtitle track selection natively via Media3.
 - **Windows frame-zero thumbnail reader offset**: On Windows Media Foundation (`IMFSourceReader`), `ui/video.NewReader` can return an early reordered frame on H.264 streams with MPEG-4 edit lists; Momo MyGo does not rely on `ui/video.NewReader` for frame-accurate verification.
 - **External `ffmpeg` / `ffprobe` requirement on desktop & headless**: Momo MyGo does not bundle FFmpeg inside desktop installers (the `Dockerfile` includes `ffmpeg` from Debian). On desktop, **AV1 Optimize** detects missing FFmpeg and offers a checksum-verified one-click private install into `<dataDir>/bin` (GPL-3.0 FFmpeg `9.1`), a custom binary picker, or automatic discovery across `PATH`, live Windows registry `Path` / WinGet / Scoop / Chocolatey, and macOS/Linux Homebrew prefixes. Hardware AV1 encoders (`av1_nvenc`, `av1_qsv`, `av1_amf`) still require matching GPU drivers verified by the live synthetic encoder probe (Windows NVENC/AMF probe arguments and concurrent detection are covered by simulated-FFmpeg unit tests, while live physical NVIDIA/AMD GPU hardware remains to be validated on dedicated GPU machines).

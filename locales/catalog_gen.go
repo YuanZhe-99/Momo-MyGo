@@ -361,6 +361,498 @@ func (msgs Messages) DlTorrent() string {
 	return Catalog.Format(msgs.locale, "DlTorrent", nil)
 }
 
+// MagSearch says "Magnet search"
+// in the language the app shows.
+func MagSearch() string {
+	return Catalog.Say("MagSearch", nil)
+}
+
+// MagSearch says "Magnet search"
+// in the language of msgs.
+func (msgs Messages) MagSearch() string {
+	return Catalog.Format(msgs.locale, "MagSearch", nil)
+}
+
+// MagQuery says "Work code or title"
+// in the language the app shows.
+func MagQuery() string {
+	return Catalog.Say("MagQuery", nil)
+}
+
+// MagQuery says "Work code or title"
+// in the language of msgs.
+func (msgs Messages) MagQuery() string {
+	return Catalog.Format(msgs.locale, "MagQuery", nil)
+}
+
+// MagUseCode says "Use code"
+// in the language the app shows.
+func MagUseCode() string {
+	return Catalog.Say("MagUseCode", nil)
+}
+
+// MagUseCode says "Use code"
+// in the language of msgs.
+func (msgs Messages) MagUseCode() string {
+	return Catalog.Format(msgs.locale, "MagUseCode", nil)
+}
+
+// MagUseTitle says "Use title"
+// in the language the app shows.
+func MagUseTitle() string {
+	return Catalog.Say("MagUseTitle", nil)
+}
+
+// MagUseTitle says "Use title"
+// in the language of msgs.
+func (msgs Messages) MagUseTitle() string {
+	return Catalog.Format(msgs.locale, "MagUseTitle", nil)
+}
+
+// MagCheckTitle says "No reliable code. Check the title before searching for similar matches."
+// in the language the app shows.
+func MagCheckTitle() string {
+	return Catalog.Say("MagCheckTitle", nil)
+}
+
+// MagCheckTitle says "No reliable code. Check the title before searching for similar matches."
+// in the language of msgs.
+func (msgs Messages) MagCheckTitle() string {
+	return Catalog.Format(msgs.locale, "MagCheckTitle", nil)
+}
+
+// MagNotice says "Only the query is shared. No history, playback links or sign-in details are sent. Search never contacts trackers."
+// in the language the app shows.
+func MagNotice() string {
+	return Catalog.Say("MagNotice", nil)
+}
+
+// MagNotice says "Only the query is shared. No history, playback links or sign-in details are sent. Search never contacts trackers."
+// in the language of msgs.
+func (msgs Messages) MagNotice() string {
+	return Catalog.Format(msgs.locale, "MagNotice", nil)
+}
+
+// MagLatest says "Latest resources"
+// in the language the app shows.
+func MagLatest() string {
+	return Catalog.Say("MagLatest", nil)
+}
+
+// MagLatest says "Latest resources"
+// in the language of msgs.
+func (msgs Messages) MagLatest() string {
+	return Catalog.Format(msgs.locale, "MagLatest", nil)
+}
+
+// MagBrowse says "Back to resources"
+// in the language the app shows.
+func MagBrowse() string {
+	return Catalog.Say("MagBrowse", nil)
+}
+
+// MagBrowse says "Back to resources"
+// in the language of msgs.
+func (msgs Messages) MagBrowse() string {
+	return Catalog.Format(msgs.locale, "MagBrowse", nil)
+}
+
+// MagResults says "Resources"
+// in the language the app shows.
+func MagResults() string {
+	return Catalog.Say("MagResults", nil)
+}
+
+// MagResults says "Resources"
+// in the language of msgs.
+func (msgs Messages) MagResults() string {
+	return Catalog.Format(msgs.locale, "MagResults", nil)
+}
+
+// MagMerged says "Merged listings"
+// in the language the app shows.
+func MagMerged() string {
+	return Catalog.Say("MagMerged", nil)
+}
+
+// MagMerged says "Merged listings"
+// in the language of msgs.
+func (msgs Messages) MagMerged() string {
+	return Catalog.Format(msgs.locale, "MagMerged", nil)
+}
+
+// MagQuality says "Any quality"
+// in the language the app shows.
+func MagQuality() string {
+	return Catalog.Say("MagQuality", nil)
+}
+
+// MagQuality says "Any quality"
+// in the language of msgs.
+func (msgs Messages) MagQuality() string {
+	return Catalog.Format(msgs.locale, "MagQuality", nil)
+}
+
+// MagSize says "Any size"
+// in the language the app shows.
+func MagSize() string {
+	return Catalog.Say("MagSize", nil)
+}
+
+// MagSize says "Any size"
+// in the language of msgs.
+func (msgs Messages) MagSize() string {
+	return Catalog.Format(msgs.locale, "MagSize", nil)
+}
+
+// MagSmall says "Under 2 GB"
+// in the language the app shows.
+func MagSmall() string {
+	return Catalog.Say("MagSmall", nil)
+}
+
+// MagSmall says "Under 2 GB"
+// in the language of msgs.
+func (msgs Messages) MagSmall() string {
+	return Catalog.Format(msgs.locale, "MagSmall", nil)
+}
+
+// MagMedium says "2–8 GB"
+// in the language the app shows.
+func MagMedium() string {
+	return Catalog.Say("MagMedium", nil)
+}
+
+// MagMedium says "2–8 GB"
+// in the language of msgs.
+func (msgs Messages) MagMedium() string {
+	return Catalog.Format(msgs.locale, "MagMedium", nil)
+}
+
+// MagLarge says "Over 8 GB"
+// in the language the app shows.
+func MagLarge() string {
+	return Catalog.Say("MagLarge", nil)
+}
+
+// MagLarge says "Over 8 GB"
+// in the language of msgs.
+func (msgs Messages) MagLarge() string {
+	return Catalog.Format(msgs.locale, "MagLarge", nil)
+}
+
+// MagHide says "Hide queued and local works"
+// in the language the app shows.
+func MagHide() string {
+	return Catalog.Say("MagHide", nil)
+}
+
+// MagHide says "Hide queued and local works"
+// in the language of msgs.
+func (msgs Messages) MagHide() string {
+	return Catalog.Format(msgs.locale, "MagHide", nil)
+}
+
+// MagMatch says "Relevance"
+// in the language the app shows.
+func MagMatch() string {
+	return Catalog.Say("MagMatch", nil)
+}
+
+// MagMatch says "Relevance"
+// in the language of msgs.
+func (msgs Messages) MagMatch() string {
+	return Catalog.Format(msgs.locale, "MagMatch", nil)
+}
+
+// MagBytes says "Size"
+// in the language the app shows.
+func MagBytes() string {
+	return Catalog.Say("MagBytes", nil)
+}
+
+// MagBytes says "Size"
+// in the language of msgs.
+func (msgs Messages) MagBytes() string {
+	return Catalog.Format(msgs.locale, "MagBytes", nil)
+}
+
+// MagSeeders says "Seeders"
+// in the language the app shows.
+func MagSeeders() string {
+	return Catalog.Say("MagSeeders", nil)
+}
+
+// MagSeeders says "Seeders"
+// in the language of msgs.
+func (msgs Messages) MagSeeders() string {
+	return Catalog.Format(msgs.locale, "MagSeeders", nil)
+}
+
+// MagDate says "Resource published"
+// in the language the app shows.
+func MagDate() string {
+	return Catalog.Say("MagDate", nil)
+}
+
+// MagDate says "Resource published"
+// in the language of msgs.
+func (msgs Messages) MagDate() string {
+	return Catalog.Format(msgs.locale, "MagDate", nil)
+}
+
+// MagUnknown says "Unknown"
+// in the language the app shows.
+func MagUnknown() string {
+	return Catalog.Say("MagUnknown", nil)
+}
+
+// MagUnknown says "Unknown"
+// in the language of msgs.
+func (msgs Messages) MagUnknown() string {
+	return Catalog.Format(msgs.locale, "MagUnknown", nil)
+}
+
+// MagExact says "Exact match"
+// in the language the app shows.
+func MagExact() string {
+	return Catalog.Say("MagExact", nil)
+}
+
+// MagExact says "Exact match"
+// in the language of msgs.
+func (msgs Messages) MagExact() string {
+	return Catalog.Format(msgs.locale, "MagExact", nil)
+}
+
+// MagVersion says "Other version"
+// in the language the app shows.
+func MagVersion() string {
+	return Catalog.Say("MagVersion", nil)
+}
+
+// MagVersion says "Other version"
+// in the language of msgs.
+func (msgs Messages) MagVersion() string {
+	return Catalog.Format(msgs.locale, "MagVersion", nil)
+}
+
+// MagSimilar says "Similar title"
+// in the language the app shows.
+func MagSimilar() string {
+	return Catalog.Say("MagSimilar", nil)
+}
+
+// MagSimilar says "Similar title"
+// in the language of msgs.
+func (msgs Messages) MagSimilar() string {
+	return Catalog.Format(msgs.locale, "MagSimilar", nil)
+}
+
+// MagCheck says "This may be a different work. Check the name before downloading."
+// in the language the app shows.
+func MagCheck() string {
+	return Catalog.Say("MagCheck", nil)
+}
+
+// MagCheck says "This may be a different work. Check the name before downloading."
+// in the language of msgs.
+func (msgs Messages) MagCheck() string {
+	return Catalog.Format(msgs.locale, "MagCheck", nil)
+}
+
+// MagEmpty says "No matching resources. Try another query or clear the filters."
+// in the language the app shows.
+func MagEmpty() string {
+	return Catalog.Say("MagEmpty", nil)
+}
+
+// MagEmpty says "No matching resources. Try another query or clear the filters."
+// in the language of msgs.
+func (msgs Messages) MagEmpty() string {
+	return Catalog.Format(msgs.locale, "MagEmpty", nil)
+}
+
+// MagUnsupported says "Unsupported format"
+// in the language the app shows.
+func MagUnsupported() string {
+	return Catalog.Say("MagUnsupported", nil)
+}
+
+// MagUnsupported says "Unsupported format"
+// in the language of msgs.
+func (msgs Messages) MagUnsupported() string {
+	return Catalog.Format(msgs.locale, "MagUnsupported", nil)
+}
+
+// MagQueued says "In queue"
+// in the language the app shows.
+func MagQueued() string {
+	return Catalog.Say("MagQueued", nil)
+}
+
+// MagQueued says "In queue"
+// in the language of msgs.
+func (msgs Messages) MagQueued() string {
+	return Catalog.Format(msgs.locale, "MagQueued", nil)
+}
+
+// MagView says "View queue"
+// in the language the app shows.
+func MagView() string {
+	return Catalog.Say("MagView", nil)
+}
+
+// MagView says "View queue"
+// in the language of msgs.
+func (msgs Messages) MagView() string {
+	return Catalog.Format(msgs.locale, "MagView", nil)
+}
+
+// MagReplace says "Replace the current draft?"
+// in the language the app shows.
+func MagReplace() string {
+	return Catalog.Say("MagReplace", nil)
+}
+
+// MagReplace says "Replace the current draft?"
+// in the language of msgs.
+func (msgs Messages) MagReplace() string {
+	return Catalog.Format(msgs.locale, "MagReplace", nil)
+}
+
+// MagReplaceHint says "Continuing clears the unfinished link or torrent in Downloads."
+// in the language the app shows.
+func MagReplaceHint() string {
+	return Catalog.Say("MagReplaceHint", nil)
+}
+
+// MagReplaceHint says "Continuing clears the unfinished link or torrent in Downloads."
+// in the language of msgs.
+func (msgs Messages) MagReplaceHint() string {
+	return Catalog.Format(msgs.locale, "MagReplaceHint", nil)
+}
+
+// MagKeep says "Keep draft"
+// in the language the app shows.
+func MagKeep() string {
+	return Catalog.Say("MagKeep", nil)
+}
+
+// MagKeep says "Keep draft"
+// in the language of msgs.
+func (msgs Messages) MagKeep() string {
+	return Catalog.Format(msgs.locale, "MagKeep", nil)
+}
+
+// MagContinue says "Replace and continue"
+// in the language the app shows.
+func MagContinue() string {
+	return Catalog.Say("MagContinue", nil)
+}
+
+// MagContinue says "Replace and continue"
+// in the language of msgs.
+func (msgs Messages) MagContinue() string {
+	return Catalog.Format(msgs.locale, "MagContinue", nil)
+}
+
+// MagConfirm says "Confirm download"
+// in the language the app shows.
+func MagConfirm() string {
+	return Catalog.Say("MagConfirm", nil)
+}
+
+// MagConfirm says "Confirm download"
+// in the language of msgs.
+func (msgs Messages) MagConfirm() string {
+	return Catalog.Format(msgs.locale, "MagConfirm", nil)
+}
+
+// MagRights says "Only download content you have permission to use."
+// in the language the app shows.
+func MagRights() string {
+	return Catalog.Say("MagRights", nil)
+}
+
+// MagRights says "Only download content you have permission to use."
+// in the language of msgs.
+func (msgs Messages) MagRights() string {
+	return Catalog.Format(msgs.locale, "MagRights", nil)
+}
+
+// MagHere says "Download here"
+// in the language the app shows.
+func MagHere() string {
+	return Catalog.Say("MagHere", nil)
+}
+
+// MagHere says "Download here"
+// in the language of msgs.
+func (msgs Messages) MagHere() string {
+	return Catalog.Format(msgs.locale, "MagHere", nil)
+}
+
+// MagRemote says "Send to device"
+// in the language the app shows.
+func MagRemote() string {
+	return Catalog.Say("MagRemote", nil)
+}
+
+// MagRemote says "Send to device"
+// in the language of msgs.
+func (msgs Messages) MagRemote() string {
+	return Catalog.Format(msgs.locale, "MagRemote", nil)
+}
+
+// MagOffline says "Queue until online"
+// in the language the app shows.
+func MagOffline() string {
+	return Catalog.Say("MagOffline", nil)
+}
+
+// MagOffline says "Queue until online"
+// in the language of msgs.
+func (msgs Messages) MagOffline() string {
+	return Catalog.Format(msgs.locale, "MagOffline", nil)
+}
+
+// MagWaiting says "The encrypted request will stay here until the device reconnects."
+// in the language the app shows.
+func MagWaiting() string {
+	return Catalog.Say("MagWaiting", nil)
+}
+
+// MagWaiting says "The encrypted request will stay here until the device reconnects."
+// in the language of msgs.
+func (msgs Messages) MagWaiting() string {
+	return Catalog.Format(msgs.locale, "MagWaiting", nil)
+}
+
+// MagAdded says "Added to the download queue"
+// in the language the app shows.
+func MagAdded() string {
+	return Catalog.Say("MagAdded", nil)
+}
+
+// MagAdded says "Added to the download queue"
+// in the language of msgs.
+func (msgs Messages) MagAdded() string {
+	return Catalog.Format(msgs.locale, "MagAdded", nil)
+}
+
+// MagWebsite says "Open site"
+// in the language the app shows.
+func MagWebsite() string {
+	return Catalog.Say("MagWebsite", nil)
+}
+
+// MagWebsite says "Open site"
+// in the language of msgs.
+func (msgs Messages) MagWebsite() string {
+	return Catalog.Format(msgs.locale, "MagWebsite", nil)
+}
+
 // DlEmpty says "No downloads yet"
 // in the language the app shows.
 func DlEmpty() string {
@@ -1165,6 +1657,42 @@ func (msgs Messages) NavExplore() string {
 	return Catalog.Format(msgs.locale, "NavExplore", nil)
 }
 
+// NavFlowOnline says "Online"
+// in the language the app shows.
+func NavFlowOnline() string {
+	return Catalog.Say("NavFlowOnline", nil)
+}
+
+// NavFlowOnline says "Online"
+// in the language of msgs.
+func (msgs Messages) NavFlowOnline() string {
+	return Catalog.Format(msgs.locale, "NavFlowOnline", nil)
+}
+
+// NavFlowMe says "Me"
+// in the language the app shows.
+func NavFlowMe() string {
+	return Catalog.Say("NavFlowMe", nil)
+}
+
+// NavFlowMe says "Me"
+// in the language of msgs.
+func (msgs Messages) NavFlowMe() string {
+	return Catalog.Format(msgs.locale, "NavFlowMe", nil)
+}
+
+// NavFlowFindResources says "Find downloads"
+// in the language the app shows.
+func NavFlowFindResources() string {
+	return Catalog.Say("NavFlowFindResources", nil)
+}
+
+// NavFlowFindResources says "Find downloads"
+// in the language of msgs.
+func (msgs Messages) NavFlowFindResources() string {
+	return Catalog.Format(msgs.locale, "NavFlowFindResources", nil)
+}
+
 // NavFavorites says "Favorites"
 // in the language the app shows.
 func NavFavorites() string {
@@ -1787,6 +2315,750 @@ func ActionUnfavorite() string {
 // in the language of msgs.
 func (msgs Messages) ActionUnfavorite() string {
 	return Catalog.Format(msgs.locale, "ActionUnfavorite", nil)
+}
+
+// WebTitle says "Online"
+// in the language the app shows.
+func WebTitle() string {
+	return Catalog.Say("WebTitle", nil)
+}
+
+// WebTitle says "Online"
+// in the language of msgs.
+func (msgs Messages) WebTitle() string {
+	return Catalog.Format(msgs.locale, "WebTitle", nil)
+}
+
+// WebPlaySite says "Watch on the website"
+// in the language the app shows.
+func WebPlaySite() string {
+	return Catalog.Say("WebPlaySite", nil)
+}
+
+// WebPlaySite says "Watch on the website"
+// in the language of msgs.
+func (msgs Messages) WebPlaySite() string {
+	return Catalog.Format(msgs.locale, "WebPlaySite", nil)
+}
+
+// WebPlayFailed says "This video can’t play here. You can try again or watch on the website."
+// in the language the app shows.
+func WebPlayFailed() string {
+	return Catalog.Say("WebPlayFailed", nil)
+}
+
+// WebPlayFailed says "This video can’t play here. You can try again or watch on the website."
+// in the language of msgs.
+func (msgs Messages) WebPlayFailed() string {
+	return Catalog.Format(msgs.locale, "WebPlayFailed", nil)
+}
+
+// WebPlayRefresh says "Getting a fresh link…"
+// in the language the app shows.
+func WebPlayRefresh() string {
+	return Catalog.Say("WebPlayRefresh", nil)
+}
+
+// WebPlayRefresh says "Getting a fresh link…"
+// in the language of msgs.
+func (msgs Messages) WebPlayRefresh() string {
+	return Catalog.Format(msgs.locale, "WebPlayRefresh", nil)
+}
+
+// WebPlayBuffer says "Buffering…"
+// in the language the app shows.
+func WebPlayBuffer() string {
+	return Catalog.Say("WebPlayBuffer", nil)
+}
+
+// WebPlayBuffer says "Buffering…"
+// in the language of msgs.
+func (msgs Messages) WebPlayBuffer() string {
+	return Catalog.Format(msgs.locale, "WebPlayBuffer", nil)
+}
+
+// WebPlayExpired says "The playback link expired. Try again for a new link."
+// in the language the app shows.
+func WebPlayExpired() string {
+	return Catalog.Say("WebPlayExpired", nil)
+}
+
+// WebPlayExpired says "The playback link expired. Try again for a new link."
+// in the language of msgs.
+func (msgs Messages) WebPlayExpired() string {
+	return Catalog.Format(msgs.locale, "WebPlayExpired", nil)
+}
+
+// WebPlayChoice says "Stream"
+// in the language the app shows.
+func WebPlayChoice() string {
+	return Catalog.Say("WebPlayChoice", nil)
+}
+
+// WebPlayChoice says "Stream"
+// in the language of msgs.
+func (msgs Messages) WebPlayChoice() string {
+	return Catalog.Format(msgs.locale, "WebPlayChoice", nil)
+}
+
+// WebLibrary says "My libraries"
+// in the language the app shows.
+func WebLibrary() string {
+	return Catalog.Say("WebLibrary", nil)
+}
+
+// WebLibrary says "My libraries"
+// in the language of msgs.
+func (msgs Messages) WebLibrary() string {
+	return Catalog.Format(msgs.locale, "WebLibrary", nil)
+}
+
+// WebSaved says "Online favorites stay on this device."
+// in the language the app shows.
+func WebSaved() string {
+	return Catalog.Say("WebSaved", nil)
+}
+
+// WebSaved says "Online favorites stay on this device."
+// in the language of msgs.
+func (msgs Messages) WebSaved() string {
+	return Catalog.Format(msgs.locale, "WebSaved", nil)
+}
+
+// WebSaveError says "Couldn’t update online favorites. Your saved list is unchanged."
+// in the language the app shows.
+func WebSaveError() string {
+	return Catalog.Say("WebSaveError", nil)
+}
+
+// WebSaveError says "Couldn’t update online favorites. Your saved list is unchanged."
+// in the language of msgs.
+func (msgs Messages) WebSaveError() string {
+	return Catalog.Format(msgs.locale, "WebSaveError", nil)
+}
+
+// WebReadError says "Couldn’t open online favorites."
+// in the language the app shows.
+func WebReadError() string {
+	return Catalog.Say("WebReadError", nil)
+}
+
+// WebReadError says "Couldn’t open online favorites."
+// in the language of msgs.
+func (msgs Messages) WebReadError() string {
+	return Catalog.Format(msgs.locale, "WebReadError", nil)
+}
+
+// WebDiscover says "Discover"
+// in the language the app shows.
+func WebDiscover() string {
+	return Catalog.Say("WebDiscover", nil)
+}
+
+// WebDiscover says "Discover"
+// in the language of msgs.
+func (msgs Messages) WebDiscover() string {
+	return Catalog.Format(msgs.locale, "WebDiscover", nil)
+}
+
+// WebNew says "New"
+// in the language the app shows.
+func WebNew() string {
+	return Catalog.Say("WebNew", nil)
+}
+
+// WebNew says "New"
+// in the language of msgs.
+func (msgs Messages) WebNew() string {
+	return Catalog.Format(msgs.locale, "WebNew", nil)
+}
+
+// WebReleased says "Latest releases"
+// in the language the app shows.
+func WebReleased() string {
+	return Catalog.Say("WebReleased", nil)
+}
+
+// WebReleased says "Latest releases"
+// in the language of msgs.
+func (msgs Messages) WebReleased() string {
+	return Catalog.Format(msgs.locale, "WebReleased", nil)
+}
+
+// WebAdded says "Recently posted"
+// in the language the app shows.
+func WebAdded() string {
+	return Catalog.Say("WebAdded", nil)
+}
+
+// WebAdded says "Recently posted"
+// in the language of msgs.
+func (msgs Messages) WebAdded() string {
+	return Catalog.Format(msgs.locale, "WebAdded", nil)
+}
+
+// WebRelease says "Released"
+// in the language the app shows.
+func WebRelease() string {
+	return Catalog.Say("WebRelease", nil)
+}
+
+// WebRelease says "Released"
+// in the language of msgs.
+func (msgs Messages) WebRelease() string {
+	return Catalog.Format(msgs.locale, "WebRelease", nil)
+}
+
+// WebPosted says "Posted"
+// in the language the app shows.
+func WebPosted() string {
+	return Catalog.Say("WebPosted", nil)
+}
+
+// WebPosted says "Posted"
+// in the language of msgs.
+func (msgs Messages) WebPosted() string {
+	return Catalog.Format(msgs.locale, "WebPosted", nil)
+}
+
+// WebUnknown says "Release date unknown"
+// in the language the app shows.
+func WebUnknown() string {
+	return Catalog.Say("WebUnknown", nil)
+}
+
+// WebUnknown says "Release date unknown"
+// in the language of msgs.
+func (msgs Messages) WebUnknown() string {
+	return Catalog.Format(msgs.locale, "WebUnknown", nil)
+}
+
+// WebCategories says "Categories"
+// in the language the app shows.
+func WebCategories() string {
+	return Catalog.Say("WebCategories", nil)
+}
+
+// WebCategories says "Categories"
+// in the language of msgs.
+func (msgs Messages) WebCategories() string {
+	return Catalog.Format(msgs.locale, "WebCategories", nil)
+}
+
+// WebGenre says "Genre"
+// in the language the app shows.
+func WebGenre() string {
+	return Catalog.Say("WebGenre", nil)
+}
+
+// WebGenre says "Genre"
+// in the language of msgs.
+func (msgs Messages) WebGenre() string {
+	return Catalog.Format(msgs.locale, "WebGenre", nil)
+}
+
+// WebPopular says "Popular"
+// in the language the app shows.
+func WebPopular() string {
+	return Catalog.Say("WebPopular", nil)
+}
+
+// WebPopular says "Popular"
+// in the language of msgs.
+func (msgs Messages) WebPopular() string {
+	return Catalog.Format(msgs.locale, "WebPopular", nil)
+}
+
+// WebCollections says "Collections"
+// in the language the app shows.
+func WebCollections() string {
+	return Catalog.Say("WebCollections", nil)
+}
+
+// WebCollections says "Collections"
+// in the language of msgs.
+func (msgs Messages) WebCollections() string {
+	return Catalog.Format(msgs.locale, "WebCollections", nil)
+}
+
+// WebRelated says "Related films"
+// in the language the app shows.
+func WebRelated() string {
+	return Catalog.Say("WebRelated", nil)
+}
+
+// WebRelated says "Related films"
+// in the language of msgs.
+func (msgs Messages) WebRelated() string {
+	return Catalog.Format(msgs.locale, "WebRelated", nil)
+}
+
+// WebSubtitles says "Chinese subtitles"
+// in the language the app shows.
+func WebSubtitles() string {
+	return Catalog.Say("WebSubtitles", nil)
+}
+
+// WebSubtitles says "Chinese subtitles"
+// in the language of msgs.
+func (msgs Messages) WebSubtitles() string {
+	return Catalog.Format(msgs.locale, "WebSubtitles", nil)
+}
+
+// WebSearch says "Search"
+// in the language the app shows.
+func WebSearch() string {
+	return Catalog.Say("WebSearch", nil)
+}
+
+// WebSearch says "Search"
+// in the language of msgs.
+func (msgs Messages) WebSearch() string {
+	return Catalog.Format(msgs.locale, "WebSearch", nil)
+}
+
+// WebQuery says "Title, code, performer or tag"
+// in the language the app shows.
+func WebQuery() string {
+	return Catalog.Say("WebQuery", nil)
+}
+
+// WebQuery says "Title, code, performer or tag"
+// in the language of msgs.
+func (msgs Messages) WebQuery() string {
+	return Catalog.Format(msgs.locale, "WebQuery", nil)
+}
+
+// WebSeeAll says "See all"
+// in the language the app shows.
+func WebSeeAll() string {
+	return Catalog.Say("WebSeeAll", nil)
+}
+
+// WebSeeAll says "See all"
+// in the language of msgs.
+func (msgs Messages) WebSeeAll() string {
+	return Catalog.Format(msgs.locale, "WebSeeAll", nil)
+}
+
+// WebAllSources says "All sources"
+// in the language the app shows.
+func WebAllSources() string {
+	return Catalog.Say("WebAllSources", nil)
+}
+
+// WebAllSources says "All sources"
+// in the language of msgs.
+func (msgs Messages) WebAllSources() string {
+	return Catalog.Format(msgs.locale, "WebAllSources", nil)
+}
+
+// WebAllow says "Enable for this session"
+// in the language the app shows.
+func WebAllow() string {
+	return Catalog.Say("WebAllow", nil)
+}
+
+// WebAllow says "Enable for this session"
+// in the language of msgs.
+func (msgs Messages) WebAllow() string {
+	return Catalog.Format(msgs.locale, "WebAllow", nil)
+}
+
+// WebConsent says "Browsing sends page requests and submitted searches to this site. Only continue if you have permission to access the …"
+// in the language the app shows.
+func WebConsent() string {
+	return Catalog.Say("WebConsent", nil)
+}
+
+// WebConsent says "Browsing sends page requests and submitted searches to this site. Only continue if you have permission to access the …"
+// in the language of msgs.
+func (msgs Messages) WebConsent() string {
+	return Catalog.Format(msgs.locale, "WebConsent", nil)
+}
+
+// WebDay says "Today"
+// in the language the app shows.
+func WebDay() string {
+	return Catalog.Say("WebDay", nil)
+}
+
+// WebDay says "Today"
+// in the language of msgs.
+func (msgs Messages) WebDay() string {
+	return Catalog.Format(msgs.locale, "WebDay", nil)
+}
+
+// WebWeek says "Last 7 days"
+// in the language the app shows.
+func WebWeek() string {
+	return Catalog.Say("WebWeek", nil)
+}
+
+// WebWeek says "Last 7 days"
+// in the language of msgs.
+func (msgs Messages) WebWeek() string {
+	return Catalog.Format(msgs.locale, "WebWeek", nil)
+}
+
+// WebMonth says "Last 30 days"
+// in the language the app shows.
+func WebMonth() string {
+	return Catalog.Say("WebMonth", nil)
+}
+
+// WebMonth says "Last 30 days"
+// in the language of msgs.
+func (msgs Messages) WebMonth() string {
+	return Catalog.Format(msgs.locale, "WebMonth", nil)
+}
+
+// WebByMonth says "By month"
+// in the language the app shows.
+func WebByMonth() string {
+	return Catalog.Say("WebByMonth", nil)
+}
+
+// WebByMonth says "By month"
+// in the language of msgs.
+func (msgs Messages) WebByMonth() string {
+	return Catalog.Format(msgs.locale, "WebByMonth", nil)
+}
+
+// WebNewItems says "New titles available. Show updates"
+// in the language the app shows.
+func WebNewItems() string {
+	return Catalog.Say("WebNewItems", nil)
+}
+
+// WebNewItems says "New titles available. Show updates"
+// in the language of msgs.
+func (msgs Messages) WebNewItems() string {
+	return Catalog.Format(msgs.locale, "WebNewItems", nil)
+}
+
+// WebDefault says "Site order"
+// in the language the app shows.
+func WebDefault() string {
+	return Catalog.Say("WebDefault", nil)
+}
+
+// WebDefault says "Site order"
+// in the language of msgs.
+func (msgs Messages) WebDefault() string {
+	return Catalog.Format(msgs.locale, "WebDefault", nil)
+}
+
+// WebLongest says "Longest first"
+// in the language the app shows.
+func WebLongest() string {
+	return Catalog.Say("WebLongest", nil)
+}
+
+// WebLongest says "Longest first"
+// in the language of msgs.
+func (msgs Messages) WebLongest() string {
+	return Catalog.Format(msgs.locale, "WebLongest", nil)
+}
+
+// WebByTitle says "Title"
+// in the language the app shows.
+func WebByTitle() string {
+	return Catalog.Say("WebByTitle", nil)
+}
+
+// WebByTitle says "Title"
+// in the language of msgs.
+func (msgs Messages) WebByTitle() string {
+	return Catalog.Format(msgs.locale, "WebByTitle", nil)
+}
+
+// WebShort says "Under 60 min"
+// in the language the app shows.
+func WebShort() string {
+	return Catalog.Say("WebShort", nil)
+}
+
+// WebShort says "Under 60 min"
+// in the language of msgs.
+func (msgs Messages) WebShort() string {
+	return Catalog.Format(msgs.locale, "WebShort", nil)
+}
+
+// WebMedium says "60–120 min"
+// in the language the app shows.
+func WebMedium() string {
+	return Catalog.Say("WebMedium", nil)
+}
+
+// WebMedium says "60–120 min"
+// in the language of msgs.
+func (msgs Messages) WebMedium() string {
+	return Catalog.Format(msgs.locale, "WebMedium", nil)
+}
+
+// WebLong says "Over 120 min"
+// in the language the app shows.
+func WebLong() string {
+	return Catalog.Say("WebLong", nil)
+}
+
+// WebLong says "Over 120 min"
+// in the language of msgs.
+func (msgs Messages) WebLong() string {
+	return Catalog.Format(msgs.locale, "WebLong", nil)
+}
+
+// WebNoResults says "No matching titles on this page. Try other filters or another page."
+// in the language the app shows.
+func WebNoResults() string {
+	return Catalog.Say("WebNoResults", nil)
+}
+
+// WebNoResults says "No matching titles on this page. Try other filters or another page."
+// in the language of msgs.
+func (msgs Messages) WebNoResults() string {
+	return Catalog.Format(msgs.locale, "WebNoResults", nil)
+}
+
+// WebEnd says "End of results"
+// in the language the app shows.
+func WebEnd() string {
+	return Catalog.Say("WebEnd", nil)
+}
+
+// WebEnd says "End of results"
+// in the language of msgs.
+func (msgs Messages) WebEnd() string {
+	return Catalog.Format(msgs.locale, "WebEnd", nil)
+}
+
+// WebFind says "Find download resources"
+// in the language the app shows.
+func WebFind() string {
+	return Catalog.Say("WebFind", nil)
+}
+
+// WebFind says "Find download resources"
+// in the language of msgs.
+func (msgs Messages) WebFind() string {
+	return Catalog.Format(msgs.locale, "WebFind", nil)
+}
+
+// WebUnavailable says "The site didn’t respond. Try again or choose another source."
+// in the language the app shows.
+func WebUnavailable() string {
+	return Catalog.Say("WebUnavailable", nil)
+}
+
+// WebUnavailable says "The site didn’t respond. Try again or choose another source."
+// in the language of msgs.
+func (msgs Messages) WebUnavailable() string {
+	return Catalog.Format(msgs.locale, "WebUnavailable", nil)
+}
+
+// WebLimited says "This site is limiting requests. Try again later."
+// in the language the app shows.
+func WebLimited() string {
+	return Catalog.Say("WebLimited", nil)
+}
+
+// WebLimited says "This site is limiting requests. Try again later."
+// in the language of msgs.
+func (msgs Messages) WebLimited() string {
+	return Catalog.Format(msgs.locale, "WebLimited", nil)
+}
+
+// WebChanged says "The site’s page format isn’t supported."
+// in the language the app shows.
+func WebChanged() string {
+	return Catalog.Say("WebChanged", nil)
+}
+
+// WebChanged says "The site’s page format isn’t supported."
+// in the language of msgs.
+func (msgs Messages) WebChanged() string {
+	return Catalog.Format(msgs.locale, "WebChanged", nil)
+}
+
+// WebBlocked says "The site restricts access to this page."
+// in the language the app shows.
+func WebBlocked() string {
+	return Catalog.Say("WebBlocked", nil)
+}
+
+// WebBlocked says "The site restricts access to this page."
+// in the language of msgs.
+func (msgs Messages) WebBlocked() string {
+	return Catalog.Format(msgs.locale, "WebBlocked", nil)
+}
+
+// WebLogin says "Sign in on the site to view this page."
+// in the language the app shows.
+func WebLogin() string {
+	return Catalog.Say("WebLogin", nil)
+}
+
+// WebLogin says "Sign in on the site to view this page."
+// in the language of msgs.
+func (msgs Messages) WebLogin() string {
+	return Catalog.Format(msgs.locale, "WebLogin", nil)
+}
+
+// WebVerify says "The site requires verification. Your browser session stays separate. Retry here to check access."
+// in the language the app shows.
+func WebVerify() string {
+	return Catalog.Say("WebVerify", nil)
+}
+
+// WebVerify says "The site requires verification. Your browser session stays separate. Retry here to check access."
+// in the language of msgs.
+func (msgs Messages) WebVerify() string {
+	return Catalog.Format(msgs.locale, "WebVerify", nil)
+}
+
+// WebMissing says "This title is no longer available."
+// in the language the app shows.
+func WebMissing() string {
+	return Catalog.Say("WebMissing", nil)
+}
+
+// WebMissing says "This title is no longer available."
+// in the language of msgs.
+func (msgs Messages) WebMissing() string {
+	return Catalog.Format(msgs.locale, "WebMissing", nil)
+}
+
+// WebUnsupported says "The site doesn’t offer this option."
+// in the language the app shows.
+func WebUnsupported() string {
+	return Catalog.Say("WebUnsupported", nil)
+}
+
+// WebUnsupported says "The site doesn’t offer this option."
+// in the language of msgs.
+func (msgs Messages) WebUnsupported() string {
+	return Catalog.Format(msgs.locale, "WebUnsupported", nil)
+}
+
+// WebLocal says "In library"
+// in the language the app shows.
+func WebLocal() string {
+	return Catalog.Say("WebLocal", nil)
+}
+
+// WebLocal says "In library"
+// in the language of msgs.
+func (msgs Messages) WebLocal() string {
+	return Catalog.Format(msgs.locale, "WebLocal", nil)
+}
+
+// WebLoading says "Loading…"
+// in the language the app shows.
+func WebLoading() string {
+	return Catalog.Say("WebLoading", nil)
+}
+
+// WebLoading says "Loading…"
+// in the language of msgs.
+func (msgs Messages) WebLoading() string {
+	return Catalog.Format(msgs.locale, "WebLoading", nil)
+}
+
+// WebPage says "Page"
+// in the language the app shows.
+func WebPage() string {
+	return Catalog.Say("WebPage", nil)
+}
+
+// WebPage says "Page"
+// in the language of msgs.
+func (msgs Messages) WebPage() string {
+	return Catalog.Format(msgs.locale, "WebPage", nil)
+}
+
+// WebDirectory says "Directory"
+// in the language the app shows.
+func WebDirectory() string {
+	return Catalog.Say("WebDirectory", nil)
+}
+
+// WebDirectory says "Directory"
+// in the language of msgs.
+func (msgs Messages) WebDirectory() string {
+	return Catalog.Format(msgs.locale, "WebDirectory", nil)
+}
+
+// WebAllDates says "All dates"
+// in the language the app shows.
+func WebAllDates() string {
+	return Catalog.Say("WebAllDates", nil)
+}
+
+// WebAllDates says "All dates"
+// in the language of msgs.
+func (msgs Messages) WebAllDates() string {
+	return Catalog.Format(msgs.locale, "WebAllDates", nil)
+}
+
+// WebRecent says "Recent searches"
+// in the language the app shows.
+func WebRecent() string {
+	return Catalog.Say("WebRecent", nil)
+}
+
+// WebRecent says "Recent searches"
+// in the language of msgs.
+func (msgs Messages) WebRecent() string {
+	return Catalog.Format(msgs.locale, "WebRecent", nil)
+}
+
+// WebMatches says "On this device"
+// in the language the app shows.
+func WebMatches() string {
+	return Catalog.Say("WebMatches", nil)
+}
+
+// WebMatches says "On this device"
+// in the language of msgs.
+func (msgs Messages) WebMatches() string {
+	return Catalog.Format(msgs.locale, "WebMatches", nil)
+}
+
+// WebSite says "Whole site"
+// in the language the app shows.
+func WebSite() string {
+	return Catalog.Say("WebSite", nil)
+}
+
+// WebSite says "Whole site"
+// in the language of msgs.
+func (msgs Messages) WebSite() string {
+	return Catalog.Format(msgs.locale, "WebSite", nil)
+}
+
+// WebOnly says "Only in"
+// in the language the app shows.
+func WebOnly() string {
+	return Catalog.Say("WebOnly", nil)
+}
+
+// WebOnly says "Only in"
+// in the language of msgs.
+func (msgs Messages) WebOnly() string {
+	return Catalog.Format(msgs.locale, "WebOnly", nil)
+}
+
+// WebTags says "Match all selected tags"
+// in the language the app shows.
+func WebTags() string {
+	return Catalog.Say("WebTags", nil)
+}
+
+// WebTags says "Match all selected tags"
+// in the language of msgs.
+func (msgs Messages) WebTags() string {
+	return Catalog.Format(msgs.locale, "WebTags", nil)
 }
 
 // ScopeAll says "All"
@@ -5183,6 +6455,54 @@ func MobOffline() string {
 // in the language of msgs.
 func (msgs Messages) MobOffline() string {
 	return Catalog.Format(msgs.locale, "MobOffline", nil)
+}
+
+// PhoneConnConnecting says "Connecting to paired computers…"
+// in the language the app shows.
+func PhoneConnConnecting() string {
+	return Catalog.Say("PhoneConnConnecting", nil)
+}
+
+// PhoneConnConnecting says "Connecting to paired computers…"
+// in the language of msgs.
+func (msgs Messages) PhoneConnConnecting() string {
+	return Catalog.Format(msgs.locale, "PhoneConnConnecting", nil)
+}
+
+// PhoneConnUpdating says "Updating your library…"
+// in the language the app shows.
+func PhoneConnUpdating() string {
+	return Catalog.Say("PhoneConnUpdating", nil)
+}
+
+// PhoneConnUpdating says "Updating your library…"
+// in the language of msgs.
+func (msgs Messages) PhoneConnUpdating() string {
+	return Catalog.Format(msgs.locale, "PhoneConnUpdating", nil)
+}
+
+// PhoneConnUnavailable says "Can’t connect right now. Pull down to retry."
+// in the language the app shows.
+func PhoneConnUnavailable() string {
+	return Catalog.Say("PhoneConnUnavailable", nil)
+}
+
+// PhoneConnUnavailable says "Can’t connect right now. Pull down to retry."
+// in the language of msgs.
+func (msgs Messages) PhoneConnUnavailable() string {
+	return Catalog.Format(msgs.locale, "PhoneConnUnavailable", nil)
+}
+
+// PhoneConnPartial says "Some computers are offline. Pull down to retry."
+// in the language the app shows.
+func PhoneConnPartial() string {
+	return Catalog.Say("PhoneConnPartial", nil)
+}
+
+// PhoneConnPartial says "Some computers are offline. Pull down to retry."
+// in the language of msgs.
+func (msgs Messages) PhoneConnPartial() string {
+	return Catalog.Format(msgs.locale, "PhoneConnPartial", nil)
 }
 
 // MobCached says "Downloaded"
@@ -15277,13 +16597,229 @@ func (msgs Messages) SourcesVerifyBannerTitle() string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyBannerTitle", nil)
 }
 
-// SourcesVerifyBannerBody says "{site} asked for human verification. Open it in your browser, finish the check yourself, then click Resume. Paste a s…"
+// VerifyFlowMetadata says "Metadata"
+// in the language the app shows.
+func VerifyFlowMetadata() string {
+	return Catalog.Say("VerifyFlowMetadata", nil)
+}
+
+// VerifyFlowMetadata says "Metadata"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowMetadata() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowMetadata", nil)
+}
+
+// VerifyFlowOnline says "Browsing"
+// in the language the app shows.
+func VerifyFlowOnline() string {
+	return Catalog.Say("VerifyFlowOnline", nil)
+}
+
+// VerifyFlowOnline says "Browsing"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowOnline() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowOnline", nil)
+}
+
+// VerifyFlowDownloads says "Resources"
+// in the language the app shows.
+func VerifyFlowDownloads() string {
+	return Catalog.Say("VerifyFlowDownloads", nil)
+}
+
+// VerifyFlowDownloads says "Resources"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowDownloads() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowDownloads", nil)
+}
+
+// VerifyFlowSettings says "Source settings"
+// in the language the app shows.
+func VerifyFlowSettings() string {
+	return Catalog.Say("VerifyFlowSettings", nil)
+}
+
+// VerifyFlowSettings says "Source settings"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowSettings() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowSettings", nil)
+}
+
+// VerifyFlowAffected says "Works waiting: {count}"
+// in the language the app shows.
+func VerifyFlowAffected(count int) string {
+	return Catalog.Say("VerifyFlowAffected", map[string]any{"count": count})
+}
+
+// VerifyFlowAffected says "Works waiting: {count}"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowAffected(count int) string {
+	return Catalog.Format(msgs.locale, "VerifyFlowAffected", map[string]any{"count": count})
+}
+
+// VerifyFlowChecking says "Rechecking the original request…"
+// in the language the app shows.
+func VerifyFlowChecking() string {
+	return Catalog.Say("VerifyFlowChecking", nil)
+}
+
+// VerifyFlowChecking says "Rechecking the original request…"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowChecking() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowChecking", nil)
+}
+
+// VerifyFlowNoMatch says "No match"
+// in the language the app shows.
+func VerifyFlowNoMatch() string {
+	return Catalog.Say("VerifyFlowNoMatch", nil)
+}
+
+// VerifyFlowNoMatch says "No match"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowNoMatch() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowNoMatch", nil)
+}
+
+// VerifyFlowMatched says "Match found"
+// in the language the app shows.
+func VerifyFlowMatched() string {
+	return Catalog.Say("VerifyFlowMatched", nil)
+}
+
+// VerifyFlowMatched says "Match found"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowMatched() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowMatched", nil)
+}
+
+// VerifyFlowLayout says "Site layout changed"
+// in the language the app shows.
+func VerifyFlowLayout() string {
+	return Catalog.Say("VerifyFlowLayout", nil)
+}
+
+// VerifyFlowLayout says "Site layout changed"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowLayout() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowLayout", nil)
+}
+
+// VerifyFlowLogin says "Sign in required"
+// in the language the app shows.
+func VerifyFlowLogin() string {
+	return Catalog.Say("VerifyFlowLogin", nil)
+}
+
+// VerifyFlowLogin says "Sign in required"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowLogin() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowLogin", nil)
+}
+
+// VerifyFlowCancel says "Cancel task"
+// in the language the app shows.
+func VerifyFlowCancel() string {
+	return Catalog.Say("VerifyFlowCancel", nil)
+}
+
+// VerifyFlowCancel says "Cancel task"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowCancel() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowCancel", nil)
+}
+
+// VerifyFlowPrivate says "Verify in a private window"
+// in the language the app shows.
+func VerifyFlowPrivate() string {
+	return Catalog.Say("VerifyFlowPrivate", nil)
+}
+
+// VerifyFlowPrivate says "Verify in a private window"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowPrivate() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowPrivate", nil)
+}
+
+// VerifyFlowPrivateHint says "Finish the check and close the window. Momo will use this temporary session to retry only this site."
+// in the language the app shows.
+func VerifyFlowPrivateHint() string {
+	return Catalog.Say("VerifyFlowPrivateHint", nil)
+}
+
+// VerifyFlowPrivateHint says "Finish the check and close the window. Momo will use this temporary session to retry only this site."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowPrivateHint() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowPrivateHint", nil)
+}
+
+// VerifyFlowManual says "Manual authorization"
+// in the language the app shows.
+func VerifyFlowManual() string {
+	return Catalog.Say("VerifyFlowManual", nil)
+}
+
+// VerifyFlowManual says "Manual authorization"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowManual() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowManual", nil)
+}
+
+// VerifyFlowFallback says "The external browser cannot share its session. Retry here or skip this site."
+// in the language the app shows.
+func VerifyFlowFallback() string {
+	return Catalog.Say("VerifyFlowFallback", nil)
+}
+
+// VerifyFlowFallback says "The external browser cannot share its session. Retry here or skip this site."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowFallback() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowFallback", nil)
+}
+
+// VerifyFlowFailed says "Access is still unconfirmed. Retry or skip this site."
+// in the language the app shows.
+func VerifyFlowFailed() string {
+	return Catalog.Say("VerifyFlowFailed", nil)
+}
+
+// VerifyFlowFailed says "Access is still unconfirmed. Retry or skip this site."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowFailed() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowFailed", nil)
+}
+
+// VerifyFlowExpired says "The verification session expired. Start a new lookup to continue."
+// in the language the app shows.
+func VerifyFlowExpired() string {
+	return Catalog.Say("VerifyFlowExpired", nil)
+}
+
+// VerifyFlowExpired says "The verification session expired. Start a new lookup to continue."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowExpired() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowExpired", nil)
+}
+
+// VerifyFlowInterrupted says "The app closed before verification finished. Start a new lookup to continue."
+// in the language the app shows.
+func VerifyFlowInterrupted() string {
+	return Catalog.Say("VerifyFlowInterrupted", nil)
+}
+
+// VerifyFlowInterrupted says "The app closed before verification finished. Start a new lookup to continue."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowInterrupted() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowInterrupted", nil)
+}
+
+// SourcesVerifyBannerBody says "Complete the check on {site} yourself. Your external browser cannot share its session with Momo."
 // in the language the app shows.
 func SourcesVerifyBannerBody(site string) string {
 	return Catalog.Say("SourcesVerifyBannerBody", map[string]any{"site": site})
 }
 
-// SourcesVerifyBannerBody says "{site} asked for human verification. Open it in your browser, finish the check yourself, then click Resume. Paste a s…"
+// SourcesVerifyBannerBody says "Complete the check on {site} yourself. Your external browser cannot share its session with Momo."
 // in the language of msgs.
 func (msgs Messages) SourcesVerifyBannerBody(site string) string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyBannerBody", map[string]any{"site": site})
@@ -15301,25 +16837,25 @@ func (msgs Messages) SourcesVerifyOpenBrowser() string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyOpenBrowser", nil)
 }
 
-// SourcesVerifyCookiePlaceholder says "Optional session cookie (saved in OS keychain)"
+// SourcesVerifyCookiePlaceholder says "Site-approved session cookie for this retry only"
 // in the language the app shows.
 func SourcesVerifyCookiePlaceholder() string {
 	return Catalog.Say("SourcesVerifyCookiePlaceholder", nil)
 }
 
-// SourcesVerifyCookiePlaceholder says "Optional session cookie (saved in OS keychain)"
+// SourcesVerifyCookiePlaceholder says "Site-approved session cookie for this retry only"
 // in the language of msgs.
 func (msgs Messages) SourcesVerifyCookiePlaceholder() string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyCookiePlaceholder", nil)
 }
 
-// SourcesVerifyResume says "I've verified · Resume"
+// SourcesVerifyResume says "Recheck"
 // in the language the app shows.
 func SourcesVerifyResume() string {
 	return Catalog.Say("SourcesVerifyResume", nil)
 }
 
-// SourcesVerifyResume says "I've verified · Resume"
+// SourcesVerifyResume says "Recheck"
 // in the language of msgs.
 func (msgs Messages) SourcesVerifyResume() string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyResume", nil)
@@ -15349,13 +16885,13 @@ func (msgs Messages) SourcesVerifyBtn() string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyBtn", nil)
 }
 
-// SourcesVerifyResumed says "{site} verification cleared. Ready to resume."
+// SourcesVerifyResumed says "Rechecked {site}."
 // in the language the app shows.
 func SourcesVerifyResumed(site string) string {
 	return Catalog.Say("SourcesVerifyResumed", map[string]any{"site": site})
 }
 
-// SourcesVerifyResumed says "{site} verification cleared. Ready to resume."
+// SourcesVerifyResumed says "Rechecked {site}."
 // in the language of msgs.
 func (msgs Messages) SourcesVerifyResumed(site string) string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyResumed", map[string]any{"site": site})

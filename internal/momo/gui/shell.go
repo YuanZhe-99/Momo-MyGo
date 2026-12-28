@@ -118,7 +118,7 @@ func (a *App) view() {
 	c.Root().Style(
 		s.Background(func() s.Color {
 			a.rev.Get()
-			if a.isPlayerFullscreen() {
+			if a.isPlayerFullscreen() || a.webPlayerFullscreen() {
 				return s.Hex("#09090B")
 			}
 			if c.Vibrancy().Get() {
@@ -133,11 +133,18 @@ func (a *App) view() {
 		s.FontSize(fontBody),
 	)
 
-	// Global Ctrl+K / Cmd+K opens the Command Palette overlay (design/Search.html).
+	// Global Ctrl+K / Cmd+K opens the Command Palette overlay.
 	ui.Shortcut(ui.Cmd, ui.KeyK, a.act(func() {
 		if a.locked || a.hasOverlayOpen() || a.showSetup() {
 			return
 		}
+		if a.webPlayerActive() || a.resourceActive() || a.page == pagePlayer {
+			return
+		}
+		if a.page == pageOnline && a.openOnlineSearch() {
+			return
+		}
+		a.nav.paletteKey = ""
 		a.paletteOpen = true
 		a.runPaletteSearch()
 	}))
@@ -157,27 +164,8 @@ func (a *App) view() {
 			a.openSettingsSheet()
 		}
 	}))
-	ui.Shortcut(0, ui.KeyEscape, func() {
-		if a.locked {
-			return
-		}
-		if a.paletteOpen {
-			a.paletteOpen = false
-			a.changed()
-		} else if a.downgradeConfirmOpen() {
-			a.closeDowngradeConfirmModal()
-		} else if a.removePeerOpen() {
-			a.closeRemovePeerModal()
-		} else if a.pairOpen {
-			a.closePairDialog()
-		} else if a.settingsOpen {
-			return
-		} else if st := a.getSettingsState(); st.returning && st.managementPage == a.page {
-			a.backToSettings()
-		} else if a.isPlayerFullscreen() {
-			a.setPlayerFullscreen(false, false)
-		}
-	})
+	ui.Shortcut(0, ui.KeyEscape, func() { a.back() })
+	ui.Shortcut(ui.Alt, ui.KeyLeft, func() { a.back() })
 
 	a.region(func() any { return a.locked }, func() {
 		if a.locked {
@@ -222,7 +210,7 @@ func (a *App) view() {
 					accent:       a.prefs.Accent,
 					theme:        a.prefs.Theme,
 					lang:         a.effectiveLanguage(),
-					pg:           a.page,
+					pg:           a.entryPage(),
 					remoteOn:     a.remoteAccessEnabled(),
 					onlinePeers:  a.status.OnlinePeers,
 					totalPeers:   len(a.peerOverview.Paired),
@@ -242,13 +230,16 @@ func (a *App) view() {
 					localWorks:   a.status.LocalWorks,
 					favCount:     a.favoriteCount(),
 					blur:         a.prefs.PrivacyBlur,
-					playerFS:     a.isPlayerFullscreen(),
+					playerFS:     a.isPlayerFullscreen() || a.webPlayerFullscreen(),
 				}
 			}, func(n navShape) {
 				if n.playerFS {
 					ui.Column().Key("shell-player-fs").Style(
 						s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#09090B")),
 					).Children(func() {
+						if a.webPlayerPage(false) {
+							return
+						}
 						ui.DynamicOn(func() uint64 { return a.rev.Get() }, func(uint64) {
 							a.playerSurface(false)
 						})
@@ -281,6 +272,11 @@ func (a *App) view() {
 		a.removePeerModalOverlay()
 		a.downgradeConfirmModalOverlay()
 		a.commandPaletteOverlay()
+		// Modal layers block window shortcuts. Mount the alternate Back command
+		// above them while leaving Escape to each modal's own menu and search.
+		ui.Show(a.overlayActive, func() {
+			ui.Overlay(func() { ui.Box().Key("modal-back").OverlayShortcut(ui.Alt, ui.KeyLeft, func() { a.back() }) })
+		})
 	})
 }
 
@@ -304,12 +300,14 @@ func (a *App) pane() {
 			ed      string
 			scope   string
 			grid    bool
+			covered bool
 			rev     uint64
 		}
 		ui.DynamicOn(func() viewKey {
 			r := a.rev.Get()
-			if a.page == pageDownloads {
-				// Download controls are reactive. Unrelated scans must not discard an edit.
+			covered := a.webPlayerActive() || !a.nav.resourceCovered && a.resourceActive()
+			if a.page == pageDownloads || covered {
+				// These surfaces have their own bindings. Scans must not remount a player or an edit.
 				r = 0
 			}
 			return viewKey{
@@ -320,10 +318,16 @@ func (a *App) pane() {
 				ed:      string(a.selectedEd),
 				scope:   a.libraryScope,
 				grid:    a.libraryGrid,
+				covered: covered,
 				rev:     r,
 			}
 		}, func(k viewKey) {
+			if a.webPlayerPage(false) || !a.nav.resourceCovered && a.resourcePage(false, false) {
+				return
+			}
 			switch k.pg {
+			case pageOnline:
+				a.onlinePage(false, false)
 			case pageLibrary:
 				a.libraryPage()
 			case pageWorkDetail:
@@ -381,8 +385,12 @@ func (a *App) paneHeader(h paneHead) {
 			s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill),
 			s.Gap(8), s.Align(s.Center), s.Overflow(s.Clip),
 		).DragWindow().Children(func() {
-			if st := a.getSettingsState(); st.returning && st.managementPage == a.page {
-				a.iconBtn("back-settings", icArrowLeft, L.BackToSettings(), false, a.backToSettings)
+			if len(a.nav.path) != 0 && a.page != pageWorkDetail && a.page != pagePlayer && !a.resourceActive() && !a.webPlayerActive() {
+				if a.nav.path[len(a.nav.path)-1].settings {
+					a.iconBtn("back-settings", icArrowLeft, L.BackToSettings(), false, func() { a.back() })
+				} else {
+					a.iconBtn("back-route", icArrowLeft, L.ActionBack(), false, func() { a.back() })
+				}
 			}
 			if h.lead != nil {
 				ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(h.lead)
@@ -479,9 +487,10 @@ func (a *App) sidebar() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				a.sbItem("nav-home", pageHome, nil, true, L.NavHome(), "")
 				a.sbItem("nav-lib", pageLibrary, icFilm, false, L.NavLibrary(), countBadge(a.status.GlobalWorks))
-				a.sbItem("nav-explore", pageExplore, icCompass, false, L.NavExplore(), "")
 				a.sbItem("nav-fav", pageFavorites, icHeart, false, L.NavFavorites(), countBadge(a.favoriteCount()))
 				a.sbItem("nav-hist", pageHistory, icHistory, false, L.NavHistory(), "")
+				a.sbItem("nav-explore", pageExplore, icCompass, false, L.NavExplore(), "")
+				a.sbItem("nav-online", pageOnline, icGlobe, false, L.NavFlowOnline(), "")
 				a.sbItem("nav-downloads", pageDownloads, icDownload, false, L.DlTitle(), "")
 
 				a.sbSection(L.NavSectionManage(), "")
@@ -594,7 +603,7 @@ func (a *App) sbSection(title, right string) {
 }
 
 func (a *App) isNavActive(target page) bool {
-	return a.page == target || (target == pageLibrary && a.page == pageWorkDetail)
+	return a.entryPage() == target
 }
 
 func (a *App) sbItem(key string, target page, ic *ui.SVG, isMark bool, label, badge string) {
@@ -605,12 +614,12 @@ func (a *App) sbItem(key string, target page, ic *ui.SVG, isMark bool, label, ba
 	iconCol := p.muted
 	weight := s.Weight(400)
 	if active {
-		bg = p.selected
-		fg = p.text
-		iconCol = p.text
+		bg = p.tint
+		fg = p.accentText
+		iconCol = p.accentText
 		weight = 600
 	}
-	el := ui.ButtonBase().Key(key).Label(label).Style(
+	el := ui.ButtonBase().Key(key).Label(label).AccessSelected(active).Style(
 		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(radiusCtl),
 		s.Background(bg), s.Hover(s.Background(p.hover)),
 		s.Align(s.Center), s.Gap(9),
@@ -663,31 +672,33 @@ func (a *App) rail() {
 			pr.SidebarRail = false
 			a.savePrefs(pr)
 		}))
-		a.iconBtn("rl-home", icHome, L.NavHome(), a.page == pageHome, func() { a.navigateTo(pageHome) })
-		a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.isNavActive(pageLibrary), func() { a.navigateTo(pageLibrary) })
-		a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.page == pageExplore, func() { a.navigateTo(pageExplore) })
-		a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.page == pageFavorites, func() { a.navigateTo(pageFavorites) })
-		a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.page == pageHistory, func() { a.navigateTo(pageHistory) })
-		a.iconBtn("rl-downloads", icDownload, L.DlTitle(), a.page == pageDownloads, func() { a.navigateTo(pageDownloads) })
-		ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.border))
-		a.iconBtn("rl-rev", icInbox, L.NavReview(), a.page == pageReview, func() { a.navigateTo(pageReview) })
-		a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, func() { a.navigateTo(pageOrganize) })
-		a.iconBtn("rl-dup", icCopy, L.NavDuplicates(), a.page == pageDuplicates, func() { a.navigateTo(pageDuplicates) })
-		a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
-		a.iconBtn("rl-imp", icFolderInput, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
-		syncActive, syncPct, syncDet, _ := a.syncAggregateProgress()
-		syncTip := L.NavSync()
-		if syncActive {
-			if syncDet {
-				syncTip = L.SyncStateSyncingPct(syncPct)
-			} else {
-				syncTip = L.SyncStateSyncing()
+		a.scrollView("rail-pages").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+			a.iconBtn("rl-home", icHome, L.NavHome(), a.isNavActive(pageHome), func() { a.navigateTo(pageHome) })
+			a.iconBtn("rl-lib", icFilm, L.NavLibrary(), a.isNavActive(pageLibrary), func() { a.navigateTo(pageLibrary) })
+			a.iconBtn("rl-fav", icHeart, L.NavFavorites(), a.isNavActive(pageFavorites), func() { a.navigateTo(pageFavorites) })
+			a.iconBtn("rl-hist", icHistory, L.NavHistory(), a.isNavActive(pageHistory), func() { a.navigateTo(pageHistory) })
+			a.iconBtn("rl-exp", icCompass, L.NavExplore(), a.isNavActive(pageExplore), func() { a.navigateTo(pageExplore) })
+			a.iconBtn("rl-online", icGlobe, L.NavFlowOnline(), a.isNavActive(pageOnline), func() { a.navigateTo(pageOnline) })
+			a.iconBtn("rl-downloads", icDownload, L.DlTitle(), a.isNavActive(pageDownloads), func() { a.navigateTo(pageDownloads) })
+			ui.Box().Style(s.Width(24), s.Height(1), s.Margin(4, 0), s.Background(p.border))
+			a.iconBtn("rl-rev", icInbox, L.NavReview(), a.isNavActive(pageReview), func() { a.navigateTo(pageReview) })
+			a.iconBtn("rl-org", icFolderTree, L.NavOrganize(), a.page == pageOrganize, func() { a.navigateTo(pageOrganize) })
+			a.iconBtn("rl-dup", icCopy, L.NavDuplicates(), a.isNavActive(pageDuplicates), func() { a.navigateTo(pageDuplicates) })
+			a.iconBtn("rl-src", icGlobe, L.NavSources(), a.page == pageSources, func() { a.navigateTo(pageSources) })
+			a.iconBtn("rl-imp", icFolderInput, L.NavImport(), a.page == pageImport, func() { a.navigateTo(pageImport) })
+			syncActive, syncPct, syncDet, _ := a.syncAggregateProgress()
+			syncTip := L.NavSync()
+			if syncActive {
+				if syncDet {
+					syncTip = L.SyncStateSyncingPct(syncPct)
+				} else {
+					syncTip = L.SyncStateSyncing()
+				}
 			}
-		}
-		a.iconBtn("rl-bak", icRefresh, syncTip, a.page == pageBackup || syncActive, func() { a.navigateTo(pageBackup) })
-		a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, func() { a.navigateTo(pageOptimizer) })
-		a.iconBtn("rl-nodes", icServer, L.NavDevices(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
-		ui.Box().Style(s.Grow(1))
+			a.iconBtn("rl-bak", icRefresh, syncTip, a.page == pageBackup || syncActive, func() { a.navigateTo(pageBackup) })
+			a.iconBtn("rl-opt", icZap, L.NavOptimizer(), a.page == pageOptimizer, func() { a.navigateTo(pageOptimizer) })
+			a.iconBtn("rl-nodes", icServer, L.NavDevices(), a.page == pageNodes, func() { a.navigateTo(pageNodes) })
+		})
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
 			privIcon = icEyeOff
@@ -724,7 +735,7 @@ func (a *App) topBar() {
 			if active {
 				bg, fg = p.tint, p.accentText
 			}
-			item := ui.ButtonBase().Key(key).Label(label).Selected(active).Style(
+			item := ui.ButtonBase().Key(key).Label(label).AccessSelected(active).Style(
 				s.NoShrink(true), s.Height(28), s.Padding(0, 10), s.Radius(radiusCtl),
 				s.Checked(s.Background(bg), s.TextColor(fg)),
 				s.Background(bg), s.Hover(s.Background(p.hover)), s.Align(s.Center),
@@ -742,6 +753,7 @@ func (a *App) topBar() {
 			tab("tb-fav", pageFavorites, L.NavFavorites())
 			tab("tb-history", pageHistory, L.NavHistory())
 			tab("tb-explore", pageExplore, L.NavExplore())
+			tab("tb-online", pageOnline, L.NavFlowOnline())
 			tab("tb-rev", pageReview, L.NavReview())
 			tab("tb-org", pageOrganize, L.NavOrganize())
 			tab("tb-dup", pageDuplicates, L.NavDuplicates())
@@ -757,7 +769,7 @@ func (a *App) topBar() {
 			tab("tb-tasks", pageTasks, L.NavTasks())
 			ui.Box().Style(s.Grow(1), s.MinWidth(4), s.Height(s.Fill)).DragWindow()
 		})
-		a.iconBtn("tb-downloads", icDownload, L.DlTitle(), a.page == pageDownloads, func() { a.navigateTo(pageDownloads) })
+		a.iconBtn("tb-downloads", icDownload, L.DlTitle(), a.isNavActive(pageDownloads), func() { a.navigateTo(pageDownloads) })
 		privIcon := icEye
 		if a.prefs.PrivacyBlur {
 			privIcon = icEyeOff
@@ -783,7 +795,7 @@ func (a *App) iconBtn(key string, ic *ui.SVG, tip string, active bool, onClick f
 	if active {
 		bg, fg = p.tint, p.accentText
 	}
-	ui.ButtonBase().Key(key).Label(tip).Tooltip(tip).Style(
+	ui.ButtonBase().Key(key).Label(tip).Tooltip(tip).AccessSelected(active).Style(
 		s.Width(paneButton), s.Height(paneButton), s.Radius(7),
 		s.Background(bg), s.Hover(s.Background(p.hover)),
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),

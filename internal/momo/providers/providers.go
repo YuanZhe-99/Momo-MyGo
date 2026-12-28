@@ -29,7 +29,7 @@ var AmaneOfficialMakers = []string{
 }
 
 // DefaultProviders returns the 8-category Peach-compatible capability matrix
-// matching design/Fetch.html and doc/en-us/upstream.md.
+// documented in doc/en-us/upstream.md.
 // Notes: Optional amane sources and API-key-gated regional catalogs start
 // disabled by default; credentials are never stored in media.db.
 func defaultProviders() []storage.FetchProviderRecord {

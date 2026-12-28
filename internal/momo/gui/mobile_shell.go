@@ -10,6 +10,7 @@ import (
 	"io"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ const (
 	mobTabNodes
 	mobTabSettings
 	mobTabDownloads
+	mobTabOnline
+	mobTabSources
+	mobTabHistory
 )
 
 const (
@@ -98,6 +102,8 @@ type mobileState struct {
 	syncGen            uint64
 	background         bool
 	workReqSeq         uint64
+	historyPending     string
+	historyError       string
 	userPickedEd       bool
 	cacheBytes         int64
 	cacheFiles         int
@@ -114,6 +120,7 @@ type mobileState struct {
 	baseStreamURL      string
 	streamOffsetMs     int64
 	pendingResumeMs    int64
+	pendingSeekAt      time.Time // a zero position can also be an explicit target
 	lastGoodPosMs      int64
 	autoRetriedCurrent bool
 	playErr            string
@@ -257,6 +264,7 @@ func (a *App) mobileRefreshPeerPerms() {
 	ms.permGen++
 	gen := ms.permGen
 	ctx, cancel, ok := a.pageContext()
+	page := a.pageCtx
 	if !ok {
 		cancel()
 		return
@@ -268,13 +276,13 @@ func (a *App) mobileRefreshPeerPerms() {
 			return
 		}
 		a.laterQuiet(func() {
-			if gen != ms.permGen || !a.canReadPage() {
+			if gen != ms.permGen || page.Err() != nil || a.locked || !a.canReadPage() {
 				return
 			}
 			known := make(map[identity.NodeID]bool, len(paired))
 			for _, p := range paired {
 				known[p.NodeID] = true
-				if p.Address == "" || !p.Online {
+				if len(p.EffectiveAddresses()) == 0 || !p.Online {
 					continue
 				}
 				pctx, stop, allowed := a.pageContext()
@@ -289,7 +297,7 @@ func (a *App) mobileRefreshPeerPerms() {
 						return
 					}
 					a.laterQuiet(func() {
-						if gen != ms.permGen || a.ctx.Err() != nil || reflect.DeepEqual(ms.peerPerms[p.NodeID], sp) {
+						if gen != ms.permGen || page.Err() != nil || a.locked || !a.canReadPage() || reflect.DeepEqual(ms.peerPerms[p.NodeID], sp) {
 							return
 						}
 						ms.peerPerms[p.NodeID] = sp
@@ -333,6 +341,22 @@ func (a *App) MobileView() {
 	lastPal := ms.palette
 	lastAccent := a.prefs.Accent
 	applyMobileThemes(lastPal, lastAccent)
+	ui.Watch(func() bool {
+		a.rev.Get()
+		return ms.tab == mobTabFavorites && a.onlineFavoriteSelected()
+	}, func(online, _ bool) {
+		if ms.tab != mobTabFavorites || a.locked {
+			return
+		}
+		if online {
+			if ms.detailOpen || ms.historyPending != "" {
+				a.dismissLocalPreview()
+				a.changed()
+			}
+		} else {
+			a.refreshNow(a.visibleDomains() & (loadFavorites | loadLists | loadHistory))
+		}
+	})
 	ui.Watch(func() uint64 {
 		return a.rev.Get()
 	}, func(_, _ uint64) {
@@ -361,32 +385,46 @@ func (a *App) MobileView() {
 	// Predictive Android system Back / Escape handling.
 	ui.Show(func() bool {
 		a.rev.Get()
-		if ms.tab == mobTabSettings && ms.settingsSection != 0 && !ms.playing && !ms.detailOpen {
+		if ms.tab == mobTabSettings && ms.settingsSection != 0 && !ms.playing && !ms.detailOpen && !a.webPlayerActive() && !a.resourceActive() {
 			return false
 		}
-		return !a.locked && (ms.playing || ms.detailOpen || ms.pairOpen || ms.tab != mobTabLibrary || ms.filtersOpen)
+		return !a.locked && (ms.playing || ms.detailOpen || ms.pairOpen || ms.tab != mobTabLibrary || ms.filtersOpen || a.webPlayerActive() || a.resourceActive() || a.onlineCanBack())
 	}, func() {
-		adaptive.BackRouter{func() bool { a.mobileBack(); return true }}.Bind()
+		adaptive.BackRouter{func() bool {
+			if adaptive.KeyboardVisible(c.SafeArea().Get().Bottom) && c.FocusTakesText() {
+				c.Blur()
+				return true
+			}
+			return a.back()
+		}}.Bind()
+	})
+	ui.Shortcut(ui.Alt, ui.KeyLeft, a.mobileBack)
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		if !a.locked && ms.tab == mobTabOnline && !a.resourceActive() && !a.webPlayerActive() {
+			a.openOnlineSearch()
+		}
 	})
 
 	// Outer shell keys only on coarse geometry/theme/mode changes — NOT safe
 	// insets, tab switches, or data refreshes — so TextInputs keep focus when
 	// the keyboard animates and the floating dock animates smoothly.
 	type mobShellMode struct {
-		locked  bool
-		playing bool
-		split   bool
-		dark    bool
-		accent  string
-		lang    string
-		effLang string
-		palette androidhost.MaterialPalette
+		locked        bool
+		playing       bool
+		web, resource bool
+		split         bool
+		dark          bool
+		accent        string
+		lang          string
+		effLang       string
+		palette       androidhost.MaterialPalette
 	}
 	show(a, func() mobShellMode {
 		sz := c.Size().Get()
 		return mobShellMode{
 			locked:  a.locked,
 			playing: ms.playing,
+			web:     a.webPlayerActive(), resource: !a.nav.resourceCovered && a.resourceActive(),
 			split:   !ms.playing && isMobileSplitLayout(sz.Width, sz.Height, ms.posture),
 			dark:    c.Theme().Dark,
 			accent:  a.prefs.Accent,
@@ -400,6 +438,16 @@ func (a *App) MobileView() {
 			return
 		}
 		mc := resolveMobileColorsForAccent(mode.dark, ms.palette, mode.accent)
+		if mode.web || mode.resource {
+			ui.Column().Key("mob-web-host").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+				if mode.web {
+					a.webPlayerPage(true)
+					return
+				}
+				a.resourcePage(true, mode.split)
+			})
+			return
+		}
 		if mode.playing {
 			a.mobilePlayerScreen(mc)
 			return
@@ -412,7 +460,11 @@ func (a *App) MobileView() {
 	})
 }
 
-func (a *App) mobileBack() {
+// mobileBack uses the same priority as hardware Back and desktop navigation.
+func (a *App) mobileBack() { a.back() }
+
+// backMobilePage unwinds one native mobile layer after web routes have declined Back.
+func (a *App) backMobilePage() {
 	ms := a.ensureMobile()
 	oldTab, oldDetail := ms.tab, ms.detailOpen
 	switch {
@@ -427,6 +479,7 @@ func (a *App) mobileBack() {
 	case ms.playing:
 		a.cancelMobileHUDTimer()
 		a.mobileSaveProgressNow()
+		a.endMobilePlaybackLoad()
 		if ms.exo != nil {
 			ms.exo.Pause()
 		}
@@ -436,8 +489,27 @@ func (a *App) mobileBack() {
 		ms.tracksOpen = false
 		ms.lockControl = false
 		ms.hudHidden = false
+		if !ms.detailOpen {
+			a.nav.anchor.restore = true
+		}
+	case ms.historyPending != "":
+		ms.historyPending = ""
+		ms.workReqSeq++
+		a.cancelRefresh()
 	case ms.detailOpen:
+		if a.resourceActive() && a.resources.coveredDetail != nil {
+			v := a.resources.coveredDetail
+			a.resources.coveredDetail = nil
+			a.openMobileWorkEdition(v.work, v.edition)
+			a.nav.resourceCovered = false
+			a.getManageState().scrollScope[v.scrollKey] = string(v.work)
+			a.scrollState(v.scrollKey).ScrollTo(v.x, v.y)
+			return
+		}
 		ms.detailOpen = false
+		ms.workReqSeq++
+		a.nav.anchor.restore = true
+		a.nav.resourceCovered = false
 	case ms.tab == mobTabNodes && ms.confirmRemovePeerID != "":
 		ms.confirmRemovePeerID = ""
 	case ms.tab == mobTabNodes && ms.pairOpen:
@@ -457,9 +529,19 @@ func (a *App) mobileBack() {
 		ms.downloadSettings, ms.returnToDownloads = false, false
 	case ms.tab == mobTabSettings && ms.settingsSection != 0:
 		ms.settingsSection = 0
+		if len(a.nav.mobilePath) > 0 && a.nav.mobilePath[len(a.nav.mobilePath)-1] == mobTabNodes {
+			ms.tab = mobTabNodes
+			a.nav.mobilePath = a.nav.mobilePath[:len(a.nav.mobilePath)-1]
+		}
+	case len(a.nav.mobilePath) > 0:
+		i := len(a.nav.mobilePath) - 1
+		ms.tab = a.nav.mobilePath[i]
+		a.nav.mobilePath = a.nav.mobilePath[:i]
+	case ms.tab == mobTabNodes || ms.tab == mobTabSources:
+		ms.tab = mobTabSettings
 	case ms.tab != mobTabLibrary:
-		a.downloadDraft = nil
-		ms.tab = mobTabLibrary
+		a.selectMobileTab(mobTabLibrary)
+		return
 	case ms.filtersOpen:
 		ms.filtersOpen = false
 	}
@@ -470,9 +552,37 @@ func (a *App) mobileBack() {
 	a.changed()
 }
 
+// openMobileSection records an in-context shortcut, including Library to Devices.
+func (a *App) openMobileSection(tab int) {
+	ms := a.ensureMobile()
+	if ms.tab == tab {
+		return
+	}
+	a.nav.mobilePath = append(a.nav.mobilePath, ms.tab)
+	ms.tab = tab
+	ms.settingsSection = 0
+	a.cancelRefresh()
+	a.Refresh()
+	if tab == mobTabNodes {
+		a.mobileRefreshCacheStats()
+		a.mobileRefreshPeerPerms()
+	}
+	a.changed()
+}
+
+// selectMobileTab starts a new path, with History sharing the Favorites data model.
 func (a *App) selectMobileTab(tab int) {
 	ms := a.ensureMobile()
-	changed := ms.tab != tab || ms.detailOpen
+	a.leaveWebRoutes(false)
+	a.nav = navigation{}
+	changed := ms.tab != tab || ms.detailOpen || ms.tab == mobTabFavorites
+	if tab == mobTabHistory {
+		a.localFavoriteScope()
+		ms.favSubTab = mobFavSubHistory
+		tab = mobTabFavorites
+	} else if tab == mobTabFavorites && ms.favSubTab == mobFavSubHistory {
+		ms.favSubTab = mobFavSubFavs
+	}
 	a.touchActivity()
 	if tab != mobTabDownloads && tab != mobTabSettings {
 		a.downloadDraft = nil
@@ -482,6 +592,13 @@ func (a *App) selectMobileTab(tab int) {
 	ms.downloadSettings, ms.returnToDownloads = false, false
 	ms.tab = tab
 	ms.detailOpen = false
+	ms.workReqSeq++
+	ms.historyPending, ms.historyError = "", ""
+	ms.filtersOpen = false
+	if tab != mobTabNodes {
+		ms.pairOpen = false
+		ms.confirmRemovePeerID = ""
+	}
 	if changed {
 		a.cancelRefresh()
 		a.Refresh()
@@ -509,9 +626,9 @@ func (a *App) mobileStartQRScan() {
 	if ms.host == nil || ms.pairBusy || a.locked {
 		return
 	}
+	a.openMobileSection(mobTabNodes)
 	ms.scanRequest++
 	req := ms.scanRequest
-	ms.tab = mobTabNodes
 	ms.pairOpen = true
 	a.pairErr = ""
 	a.changed()
@@ -559,9 +676,15 @@ func (a *App) mobilePhoneShell(mc mobileColors) {
 					a.mobileDetailPane(mc, true)
 					return
 				}
-				a.mobileTopBar(mc, rk.tab)
+				if rk.tab != mobTabOnline {
+					a.mobileTopBar(mc, rk.tab)
+				}
 				ui.Column().Key("mob-tab-host").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 					switch rk.tab {
+					case mobTabOnline:
+						show(a, func() uint64 { return a.rev.Get() }, func(uint64) { a.onlinePage(true, false) })
+					case mobTabSources:
+						show(a, func() uint64 { return a.rev.Get() }, func(uint64) { a.mobileSourcesPage(mc, false) })
 					case mobTabFavorites:
 						a.mobileFavoritesTab(mc, false)
 					case mobTabNodes:
@@ -591,7 +714,9 @@ func (a *App) mobileTopBar(mc mobileColors, tab int) {
 	case mobTabNodes:
 		title = L.NavDevices()
 	case mobTabSettings:
-		title = L.NavSettings()
+		title = L.NavFlowMe()
+	case mobTabSources:
+		title = L.NavSources()
 	case mobTabDownloads:
 		title = L.DlTitle()
 	}
@@ -600,7 +725,11 @@ func (a *App) mobileTopBar(mc mobileColors, tab int) {
 		s.Padding(0, 12, 0, 16), s.Gap(10), s.Align(s.Center),
 		s.Background(mc.Surface),
 	).Children(func() {
-		brandMark(30)
+		if tab == mobTabNodes || tab == mobTabSources {
+			m3IconBtn("mob-section-back", icArrowLeft, L.ActionBack(), mc.OnSurface, mc.SurfaceContainer).OnClick(a.mobileBack)
+		} else {
+			brandMark(30)
+		}
 		ui.Text(title).Style(
 			s.FontSize(22), s.FontWeight(600), s.TextColor(mc.OnSurface),
 			s.SingleLine(true), s.Grow(1), s.MinWidth(0),
@@ -638,11 +767,25 @@ type mobNavDest struct {
 func mobileNavDests() []mobNavDest {
 	return []mobNavDest{
 		{mobTabLibrary, icFilm, L.NavLibrary()},
+		{mobTabOnline, icGlobe, L.NavFlowOnline()},
 		{mobTabFavorites, icHeart, L.NavFavorites()},
 		{mobTabDownloads, icDownload, L.DlTitle()},
-		{mobTabNodes, icServer, L.NavDevices()},
-		{mobTabSettings, icGear, L.NavSettings()},
+		{mobTabSettings, icGear, L.NavFlowMe()},
 	}
+}
+
+// mobilePrimary maps child pages to the active dock or rail destination.
+func (a *App) mobilePrimary(split bool) int {
+	ms := a.mobile
+	switch ms.tab {
+	case mobTabNodes, mobTabSources:
+		return mobTabSettings
+	case mobTabFavorites:
+		if split && ms.favSubTab == mobFavSubHistory && !a.onlineFavoriteSelected() {
+			return mobTabHistory
+		}
+	}
+	return ms.tab
 }
 
 // mobileFloatingDock draws Kyokai-style Material 3 Expressive floating stadium
@@ -657,7 +800,7 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 		if adaptive.KeyboardVisible(c.SafeArea().Get().Bottom) {
 			return false
 		}
-		return !(ms.detailOpen && a.selectedWork != "")
+		return !(ms.detailOpen && a.selectedWork != "") && !(a.onlineRoute() && a.onlineCanBack())
 	}, func() {
 		ui.Row().Key("mob-dock-wrap").Style(
 			s.Position(s.Absolute), s.Left(16), s.Right(16), s.Bottom(mobileDockBottom),
@@ -673,7 +816,7 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 					dest := d
 					onFn := func() bool {
 						a.rev.Get()
-						return ms.tab == dest.tab
+						return a.mobilePrimary(false) == dest.tab
 					}
 					// Five touch targets fit even when the active language has a long label.
 					pad := ui.AnimateTo(func() float32 {
@@ -704,7 +847,7 @@ func (a *App) mobileFloatingDock(mc mobileColors) {
 						s.Height(mobileDockH-16), s.Gap(7), s.Radius((mobileDockH-16)/2),
 						s.PaddingLeft(pad.Get), s.PaddingRight(pad.Get),
 						s.Background(bgFn), s.Align(s.Center), s.Overflow(s.Clip),
-					).Role(ui.RoleTab).Label(dest.label).Selected(onFn).Tooltip(func() string {
+					).Role(ui.RoleTab).Label(dest.label).AccessSelected(onFn).Tooltip(func() string {
 						if !onFn() {
 							return dest.label
 						}
@@ -752,11 +895,12 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 		).Role(ui.RoleTabList).Children(func() {
 			brandMark(38)
 			ui.Box().Style(s.Height(4))
-			for _, d := range mobileNavDests() {
+			dests := slices.Insert(mobileNavDests(), 3, mobNavDest{mobTabHistory, icHistory, L.MobHistory()})
+			for _, d := range dests {
 				dest := d
 				onFn := func() bool {
 					a.rev.Get()
-					return ms.tab == dest.tab
+					return a.mobilePrimary(true) == dest.tab
 				}
 				fgFn := func() s.Color {
 					if onFn() {
@@ -767,7 +911,7 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 				tab := ui.Column().Key("rl-"+strconv.Itoa(dest.tab)).Style(
 					s.Width(s.Fill), s.Height(58), s.Align(s.Center), s.Justify(s.Center),
 					s.Gap(4), s.Overflow(s.Clip), m3Morph(16),
-				).Role(ui.RoleTab).Label(dest.label).Selected(onFn).OnClick(func() { a.selectMobileTab(dest.tab) })
+				).Role(ui.RoleTab).Label(dest.label).AccessSelected(onFn).OnClick(func() { a.selectMobileTab(dest.tab) })
 				mobile.Ink(tab)
 				tab.Children(func() {
 					ui.Box().Style(
@@ -803,8 +947,16 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(mc.OutlineVariant.Alpha(0.35)))
 
 		// Content host: 2-pane split for Library/Favorites; centered column for Nodes/Settings.
-		show(a, func() int { return ms.tab }, func(tab int) {
-			if tab == mobTabLibrary || tab == mobTabFavorites {
+		type foldRoute struct {
+			tab            int
+			online, detail bool
+		}
+		show(a, func() foldRoute {
+			online := ms.tab == mobTabFavorites && a.onlineFavoriteSelected()
+			return foldRoute{ms.tab, online, ms.detailOpen && (online || ms.tab != mobTabLibrary && ms.tab != mobTabFavorites)}
+		}, func(r foldRoute) {
+			tab := r.tab
+			if tab == mobTabLibrary || tab == mobTabFavorites && !r.online {
 				ui.Column().Key("mob-fold-left").Style(
 					s.Width(func() float32 {
 						w := c.Size().Get().Width
@@ -825,9 +977,9 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 				ui.Column().Key("mob-fold-right").Style(
 					s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 				).Children(func() {
-					a.region(func() any { return a.selectedWork }, func() {
-						if a.selectedWork != "" {
-							a.mobileDetailPane(mc, false)
+					a.region(func() any { return [2]any{a.selectedWork, ms.detailOpen} }, func() {
+						if ms.detailOpen && a.selectedWork != "" {
+							a.mobileDetailPane(mc, true)
 						} else {
 							ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 								m3EmptyState(mc, "mob-fold-empty", icFilm, "", L.MobSelectWork())
@@ -838,7 +990,20 @@ func (a *App) mobileFoldableShell(mc mobileColors) {
 				return
 			}
 			ui.Column().Key("mob-wide-body").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-				if tab == mobTabDownloads {
+				if r.detail {
+					a.mobileDetailPane(mc, true)
+					return
+				}
+				if tab == mobTabNodes || tab == mobTabSources {
+					a.mobileTopBar(mc, tab)
+				}
+				if tab == mobTabOnline {
+					show(a, func() uint64 { return a.rev.Get() }, func(uint64) { a.onlinePage(true, true) })
+				} else if tab == mobTabSources {
+					show(a, func() uint64 { return a.rev.Get() }, func(uint64) { a.mobileSourcesPage(mc, true) })
+				} else if r.online {
+					a.mobileFavoritesTab(mc, true)
+				} else if tab == mobTabDownloads {
 					a.mobileDownloads(mc, true, false)
 				} else if tab == mobTabNodes {
 					a.mobileNodesTab(mc, true)
@@ -854,6 +1019,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 	c := ui.Current()
 	ms := a.ensureMobile()
 	ui.Column().Key("mob-lib-root").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		a.mobileConnectionBar(mc)
 		// Pinned search bar outside the reactive list so typing never loses focus.
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 16, 8, 16), s.NoShrink(true)).Children(func() {
 			m3TextField(mc, "mob-search", a.searchInput, icSearch, L.SearchPlaceholder(), true, false, a.applyMobileFilters)
@@ -945,6 +1111,7 @@ func (a *App) mobileLibraryTab(mc mobileColors, split bool) {
 						return
 					}
 
+					a.beginRows("mob-lib-scroll")
 					if lk.grid {
 						a.mobileLibraryGrid(items, lk.cols, split, mc)
 					} else {
@@ -1027,7 +1194,7 @@ func (a *App) mobileWelcomeCard(mc mobileColors) {
 			})
 
 			m3FilledBtn(mc, "mob-welcome-pair", icQrCode, L.MobScanQRPair(), false).Style(s.Width(s.Fill)).OnClick(a.act(func() {
-				ms.tab = mobTabNodes
+				a.openMobileSection(mobTabNodes)
 				ms.pairOpen = true
 			}))
 		})
@@ -1065,7 +1232,7 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 		placeholder = shown
 		cardLabel = shown
 	}
-	selected := split && a.selectedWork == it.MediaID
+	selected := split && a.mobile.detailOpen && a.selectedWork == it.MediaID
 	cardBg := s.Transparent
 	borderW := float32(0)
 	borderCol := s.Transparent
@@ -1085,7 +1252,8 @@ func (a *App) mobPosterCard(it core.CatalogSummary, posterH float32, split bool,
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(cardPad, cardPad, max(cardPad, 4), cardPad),
 		s.Radius(14), s.Background(cardBg), s.BorderWidth(borderW), s.BorderColor(borderCol),
 		s.Overflow(s.Clip),
-	).OnClick(func() { a.openMobileWork(it.MediaID) })
+	)
+	a.routeRow(card, string(it.MediaID), func() { a.openMobileWork(it.MediaID) })
 	// Ink captures both axes on tall buttons. Let the list own vertical drags.
 	card.Style(s.Pressed(s.Opacity(mobilePressOpacity)))
 	card.Children(func() {
@@ -1239,7 +1407,32 @@ func (a *App) mobMiniThumb(mid identity.MediaID, code, title, coverAsset string,
 	})
 }
 
+// dismissLocalPreview invalidates an in-flight history action and any local split preview.
+func (a *App) dismissLocalPreview() {
+	if ms := a.mobile; ms != nil {
+		ms.detailOpen = false
+		ms.workReqSeq++
+		ms.historyPending, ms.historyError = "", ""
+		a.cancelRefresh()
+	}
+}
+
+// mobileFavoritesTab keeps the local list mounted during unrelated updates.
 func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
+	show(a, func() uint64 {
+		if a.onlineFavoriteSelected() {
+			return a.rev.Get() + 1
+		}
+		return 0
+	}, func(uint64) {
+		if !a.onlineFavorites(true, split) {
+			a.mobileLocalFavorites(mc, split)
+		}
+	})
+}
+
+// mobileLocalFavorites remembers each history, favorites and custom-list viewport separately.
+func (a *App) mobileLocalFavorites(mc mobileColors, split bool) {
 	ms := a.ensureMobile()
 	ui.Column().Key("mob-fav-root").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 16, 10, 16), s.NoShrink(true)).Children(func() {
@@ -1248,147 +1441,162 @@ func (a *App) mobileFavoritesTab(mc mobileColors, split bool) {
 				return ms.favSubTab
 			}, func(idx int) {
 				a.touchActivity()
+				a.dismissLocalPreview()
 				ms.favSubTab = idx
 				a.refreshNow(a.visibleDomains() & (loadLists | loadFavorites | loadHistory))
 				a.changed()
 			}, L.NavFavorites(), L.MobHistory(), L.MobLists())
 		})
 
-		a.scrollView("mob-fav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(10),
-				s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
-			).Children(func() {
-				type favKey struct {
-					sub          int
-					favsSig      uint64
-					histSig      uint64
-					listsSig     uint64
-					selList      string
-					coversLen    int
-					coversLoaded int
-					blur         bool
-				}
-				show(a, func() favKey {
-					return favKey{
-						sub:          ms.favSubTab,
-						favsSig:      a.mobFavoritesSig(),
-						histSig:      a.mobHistorySig(),
-						listsSig:     a.mobListsSig(ms.selectedLst, ms.listMembers[ms.selectedLst]),
-						selList:      ms.selectedLst,
-						coversLen:    len(a.coverBitmaps),
-						coversLoaded: a.mobCoversLoadedCount(),
-						blur:         a.prefs.PrivacyBlur,
+		show(a, func() string {
+			if ms.favSubTab == mobFavSubLists {
+				return "mob-list-" + ms.selectedLst
+			}
+			return "mob-fav-scroll-" + strconv.Itoa(ms.favSubTab)
+		}, func(scrollKey string) {
+			a.scrollView(scrollKey).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Padding(4, 16, 0, 16), s.Gap(10),
+					s.PaddingBottom(func() float32 { return mobileNavBottomPad(split, false) }),
+				).Children(func() {
+					type favKey struct {
+						sub              int
+						favsSig          uint64
+						histSig          uint64
+						listsSig         uint64
+						selList          string
+						pending, problem string
+						coversLen        int
+						coversLoaded     int
+						blur             bool
 					}
-				}, func(_ favKey) {
-					switch ms.favSubTab {
-					case mobFavSubHistory:
-						if len(a.history) == 0 {
-							m3EmptyState(mc, "mob-hist-empty", icHistory, "", L.HistoryEmpty())
-							return
+					show(a, func() favKey {
+						return favKey{
+							sub:      ms.favSubTab,
+							favsSig:  a.mobFavoritesSig(),
+							histSig:  a.mobHistorySig(),
+							listsSig: a.mobListsSig(ms.selectedLst, ms.listMembers[ms.selectedLst]),
+							selList:  ms.selectedLst,
+							pending:  ms.historyPending, problem: ms.historyError,
+							coversLen:    len(a.coverBitmaps),
+							coversLoaded: a.mobCoversLoadedCount(),
+							blur:         a.prefs.PrivacyBlur,
 						}
-						for i, h := range a.history {
-							mid := h.MediaID
-							lbl := a.workLabels[mid]
-							title := a.mobWorkTitle(mid)
-							sub := fmtDurationMs(h.PositionMs)
-							if lbl.Code != "" {
-								sub = lbl.Code + " · " + sub
+					}, func(_ favKey) {
+						a.beginRows(scrollKey)
+						switch ms.favSubTab {
+						case mobFavSubHistory:
+							if len(a.history) == 0 {
+								m3EmptyState(mc, "mob-hist-empty", icHistory, "", L.HistoryEmpty())
+								return
 							}
-							rowKey := "mhist-" + h.EventID
-							if h.EventID == "" {
-								rowKey = fmt.Sprintf("mhist-%d", i)
+							if ms.historyError != "" {
+								ui.Text(ms.historyError).Style(s.TextColor(mc.OnSurface))
 							}
-							a.mobWorkListRow(rowKey, mid, lbl.Code, title, sub, lbl.CoverAsset, mc)
-						}
-					case mobFavSubLists:
-						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-								m3TextField(mc, "mob-new-list", a.newListName, icList, L.MobNewList(), false, false, nil)
-							})
-							ui.DynamicOn(func() bool {
-								return strings.TrimSpace(a.newListName.Get()) == ""
-							}, func(empty bool) {
-								m3TonalBtn(mc, "mob-create-list", icPlus, L.MobCreateList(), empty).Style(s.Height(46)).OnClick(func() {
-									name := strings.TrimSpace(a.newListName.Peek())
-									if a.node == nil || name == "" {
-										return
-									}
-									a.async(func() {
-										_, _ = a.node.Store().CreateCustomList(a.ctx, name)
-										a.later(func() {
-											a.newListName.Set("")
-											a.Refresh()
+							for _, h := range a.history {
+								mid := h.MediaID
+								lbl := a.workLabels[mid]
+								title := a.mobWorkTitle(mid)
+								sub := fmtDurationMs(h.PositionMs)
+								if lbl.Code != "" {
+									sub = lbl.Code + " · " + sub
+								}
+								rowKey := "mhist-" + historyRowID(h)
+								ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+									ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+										a.mobWorkListRow(rowKey, mid, lbl.Code, title, sub, lbl.CoverAsset, mc, h.EditionID)
+									})
+									m3IconBtn(rowKey+"-play", icPlayFilled, L.HistResume(), mc.Primary, mc.SurfaceContainer).Disabled(ms.historyPending != "").OnClick(func() { a.playMobileHistory(h) })
+								})
+							}
+						case mobFavSubLists:
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+									m3TextField(mc, "mob-new-list", a.newListName, icList, L.MobNewList(), false, false, nil)
+								})
+								ui.DynamicOn(func() bool {
+									return strings.TrimSpace(a.newListName.Get()) == ""
+								}, func(empty bool) {
+									m3TonalBtn(mc, "mob-create-list", icPlus, L.MobCreateList(), empty).Style(s.Height(46)).OnClick(func() {
+										name := strings.TrimSpace(a.newListName.Peek())
+										if a.node == nil || name == "" {
+											return
+										}
+										a.async(func() {
+											_, _ = a.node.Store().CreateCustomList(a.ctx, name)
+											a.later(func() {
+												a.newListName.Set("")
+												a.Refresh()
+											})
 										})
 									})
 								})
 							})
-						})
-						if len(a.customLists) == 0 {
-							m3EmptyState(mc, "mob-lists-empty", icList, "", L.MobLists())
-							return
-						}
-						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
-							for _, lst := range a.customLists {
-								cl := lst
-								m3FilterChip(mc, "mlst-"+cl.ListID, nil, cl.Name, ms.selectedLst == cl.ListID, false).OnClick(func() {
-									ms.selectedLst = cl.ListID
-									a.changed()
-									if a.node != nil {
-										a.async(func() {
-											ids, _ := a.node.Store().ListCustomListMediaIDs(a.ctx, cl.ListID)
-											labels := a.node.ResolveWorkLabels(a.ctx, ids)
-											a.later(func() {
-												ms.listMembers[cl.ListID] = ids
-												for k, v := range labels {
-													a.workLabels[k] = v
-												}
-											})
-										})
-									}
-								})
+							if len(a.customLists) == 0 {
+								m3EmptyState(mc, "mob-lists-empty", icList, "", L.MobLists())
+								return
 							}
-						})
-						if ms.selectedLst != "" {
-							for _, mid := range ms.listMembers[ms.selectedLst] {
-								lbl := a.workLabels[mid]
-								a.mobWorkListRow("mlitm-"+string(mid), mid, lbl.Code, a.mobWorkTitle(mid), lbl.Code, lbl.CoverAsset, mc)
-							}
-						}
-					default:
-						if len(a.favorites) == 0 {
-							m3EmptyState(mc, "mob-fav-empty", icHeart, "", L.FavoritesEmpty())
-							return
-						}
-						for _, f := range a.favorites {
-							fav := f
-							lbl := a.workLabels[fav.MediaID]
-							sub := ""
-							if fav.Rating > 0 {
-								sub = fmt.Sprintf("%d ★", fav.Rating)
-							}
-							if lbl.Code != "" {
-								if sub != "" {
-									sub = lbl.Code + " · " + sub
-								} else {
-									sub = lbl.Code
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
+								for _, lst := range a.customLists {
+									cl := lst
+									m3FilterChip(mc, "mlst-"+cl.ListID, nil, cl.Name, ms.selectedLst == cl.ListID, false).OnClick(func() {
+										ms.selectedLst = cl.ListID
+										ms.detailOpen = false
+										a.cancelRefresh()
+										a.refreshNow(loadLists)
+										a.changed()
+									})
+								}
+							})
+							if ms.selectedLst != "" {
+								for _, mid := range ms.listMembers[ms.selectedLst] {
+									lbl := a.workLabels[mid]
+									a.mobWorkListRow("mlitm-"+string(mid), mid, lbl.Code, a.mobWorkTitle(mid), lbl.Code, lbl.CoverAsset, mc)
 								}
 							}
-							a.mobWorkListRow("mfav-"+string(fav.MediaID), fav.MediaID, lbl.Code, a.mobWorkTitle(fav.MediaID), sub, lbl.CoverAsset, mc)
+						default:
+							if len(a.favorites) == 0 {
+								m3EmptyState(mc, "mob-fav-empty", icHeart, "", L.FavoritesEmpty())
+								return
+							}
+							for _, f := range a.favorites {
+								fav := f
+								lbl := a.workLabels[fav.MediaID]
+								sub := ""
+								if fav.Rating > 0 {
+									sub = fmt.Sprintf("%d ★", fav.Rating)
+								}
+								if lbl.Code != "" {
+									if sub != "" {
+										sub = lbl.Code + " · " + sub
+									} else {
+										sub = lbl.Code
+									}
+								}
+								a.mobWorkListRow("mfav-"+string(fav.MediaID), fav.MediaID, lbl.Code, a.mobWorkTitle(fav.MediaID), sub, lbl.CoverAsset, mc)
+							}
 						}
-					}
+					})
 				})
 			})
 		})
 	})
 }
 
-func (a *App) mobWorkListRow(key string, mid identity.MediaID, code, title, sub, coverAsset string, mc mobileColors) {
+// mobWorkListRow binds an optional edition when navigating from a viewing event.
+func (a *App) mobWorkListRow(key string, mid identity.MediaID, code, title, sub, coverAsset string, mc mobileColors, edition ...identity.EditionID) {
 	row := ui.ButtonBase().Key(key).Label(title).Style(
 		s.Width(s.Fill), s.Padding(10, 12), s.Background(mc.SurfaceContainerLow),
 		s.BorderWidth(1), s.BorderColor(mc.OutlineVariant.Alpha(0.32)),
 		s.Overflow(s.Clip), m3Morph(18),
-	).OnClick(func() { a.openMobileWork(mid) })
+	)
+	a.routeRow(row, key, func() {
+		if len(edition) > 0 {
+			a.openMobileWorkEdition(mid, edition[0])
+		} else {
+			a.openMobileWork(mid)
+		}
+	})
 	row.Style(s.Pressed(s.Opacity(mobilePressOpacity)))
 	row.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
@@ -1913,7 +2121,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 					})
 				})
 
-				// 4. Privacy & offline downloads quick card (matching design/Mobile.html Phone 4).
+				// 4. Privacy & offline downloads quick card.
 				a.region(func() any { return [3]any{a.prefs.Lock.Enabled, ms.cacheBytes, ms.cacheFiles} }, func() {
 					m3Card(mc, "mob-nodes-priv").Children(func() {
 						ui.Text(L.MobOfflineDownloads()).Style(s.FontSize(14), s.FontWeight(700), s.TextColor(mc.OnSurface))
@@ -1928,7 +2136,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 								ui.Text(L.MobBiometricLock()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(mc.OnSurface))
 								ui.Text(L.MobLockOnBg()).Style(s.FontSize(12), s.TextColor(mc.OnSurfaceVariant))
 							})
-							m3IconBtn("mob-nd-lock", icChevronR, L.SettingsPrivacy(), mc.OnSurfaceVariant, mc.SurfaceContainer).OnClick(a.act(func() { ms.settingsSection = mobPrivacy; ms.tab = mobTabSettings }))
+							m3IconBtn("mob-nd-lock", icChevronR, L.SettingsPrivacy(), mc.OnSurfaceVariant, mc.SurfaceContainer).OnClick(a.act(func() { a.openMobileSection(mobTabSettings); ms.settingsSection = mobPrivacy }))
 						})
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mc.OutlineVariant.Alpha(0.35)))
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(4, 0)).Children(func() {
@@ -2000,7 +2208,7 @@ func (a *App) mobileDeviceNameCard(mc mobileColors, keyPrefix string, showCopyRo
 					m3TonalBtn(mc, keyPrefix+"-edit", icPencil, L.ActionEdit(), false).Style(s.Height(34), s.Padding(0, 12)).OnClick(a.act(func() {
 						if showCopyRow {
 							ms := a.ensureMobile()
-							ms.tab = mobTabSettings
+							a.openMobileSection(mobTabSettings)
 							ms.settingsSection = mobGeneral
 							if st.editingDeviceName {
 								return
@@ -2101,6 +2309,16 @@ func (a *App) mobileSettingsList(mc mobileColors, split bool, section int) {
 					section int
 					title   string
 					icon    *ui.SVG
+				}
+				if section == 0 {
+					for _, dest := range []mobNavDest{{mobTabNodes, icServer, L.NavDevices()}, {mobTabSources, icGlobe, L.NavSources()}} {
+						ui.ButtonBase().Key("my-"+strconv.Itoa(dest.tab)).Label(dest.label).Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(10, 16), s.Radius(mobileCardRadius), s.Background(mc.SurfaceContainer), s.Align(s.Center), s.Gap(12)).OnClick(func() { a.openMobileSection(dest.tab) }).Children(func() {
+							ui.Icon(dest.icon).Style(s.Size(22), s.TextColor(mc.Primary))
+							ui.Text(dest.label).Style(s.Grow(1), s.TextColor(mc.OnSurface))
+							ui.Icon(icChevronR).Style(s.Size(18), s.TextColor(mc.OnSurfaceVariant))
+						})
+					}
+					ui.Text(L.NavSettings()).Role(ui.RoleHeading).Level(2).Style(s.TextColor(mc.OnSurfaceVariant), s.FontWeight(600))
 				}
 				categories := []category{{mobGeneral, L.SettingsGeneral(), prefGeneral}, {mobGesture, L.MobGestures(), icPlay}, {mobPrivacy, L.SettingsPrivacy(), icShieldCheck}}
 				if a.node != nil && a.node.Downloads != nil {
@@ -2484,7 +2702,7 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 						}
 					}
 
-					// Hero row matching design/Mobile.html Phone 2.
+					// Hero row.
 					title := displayTitle(det.Work.Title, det.Work.Code, L.WorkDetailsTitle())
 					if a.prefs.PrivacyBlur {
 						title = L.PrivacyHiddenTitle()
@@ -2608,8 +2826,9 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 						playLbl += " · " + best.NodeName
 					}
 					playEnabled := len(edSources) > 0
-					m3FilledBtn(mc, "mob-play-btn", icPlayFilled, playLbl, !playEnabled).Style(s.Width(s.Fill), s.Height(52)).OnClick(func() {
+					play := m3FilledBtn(mc, "mob-play-btn", icPlayFilled, playLbl, !playEnabled).Style(s.Width(s.Fill), s.Height(52)).OnClick(func() {
 						if len(edSources) > 0 {
+							a.nav.playControl = "mob-play-btn"
 							a.startMobilePlayback(edSources[0])
 						} else {
 							ms.notice = L.PlayerNoMedia()
@@ -2617,6 +2836,13 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 						}
 					})
 
+					a.detailPlayControl(play, "mob-play-btn")
+					m3TonalBtn(mc, "mob-find-resources", icSearch, L.NavFlowFindResources(), false).Style(s.Width(s.Fill)).OnClick(func() {
+						a.findResources("local:"+string(det.Work.MediaID), det.Work.Code, det.Work.Title)
+					})
+					if lib := libraryForPeerInDetail(det, localNodeID); lib != "" && localNodeID != "" {
+						a.mobileWorkFetch(mc, det, lib)
+					}
 					// Synopsis.
 					if det.Work.Synopsis != "" && !a.prefs.PrivacyBlur {
 						m3Card(mc, "mob-det-syn").Children(func() {
@@ -2663,7 +2889,8 @@ func (a *App) mobileDetailPane(mc mobileColors, showBack bool) {
 							row := ui.ButtonBase().Key(srcKey).Label(c.NodeName+" "+modeLbl).Style(
 								s.Width(s.Fill), s.Padding(10, 12), s.Background(mc.SurfaceContainer),
 								s.Overflow(s.Clip), m3Morph(14),
-							).OnClick(func() { a.startMobilePlayback(c) })
+							).OnClick(func() { a.nav.playControl = srcKey; a.startMobilePlayback(c) })
+							a.detailPlayControl(row, srcKey)
 							mobile.Ink(row)
 							row.Children(func() {
 								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
@@ -2969,10 +3196,62 @@ func (a *App) triggerMobileRemoteAction(targetPeer identity.NodeID, targetLib id
 func (a *App) mobileSubmitPair() { a.submitPair(true) }
 
 func (a *App) openMobileWork(mid identity.MediaID) {
+	a.openMobileWorkEdition(mid, "")
+}
+
+// playMobileHistory resolves the selected viewing event without adding a detail screen.
+func (a *App) playMobileHistory(h storage.WatchHistoryEntry) {
 	ms := a.ensureMobile()
+	if a.locked || !a.canReadPage() || ms.historyPending != "" {
+		return
+	}
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
+	ms.workReqSeq++
+	seq := ms.workReqSeq
+	ms.historyPending, ms.historyError = historyRowID(h), ""
+	a.rememberRow("mhist-" + ms.historyPending)
+	caps, policy := ms.clientCaps(), a.prefs.effectiveSourcePolicy()
+	a.changed()
+	a.runRead(func() {
+		choices, err := a.node.ResolvePlaybackSourcesWithCaps(ctx, h.MediaID, h.EditionID, policy, caps)
+		a.later(func() {
+			defer cancel()
+			if ms.workReqSeq != seq {
+				return
+			}
+			ms.historyPending = ""
+			if a.locked || ctx.Err() != nil || ms.tab != mobTabFavorites || ms.favSubTab != mobFavSubHistory || a.onlineFavoriteSelected() {
+				return
+			}
+			if err != nil || len(choices) == 0 {
+				ms.historyError = L.PlayerNoMedia()
+				return
+			}
+			ms.detailOpen = false
+			a.selectedWork, a.selectedEd = h.MediaID, h.EditionID
+			ms.sources = choices
+			a.startMobilePlayback(choices[0])
+		})
+	})
+}
+
+// openMobileWorkEdition replaces the right pane in place when the screen unfolds.
+func (a *App) openMobileWorkEdition(mid identity.MediaID, edID identity.EditionID) {
+	ms := a.ensureMobile()
+	if ms.detailOpen && !a.nav.resourceCovered && a.resourceActive() {
+		ss := a.scrollState("mob-detail-scroll")
+		a.resources.coveredDetail = &visit{work: a.selectedWork, edition: a.selectedEd, scrollKey: "mob-detail-scroll", x: ss.X(), y: ss.Y()}
+	}
+	a.nav.resourceCovered = a.resourceActive()
+	ms.historyPending, ms.historyError = "", ""
 	if a.selectedWork != mid {
 		a.selectedEd = ""
 		a.workDetail = nil
+		a.workDetailNotice = ""
 		ms.userPickedEd = false
 		ms.sources = nil
 		ms.workLists = map[string]bool{}
@@ -2980,6 +3259,9 @@ func (a *App) openMobileWork(mid identity.MediaID) {
 		ms.notice = ""
 	}
 	a.selectedWork = mid
+	if edID != "" || !ms.detailOpen {
+		a.selectedEd, ms.userPickedEd = edID, edID != ""
+	}
 	ms.detailOpen = true
 	ms.workReqSeq++
 	a.cancelRefresh()
@@ -3165,7 +3447,7 @@ func (a *App) mobSyncWarningCard(mc mobileColors, key string, showDevicesAction 
 	var onAction func()
 	if showDevicesAction {
 		actionLbl = L.NavDevices()
-		onAction = func() { a.selectMobileTab(mobTabNodes) }
+		onAction = func() { a.openMobileSection(mobTabNodes) }
 	}
 	m3SyncWarningBanner(mc, key, title, body, actionLbl, onAction)
 }

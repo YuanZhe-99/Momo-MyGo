@@ -27,6 +27,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/migrate"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
@@ -62,6 +63,7 @@ const (
 	pageTasks
 	pagePlayer
 	pageDownloads
+	pageOnline
 )
 
 const (
@@ -196,6 +198,7 @@ type App struct {
 	prefs Prefs
 
 	page                page
+	nav                 navigation
 	libraryScope        string // "all", "local", "remote"
 	libraryNodeID       identity.NodeID
 	libraryFilterID     identity.LibraryID
@@ -213,6 +216,7 @@ type App struct {
 	searchInput         *ui.Signal[string]
 
 	paletteOpen     bool
+	paletteSearch   uint64
 	paletteQuery    *ui.Signal[string]
 	paletteWorks    []core.CatalogSummary
 	paletteEntities []storage.EntityItem
@@ -365,7 +369,11 @@ type App struct {
 	lastActivity     time.Time
 	diagNotice       string
 
-	mobile *mobileState
+	mobile    *mobileState
+	online    *onlineState
+	resources *resourceState
+	webPlayer *webPlayerState
+	webClient *webmedia.Client
 
 	refreshMu               sync.Mutex
 	refreshInFlight         bool
@@ -911,6 +919,7 @@ func show[K comparable](a *App, model func() K, view func(K)) {
 // active players and auxiliary windows cleanly.
 func (a *App) BeforeQuit() {
 	a.quitting = true
+	a.leaveWebRoutes(true)
 	a.savePlayerProgressSync()
 	a.closeVideoPlayer()
 	if a.playerW != nil {
@@ -968,16 +977,14 @@ func (a *App) routeDeepLink(uri string) {
 		ms := a.ensureMobile()
 		if ms.playing {
 			a.mobileSaveProgressNow()
+			a.endMobilePlaybackLoad()
 			if ms.exo != nil {
 				ms.exo.Pause()
 			}
 			a.restoreMobileDisplay()
 			ms.playing = false
 		}
-		ms.detailOpen = false
-		ms.downloadSettings, ms.returnToDownloads = false, false
-		a.downloadDraft = nil
-		ms.tab = mobTabNodes
+		a.selectMobileTab(mobTabNodes)
 		ms.pairOpen = true
 		a.pairErr = ""
 		a.pairJoinAddr.Set(uri)
@@ -1195,6 +1202,7 @@ func (a *App) clearMissingCovers() {
 }
 
 func (a *App) filterLibraryByEntity(kind, id, label string) {
+	a.pushRoute()
 	a.activeFilter = storage.WorkFilter{}
 	a.libraryFilterID = ""
 	a.libraryScope = "all"
@@ -1217,7 +1225,7 @@ func (a *App) filterLibraryByEntity(kind, id, label string) {
 	}
 	a.activeFilterLabel = label
 	a.libraryPageNum = 1
-	a.navigateTo(pageLibrary)
+	a.showPage(pageLibrary)
 	a.Refresh()
 }
 
@@ -1260,6 +1268,7 @@ func (a *App) Focus() {
 		}
 		a.observeWindow(a.window, true)
 		a.window.OnClose(func(e *mygo.CloseEvent) {
+			a.closeVerification()
 			a.flushDockedPlayer()
 			if a.quitting {
 				a.window = nil
@@ -1315,6 +1324,7 @@ func (a *App) flushDockedPlayer() {
 // onMobileBackground stops foreground-only requests, notifies the network
 // manager to enter Android BackgroundSuspend idle policy, and saves playback.
 func (a *App) onMobileBackground() {
+	a.pauseWebPlayer()
 	a.setPlaybackAwake(false)
 	if a.node != nil {
 		a.node.SetForeground(false)
@@ -1352,6 +1362,7 @@ func (a *App) onMobileBackground() {
 // Quit closes all windows, releases the video player, and exits the application.
 func (a *App) Quit() {
 	a.quitting = true
+	a.leaveWebRoutes(true)
 	a.savePlayerProgressSync()
 	a.closeVideoPlayer()
 	if a.playerW != nil {
@@ -1368,6 +1379,11 @@ func (a *App) Quit() {
 func (a *App) togglePrivacy() {
 	p := a.prefs
 	p.PrivacyBlur = !p.PrivacyBlur
+	if p.PrivacyBlur {
+		a.paletteSearch++
+		a.paletteWorks = nil
+		a.paletteEntities = nil
+	}
 	a.savePrefs(p)
 	if a.node != nil {
 		blur := p.PrivacyBlur
@@ -1381,13 +1397,34 @@ func (a *App) togglePrivacy() {
 // Side effects: updates a.page, saves edition progress and closes the inline
 // video player if leaving pagePlayer while docked, and triggers a view update.
 func (a *App) navigateTo(target page) {
-	if st := a.getSettingsState(); st.returning && target != st.managementPage {
+	st := a.getSettingsState()
+	if st.returning && target == st.managementPage && a.page == st.previousPage {
+		a.pushRoute()
+		a.nav.path[len(a.nav.path)-1].settings = true
+		if a.page == pagePlayer && !a.playerPopped {
+			a.nav.playerPaused = true
+			if a.videoPlayer != nil {
+				a.videoPlayer.Pause()
+			}
+		}
+	} else {
+		if a.nav.playerPaused {
+			a.savePlayerProgressSync()
+			a.closeVideoPlayer()
+		}
+		a.leaveWebRoutes(false)
+		if target != pageDownloads {
+			a.downloadDraft = nil
+		}
+		a.nav = navigation{}
 		st.returning = false
 	}
-	if a.page == pageDownloads && target != pageDownloads {
-		a.downloadDraft = nil
-	}
-	if a.page == pagePlayer && target != pagePlayer && !a.playerPopped {
+	a.showPage(target)
+}
+
+// showPage changes desktop content without changing the return path.
+func (a *App) showPage(target page) {
+	if a.page == pagePlayer && target != pagePlayer && !a.playerPopped && !a.nav.playerPaused {
 		if a.isPlayerFullscreen() {
 			a.setPlayerFullscreen(false, false)
 		}
@@ -1440,6 +1477,17 @@ func (a *App) openWork(mid identity.MediaID) { a.openWorkEdition(mid, "") }
 
 // openWorkEdition clears data belonging to another work before requesting detail.
 func (a *App) openWorkEdition(mid identity.MediaID, edID identity.EditionID) {
+	if a.page != pagePlayer && (a.page != pageWorkDetail || a.selectedWork != mid || a.paletteOpen || a.resourceActive()) {
+		a.pushRoute()
+	}
+	a.paletteOpen = false
+	a.selectDetail(mid, edID)
+	a.showPage(pageWorkDetail)
+	a.Refresh()
+}
+
+// selectDetail invalidates the previous work and honors an explicit edition even when offline.
+func (a *App) selectDetail(mid identity.MediaID, edID identity.EditionID) {
 	if a.selectedWork != mid {
 		a.workDetail = nil
 		a.workDetailSources = nil
@@ -1451,10 +1499,13 @@ func (a *App) openWorkEdition(mid identity.MediaID, edID identity.EditionID) {
 	a.editingWork = false
 	a.workDetailListPicker = false
 	a.workDetailFetchOpen = false
-	a.getPagesState().resetMoveDrawer()
+	st := a.getPagesState()
+	st.resetMoveDrawer()
+	st.lastDetailWork, st.userPickedWork = mid, ""
+	if edID != "" {
+		st.userPickedWork = mid
+	}
 	a.workDetailNotice = ""
 	a.nfoNotice = ""
 	a.nfoConflict = false
-	a.navigateTo(pageWorkDetail)
-	a.Refresh()
 }

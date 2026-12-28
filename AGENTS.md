@@ -43,7 +43,7 @@ When you need to understand code, read in this order and stop as soon as you hav
    `functions/INDEX.md` to locate the right package, and the concept docs for behavior.
 2. **`PLAN.md`** and **`ROADMAP.md`** — while they are active, for user architectural decisions and
    open external/hardware acceptance items.
-3. **`design/`** — the interface screens, wording, and design tokens the MyGo views follow.
+3. **Interface references** — consult active mockups and the native desktop and mobile guides.
 4. **Comments in the source** — the Function Explanation Layer on each declaration.
 5. **The implementation** — only when the docs and comments are insufficient, or when you must
    confirm actual behavior before changing it.
@@ -56,7 +56,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Question | Read |
 |---|---|
 | Active core decisions and remaining external/hardware acceptance items (while open) | `PLAN.md`, `ROADMAP.md` |
-| Interface screens, wording, and design tokens (reference for the MyGo UI) | `design/` |
+| Native screen structure, wording and design tokens | `doc/en-us/interface.md`, `doc/en-us/mobile-client.md`, `internal/momo/gui/style.go`, `internal/momo/gui/mobile_theme.go` |
 | Documentation map and current upstream versions | `doc/en-us/README.md` |
 | Installation, everyday usage, headless CLI/API quick reference, troubleshooting | `doc/en-us/user-guide.md` |
 | Single-node architecture, four-tier scopes, headless parity, and local API | `doc/en-us/architecture.md` |
@@ -65,6 +65,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Local library scanning, root guards, container probing, NFO sidecars, duplicates, and playback | `doc/en-us/library-and-playback.md` |
 | Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, watcher, and Task Center | `doc/en-us/automation-and-fetch.md` |
 | Local and paired-device downloads, grants, managed/external `aria2`, and Android archiving | `doc/en-us/downloads.md` |
+| Online source opt-in, channel browsing, playback resolution and resource review | `doc/en-us/webmedia.md` |
 | Read-only `Peach Data`, Jellyfin REST, and local unified migration | `doc/en-us/migration.md` |
 | PC peer networking, mutual-TLS 1.3 pairing, multi-address failover, and per-library authorization | `doc/en-us/peer-network.md` |
 | Distributed global catalog, incremental index sync, on-demand metadata/facets, and search | `doc/en-us/global-catalog.md` |
@@ -131,9 +132,8 @@ architecture explanations in `doc/`, never in `AGENTS.md`.
   user, not as an edit. Verified upstream contracts go into `doc/en-us/upstream.md` and
   `third-party.md`. When a workflow is done, its long-lived contracts live in `doc/` and the plan
   shrinks to pointers; when the plan and acceptance matrix are complete, delete both files.
-- **`design/`**: Interface reference for screen structure, wording, and tokens. A change to a
-  screen's structure or wording updates the design file and the MyGo view together, or records why
-  the view differs.
+- Keep the native interface guides and views consistent. Compare active design drafts with the
+  rendered views before retiring them.
 - **`doc/*/version-history.md`**: Add an entry for each release. Documentation-only commits do not
   bump versions or create tags.
 
@@ -199,8 +199,7 @@ fixtures. Do not write tests for UI wording, private internal state, or one-off 
   paths in the main interface (a collapsed details disclosure or Diagnostics may show them).
 - All interface strings go through the ARB catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`);
   `go tool mygo i18n check -generated` must pass.
-- Layout numbers and colors use named design tokens (from `design/`), not literals scattered through
-  views.
+- Layout numbers and colors use named design tokens from the native desktop and mobile themes.
 - The user-facing product name is **Momo MyGo**. Identifiers keep **Momo-MyGo** (repository, module
   path, data folders); the executable name is `momo`.
 
@@ -338,8 +337,8 @@ python3 -B -m unittest discover -s packaging/android
 - Run two real nodes when a change touches the peer protocol, sync, backup, downloads, or remote
   playback. Run real FFmpeg and encoders (including `MyGo-MediaCore`'s `TestRealFFmpeg*` suites)
   when a change touches streaming or the optimizer, per architecture.
-- Inspect the rendered native app (screenshots) when a change touches layout, and compare with
-  `design/`.
+- Inspect native screenshots when a change touches layout and compare them with the interface guides
+  and any active design drafts.
 - **Never claim "verified" without executing the check;** state concretely what ran, on which OS and
   architecture, and update `doc/en-us/platform-notes.md` whenever platform integration or known
   limitations change.

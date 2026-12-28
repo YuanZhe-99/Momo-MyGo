@@ -393,15 +393,15 @@ func TestMobileScanBarSyncWarningAndDefaultEdition(t *testing.T) {
 		t.Fatalf("Library missing active scan bar or first-scan empty state; texts=%v", tt.Texts())
 	}
 	// Updating safe-area insets on foldable shell must reflow reactively via SafeArea().Get().
-	rBefore, ok := tt.Find(L.In("en").NavDevices())
+	rBefore, ok := tt.Find(L.In("en").NavFlowOnline())
 	if !ok {
-		t.Fatal("foldable rail missing Devices tab")
+		t.Fatal("foldable rail missing Online tab")
 	}
 	tt.SetInsets(48, 0, 16, 44)
 	tt.Frame()
-	rShifted, ok := tt.Find(L.In("en").NavDevices())
+	rShifted, ok := tt.Find(L.In("en").NavFlowOnline())
 	if !ok {
-		t.Fatal("foldable rail missing Devices tab after inset change")
+		t.Fatal("foldable rail missing Online tab after inset change")
 	}
 	if rShifted.X <= rBefore.X || rShifted.Y <= rBefore.Y {
 		t.Fatalf("foldable rail did not react to SafeArea().Get() left/top inset change (before=%+v after=%+v)", rBefore, rShifted)
@@ -409,7 +409,7 @@ func TestMobileScanBarSyncWarningAndDefaultEdition(t *testing.T) {
 	// Opening a 320dp IME keyboard keeps the foldable rail above the keyboard without overflowing.
 	tt.SetInsets(48, 0, 320, 44)
 	tt.Frame()
-	rIME, ok := tt.Find(L.In("en").NavDevices())
+	rIME, ok := tt.Find(L.In("en").NavFlowOnline())
 	if !ok || rIME.Y+rIME.H > 760-320 {
 		t.Fatalf("foldable rail overflowed under 320dp IME keyboard: ok=%v rect=%+v", ok, rIME)
 	}

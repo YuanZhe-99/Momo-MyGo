@@ -32,6 +32,10 @@ Momo MyGo 默认在原位索引本地磁盘、移动硬盘与已挂载 NAS 路�
 
 ## 多来源路由、远端直接播放与实时转码串流
 
+选源时最多同时向四台已配对电脑查询文件详情，整轮共用三秒时限。播放器按目录顺序汇总返回的结果，再按所选策略排序。增量更新续播进度另有 1.2 秒时限，优先查询选中的电脑。稍后同步到的进度不会改变正在播放的位置。故障恢复时还会核对分段，沿用已知位置时无需再查询进度。无损重封装可能从前一个关键帧开始播放，实时转码可定位到两个关键帧之间。
+
+关闭内置播放器或切换来源时，应用撤销本次播放的票据并中止关联请求，其他播放器可继续观看同一文件。已交给外部播放器的票据可用至过期或撤销。重封装与转码的 `HEAD` 预检会核对访问权限、源文件和 FFmpeg 可执行文件是否可用，无需启动进程。只有 `GET` 才输出媒体。传输失败时结束本次响应，恢复播放时重新打开串流，避免拼接不同文件版本的字节。
+
 - **播放来源路由器与跨设备同时间轴进度（`MyGo-MediaCore/resolver`、`Node.ResolveEditionProgress`）**：按 `PolicyBestOverall`、`PolicyFastestStart` 或 `PolicyHighestQuality` 综合可用性、客户端解码能力、实测 RTT 延迟、分辨率、码率与 `FileRole`，对本机文件及已授予 `can_play = 1` 的在线配对节点文件排序。播放失败自动切换时（`ResolveFailoverWithCaps`），仅当备选源属于同一 `EditionID` 或通过 `identity.SameTimeline` 时间轴校验时才继承当前播放时间点。当未开启双向 `Sync` 的多台配对设备各自独立扫描同一作品并生成不同随机 `EditionID` 时，`Node.ResolveEditionProgress` 会在经核验的同时间轴（`SameTimeline`）版本间自动匹配经 `userdata_oplog` 同步的观看进度，同时绝不跨不同剪辑版本串用进度。
 - **仅凭 `FileID` 的双向 TLS Range 串流（`GET /peer/v1/files/{fileID}/stream`）**：在固定指纹双向 TLS 1.3 上严格按 `FileID` 提供受根目录边界和符号链接检查保护的 HTTP `200` / `206` 字节范围流，绝不接受或暴露磁盘路径。
 - **临时串流票据、多地址故障切换与实时转码（`MyGo-MediaCore/streaming`、`peer.ServeLiveStreamAt`）**：签发 128 位单会话本地回环票据（`GET` / `HEAD /stream/{ticketID}`），统一承载远端 mTLS 直接播放 Range 代理（带容器 MIME 兜底与零消息体 `HEAD` 字节范围预检转发）、无损 FFmpeg 重封装（`direct_stream`）以及按需临时 FFmpeg 实时转码（`live_transcode`，`720p` 或 `480p`，支持 `?startMs=` 快速 `-ss` 输入定位以实现续播、拖拽跳转与断流重连）。远端回环代理会动态刷新对端端点列表、跨 `第一梯队 > 第二梯队 > 第三梯队` 地址自动故障切换，并通过单次读取空闲看门狗及时中断半开卡死连接。实时转码绝不改动原文件；一旦客户端断开或响应写入失败，`peer.ServeLiveStreamAt` 会立即取消编码上下文、关闭输出管道并回收 FFmpeg 子进程，`RevokePeer` 也会即时中止被撤销节点的所有在途串流。

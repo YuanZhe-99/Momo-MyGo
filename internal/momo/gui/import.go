@@ -254,8 +254,7 @@ func (a *App) activeImportTask() *storage.TaskRecord {
 	return nil
 }
 
-// importPage renders the 2-step read-only Peach Data + Jellyfin import wizard
-// matching design/Import.html.
+// importPage renders the 2-step read-only Peach Data + Jellyfin import wizard.
 func (a *App) importPage() {
 	p := a.pal()
 	st := a.getManageState()

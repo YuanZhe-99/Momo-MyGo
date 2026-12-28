@@ -428,6 +428,12 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 	}
 	cand.ProviderID = p.ProviderID
 	cand.Confidence = conf
+	if p.ProviderID == "javdb" && normFetchNS(q.Namespace) == avidentity.NamespaceFC2 {
+		// A credit alone cannot establish a canonical performer or studio.
+		cand.Performers = nil
+		cand.Studio = ""
+		cand.StudioLogoURL = ""
+	}
 	return cand, nil
 }
 
@@ -511,7 +517,7 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 				continue
 			}
 			detailU := baseU.ResolveReference(refU)
-			if (detailU.Scheme != "http" && detailU.Scheme != "https") || !strings.EqualFold(detailU.Host, baseU.Host) {
+			if detailU.User != nil || detailU.Scheme != baseU.Scheme || !strings.EqualFold(detailU.Host, baseU.Host) {
 				continue
 			}
 			target := detailU.String()
@@ -600,7 +606,7 @@ func detailMatchesRequestedCode(page, title, requestedCode string) bool {
 	if got := identity.ParseCode(strings.ReplaceAll(title, "/", " ")); got.Matched {
 		return strings.EqualFold(got.Code, want.Code)
 	}
-	return true
+	return want.Namespace != avidentity.NamespaceFC2
 }
 
 func decodeHTMLBytes(raw []byte, forceEUCJP bool) string {

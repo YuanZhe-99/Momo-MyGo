@@ -10,6 +10,7 @@ Momo MyGo is a local-first private media manager for **Windows, macOS, Linux, he
 |---|---|---|
 | [user-guide.md](user-guide.md) | Users | Installation, adding libraries, Fetch & Review, Dry Run / Undo organization, device pairing & Sync, downloads, migration, playback, AV1 optimization, headless CLI |
 | [downloads.md](downloads.md) | Users & Developers | Local HTTP(S) and BitTorrent/magnet downloads, delegated paired-device download grants, managed & external `aria2`, unified Android bundling and archiving |
+| [webmedia.md](webmedia.md) | Users & Developers | Opt-in online sources, new releases and categories, playback options, verification and resource review |
 | [migration.md](migration.md) | Users & Developers | Read-only, idempotent `Peach Data` folder and Jellyfin REST connectors, target-library matching, timeline guards, and preview decisions |
 | [backup-and-sync.md](backup-and-sync.md) | Users & Developers | Per-library × per-device `Stream \| Sync`, sync-request retry/cancel, zero-retransfer deduplication, outage guards, initial-sync strategies, recovery area, local snapshots, and `userdata_oplog` sync |
 | [optimizer.md](optimizer.md) | Users & Developers | Permanent AV1 optimizer: live synthetic encoder probing, five-stage verified pipeline, VMAF/SSIM & savings gates, recovery area, and distributed peer workers |
@@ -38,8 +39,8 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.17` | `go.mod` |
-| MyGo-MediaCore | `v0.4.0` | `go.mod` |
-| MyGo-Network | `v0.3.2` | `go.mod` |
+| MyGo-MediaCore | `v0.5.0` | `go.mod` |
+| MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |

@@ -15,7 +15,7 @@ import (
 )
 
 // trayIconDarwinPNG and trayIconDesktopPNG hold supersampled black-and-transparent
-// monochrome peach template PNGs matching design/frame.js and design/Tray.html.
+// monochrome peach template PNGs.
 // MyGo sizes macOS menu bar items to 18 pt (36x36 is exact 2x Retina) and adapts
 // template PNGs to dark/light bars on macOS, Windows, and Linux automatically.
 //
@@ -25,8 +25,7 @@ var trayIconDarwinPNG []byte
 //go:embed assets/tray.png
 var trayIconDesktopPNG []byte
 
-// Tray owns the system tray / menu bar status icon and dynamic status menu
-// matching design/Tray.html.
+// Tray owns the system tray / menu bar status icon and dynamic status menu.
 type Tray struct {
 	app  *App
 	tray *mygo.Tray

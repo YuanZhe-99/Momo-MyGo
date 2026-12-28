@@ -7,7 +7,7 @@ Momo MyGo 的 Android 客户端（`com.yuanzhe.momomygo`，ARM64，支持 Androi
 设置目录每次打开一个类别。返回时回到目录，从下载中心进入下载设置时则直接返回下载中心。语言选择区分跟随系统和四种手动选择。手机底部安全区达到 120 个逻辑像素时，导航岛会隐藏。扫描配对码后，先核对填入的连接信息，再确认连接。播放时按返回键会先关闭来源或音轨选择器。
 
 - **手机、折叠屏与平板自适应布局**：
-  - **手机端**：采用全面屏安全区布局与悬浮式 Material 3 Expressive 底部导航岛（**媒体库**、**收藏**、**下载中心**、**设备**、**设置**），支持系统预测式返回（`KeyBack` / `KeyEscape`）、横屏 3–4 列自适应海报网格，以及顶栏一键模糊封面与应用锁按钮。
+  - **手机端。** 底部导航岛包括媒体库、在线、收藏、下载和我的。历史与清单位于收藏的「我的媒体库」下，在「我的」中可打开设备、来源和设置。系统返回（`KeyBack` / `KeyEscape`）沿实际访问路径逐层回退，包括在线片单和下载确认。顶栏提供隐私模糊与应用锁。
   - **折叠屏与平板端**：当窗口满足 `width >= 600 dp`、`height >= 480 dp` 且 `width / height >= 0.82`（或 Jetpack Window 报告竖向半开铰链 `FoldingFeature`）时，自动切换为左侧导航栏（Navigation Rail）加双栏主从分栏布局，并在软键盘弹出时平滑收敛底部留白。
 - **媒体库浏览、多维筛选与触控交互**：
   - 媒体库工具栏支持切换**网格**与**列表**视图、调整海报**卡片大小**（**小 / 中 / 大**）、按**更新时间 / 名称 / 年份**升序或降序排列（以及跨翻页保持稳定的**随机**排序与**重新打乱**），并可将所选本机或配对电脑媒体库的**厂家**、**人物**、**系列**及多选**标签**筛选器与搜索词、**可播放**、**AV1** 自由组合。
@@ -16,7 +16,7 @@ Momo MyGo 的 Android 客户端（`com.yuanzhe.momomygo`，ARM64，支持 Androi
 
 ## Kotlin 原生桥接层（`MyGo-MediaCore/androidhost`）
 
-`RegisterNetworkBridge` 接入 Android 网络观测、组网助手和经应用证书校验的设备 ID 共享。进入后台时，`Node.SetForeground(false)` 取消常规前台任务。活跃传输可独立持有网络租约，资源释放时机取决于租约和网络策略。返回前台时，节点协调设备发现与目录恢复，应用刷新共享 MyGo ID。
+`RegisterNetworkBridge` 接入 Android 网络观测、组网助手和经应用证书校验的设备 ID 共享。进入后台时，`Node.SetForeground(false)` 取消常规前台任务，活跃传输独立持有网络租约。首次显示、完成配对和返回前台时，即使关闭入站访问，手机也会主动联系已配对电脑。`Node.QueryLibraryPreview` 会先显示已有缓存，再补充缺失的摘要。连接状态条由 `Node.CatalogRecovery` 驱动，下拉刷新复用进行中的请求。每台设备接通后都会独立更新可见页面。详见[节点互联](peer-network.md)。
 
 Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe_99.mygo_mediacore.androidhost`）与 `MyGo-MediaCore/download/transferhost` 将系统能力桥接至 Go：
 

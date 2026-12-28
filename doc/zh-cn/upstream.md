@@ -51,4 +51,4 @@ amane 的 29 个官方厂家标识依次为：`ATTACKERS`、`BEFREE`、`BI`、`B
 
 ## 界面家族规范
 
-`design/` 与 `internal/momo/gui` 遵循 Kyokai、EasyTier MyGo 与 Nextcloud MyGo 共用的 MyApps 原生界面体系：无系统标题栏外壳、位于窗口材质层上的侧边栏 / 图标栏 / 顶部选项卡导航、四周留出 `8 pt` 边距且以 `48 pt` 顶栏承载标题与操作的浮动内容面板、模态抽屉式设置页、锌灰中性色搭配系统强调色或 **Momo Peach** 蜜桃色、Lucide 线性图标，以及 Android 端自适应手机、折叠屏与平板的 Material 3 Expressive 布局。
+`internal/momo/gui` 遵循 Kyokai、EasyTier MyGo 与 Nextcloud MyGo 共用的 MyApps 原生界面体系。无边框窗口支持侧边栏、图标栏或顶部选项卡导航。浮动内容面板四周留出 `8 pt` 边距，`44 pt` 顶栏承载标题与操作。设置页以模态面板打开。界面以锌灰中性色搭配系统强调色或 **Momo Peach** 蜜桃色，使用 Lucide 线性图标。Android 端采用适配手机、折叠屏与平板的 Material 3 Expressive 布局。

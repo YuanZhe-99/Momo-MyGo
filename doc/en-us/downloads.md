@@ -4,6 +4,14 @@
 
 The queue filters transfers across **All**, **Active**, **Needs attention** (paused or failed jobs), and **Finished** items, keeping its controls independent from the general **Tasks** center. Opening **Download settings** from the queue navigates to the unified settings page while preserving any unfinished link and destination draft; locking the application clears unsaved drafts immediately. Open **New download** to show or hide the form. It opens automatically for an empty queue. When collapsed, the summary shows the selected device and library.
 
+## Find download resources
+
+Expand **New download** and open **Magnet search**, or select **Find download resources** on a local or online title. Enable `18mag.net` for the session and review the editable code or title. Only pressing **Search** sends the query. Playback addresses, source identifiers, sessions and history stay separate. Use **Latest resources** to browse without a query. For listings without an inline link, selecting a row loads its details before duplicate detection. Searching and reviewing results never launch the transfer engine or contact trackers.
+
+Results combine compatible listings of the same resource. The default order favors exact matches, then other versions and similar titles, with higher known seeder counts first in each group. Filter by quality or size, hide queued and locally available works, or sort by size, seeders or **Resource published**. The publication date belongs to the resource. Unknown values are shown separately from zero. A matching work in the library may be a different edition.
+
+Select a candidate, review any prompt to replace an unfinished draft, and choose a device and library. The app checks access again when you confirm. Cancelling keeps the selection. After submission the results stay open. **View queue** highlights the request and **Back** restores the results before returning to your starting point. App Lock clears searches, results and drafts. Access to the source depends on site availability and authorization. To use your own torrent file, choose **Open torrent**, check the target, then press **Download · .torrent**. Selecting the file alone keeps a draft in memory.
+
 ## Download on another device
 
 - **Automatic paired-device download access**: Pairing two devices automatically authorizes delegated downloads (`peer_library_permissions.can_download = 1`) into all regular local libraries on the paired computer (excluding internal offline caches) without an extra per-library toggle. Removing the paired device revokes download access immediately.

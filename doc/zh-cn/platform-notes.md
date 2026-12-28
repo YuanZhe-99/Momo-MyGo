@@ -37,6 +37,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## 自动化验证覆盖范围
 
+- 原生 MyGo 界面测试覆盖桌面、窄窗、手机与折叠屏布局，检查多层在线片单、从资源复核返回第二页原滚动位置、取消选中影片的收藏，以及从历史播放后直接返回。合成站点响应覆盖来源隔离、取消、分页游标与目标校验。
 持续集成工作流（`.github/workflows/ci.yml`）在每次推送与 Pull Request 时覆盖 Linux（`x64`、`ARM64`）、macOS（`arm64`，含 `arm64` + `amd64` 双架构 `.dmg`/`.app` 打包校验）、Windows（`x64`、`ARM64`）与 Android（`arm64-v8a` 统一发行包）：
 
 - 静态与结构门禁：`gofmt`、跨系统 `go vet`、`go tool mygo vet .`、四语种 ARB 目录完整性检查（`go tool mygo i18n check -generated`）、`go run ./tools/checkdocs`、`govulncheck` 漏洞扫描与 `gitleaks` 密钥扫描。
@@ -45,6 +46,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## 已知限制
 
+- **在线来源。** Windows 和 macOS 在系统网页视图可用时可以打开独立的 MyGo 验证窗口。当前 Linux 构建关闭了网页视图，Android 无法创建单独的 MyGo 网页会话。外部浏览器的 Cookie 与应用相互独立。站点可能限制访问或要求使用自己的播放器。详见[在线来源与访问权限](webmedia.md)。
 - **桌面内置播放器多音轨 / 字幕切换**：上游 MyGo `ui/video`（`v1.0.0-beta.17`）在桌面端尚未提供多音轨与内封字幕轨枚举及切换接口。桌面端可在应用内切换版本与转码画质，并通过一键**外部播放器打开**将多轨道影片交给 MPV、VLC 等外部播放器；Android 端已通过 Media3 原生支持应用内音轨与字幕轨切换。
 - **Windows 首帧缩略图读取偏移**：在 Windows Media Foundation（`IMFSourceReader`）下，带 MPEG-4 编辑列表的 H.264 视频通过 `ui/video.NewReader` 读取首帧时可能受 B 帧重排影响返回后续帧；Momo MyGo 不依赖该接口做精确首帧校验。
 - **桌面与无界面主机的外部 `ffmpeg` / `ffprobe` 依赖**：桌面安装包不内置 FFmpeg 二进制（官方 `Dockerfile` 已包含 Debian `ffmpeg`）。桌面端在 **AV1 优化**页会自动检测缺失状态并提供一键下载校验安装至 `<dataDir>/bin`（GPL-3.0 FFmpeg `9.1`）、手动选择自定义路径，或自动探测 `PATH`、Windows 最新注册表 `Path` / WinGet / Scoop / Chocolatey 与 macOS/Linux Homebrew 目录；硬件 AV1 编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）仍需主机具备对应显卡驱动并通过实时合成编码探测后方可启用（Windows NVENC/AMF 探测参数与并发检测已通过模拟 FFmpeg 单元测试验证，实体 NVIDIA/AMD 独立显卡硬件有待对应设备实测）。

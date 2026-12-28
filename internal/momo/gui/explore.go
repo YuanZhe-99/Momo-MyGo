@@ -13,7 +13,7 @@ import (
 
 // explorePage renders the native Explore view for browsing Performers, Studios,
 // Series, and Tags, filtering the Library by any entity, and safely merging
-// duplicate entities while preserving aliases (matching design/Catalog.html).
+// duplicate entities while preserving aliases.
 func (a *App) explorePage() {
 	p := a.pal()
 	switchKind := func(kind string) func() {

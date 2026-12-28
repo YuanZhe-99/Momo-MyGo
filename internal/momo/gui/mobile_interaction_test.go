@@ -138,6 +138,7 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	t.Cleanup(func() { a.Stop() })
 
 	tt := ui.NewTester(a.MobileView, 390, 844)
+	defer tt.Close()
 	tt.SetLocale("en")
 	tt.Frame()
 
@@ -147,7 +148,9 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	}
 	shoot(t, tt, "m00-phone-welcome-en")
 
-	// 2. Navigate to Devices tab, verify Sync now is disabled before pairing, and click Pair toggle -> form MUST appear immediately without tab switch!
+	// 2. Open Devices from Me and check the unpaired state and pairing form.
+	mustClick(t, tt, L.In("en").NavFlowMe())
+	tt.Frame()
 	mustClick(t, tt, L.In("en").NavDevices())
 	tt.Frame()
 	if info, ok := tt.AccessNamed(L.In("en").SyncNowBtn()); !ok || !info.Disabled {
@@ -174,9 +177,11 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 		t.Fatalf("paired PC did not appear after pairing: %+v", a.peerOverview.Paired)
 	}
 
-	_ = pc.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
+	if err := pc.SetPeerLibraryPermission(ctx, storage.PeerLibraryPermission{
 		NodeID: mobNode.Config().NodeID, LibraryID: lib.LibraryID, CanBrowse: true, CanPlay: true, CanEdit: false,
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	mustClick(t, tt, L.In("en").SyncNowBtn())
 	tt.Frame()
 
@@ -184,7 +189,7 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	mustClick(t, tt, L.In("en").NavLibrary())
 	tt.Frame()
 	if tt.HasText(L.In("en").LibraryEmpty()) || len(a.catalogPage.Items) != 24 || a.catalogPage.Total != 26 {
-		t.Fatalf("expected 24/26 synced items, got %d/%d", len(a.catalogPage.Items), a.catalogPage.Total)
+		t.Fatalf("expected 24/26 synced items, got %d/%d with recovery %+v", len(a.catalogPage.Items), a.catalogPage.Total, mobNode.CatalogRecovery())
 	}
 	if !tt.HasText(L.In("en").MobLoadMore()) {
 		t.Fatal("expected pagination next/Load more button for 26 items")
@@ -256,7 +261,7 @@ func TestMobileRealInteractivePairSyncFilterPagingAndSettings(t *testing.T) {
 	}
 
 	// 9. Mobile Settings MUST NOT expose desktop-only sidebar layout or login autostart.
-	mustClick(t, tt, L.In("en").NavSettings())
+	mustClick(t, tt, L.In("en").NavFlowMe())
 	tt.Frame()
 	if tt.HasText(L.In("en").SettingsNavLayout()) || tt.HasText(L.In("en").SettingsPlayerWindow()) || tt.HasText(L.In("en").SettingsAutostart()) {
 		t.Fatal("mobile settings leaked desktop-only controls (sidebar, detached window, or autostart)")
@@ -295,15 +300,17 @@ func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
 	tt.Frame()
 
 	// Dock must stay anchored near the bottom (above 24dp gesture bar), never double-padded near top/middle.
-	rNodes, ok := tt.Find(L.In("en").NavDevices())
+	rNodes, ok := tt.Find(L.In("en").NavFlowMe())
 	if !ok {
-		t.Fatalf("expected floating dock Devices tab when keyboard is hidden; texts=%v", tt.Texts())
+		t.Fatalf("expected floating dock when keyboard is hidden; texts=%v", tt.Texts())
 	}
 	if rNodes.Y < 700 || rNodes.Y+rNodes.H > 820 {
 		t.Fatalf("floating dock misplaced with 24dp bottom inset on 844dp screen: %+v", rNodes)
 	}
 
-	// Open the Devices tab + pair form, then simulate a 350dp Android IME keyboard.
+	// Open Devices and the pair form, then simulate a 350dp Android IME keyboard.
+	mustClick(t, tt, L.In("en").NavFlowMe())
+	tt.Frame()
 	mustClick(t, tt, L.In("en").NavDevices())
 	tt.Frame()
 	mustClick(t, tt, L.In("en").MobScanQRPair())
@@ -311,7 +318,7 @@ func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
 	for _, bottom := range []float32{119, 120, 121} {
 		tt.SetInsets(48, 0, bottom, 0)
 		tt.Frame()
-		_, shown := tt.Find(L.In("en").NavSettings())
+		_, shown := tt.Find(L.In("en").NavFlowMe())
 		if shown != (bottom < 120) {
 			t.Fatalf("dock visibility at %v = %v", bottom, shown)
 		}
@@ -321,7 +328,7 @@ func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
 
 	// Floating dock must hide completely when IME inset exceeds mobileKeyboardThreshold,
 	// and the pair form must remain visible without being crushed to a sliver.
-	if _, stillShown := tt.Find(L.In("en").NavSettings()); stillShown {
+	if _, stillShown := tt.Find(L.In("en").NavFlowMe()); stillShown {
 		t.Fatal("floating dock remained visible while software keyboard (350dp) was open")
 	}
 	rJoin, ok := tt.Find(L.In("en").PairJoinBtn())
@@ -333,7 +340,7 @@ func TestMobileDockHidesOnKeyboardAndStaysAtBottom(t *testing.T) {
 	// Dismiss keyboard -> dock returns to the bottom.
 	tt.SetInsets(48, 0, 24, 0)
 	tt.Frame()
-	rBack, ok := tt.Find(L.In("en").NavSettings())
+	rBack, ok := tt.Find(L.In("en").NavFlowMe())
 	if !ok || rBack.Y < 700 {
 		t.Fatalf("floating dock did not return to bottom after keyboard closed: ok=%v rect=%+v", ok, rBack)
 	}

@@ -94,8 +94,7 @@ func (a *App) pairedDesktopPeers() []storage.PairedPeer {
 	return out
 }
 
-// optimizerPage renders the v0.2 AV1 Optimize view matching
-// design/Optimizer.html: explicit library scopeBar, active scanBar for running
+// optimizerPage renders the v0.2 AV1 Optimize view with an explicit library scopeBar, active scanBar for running
 // jobs, 2-column Library rules vs This device split, friendly encoder display,
 // recovery area with Restore and disabled Clean expired when empty, and
 // localized recent jobs (no 5-stage VMAF/SSIM card or raw job details).

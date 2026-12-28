@@ -29,8 +29,7 @@ func setupArtLabelsForApp() setupArtLabels {
 	}
 }
 
-// setupView renders the first-run tour shell matching design/SetupWelcome.html
-// and design/SetupMore.html: the axonometric illustration column on the window
+// setupView renders the first-run tour shell with the axonometric illustration column on the window
 // material beside the floating setup pane.
 func (a *App) setupView() {
 	p := a.pal()
@@ -89,7 +88,7 @@ func (a *App) setupView() {
 }
 
 // setupWelcomeBody renders Step 1 of first-run setup (or Add Library when
-// a.addingLibrary is true) matching design/SetupWelcome.html.
+// a.addingLibrary is true).
 func (a *App) setupWelcomeBody() {
 	p := a.pal()
 	headTitle := L.SetupTitle()
@@ -188,8 +187,7 @@ func (a *App) setupWelcomeBody() {
 	})
 }
 
-// setupMoreBody renders Step 2 of the first-run setup tour matching
-// design/SetupMore.html: one inset list of optional shortcuts (Import from
+// setupMoreBody renders Step 2 of the first-run setup tour with one inset list of optional shortcuts (Import from
 // Peach or Jellyfin, Connect another device, Choose metadata sources) plus
 // AV1-off-by-default reassurance.
 func (a *App) setupMoreBody() {

@@ -1,5 +1,13 @@
 # Version history
 
+## 0.4.0 · 2026-12-27
+
+- Back now restores the actual entry, edition, filters, page and reading position across desktop, phone and foldable views. Playing directly from History returns there in one step.
+- Added opt-in [online browsing](webmedia.md), on-device online favorites, playback of supported video choices and a separate resource review flow. A confirmed download stays visible in the results with a shortcut to the new queue entry. Actual site access and playback depend on authorization and site capabilities.
+- Grouped source checks by purpose and site. Verification retries affected works with the original batch and field choices. Updated FC2 lookup routes and partial metadata handling.
+- Android recovers paired catalogs immediately on first display and resume. Playback uses bounded concurrent source lookups and preserves explicit seeks during compatible source changes and recovery.
+- Checked Go `1.27.5`, MyGo `v1.0.0-beta.17` and MyGo-UI `v0.3.1` (unchanged). Updated MyGo-MediaCore to `v0.5.0` and MyGo-Network to `v0.4.0`.
+
 ## 0.3.5 · 2026-12-27
 
 - Fixed an issue where hovering over Maximize after closing Settings could stop showing Windows Snap Layouts.

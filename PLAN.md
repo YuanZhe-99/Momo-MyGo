@@ -1,7 +1,7 @@
 # Momo MyGo 开发与架构规划
 
 > 来源：《Momo MyGo 私有媒体管理器 完整开发与架构规划》Rev 4（整合版，2026-12-14）。
-> 状态：全部 16 个工作流及已确认修订项均已实现并合入；按 `AGENTS.md` 约定，已完成章节的长期契约已迁入 `doc/zh-cn/`（权威源 `doc/en-us/`），本文件仅保留用户核心决策记录与章节指针。剩余真机/外部环境验收见 [ROADMAP.md](ROADMAP.md)，界面设计稿见 [design/](design/)。
+> Rev 4 的 16 个工作流及已确认修订项均已合入。已交付功能见 `doc/zh-cn/`（权威源 `doc/en-us/`），真机与外部环境验收见 [ROADMAP.md](ROADMAP.md)。
 
 ## 0. 已确定的核心决策
 
@@ -34,6 +34,16 @@
 | `#23` | 同剪辑异编码与 AV1 谱系 | 四层 1 对 1 匹配：精确 `SHA-256`、AV1 衍生谱系、`SameReencode`（`encodeDiffPolicy`）、独有文件。 |
 | `#24` | 同番号多段/多文件 | 识别标准番号（2–8 位数字）与各类分段后缀，合并为同一作品并保留逐段伴随文件与独立分段槽位。 |
 
+## 浏览、检索与播放
+
+桌面、手机及折叠屏的返回路径、来源筛选、分页和队列往返见[原生界面](doc/zh-cn/interface.md)与[移动端](doc/zh-cn/mobile-client.md)。手机前台恢复、播放恢复、按站点验证续接分别见[节点互联](doc/zh-cn/peer-network.md)、[媒体库与播放](doc/zh-cn/library-and-playback.md)与[资料检索](doc/zh-cn/automation-and-fetch.md)。站点授权和媒体链接限制见[在线来源](doc/zh-cn/webmedia.md)与[下载](doc/zh-cn/downloads.md)。Momo 面向个人使用，不接入独立用户同看，不注册相关服务或入口。
+
+### 外部验收
+
+- [ ] 在获授权环境逐站核对 `missav.live`、`jable.tv`、`18mag.net` 的实际栏目、查询、验证与可用性。用许可样本验证原生播放、网页回退和下载交接，区分离线测试与实网支持。
+- [ ] 在一致的网络、凭据、授权样本和缓存条件下，与固定 Peach 基线对比正确匹配数、字段覆盖、误配、验证后恢复和耗时。使用真实站点分别验证桌面隔离窗口与移动端可用的授权方式。
+- [ ] 在 Android 真机、实体电脑及跨网环境复核首次配对和前台恢复、折叠屏切换、系统返回、首帧与弱网拖动恢复。无损转封装的定位精度受关键帧位置限制。
+
 ## 已完成章节文档指针（§1–§12）
 
 | 原规划章节 | 权威文档 |
@@ -47,5 +57,5 @@
 | §8 播放与多来源路由 | [library-and-playback.md](doc/zh-cn/library-and-playback.md)、[mobile-client.md](doc/zh-cn/mobile-client.md) |
 | §9 备份与对等同步 | [backup-and-sync.md](doc/zh-cn/backup-and-sync.md) |
 | §10 AV1 自动优化 | [optimizer.md](doc/zh-cn/optimizer.md) |
-| §11 UI 与移动端 | [interface.md](doc/zh-cn/interface.md)、[mobile-client.md](doc/zh-cn/mobile-client.md)、[design/](design/) |
+| §11 UI 与移动端 | [interface.md](doc/zh-cn/interface.md)、[mobile-client.md](doc/zh-cn/mobile-client.md) |
 | §12 安全、平台、打包与验收 | [security-and-packaging.md](doc/zh-cn/security-and-packaging.md)、[platform-notes.md](doc/zh-cn/platform-notes.md)、[ROADMAP.md](ROADMAP.md) |

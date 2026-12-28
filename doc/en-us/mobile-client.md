@@ -7,7 +7,7 @@ Momo MyGo's Android application (`com.yuanzhe.momomygo`, ARM64, Android 8.0+ / A
 The settings directory opens one section at a time. Back returns to the directory, or directly to Downloads when its shortcut opened download settings. Language selection distinguishes the system preference from the four explicit choices. On phones the navigation dock hides when the bottom inset reaches 120 points. A scanned pairing link fills the connection form for confirmation. During playback, Back dismisses the source or track picker first.
 
 - **Phone, foldable & tablet layouts**:
-  - **Phones**: Edge-to-edge safe-area layout with a floating Material 3 Expressive bottom dock (**Library**, **Favorites**, **Downloads**, **Devices**, **Settings**), layered system back (`KeyBack` / `KeyEscape`), responsive 3–4 column landscape grids, and top-bar Privacy Blur and App Lock actions.
+  - **Phones.** The floating dock offers Library, Online, Favorites, Downloads and Me. History and lists are in the library section of Favorites. Open Me for devices, sources and settings. System Back (`KeyBack` / `KeyEscape`) follows the current path, including nested online lists and download confirmation. The top bar provides Privacy Blur and App Lock.
   - **Foldables & tablets**: Switches automatically to a left Navigation Rail and two-pane master-detail split whenever `width >= 600 dp`, `height >= 480 dp`, and `width / height >= 0.82` (or when Jetpack Window reports a vertical half-opened `FoldingFeature`), clamping bottom insets cleanly while the software keyboard is open.
 - **Library browsing, filters & gestures**:
   - The Library toolbar switches between **Grid** and **List** views, adjusts poster card size (**Small**, **Medium**, **Large**), orders items ascending or descending by **Updated**, **Name**, or **Year** (or a stable **Random** shuffle with **Shuffle again**), and scopes searchable **Studio**, **Performer**, **Series**, and multi-select **Tags** filters to the selected local or paired computer library alongside search, **Playable**, and **AV1** chips.
@@ -16,7 +16,7 @@ The settings directory opens one section at a time. Back returns to the director
 
 ## Kotlin native bridge (`MyGo-MediaCore/androidhost`)
 
-`RegisterNetworkBridge` connects Android network observations, the assistant and certificate-checked device ID sharing. On entering the background, `Node.SetForeground(false)` cancels routine foreground work. Active transfers can hold independent network leases. Resource release depends on those leases and the network policy. On return the node coordinates discovery and catalog recovery, and the app refreshes the shared MyGo ID.
+`RegisterNetworkBridge` connects Android network observations, the assistant and certificate-checked device ID sharing. On entering the background, `Node.SetForeground(false)` cancels routine foreground work. Active transfers hold independent network leases. On first display, pairing and return to the foreground, the phone contacts paired computers even with inbound access disabled. `Node.QueryLibraryPreview` makes cached rows available before missing summaries arrive. The connection bar follows `Node.CatalogRecovery`, and pulling down joins the current requests. Each successful device updates the visible page independently. See [peer networking](peer-network.md).
 
 The Android runtime bridges platform APIs to Go through MyGo's native Kotlin module (`com.github.yuanzhe_99.mygo_mediacore.androidhost`) and `MyGo-MediaCore/download/transferhost`:
 

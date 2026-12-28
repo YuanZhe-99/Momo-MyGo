@@ -15,6 +15,10 @@ import (
 // screen replaces the current view. Callers notify the window after the transition.
 func (a *App) enterLock() {
 	a.locked = true
+	a.closeVerification()
+	a.cancelRefresh()
+	a.leaveWebRoutes(true)
+	a.nav.clearSearch()
 	a.lockPINBuf = ""
 	a.lockErr = ""
 	a.downloadDraft = nil
@@ -26,8 +30,7 @@ func (a *App) enterLock() {
 	}
 }
 
-// lockWall renders the full-window App Lock PIN overlay matching
-// design/AppLock.html while keeping background sync and scheduled backups active.
+// lockWall renders the full-window App Lock PIN overlay while keeping background sync and scheduled backups active.
 func (a *App) lockWall() {
 	a.region(func() any {
 		type lk struct {
@@ -95,7 +98,7 @@ func (a *App) lockWallBody() {
 					ui.Text(a.lockErr).Style(s.FontSize(fontSmall), s.TextColor(p.danger), s.TextAlign(s.Center))
 				}
 
-				// 3x4 keypad matching design/AppLock.html.
+				// 3x4 keypad
 				rows := [][]string{
 					{"1", "2", "3"},
 					{"4", "5", "6"},

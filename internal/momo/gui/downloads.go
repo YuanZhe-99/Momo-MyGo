@@ -133,35 +133,50 @@ func (a *App) downloadPanel(mobile, preferences bool) {
 		if a.downloadDraft == nil {
 			a.downloadDraft = &mediagui.DownloadDraft{}
 		}
-		panel.Transfers(a.downloadDraft)
+		panel.TransfersWithSearch(a.downloadDraft, L.MagSearch(), a.act(func() { a.findResources("", "", "") }))
 	})
 }
 
 // openDownload fetches the indexed edition, then enters the host's standard player and details workflow.
 func (a *App) openDownload(task string, mobile bool) {
 	a.touchActivity()
-	a.async(func() {
-		ids, e := a.node.Store().DownloadFileIDs(a.ctx, task)
+	var queue *mediagui.DownloadDraft
+	if a.resourceActive() {
+		queue = a.resources.queue
+	}
+	draft := a.downloadDraft
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
+	// The shorter read context ends when the worker posts its result. The page
+	// can still be closed and reopened before that result reaches the UI.
+	pageLifetime, post := a.pageCtx, ui.Current().Post
+	a.runRead(func() {
+		defer cancel()
+		ids, e := a.node.Store().DownloadFileIDs(ctx, task)
 		if e != nil || len(ids) == 0 {
 			return
 		}
-		file, e := a.node.Store().GetMediaFile(a.ctx, ids[0])
-		if e != nil {
+		file, e := a.node.Store().GetMediaFile(ctx, ids[0])
+		if e != nil || ctx.Err() != nil {
 			return
 		}
-		a.later(func() {
-			if a.locked || a.ctx.Err() != nil {
+		post(func() {
+			if pageLifetime.Err() != nil || a.locked || !a.canReadPage() || a.downloadDraft != draft || a.nav.resourceCovered {
+				return
+			}
+			if a.resourceActive() != (queue != nil) || queue != nil && a.resources.queue != queue {
 				return
 			}
 			if mobile {
 				ms := a.ensureMobile()
-				if ms.tab != mobTabDownloads || ms.playing || ms.detailOpen {
+				if ms.playing || queue == nil && (ms.tab != mobTabDownloads || ms.detailOpen) {
 					return
 				}
-				a.selectMobileTab(mobTabLibrary)
-				a.openMobileWork(file.MediaID)
-				a.selectedEd = file.EditionID
-			} else if a.page == pageDownloads {
+				a.openMobileWorkEdition(file.MediaID, file.EditionID)
+			} else if queue != nil || a.page == pageDownloads {
 				a.openWorkEdition(file.MediaID, file.EditionID)
 			}
 		})

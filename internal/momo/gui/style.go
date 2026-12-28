@@ -15,7 +15,7 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 )
 
-// palette holds Momo MyGo's named colour tokens matching design/momo.css v0.2.
+// palette holds Momo MyGo's named colour tokens.
 // Views always read from palFor(accent), never raw hex literals.
 type palette struct {
 	base, pane, surface, surface2                  s.Color
@@ -73,7 +73,7 @@ var (
 		scrim:        s.LightDark(s.RGBA(0, 0, 0, 0.38), s.RGBA(0, 0, 0, 0.58)),
 	}
 
-	// peachPal applies the Momo Peach accent tokens from design/momo.css v0.2
+	// peachPal applies the Momo Peach accent tokens
 	// with WCAG AA dark-mode accent text (#FBCFE0).
 	peachPal = palette{
 		base:         systemPal.base,
@@ -163,7 +163,7 @@ func syncedSignal[T comparable](read func() T) *ui.Signal[T] {
 	return reactive.SyncedSignal(read)
 }
 
-// Layout tokens matching design/momo.css v0.2 and Kyokai / Nextcloud MyGo.
+// Layout tokens shared across desktop views.
 const (
 	fontSmall   = 12
 	fontBody    = 14
@@ -208,8 +208,7 @@ var (
 	sheetShadow = s.BoxShadow{Y: 14, Blur: 38, Color: s.RGBA(0, 0, 0, 0.36)}
 )
 
-// posterPalettes holds 10 synthetic abstract poster tones matching
-// design/frame.js (never real covers).
+// posterPalettes holds 10 synthetic abstract poster tones for works without covers.
 var posterPalettes = []s.Color{
 	s.Hex("#E6677B"),
 	s.Hex("#4F79C8"),
@@ -228,8 +227,7 @@ func svg(body string) *ui.SVG {
 }
 
 var (
-	// icMark is the twin-leaf, curved-crease Momo peach silhouette matching
-	// design/frame.js peachPaths and tourart.go artPeachMark.
+	// icMark is the twin-leaf, curved-crease Momo peach silhouette used by artPeachMark in tourart.go.
 	icMark = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" d="M12 8.9 C10.3 6.8 6.5 7.0 4.9 9.9 C3.3 12.8 4.4 16.7 7.6 19.3 C9.2 20.6 10.9 21.5 12 22.0 C13.1 21.5 14.8 20.6 16.4 19.3 C19.6 16.7 20.7 12.8 19.1 9.9 C17.5 7.0 13.7 6.8 12 8.9 Z M12.2 10.3 C13.7 11.4 14.3 13.1 13.8 15.0 C13.6 15.5 13.0 15.6 12.7 15.2 C12.5 14.9 12.5 14.6 12.6 14.2 C12.9 13.0 12.5 11.9 11.6 11.2 C11.3 10.9 11.4 10.3 11.8 10.2 C12.0 10.1 12.1 10.2 12.2 10.3 Z" fill="currentColor"/><path d="M12.5 5.9 C12.8 3.5 15.1 2.2 17.8 2.5 C17.3 4.9 15.2 6.2 12.5 5.9 Z" fill="currentColor"/><path d="M11.3 6.1 C9.1 6.3 7.3 5.2 6.9 3.3 C9.2 3.1 11.0 4.2 11.3 6.1 Z" fill="currentColor"/></svg>`))
 
 	icSidebar     = svg(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>`)
@@ -428,8 +426,7 @@ func humanizeToken(raw string) string {
 	return string(rs)
 }
 
-// btnVariant selects the visual style of a desktop button matching
-// design/momo.css (.btn, .btn.primary, .btn.danger, .btn.ghost).
+// btnVariant selects the visual style of a desktop button.
 type btnVariant int
 
 const (
@@ -454,8 +451,7 @@ type btnOpts struct {
 }
 
 // btn renders a v0.2 desktop button with disabled and busy-spinner support,
-// optional leading and trailing icons, and consistent hover states matching
-// design/momo.css.
+// optional leading and trailing icons, and consistent hover states.
 func btn(p *palette, o btnOpts) ui.Element {
 	bg, fg, border, hoverBg, hoverBorder := p.surface, p.text, p.border, p.surface2, p.borderStrong
 	weight := s.Weight(500)
@@ -587,8 +583,7 @@ func deskLabelBtn(key string, ic *ui.SVG, label string, bg, fg, border s.Color, 
 	btnDis(key, ic, label, bg, fg, border, false, fn)
 }
 
-// toggleSwitch renders a native MyGo animated switch matching design/momo.css
-// .switch, preserving keyboard, focus, disabled, and accessibility behavior.
+// toggleSwitch renders a native MyGo animated switch with keyboard, focus, disabled, and accessibility behavior.
 // Returns: the underlying ui.Element so callers may attach a Label or Tooltip.
 func toggleSwitch(key string, on bool, disabled bool, onChange func(bool)) ui.Element {
 	sig := ui.NewSignal(on)
@@ -620,8 +615,7 @@ func toneColors(p *palette, tone string) (dot, fg, bg s.Color) {
 	}
 }
 
-// statusPill renders a rounded semantic status pill with a leading 7 px dot
-// matching design/momo.css .pill (tones: "ok", "sync", "warn", "danger", "muted").
+// statusPill renders a rounded semantic status pill with a leading 7 px dot for the tones "ok", "sync", "warn", "danger", "muted".
 func statusPill(p *palette, tone, label string) {
 	dot, fg, bg := toneColors(p, tone)
 	ui.Row().Style(
@@ -633,8 +627,7 @@ func statusPill(p *palette, tone, label string) {
 	})
 }
 
-// iconTile renders a square rounded icon container matching design/momo.css
-// .tile (28, 34, or 40 pt) with an optional semantic tone.
+// iconTile renders a square rounded icon container (28, 34, or 40 pt) with an optional semantic tone.
 func iconTile(p *palette, ic *ui.SVG, size float32, tone string) {
 	_, fg, bg := toneColors(p, tone)
 	rad := float32(8)
@@ -689,8 +682,7 @@ func taskColors(p *palette) mediagui.TaskColors {
 	return mediagui.TaskColors{Text: p.text, Muted: p.muted, Pane: p.pane, Border: p.border, Accent: p.accent, Tint: p.tint, TintBorder: p.tintBorder, Track: track}
 }
 
-// scanBar renders the inline live scan progress banner matching
-// design/Library.html .scan-bar. Pass pct in [0, 100] for a determinate meter,
+// scanBar renders the inline live scan progress banner. Pass pct in [0, 100] for a determinate meter,
 // or pct < 0 to display only the animated spinner.
 func scanBar(p *palette, key, title, subtitle, countText string, pct float64, onView func(), onCancel func()) {
 	mediagui.ProgressBar(taskColors(p), key, title, subtitle, countText, pct, func() {
@@ -704,8 +696,7 @@ func scanBar(p *palette, key, title, subtitle, countText string, pct float64, on
 	})
 }
 
-// insetList renders a rounded grouped list container matching design/momo.css
-// .list, inserting 1 px hairline dividers between non-nil rows.
+// insetList renders a rounded grouped list container with 1 px hairline dividers between non-nil rows.
 func insetList(p *palette, onPane bool, rows ...func()) {
 	bg := p.surface
 	if onPane {
@@ -767,7 +758,7 @@ func insetRowContent(p *palette, lead func(), title, subtitle string, trail func
 	}
 }
 
-// emptyBox renders a dashed empty-state card matching design/momo.css .empty-box.
+// emptyBox renders a dashed empty-state card.
 func emptyBox(p *palette, ic *ui.SVG, title, subtitle string, actions func()) {
 	ui.Column().Style(
 		s.Width(s.Fill), s.Padding(36, 24), s.Gap(10),
@@ -790,8 +781,7 @@ func emptyBox(p *palette, ic *ui.SVG, title, subtitle string, actions func()) {
 	})
 }
 
-// modeOptionCard renders a selectable radio-style option card matching
-// design/momo.css .option (used on SetupWelcome, Organize, and Sync dialogs).
+// modeOptionCard renders a selectable radio-style option card for setup, organization and sync.
 func modeOptionCard(p *palette, key string, selected, disabled bool, title, desc string, onClick func()) ui.Element {
 	bg, border, hoverBorder := p.surface, p.border, p.borderStrong
 	var bw float32 = 1
@@ -840,8 +830,7 @@ type segOpt struct {
 	onClick  func()
 }
 
-// segControl renders a compact segmented track with a raised active pill
-// matching design/momo.css .seg.
+// segControl renders a compact segmented track with a raised active pill.
 func segControl(p *palette, key string, opts []segOpt) {
 	ui.Row().Key(key).Style(
 		s.Padding(2), s.Gap(1), s.Radius(radiusCtl),
@@ -887,8 +876,7 @@ func segControl(p *palette, key string, opts []segOpt) {
 	})
 }
 
-// stepsDots renders a compact horizontal step indicator matching
-// design/momo.css .steps-dots.
+// stepsDots renders a compact horizontal step indicator.
 func stepsDots(p *palette, current, total int) {
 	ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		for i := 0; i < total; i++ {

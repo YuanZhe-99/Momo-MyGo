@@ -63,8 +63,7 @@ func (a *App) ensurePairQR() {
 	a.pairQRBmp = renderQRBitmap(a.pairInvite.URI, 196)
 }
 
-// nodesPage renders the unified v0.2 Devices & Library Access view matching
-// design/Nodes.html, with the local device allow-connections toggle, paired
+// nodesPage renders the unified v0.2 Devices & Library Access view with the local device allow-connections toggle, paired
 // device cards (with localized platforms and paused-warning pills), pending or
 // failed sync request cards with Retry/Cancel, and a mirrored per-device ×
 // per-library Stream | Sync matrix.
@@ -140,7 +139,7 @@ func (a *App) nodesPage() {
 				})
 			}
 			// This device card with Allow connections switch and expandable local
-			// auto/manual address panel matching design/Nodes.html.
+			// auto/manual address panel
 			localIcon := icMonitor
 			if runtime.GOOS == "darwin" {
 				localIcon = icLaptop
@@ -541,7 +540,7 @@ func (a *App) nodesPage() {
 				a.peerPermissionsTable(selID)
 			}
 
-			// Bottom remove safety reminder matching design/Nodes.html.
+			// Bottom remove safety reminder
 			ui.Row().Style(
 				s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
 				s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border),
@@ -709,8 +708,7 @@ func (a *App) peerPermissionsTable(peerID identity.NodeID) {
 	})
 }
 
-// pairModalOverlay renders the centered Connect a Device modal dialog matching
-// design/NodesPair.html, featuring a precomputed ISO/IEC 18004 QR code, 6-digit
+// pairModalOverlay renders the centered Connect a Device modal dialog with a precomputed ISO/IEC 18004 QR code, 6-digit
 // one-time code, expiry countdown, copyable pairing URI, LAN discovery list,
 // and manual address entry.
 func (a *App) pairModalOverlay() {
@@ -785,7 +783,7 @@ func (a *App) pairModalOverlay() {
 					}
 					ui.Divider()
 
-					// 3-tab switcher matching design/NodesPair.html.
+					// 3-tab switcher
 					ui.Row().Disabled(sst.pairSubmitting).Style(s.Width(s.Fill), s.Padding(12, 18, 0, 18), s.Align(s.Center)).Children(func() {
 						segControl(p, "pair-tabs", []segOpt{
 							{key: "pair-tab-qr", label: L.PairTabShowQR(), active: a.pairTab == 0, onClick: a.act(func() { a.pairTab = 0 })},

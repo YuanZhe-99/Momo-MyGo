@@ -9,6 +9,7 @@ cmd/momo (desktop / Android / --headless)
   ├── internal/momo          host route extensions and import task wiring
   │   ├── avidentity         domain identifiers, catalog codes, parts, and cut profiles
   │   ├── providers          authorized metadata adapters, site policies, and probes
+  │   ├── webmedia           online browsing, playback resolution, and resource search
   │   └── migrate            read-only Peach Data and Jellyfin connectors
   ├── internal/momo/gui      desktop and Android views (MyGo-UI + MediaCore/mediagui)
   └── MyGo-MediaCore/core    node lifecycle, library queries, and task orchestration
@@ -22,6 +23,8 @@ cmd/momo (desktop / Android / --headless)
 
 - **轻量索引与对等同步边界**：`catalog.db` 始终只保存轻量的作品身份与可用性索引（不含任何标题、封面、简介、下载链接或磁盘路径）。在 `Stream` 串流模式下（含 Android 轻量客户端），完整元数据、分面筛选项与排序键均按需请求，视频原文件留在源电脑；在双方互开的 `Sync` 同步模式下，`MyGo-MediaCore/peersync` 直接通过 `/peer/v1/sync/*` 交换文件、元数据、图片资源与标准化相对整理路径，绝不污染 `catalog.db`，也绝不暴露对端 `root_path`。
 - **启动互斥锁与安全升级**：桌面启动时优先获取 `mygo.App.RequestSingleInstanceLock()`（将 `momo://` 深链接转发给已运行窗口），随后图形模式与 `--headless` 模式均会在打开 SQLite 前对 `<dataDir>/momo.instance.lock` 加系统内核独占锁（`platform.LockDataDir`）。执行数据库结构迁移前必须先通过 `VACUUM INTO` 生成经完整性校验的快照，本地 `upgrade-backup-*` 更新快照自动清理并最多保留 7 份（`updater.DefaultMaxBackups`）；若更新器发生版本回退，启动时也会在打开数据库前自动恢复对应的 `upgrade-backup-<version>` 快照。
+
+图形客户端分别处理在线浏览和资料补全。用户选择站点后，可以按该站的分类浏览或提交搜索。选中影片后才解析播放地址。查找下载资源需要单独操作，用户核对后才向资源站点发送检索词。确认下载时重新核验目标，沿用已有下载服务。站点会话和临时播放地址不会进入对等目录。
 
 ## 四层配置作用域模型
 

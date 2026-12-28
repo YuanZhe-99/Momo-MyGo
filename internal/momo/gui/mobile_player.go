@@ -230,15 +230,27 @@ func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 			upd.BufferedMs += ms.streamOffsetMs
 		}
 	}
-	if upd.DurationMs <= 0 && ms.activeCand != nil && ms.activeCand.DurationMs > 0 {
+	if ms.activeCand != nil && ms.activeCand.DurationMs > 0 && (upd.DurationMs <= 0 || ms.streamOffsetMs > 0) {
 		upd.DurationMs = ms.activeCand.DurationMs
 	}
-	if ms.pendingResumeMs > 0 {
-		if upd.Playing && (upd.PositionMs >= min(ms.pendingResumeMs/2, 1500) || ms.pendingResumeMs < 1500) {
-			ms.pendingResumeMs = 0
-		} else if upd.PositionMs < min(ms.pendingResumeMs/2, 1500) {
-			upd.PositionMs = ms.pendingResumeMs
+	// A newly subscribed view can still publish the position before the latest
+	// seek. Acknowledge the target in either direction, including an explicit 0.
+	if !ms.pendingSeekAt.IsZero() {
+		target := ms.pendingResumeMs
+		if upd.Error == "" && (upd.PositionMs < target-1000 || upd.PositionMs > target+3000) {
+			if !upd.Playing || ms.now().Sub(ms.pendingSeekAt) < 3*time.Second {
+				return
+			}
+			// A non-seekable decoder must not silently replace the user's position.
+			upd.Error = L.PlayerLoadError()
 		}
+		if upd.Error != "" {
+			upd.PositionMs = target
+		}
+		ms.pendingSeekAt, ms.pendingResumeMs = time.Time{}, 0
+	} else if upd.Error != "" {
+		// A decoder can report the start of the remaining stream on failure.
+		upd.PositionMs = max(upd.PositionMs, ms.lastGoodPosMs)
 	}
 	if upd.Error == "" && upd.PositionMs > 0 {
 		ms.lastGoodPosMs = upd.PositionMs
@@ -282,9 +294,6 @@ func (a *App) handleMobilePlaybackUpdate(upd androidhost.PlaybackUpdate) {
 	if a.playerMediaID == "" || a.playerEdID == "" || upd.PositionMs <= 0 {
 		return
 	}
-	if ms.pendingResumeMs > 0 && !upd.Playing {
-		return
-	}
 	completed := upd.DurationMs > 0 && float64(upd.PositionMs)/float64(upd.DurationMs) >= 0.95
 	justPaused := prevPlaying && !upd.Playing
 	justCompleted := completed && (prev.DurationMs <= 0 || float64(prev.PositionMs)/float64(prev.DurationMs) < 0.95)
@@ -304,7 +313,7 @@ func (a *App) mobileSaveProgressNow() {
 	}
 	st := a.mobile.playState
 	posMs := st.PositionMs
-	if a.mobile.pendingResumeMs > 0 && posMs < min(a.mobile.pendingResumeMs/2, 1500) {
+	if !a.mobile.pendingSeekAt.IsZero() {
 		posMs = a.mobile.pendingResumeMs
 	}
 	if posMs <= 0 {
@@ -338,6 +347,18 @@ func (a *App) mobileSaveProgressWithPush(mid identity.MediaID, edID identity.Edi
 	w.submit(progressSnapshot{mid: mid, ed: edID, pos: posMs, duration: durMs, completed: completed, gen: ms.loadGen, push: push, at: now})
 }
 
+// endMobilePlaybackLoad withdraws only this player's ticket after saving progress.
+func (a *App) endMobilePlaybackLoad() {
+	if ms := a.mobile; ms != nil {
+		ms.loadGen++
+		ms.activeURL, ms.baseStreamURL = "", ""
+		ms.playState = androidhost.PlaybackUpdate{}
+		ms.pendingSeekAt, ms.pendingResumeMs = time.Time{}, 0
+		a.getPlayerState().mobile.release(a.node)
+	}
+}
+
+// closeMobileExo commits the last position and releases Media3 resources at shutdown.
 func (a *App) closeMobileExo() {
 	if a.mobile == nil {
 		return
@@ -345,6 +366,7 @@ func (a *App) closeMobileExo() {
 	a.cancelMobileHUDTimer()
 	a.mobile.playing = false
 	a.mobileSaveProgressNow()
+	a.endMobilePlaybackLoad()
 	a.restoreMobileDisplay()
 	if a.mobile.exoSub != nil {
 		_ = a.mobile.exoSub.Close()
@@ -363,7 +385,7 @@ func (a *App) startMobilePlayback(cand resolver.Candidate) {
 	ms.lastFailErr = ""
 	ms.autoRetriedCurrent = false
 	ms.lastGoodPosMs = 0
-	ms.pendingResumeMs = 0
+	ms.pendingSeekAt, ms.pendingResumeMs = time.Time{}, 0
 	ms.streamOffsetMs = 0
 	ms.baseStreamURL = ""
 	ms.tracksOpen = false
@@ -412,7 +434,7 @@ func (a *App) mobileSeekTo(targetMs int64) {
 	if dur > 0 && targetMs > dur {
 		targetMs = dur
 	}
-	ms.pendingResumeMs = 0
+	ms.pendingSeekAt, ms.pendingResumeMs = time.Time{}, 0
 	ms.lastGoodPosMs = targetMs
 	if ms.exo == nil {
 		return
@@ -434,6 +456,7 @@ func (a *App) mobileSeekTo(targetMs int64) {
 		}
 		return
 	}
+	ms.pendingSeekAt, ms.pendingResumeMs = ms.now(), targetMs
 	ms.exo.SeekTo(targetMs)
 	if a.playerMediaID != "" && a.playerEdID != "" && targetMs > 0 {
 		a.mobileSaveProgressWithPush(a.playerMediaID, a.playerEdID, targetMs, dur, true)
@@ -446,6 +469,8 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 		return
 	}
 	reqEdID := a.selectedEd
+	state := a.getPlayerState()
+	ctx := state.mobile.begin(a.ctx)
 	a.playerMediaID = cand.MediaID
 	a.cancelPlayerSwipe()
 	ms.loadGen++
@@ -463,7 +488,7 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 	ms.wasPlaying = false
 	a.cancelMobileHUDTimer()
 	ms.playState = androidhost.PlaybackUpdate{PositionMs: max(overrideResumeMs, 0), DurationMs: cand.DurationMs}
-	ms.pendingResumeMs = 0
+	ms.pendingSeekAt, ms.pendingResumeMs = time.Time{}, 0
 	ms.lastGoodPosMs = ms.playState.PositionMs
 	now := ms.now()
 	ms.lastSaveAt = now
@@ -474,12 +499,12 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 
 	a.async(func() {
 		if probeBeforeOpen && !cand.IsLocal && cand.NodeID != "" {
-			pctx, cancel := context.WithTimeout(a.ctx, 3*time.Second)
+			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			_, _ = a.node.ProbePeer(pctx, cand.NodeID)
 			cancel()
 		}
-		sess, err := a.node.OpenPlaybackSession(a.ctx, cand, a.apiAddr)
-		resumeMs := a.getPlayerState().progress.resume(cand, overrideResumeMs)
+		resumeMs := state.progress.resume(cand, overrideResumeMs)
+		sess, err := a.openPlaybackSession(ctx, cand, resumeMs)
 		if resumeMs < 0 {
 			resumeMs = 0
 			targetEd := identity.Edition{
@@ -489,14 +514,18 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 				CutKind:    cand.CutKind,
 				DurationMs: cand.DurationMs,
 			}
-			if prog, pErr := a.node.ResolveEditionProgress(a.ctx, cand.MediaID, targetEd, reqEdID); pErr == nil && !prog.Completed && prog.PositionMs > 0 {
+			if prog, pErr := a.node.ResolveEditionProgress(ctx, cand.MediaID, targetEd, reqEdID); pErr == nil && !prog.Completed && prog.PositionMs > 0 {
 				resumeMs = prog.PositionMs
 			}
 		}
 		a.later(func() {
-			if !ms.playing || ms.loadGen != gen || a.ctx.Err() != nil {
+			if !ms.playing || ms.loadGen != gen || ctx.Err() != nil {
+				if sess.TicketID != "" {
+					a.node.StreamManager().Revoke(sess.TicketID)
+				}
 				return
 			}
+			state.mobile.release(a.node)
 			if err != nil {
 				a.setPlaybackAwake(false)
 				if !a.tryMobileFailover(cand, resumeMs) {
@@ -513,6 +542,7 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 			loadStartMs := resumeMs
 			ms.baseStreamURL = baseURL
 			ms.lastGoodPosMs = max(resumeMs, 0)
+			ms.playState.PositionMs = ms.lastGoodPosMs
 			if pipeMode {
 				ms.streamOffsetMs = max(resumeMs, 0)
 				ms.pendingResumeMs = 0
@@ -523,12 +553,20 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 			} else {
 				ms.streamOffsetMs = 0
 				ms.pendingResumeMs = max(resumeMs, 0)
+				if resumeMs > 0 {
+					ms.pendingSeekAt = ms.now()
+				}
 			}
 			ms.activeURL = u
 			watch := ms.exo == nil || ms.exoSub != nil
 			if u == "" {
+				if sess.TicketID != "" {
+					a.node.StreamManager().Revoke(sess.TicketID)
+				}
+				ms.playErr = L.PlayerLoadError()
 				return
 			}
+			state.mobile.ticket = sess.TicketID
 			if exo := a.ensureMobileExo(); exo != nil {
 				exo.SetVolume(ms.volume)
 				exo.Load(u, loadStartMs)
@@ -539,11 +577,15 @@ func (a *App) startMobilePlaybackInternal(cand resolver.Candidate, overrideResum
 				if ms.background || a.locked {
 					exo.Pause()
 				}
+			} else {
+				state.mobile.release(a.node)
+				ms.playErr = L.PlayerLoadError()
 			}
 		})
 	})
 }
 
+// tryMobileFailover keeps reconnections within the current segment's timeline.
 func (a *App) tryMobileFailover(failed resolver.Candidate, posMs int64) bool {
 	ms := a.ensureMobile()
 	if ms.failedNodes == nil {
@@ -555,25 +597,18 @@ func (a *App) tryMobileFailover(failed resolver.Candidate, posMs int64) bool {
 	ms.failedNodes[failed.NodeID] = true
 	var remaining []resolver.Candidate
 	for _, c := range ms.sources {
-		if !ms.failedNodes[c.NodeID] {
+		if !ms.failedNodes[c.NodeID] && canContinuePlayback(failed, c) {
 			remaining = append(remaining, c)
 		}
 	}
-	activeEd := identity.Edition{
-		MediaID:    failed.MediaID,
-		EditionID:  failed.EditionID,
-		CutKind:    failed.CutKind,
-		DurationMs: failed.DurationMs,
-	}
-	dec := resolver.ResolveFailoverWithCaps(remaining, failed.NodeID, activeEd, resolver.PolicyBestOverall, streaming.CanLiveTranscode(), ms.clientCaps())
-	if dec.Candidate == nil {
+	if len(remaining) == 0 {
 		return false
 	}
-	nextResume := int64(-1)
-	if dec.ResumeAllowed && posMs > 0 {
-		nextResume = posMs
+	ranked := resolver.ResolveCandidatesWithCaps(remaining, resolver.PolicyBestOverall, streaming.CanLiveTranscode(), ms.clientCaps())
+	if len(ranked) == 0 {
+		return false
 	}
-	a.startMobilePlaybackAt(*dec.Candidate, nextResume)
+	a.startMobilePlaybackAt(ranked[0], posMs)
 	return true
 }
 
@@ -1023,7 +1058,13 @@ func (a *App) mobilePlayerScreen(mc mobileColors) {
 											}
 											playerPill(key, sc.NodeName, active, mc, func() {
 												ms.modeOpen = false
-												a.startMobilePlaybackAt(sc, ms.playState.PositionMs)
+												pos := ms.playState.PositionMs
+												if ms.activeCand != nil && sc.PartNumber != ms.activeCand.PartNumber {
+													pos = 0
+												} else if ms.activeCand == nil || !canContinuePlayback(*ms.activeCand, sc) {
+													pos = -1
+												}
+												a.startMobilePlaybackAt(sc, pos)
 											})
 										}
 									})

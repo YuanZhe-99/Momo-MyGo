@@ -4,7 +4,7 @@
 
 It indexes media you own or are licensed to use across local disks, external drives, and mounted NAS paths, fetches structured metadata, organizes files safely with Dry Run and Undo, and lets paired computers and phones browse, stream, synchronize, download, and optionally optimize libraries into verified AV1 — all with one unified node binary (`momo`) and zero central servers.
 
-**[English Documentation](doc/en-us/README.md)** · **[中文文档](doc/zh-cn/README.md)** · **[User Guide](doc/en-us/user-guide.md)** · **[用户指南](doc/zh-cn/user-guide.md)** · **[Interface Design](design/README.md)** · **[Changelog](doc/en-us/version-history.md)**
+**[English Documentation](doc/en-us/README.md)** · **[中文文档](doc/zh-cn/README.md)** · **[User Guide](doc/en-us/user-guide.md)** · **[用户指南](doc/zh-cn/user-guide.md)** · **[Interface Design](doc/en-us/interface.md)** · **[Changelog](doc/en-us/version-history.md)**
 
 ---
 
@@ -116,7 +116,7 @@ Desktop build outputs are written under `build/`, and verified Android artifacts
 ## Network Access & Privacy
 
 Momo MyGo is private and offline-capable by default, making network connections only when you explicitly enable a feature:
-- **Zero telemetry**: Never sends analytics, crash reports, library contents, or media titles anywhere.
+- **Zero telemetry.** Momo MyGo collects no analytics or crash reports. Browsing an enabled online source sends requests to that source and its content hosts. Review the search terms before sending a title or code to a separate resource site. Selecting a result opens a confirmation step before downloading.
 - **Peer networking is off by default.** The local API uses loopback and a bearer token. Remote access enables a separate mutual TLS 1.3 listener and LAN discovery via `_mygo._tcp.local.` (UDP 5353). The node saves the actual TCP port and may choose another if the preferred port is busy. Check the bound port before configuring Docker or firewall rules. A QR invitation contains the single-use code and certificate fingerprint. Keep it private and request a new invitation if it expires or the listener changes.
 - **Metadata sources (off by default)**: Built-in online metadata providers and custom JSON catalog endpoints remain disabled until enabled in **Sources**; API keys and session cookies are stored in the OS credential store (or memory only when no keychain is available) and never enter SQLite databases, logs, or peer sync.
 - **Updates & optional tools**: Desktop builds contact **GitHub** (`api.github.com`, `github.com`) only when checking for Ed25519-signed app updates, when you explicitly install the managed desktop `aria2` binary in **Download settings**, when you join a standalone built-in EasyTier network (downloading checksum-verified `easytier-core` on demand), or when you explicitly install the managed desktop FFmpeg runtime in **AV1 Optimize** (which downloads from `github.com/FFmpeg-Builds/FFmpeg-Builds` on Windows/Linux and `ffmpeg.martin-riedl.de` on macOS).

@@ -438,6 +438,8 @@ func TestWorkflow03ReviewOrganizeSourcesAndTasks(t *testing.T) {
 	a.page = pageSources
 	a.changed()
 	tt.Frame()
+	mustClick(t, tt, L.In("en").VerifyFlowSettings())
+	tt.Frame()
 	if !tt.HasText(L.In("en").SourceNameOfficial()) || !tt.HasText(L.In("en").SourceNameFC2()) {
 		t.Fatal("Sources page missing localized source categories")
 	}
@@ -1010,7 +1012,7 @@ func TestV02IconsTokensAndWidgets(t *testing.T) {
 		}
 	}
 
-	// Verify dark-mode high-contrast accentText tokens match design/momo.css v0.2.
+	// Check the high-contrast dark-mode accent text colors.
 	darkTh := ui.DarkTheme()
 	if got := darkTh.Resolve(systemPal.accentText); got.R != 0x93 || got.G != 0xC5 || got.B != 0xFD {
 		t.Fatalf("systemPal dark accentText = #%02X%02X%02X, want #93C5FD", got.R, got.G, got.B)

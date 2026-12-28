@@ -1,0 +1,177 @@
+package gui
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/egoist/mygo/ui"
+)
+
+// TestWebPlaybackContinuity checks replacement, delayed native ticks, direction
+// changes, session-only resume and cancellation without contacting a real site.
+func TestWebPlaybackContinuity(t *testing.T) {
+	a := New(nil, "", t.TempDir())
+	defer a.Stop()
+	a.onlineModel()
+	var jobs []func()
+	a.async = func(job func()) { jobs = append(jobs, job) }
+	item := sampleOnlineFilm(webmedia.MissAV, 1)
+	a.playWeb(item)
+	if len(jobs) != 0 {
+		t.Fatal("disabled source resolved")
+	}
+	a.setSiteEnabled(item.Ref.AdapterID, true)
+	a.playWeb(item)
+	p := a.webPlayer
+	first := p.ctx
+	base := time.Unix(12, 0)
+	a.observeWebPosition(p, 2*time.Minute, item.Duration, true, false, false, base)
+	a.webFailure(p, online.ErrExpired)
+	if first.Err() == nil || len(jobs) != 2 {
+		t.Fatal("expiry left stale work or failed to refresh")
+	}
+	a.observeWebPosition(p, 0, item.Duration, false, true, false, base)
+	a.webFailure(p, online.ErrExpired)
+	if p.ctx.Err() == nil || len(jobs) != 2 {
+		t.Fatal("unbounded expiry loop")
+	}
+	a.webPlayerBack()
+	if a.webResume(item) != 2*time.Minute {
+		t.Fatal("early zero erased retry position")
+	}
+	if a.webResume(sampleOnlineFilm(webmedia.Jable, 1)) != 0 {
+		t.Fatal("resume crossed sites")
+	}
+	changed := item
+	changed.Duration += time.Minute
+	if a.webResume(changed) != 0 {
+		t.Fatal("changed timeline inherited resume")
+	}
+	a.playWeb(item)
+	p = a.webPlayer
+	decoder := &recoveryExoMock{}
+	p.exo = decoder
+	a.seekWeb(p, time.Minute)
+	a.seekWeb(p, 40*time.Second)
+	a.observeWebPosition(p, time.Minute, item.Duration, true, false, false, base)
+	a.observeWebPosition(p, 41*time.Second, item.Duration, true, false, false, base)
+	if len(decoder.seeks) != 2 || decoder.seeks[1] != 40000 {
+		t.Fatal("intentional backward seek lost")
+	}
+	a.observeWebPosition(p, 0, item.Duration, true, false, false, p.seekAt.Add(2*time.Second))
+	if len(decoder.seeks) != 3 || decoder.seeks[2] != 41000 {
+		t.Fatal("decoder rewind after optimistic acknowledgement was not corrected")
+	}
+	a.pauseWebPlayer()
+	if p.ctx.Err() == nil || decoder.pauses != 1 {
+		t.Fatal("background kept a decoder or request alive")
+	}
+	a.webPlayerBack()
+	if a.webResume(item) != 41*time.Second {
+		t.Fatal("last seek did not survive")
+	}
+	a.setSiteEnabled(item.Ref.AdapterID, false)
+	if a.webResume(item) != 0 {
+		t.Fatal("revoked site retained resume")
+	}
+	a.setSiteEnabled(item.Ref.AdapterID, true)
+	a.playWeb(item)
+	pending := a.webPlayer.ctx
+	a.enterLock()
+	if pending.Err() == nil || a.webPlayerActive() {
+		t.Fatal("lock kept a request alive")
+	}
+	for _, job := range jobs {
+		job()
+	}
+	if a.webPlayerActive() {
+		t.Fatal("obsolete results reopened the player")
+	}
+}
+
+// TestWebPlayerView drives actual controls, including Back priority, privacy,
+// retry and canonical website handoff on phone and desktop-sized surfaces.
+func TestWebPlayerView(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		t.Run(fmt.Sprint(mobile), func(t *testing.T) {
+			a := New(nil, "", t.TempDir())
+			defer a.Stop()
+			width, height := float32(1024), float32(680)
+			if mobile {
+				width, height = 390, 844
+				a.ensureMobile()
+			}
+			item := sampleOnlineFilm(webmedia.Jable, 3)
+			a.setSiteEnabled(item.Ref.AdapterID, true)
+			n := 0
+			a.async = func(func()) { n++ }
+			a.playWeb(item)
+			p := a.webPlayer
+			vp, err := ui.NewVideoPlayer(&stubVideoDecoder{dur: item.Duration})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.vp = vp
+			p.choices = []online.Stream{{Label: "720p"}, {Label: "480p"}}
+			tt := ui.NewTester(func() { a.webPlayerPage(mobile) }, width, height)
+			defer tt.Close()
+			frame := func() { tt.Frame(); tt.Frame() }
+			frame()
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				frame()
+			}
+			click(L.PlayerPause())
+			if vp.Playing() {
+				t.Fatal("pause ignored")
+			}
+			click(L.PlayerFullscreen())
+			click(L.PlayerQualityAndSource())
+			shoot(t, tt, fmt.Sprint("web-player-", width))
+			click(L.ActionBack())
+			if !a.webPlayerFullscreen() {
+				t.Fatal("menu Back closed fullscreen")
+			}
+			click(L.ActionBack())
+			if a.webPlayerFullscreen() || !a.webPlayerActive() {
+				t.Fatal("fullscreen Back closed video")
+			}
+			click(L.PlayerQualityAndSource())
+			old := p.ctx
+			click(L.WebPlayChoice() + " 2 · 480p")
+			if old.Err() == nil || n != 2 {
+				t.Fatal("choice did not supersede previous load")
+			}
+			a.webFailure(p, webmedia.ErrWebsite)
+			a.prefs.PrivacyBlur = true
+			a.changed()
+			frame()
+			if tt.HasText(item.Title) {
+				t.Fatal("hidden film was exposed")
+			}
+			shoot(t, tt, fmt.Sprint("web-fallback-", width))
+			var opened string
+			a.getManageState().openExternalFn = func(raw string) error { opened = raw; return nil }
+			click(L.WebPlaySite())
+			if opened != webmedia.PageURL(item.Ref) {
+				t.Fatal("handoff must use a canonical item page")
+			}
+			click(L.ActionRetry())
+			if n != 3 {
+				t.Fatal("expected a fresh lookup")
+			}
+			pending := p.ctx
+			click(L.ActionBack())
+			if pending.Err() == nil || a.webPlayerActive() {
+				t.Fatal("exit kept playing")
+			}
+		})
+	}
+}

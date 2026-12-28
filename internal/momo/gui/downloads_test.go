@@ -78,7 +78,7 @@ func TestCenteredDesktopPages(t *testing.T) {
 		{"downloads", a.downloadsPage, L.DlLink()},
 		{"tasks", a.tasksPage, L.TasksEmpty()},
 		{"organize", a.organizePage, strings.ToUpper(L.ScopeLibrary())},
-		{"sources", a.sourcesPage, strings.ToUpper(L.ScopeLibrary())},
+		{"sources", a.sourcesPage, L.VerifyFlowSettings()},
 		{"optimizer", a.optimizerPage, strings.ToUpper(L.ScopeLibrary())},
 		{"import", a.importPage, L.ImportOnlyExistingHint()},
 		{"devices", a.nodesPage, L.DevicesAllowConn()},
@@ -118,7 +118,11 @@ func TestDownloadSettingsList(t *testing.T) {
 		w := ui.NewTester(view, width, height)
 		defer w.Close()
 		w.Frame()
-		mustClick(t, w, L.NavSettings())
+		if mobile {
+			mustClick(t, w, L.NavFlowMe())
+		} else {
+			mustClick(t, w, L.NavSettings())
+		}
 		w.Frame()
 		if mobile {
 			shoot(t, w, "mobile-settings-list")

@@ -37,7 +37,13 @@ func (a *App) paletteActions(q string) []paletteAction {
 		}
 	}
 	if q != "" {
-		add("search", L.PaletteQuickActions(), L.NavLibrary()+" · "+q, "↵", icSearch, func() { a.searchInput.Set(q); a.libraryPageNum = 1; a.navigateTo(pageLibrary); a.Refresh() })
+		add("search", L.PaletteQuickActions(), L.NavLibrary()+" · "+q, "↵", icSearch, func() {
+			a.pushRoute()
+			a.searchInput.Set(q)
+			a.libraryPageNum = 1
+			a.showPage(pageLibrary)
+			a.Refresh()
+		})
 	}
 	if len(a.libraries) > 0 && !a.scanning {
 		add("scan", L.PaletteQuickActions(), L.ActionScanNow(), "", icRefresh, a.triggerScanAll)
@@ -65,7 +71,7 @@ func (a *App) commandPaletteOverlay() {
 			return
 		}
 		p := a.pal()
-		close := a.act(func() { a.paletteOpen = false })
+		close := a.act(func() { a.paletteOpen = false; a.nav.paletteKey = "" })
 		selected := ui.NewSignal(0)
 		var entries []paletteAction
 		choose := func(i int) {
@@ -73,12 +79,14 @@ func (a *App) commandPaletteOverlay() {
 				return
 			}
 			entry := entries[i]
-			a.paletteOpen = false
+			a.nav.paletteKey = entry.key
+			a.paletteOpen = entry.key == "search" || strings.HasPrefix(entry.key, "work-") || strings.HasPrefix(entry.key, "entity-")
 			entry.invoke()
+			a.paletteOpen = false
 			a.changed()
 		}
 		ui.Overlay(func() {
-			ui.Box().Key("pal-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, close).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.Background(p.scrim), s.Padding(72, 24, 32, 24), s.Align(s.Center)).Children(func() {
+			ui.Box().Key("pal-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, close).OverlayShortcut(ui.Alt, ui.KeyLeft, close).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.Background(p.scrim), s.Padding(72, 24, 32, 24), s.Align(s.Center)).Children(func() {
 				ui.Column().Key("pal-card").Role(ui.RoleDialog).Label(L.PalettePlaceholder()).Style(s.Width(s.Fill), s.MaxWidth(640), s.MaxHeight(540), s.Radius(radiusDlg), s.Overflow(s.Clip), s.Background(p.pane), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(sheetShadow)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 14), s.Align(s.Center), s.Gap(8)).Children(func() {
 						ui.TextInput(a.paletteQuery).Placeholder(L.PalettePlaceholder()).OnTextKey(func(k ui.TextKey) bool {
@@ -94,7 +102,14 @@ func (a *App) commandPaletteOverlay() {
 								return false
 							}
 							return true
-						}).OnSubmit(func() { choose(selected.Peek()) }).Key("pal-input").Label(L.PalettePlaceholder()).AutoFocus().Style(s.Grow(1), s.MinWidth(0)).OnChange(func() { selected.Set(0); a.paletteWorks = nil; a.paletteEntities = nil; a.changed() })
+						}).OnSubmit(func() { choose(selected.Peek()) }).Key("pal-input").Label(L.PalettePlaceholder()).AutoFocus().Style(s.Grow(1), s.MinWidth(0)).OnChange(func() {
+							selected.Set(0)
+							a.paletteSearch++
+							a.nav.paletteKey = ""
+							a.paletteWorks = nil
+							a.paletteEntities = nil
+							a.changed()
+						})
 						forms.TextSlot(a.paletteQuery, 150*time.Millisecond, func(string) { a.runPaletteSearch() })
 						scope := L.ScopeLocal()
 						if a.status.OnlinePeers > 0 {
@@ -111,6 +126,14 @@ func (a *App) commandPaletteOverlay() {
 						a.scrollViewScoped("pal-scroll", q).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(12, 14), s.Gap(4)).Children(func() {
 							group := ""
 							for i, item := range entries {
+								if item.key == a.nav.paletteKey {
+									ui.AfterFrame(func() {
+										if a.nav.paletteKey == item.key {
+											selected.Set(i)
+											a.nav.paletteKey = ""
+										}
+									})
+								}
 								if group != item.group {
 									group = item.group
 									forms.NavGroup(group)
@@ -159,6 +182,8 @@ func cmdShortcutForOS(goos string, shift bool, key string) string {
 
 // runPaletteSearch publishes only current, unlocked results.
 func (a *App) runPaletteSearch() {
+	a.paletteSearch++
+	seq := a.paletteSearch
 	if !a.canReadPage() || a.locked || a.prefs.PrivacyBlur || !a.paletteOpen {
 		return
 	}
@@ -187,7 +212,7 @@ func (a *App) runPaletteSearch() {
 		}
 		a.laterQuiet(func() {
 			defer cancel()
-			if err != nil || ctx.Err() != nil || a.locked || a.prefs.PrivacyBlur || !a.paletteOpen || strings.TrimSpace(a.paletteQuery.Peek()) != q {
+			if err != nil || ctx.Err() != nil || seq != a.paletteSearch || a.locked || a.prefs.PrivacyBlur || !a.paletteOpen || strings.TrimSpace(a.paletteQuery.Peek()) != q {
 				return
 			}
 			a.paletteWorks = page.Items

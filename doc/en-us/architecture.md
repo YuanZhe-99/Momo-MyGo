@@ -9,6 +9,7 @@ cmd/momo (desktop / Android / --headless)
   ├── internal/momo          host route extensions and import task wiring
   │   ├── avidentity         domain identifiers, catalog codes, parts, and cut profiles
   │   ├── providers          authorized metadata adapters, site policies, and probes
+  │   ├── webmedia           online browsing, playback resolution, and resource search
   │   └── migrate            read-only Peach Data and Jellyfin connectors
   ├── internal/momo/gui      desktop and Android views (MyGo-UI + MediaCore/mediagui)
   └── MyGo-MediaCore/core    node lifecycle, library queries, and task orchestration
@@ -22,6 +23,8 @@ cmd/momo (desktop / Android / --headless)
 
 - **Catalog vs. sync boundary**: `catalog.db` always remains a lightweight index of identity and availability (zero titles, covers, synopses, download links, or filesystem paths). In `Stream` mode (including Android thin clients), full metadata, facet choices, and sort keys are queried on demand and video files remain on their host computer. In mutually enabled `Sync` mode, `MyGo-MediaCore/peersync` exchanges files, metadata, assets, and normalized relative organize paths directly over `/peer/v1/sync/*` without copying them into `catalog.db` or exposing any peer `root_path`.
 - **Startup locking and safe upgrades**: Desktop launches acquire `mygo.App.RequestSingleInstanceLock()` first (forwarding `momo://` deep links to an already-running window), and both GUI and `--headless` launches acquire an OS kernel lock on `<dataDir>/momo.instance.lock` (`platform.LockDataDir`) before touching SQLite. Pending schema upgrades require an integrity-checked `VACUUM INTO` pre-migration snapshot, local `upgrade-backup-*` snapshots auto-prune to keep at most 7 (`updater.DefaultMaxBackups`), and updater rollbacks restore the matching `upgrade-backup-<version>` snapshot before opening databases.
+
+The graphical client keeps online browsing independent of metadata enrichment. A user selects a website, browses its own categories or submits a search, and chooses an item before playback resolution. A second, explicit action sends the reviewed search terms to a resource source. An approved transfer enters the existing download service with a freshly checked destination. Website sessions and temporary stream URLs stay out of the peer catalog.
 
 ## Four-tier scope model
 

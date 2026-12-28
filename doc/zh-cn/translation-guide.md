@@ -68,6 +68,10 @@
 | series | 系列 | 系列 |
 | Fetch | Fetch（信息获取） | Fetch（資訊取得） |
 | source (metadata provider) | 来源 | 來源 |
+| online favorites | 在线收藏 | 線上收藏 |
+| release date | 发行日期 | 發行日期 |
+| date added (website) | 上架日期 | 上架日期 |
+| resource search | 资源检索 | 資源搜尋 |
 | review (queue) | 待审核 | 待審核 |
 | lock (a field) | 锁定 | 鎖定 |
 | organize | 整理 | 整理 |

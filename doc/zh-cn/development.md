@@ -42,7 +42,7 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## 共享模块协作与校验
 
-Momo MyGo 以标准版本化 Go 模块方式依赖 [`github.com/YuanZhe-99/MyGo-MediaCore`](https://github.com/YuanZhe-99/MyGo-MediaCore)（`v0.4.0`）、[`github.com/YuanZhe-99/MyGo-Network`](https://github.com/YuanZhe-99/MyGo-Network)（`v0.3.2`）与 [`github.com/YuanZhe-99/MyGo-UI`](https://github.com/YuanZhe-99/MyGo-UI)（`v0.3.1`）。全新克隆仓库直接通过模块缓存即可构建，无需同级目录或本地 `replace`。多仓联调时请在仓库外部使用独立的 `go.work`，并在最终验证前关闭工作区（`GOWORK=off`）：
+Momo MyGo 使用 `go.mod` 中指定的 MediaCore、Network 和 UI 正式版本。跨仓联调时可在父目录使用外部 `go.work`，新工作区可在该目录运行 `go work init ./Momo-MyGo ./MyGo-MediaCore` 创建。本地覆盖不写入 `go.mod`，发行构建使用 `GOWORK=off` 独立验证。
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly
@@ -55,9 +55,9 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.4.0/doc/zh-cn/online-adapters.md)说明了预留的 `online` 接口。宿主可按需实现 `Searcher`、`PlaybackResolver` 和 `MagnetSearcher`，分别用于查找内容、解析用户选定的播放源和单独检索磁力链接。当前应用没有注册来源，也没有对应的网络请求、界面入口或自动下载。检索使用来源内标识，临时地址只保存在内存中。锁定、退出或切换账号时取消请求并清除临时结果。
+[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.0/doc/zh-cn/online-adapters.md)说明了共用的 `online` 接口。`internal/momo/webmedia` 负责具体站点适配。条目标识只在原来源有效，临时地址只保存在内存中。浏览栏目无需关键词，提交搜索则要求输入非空。切换来源或关闭页面时取消过时请求。
 
-后续实现应与 `internal/momo/providers` 的元数据补全分开。授权检查由宿主按来源执行。播放前检查有效期、重定向和播放器支持。磁力候选需要单独预览并由用户确认目标媒体库，再走原有下载权限与来源校验。不得将检索词、完整地址或凭据写入目录、同步记录或诊断包。
+在线功能与 `internal/momo/providers` 的元数据补全分开。授权检查由宿主按来源执行。播放前检查有效期、重定向和播放器支持。磁力候选需要单独预览并由用户确认目标媒体库，再走原有下载权限与来源校验。不得将检索词、完整地址或凭据写入目录、同步记录或诊断包。
 
 提交 `go.mod` 与 `go.sum` 前，所有共享模块的 `Replace` 字段输出均必须为 `<nil>`。
 
@@ -85,7 +85,7 @@ docker build -t momo-mygo:local .
 
 ## 界面设计稿与测试原则
 
-- **HTML 界面参考稿（`design/`）**：直接在任意浏览器打开 `design/index.html`（支持 `file://` 本地协议）。各页面为共享 `design/momo.css` 与 `design/frame.js` 的独立 HTML，底部预览栏可实时切换页面、操作系统外壳、深浅色主题、侧边栏 / 图标栏 / 顶部选项卡布局、强调色与模糊封面状态。
+- 界面预览使用虚构数据。对照[原生界面](interface.md)检查导航、浅色与深色主题、隐私模糊和[自适应布局](mobile-client.md)。
 - **测试编写原则**：
   - 优先采用表驱动测试覆盖产品核心契约、安全边界、番号标准化、时间轴与版本匹配、路径模板渲染、目录 / 文件 / 用户数据多机同步收敛、异常熔断保护以及数据库迁移与回退。
   - 每个缺陷修复均须附带复现该问题的回归测试；涉及时间的逻辑使用可控时钟；测试夹具仅允许使用合成或拥有合法许可的样本（绝不包含真实商业影片标题、封面或个人路径）。

@@ -60,25 +60,30 @@ type manageOpsState struct {
 	orgPreviewSig   string
 
 	// Sources per-library override, filter, expansion, probe & feedback state.
-	srcFilter       string // "", "works", "people", "setup"
-	srcOverrideLib  identity.LibraryID
-	srcOverrides    []storage.LibraryFetchProvider
-	srcOverrideSeq  uint64
-	srcLibPrioLib   identity.LibraryID
-	srcLibPrios     map[string][]string
-	srcChecking     bool
-	srcFetchBusy    bool
-	srcExpanded     map[string]bool
-	srcSiteStatuses map[string]fetch.SiteStatus
-	srcNotice       string
-	srcNoticeTone   string // "ok", "warn", "danger"
+	srcTab            string
+	srcSettings       bool
+	srcDisabled       bool
+	srcFilter         string // "", "works", "people", "setup"
+	srcOverrideLib    identity.LibraryID
+	srcOverrides      []storage.LibraryFetchProvider
+	srcOverrideSeq    uint64
+	srcLibPrioInputs  map[string]*ui.Signal[string]
+	srcOverrideFailed bool
+	srcChecking       bool
+	srcFetchBusy      bool
+	srcExpanded       map[string]bool
+	srcSiteStatuses   map[string]fetch.SiteStatus
+	srcNotice         string
+	srcNoticeTone     string // "ok", "warn", "danger"
 
 	// User-assisted verification & single-work fetch transient state.
-	verifySiteID         string
-	verifyCookies        map[string]*ui.Signal[string]
-	openExternalFn       func(string) error
-	workFetchBusy        map[identity.MediaID]bool
-	workFetchNeedsVerify map[identity.MediaID]bool
+	verification   *verificationWindow
+	verifyManual   string
+	verifyCookie   *ui.Signal[string]
+	verifyBusy     map[string]bool
+	verifyFailure  map[string]string
+	openExternalFn func(string) error
+	workFetchBusy  map[identity.MediaID]bool
 
 	// Persistent scroll offsets survive DynamicOn/region rebuilds across
 	// collapsible cards, toggles, and background refreshes; scrollScope resets
@@ -168,25 +173,24 @@ func (a *App) getManageState() *manageOpsState {
 		return st
 	}
 	st := &manageOpsState{
-		scrolls:              reactive.ScrollRegistry{},
-		scrollScope:          map[string]string{},
-		taskLogOpen:          map[string]bool{},
-		reviewChecked:        map[string]bool{},
-		srcExpanded:          map[string]bool{},
-		srcSiteStatuses:      map[string]fetch.SiteStatus{},
-		verifyCookies:        map[string]*ui.Signal[string]{},
-		workFetchBusy:        map[identity.MediaID]bool{},
-		workFetchNeedsVerify: map[identity.MediaID]bool{},
-		dupRemove:            map[identity.FileID]bool{},
-		importCovers:         ui.NewSignal(true),
-		importEntities:       ui.NewSignal(true),
-		importWatchLater:     ui.NewSignal("Watch Later"),
-		importJFMeta:         ui.NewSignal(false),
-		importJFCovers:       ui.NewSignal(false),
-		importJFEntities:     ui.NewSignal(false),
-		importJFFavs:         ui.NewSignal(true),
-		importJFProg:         ui.NewSignal(true),
-		importJFPass:         ui.NewSignal(""),
+		scrolls:         reactive.ScrollRegistry{},
+		scrollScope:     map[string]string{},
+		taskLogOpen:     map[string]bool{},
+		reviewChecked:   map[string]bool{},
+		srcExpanded:     map[string]bool{},
+		srcSiteStatuses: map[string]fetch.SiteStatus{},
+		verifyCookie:    ui.NewSignal(""), verifyBusy: map[string]bool{}, verifyFailure: map[string]string{},
+		workFetchBusy:    map[identity.MediaID]bool{},
+		dupRemove:        map[identity.FileID]bool{},
+		importCovers:     ui.NewSignal(true),
+		importEntities:   ui.NewSignal(true),
+		importWatchLater: ui.NewSignal("Watch Later"),
+		importJFMeta:     ui.NewSignal(false),
+		importJFCovers:   ui.NewSignal(false),
+		importJFEntities: ui.NewSignal(false),
+		importJFFavs:     ui.NewSignal(true),
+		importJFProg:     ui.NewSignal(true),
+		importJFPass:     ui.NewSignal(""),
 	}
 	manageOpsStates[wp] = st
 	runtime.AddCleanup(a, func(k weak.Pointer[App]) {
@@ -286,8 +290,7 @@ func (a *App) renderTaskLogBox(p *palette, tid, rawLog string, maxH float32) {
 	mediagui.TaskLog(a.getManageState().scrolls, taskColors(p), tid, rawLog, maxH)
 }
 
-// sectionGroupHeader renders the compact section heading bar matching
-// design/momo.css .sgroup, with optional scope tag, right hint, and action.
+// sectionGroupHeader renders the compact section heading bar with optional scope tag, right hint, and action.
 func sectionGroupHeader(p *palette, title, tag, right string, trail func()) {
 	ui.Row().Style(
 		s.MinHeight(28), s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8), s.Padding(0, 2), s.MarginBottom(6),
@@ -662,7 +665,7 @@ func renderCheckBoxGlyph(p *palette, key, label string, checked, disabled bool, 
 	}
 }
 
-// reviewPage renders the v0.2 Review Queue matching design/Review.html, with
+// reviewPage renders the Review Queue, with
 // per-library scoping, filter pills (All / Matches / Editions / Sync),
 // localized field labels via workFieldLabel, and clean sync-conflict handling.
 func (a *App) reviewPage() {
@@ -1042,7 +1045,7 @@ func (a *App) reviewPage() {
 				})
 			})
 
-			// Right side-by-side comparison pane matching design/Review.html.
+			// Right side-by-side comparison pane
 			a.scrollViewScoped("rev-detail-scroll", active.ReviewID).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 					tone, kindLbl, cat := reviewKindMeta(active.Kind)
@@ -1515,7 +1518,7 @@ func (a *App) activeOrganizeTask(libID identity.LibraryID) *storage.TaskRecord {
 	return fallback
 }
 
-// organizePage renders the v0.2 File Organizer matching design/Organize.html:
+// organizePage renders the File Organizer:
 // explicit library scopeBar, Index-only vs Organize mode cards, calm index-only
 // placeholder, live synthetic multi-part-aware template preview, switches for
 // MoveSidecars and SanitizeFilenames, preview table, and undoable batches.
@@ -2695,12 +2698,19 @@ func sourceGroupFor(pr storage.FetchProviderRecord) string {
 	}
 }
 
-// sourcesPage renders the v0.2 metadata Sources view matching design/Fetch.html:
-// explicit library scopeBar, default vs custom per-library provider overrides,
-// fetch mode and auto-fetch toggles, grouped inset lists, and strictly localized
-// built-in source labels with no raw provider names, descriptions, or errors.
-func (a *App) sourcesPage() {
-	p := a.pal()
+// sourcesPage mounts metadata and permission settings in the desktop shell.
+func (a *App) sourcesPage() { a.sourceContent(a.pal(), false, false) }
+
+// mobileSourcesPage shares the same access decisions and pending requests on phones and tablets.
+func (a *App) mobileSourcesPage(mc mobileColors, split bool) {
+	p := *a.pal()
+	p.text, p.muted, p.accent, p.onAccent, p.accentText = mc.OnSurface, mc.OnSurfaceVariant, mc.Primary, mc.OnPrimary, mc.Primary
+	p.pane, p.surface, p.surface2, p.tint, p.border = mc.Surface, mc.SurfaceContainer, mc.SurfaceContainerHigh, mc.PrimaryContainer, mc.OutlineVariant
+	a.sourceContent(&p, true, split)
+}
+
+// sourceContent keeps the current library scope intact while switching source purposes.
+func (a *App) sourceContent(p *palette, mobile, split bool) {
 	st := a.getManageState()
 	curLib := a.resolveManagedLibrary(a.selectedFetchLib)
 	isCustomScope := curLib != nil && curLib.FetchSourceScope == fetch.FetchSourceScopeCustom
@@ -2730,36 +2740,36 @@ func (a *App) sourcesPage() {
 		}
 	}
 
-	a.paneHeader(paneHead{
-		lead:  func() { ui.Icon(icGlobe).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) },
-		title: L.SourcesTitle(),
-		sub:   L.SourcesSubtitle(),
-		actions: func() {
-			btn(p, btnOpts{
-				key:      "src-check-conn",
-				icon:     icActivity,
-				label:    L.SourcesCheckConn(),
-				variant:  btnDefault,
-				small:    true,
-				disabled: st.srcChecking || fetchBusy || a.node == nil,
-				onClick: func() {
-					a.runCheckSources(fetchLibID, curLib != nil && isCustomScope)
-				},
-			})
-			btn(p, btnOpts{
-				key:      "src-fetch-missing",
-				icon:     icRefresh,
-				label:    L.SourcesFetchMissing(),
-				variant:  btnPrimary,
-				small:    true,
-				disabled: len(a.libraries) == 0 || a.node == nil || fetchBusy || st.srcChecking,
-				onClick: func() {
-					a.runSourcesFetch(fetchLibID, fetchMode)
-				},
-			})
-		},
-	})
-
+	actions := func() {
+		btn(p, btnOpts{
+			key:      "src-check-conn",
+			icon:     icActivity,
+			label:    L.SourcesCheckConn(),
+			variant:  btnDefault,
+			small:    true,
+			disabled: st.srcChecking || fetchBusy || a.node == nil,
+			onClick: func() {
+				a.runCheckSources(fetchLibID, curLib != nil && isCustomScope)
+			},
+		})
+		btn(p, btnOpts{
+			key:      "src-fetch-missing",
+			icon:     icRefresh,
+			label:    L.SourcesFetchMissing(),
+			variant:  btnPrimary,
+			small:    true,
+			disabled: len(a.libraries) == 0 || a.node == nil || fetchBusy || st.srcChecking,
+			onClick: func() {
+				a.runSourcesFetch(fetchLibID, fetchMode)
+			}})
+	}
+	if !mobile {
+		head := paneHead{lead: func() { ui.Icon(icGlobe).Style(s.Width(18), s.Height(18), s.TextColor(p.accentText)) }, title: L.SourcesTitle()}
+		if st.srcTab == "" {
+			head.actions = actions
+		}
+		a.paneHeader(head)
+	}
 	// Build effective provider list with optional per-library overrides overlaid.
 	effective := make([]storage.FetchProviderRecord, len(a.fetchProviders))
 	copy(effective, a.fetchProviders)
@@ -2785,6 +2795,7 @@ func (a *App) sourcesPage() {
 		}
 		lid := curLib.LibraryID
 		rows := make([]storage.LibraryFetchProvider, 0, len(list))
+		seq := st.srcOverrideSeq
 		for _, pr := range list {
 			rows = append(rows, storage.LibraryFetchProvider{
 				LibraryID:  lid,
@@ -2796,6 +2807,9 @@ func (a *App) sourcesPage() {
 		a.async(func() {
 			err := a.node.ReplaceLibraryFetchProviders(a.ctx, lid, rows)
 			a.later(func() {
+				if seq != st.srcOverrideSeq || st.srcOverrideLib != lid {
+					return
+				}
 				if err != nil {
 					a.fetchCredNotice = ""
 					st.srcNotice = uiErr(err)
@@ -2849,168 +2863,194 @@ func (a *App) sourcesPage() {
 		}
 	}
 
-	a.scrollView("src-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		forms.CenteredColumn("sources-content", 880).Style(s.Padding(20), s.Gap(18)).Children(func() {
-			// Library scope bar + Auto-fetch toggle.
-			scopeBar(p, L.ScopeLibrary(), func() {
-				var curID identity.LibraryID
-				if curLib != nil {
-					curID = curLib.LibraryID
-				}
-				a.libraryScopePicker(p, "src-lib-sel", false, curID, func() identity.LibraryID {
-					if l := a.resolveManagedLibrary(a.selectedFetchLib); l != nil {
-						return l.LibraryID
-					}
-					return ""
-				}, func(lid identity.LibraryID) {
-					a.selectedFetchLib = lid
-					a.selectedLibraryID = lid
-					if l := a.findLibrary(lid); l != nil && l.FetchSourceScope == fetch.FetchSourceScopeCustom {
-						a.loadLibraryFetchProviders(lid)
-					} else {
-						st.srcOverrideLib = ""
-						st.srcOverrides = nil
-					}
-					a.changed()
-				})
-				ui.Box().Style(s.Grow(1))
-				autoOn := curLib != nil && curLib.AutoFetch
-				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(L.SourcesAutoFetchNew()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.NoWrap(true))
-					toggleSwitch("src-autofetch-tog", autoOn, curLib == nil, func(nextVal bool) {
-						if curLib == nil {
-							return
-						}
-						next := *curLib
-						next.AutoFetch = nextVal
-						a.saveSourcesLibrarySettings(next, nil)
-					}).Label(L.SourcesAutoFetchNew())
-				})
-			})
-
-			// Per-library source scope & fetch mode inset group.
-			if curLib != nil {
-				lib := *curLib
-				insetList(p, false,
-					func() {
-						insetRow(p, nil, L.SourcesListLabel(), L.SourcesListDesc(lib.Name), func() {
-							segControl(p, "src-scope-seg", []segOpt{
-								{
-									key: "src-scope-def", label: L.SourcesScopeDefault(), active: !isCustomScope,
-									onClick: func() {
-										if !isCustomScope {
-											return
-										}
-										next := lib
-										next.FetchSourceScope = fetch.FetchSourceScopeDefault
-										a.saveSourcesLibrarySettings(next, func() {
-											st.srcOverrideLib = ""
-											st.srcOverrides = nil
-										})
-									},
-								},
-								{
-									key: "src-scope-cust", label: L.SourcesScopeCustom(), active: isCustomScope,
-									onClick: func() {
-										if isCustomScope {
-											return
-										}
-										next := lib
-										next.FetchSourceScope = fetch.FetchSourceScopeCustom
-										a.saveSourcesLibrarySettings(next, func() {
-											if st.srcOverrideLib != lib.LibraryID || len(st.srcOverrides) == 0 {
-												saveCustomOverrides(a.fetchProviders)
-											}
-										})
-									},
-								},
-							})
-						})
-					},
-					func() {
-						insetRow(p, nil, L.SourcesWhenFetching(), L.SourcesWhenFetchingDesc(), func() {
-							segControl(p, "src-mode-seg", []segOpt{
-								{
-									key: "src-mode-miss", label: L.SourcesModeMissing(), active: lib.FetchMode != fetch.ModeFullRefresh,
-									onClick: func() {
-										if lib.FetchMode == fetch.ModeFillMissing {
-											return
-										}
-										next := lib
-										next.FetchMode = fetch.ModeFillMissing
-										a.saveSourcesLibrarySettings(next, nil)
-									},
-								},
-								{
-									key: "src-mode-all", label: L.SourcesModeAll(), active: lib.FetchMode == fetch.ModeFullRefresh,
-									onClick: func() {
-										if lib.FetchMode == fetch.ModeFullRefresh {
-											return
-										}
-										next := lib
-										next.FetchMode = fetch.ModeFullRefresh
-										a.saveSourcesLibrarySettings(next, nil)
-									},
-								},
-							})
-						})
-					},
-				)
+	bottom := float32(onlinePad)
+	if mobile {
+		bottom = ui.Untrack(func() float32 { return mobileNavBottomPad(split, false) })
+	}
+	a.scrollViewScoped("src-scroll", st.srcTab).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		forms.CenteredColumn("sources-content", 880).Style(s.Padding(onlinePad, onlinePad, bottom, onlinePad), s.Gap(onlinePad)).Children(func() {
+			a.sourcePurpose(p, st, mobile)
+			if st.srcTab != "" {
+				return
 			}
-
-			// Device-local Fetch settings (background auto-fetch + speed level).
 			if a.node != nil {
-				cfg := a.node.Config()
-				bgOn := cfg.EffectiveFetchBackgroundEnabled()
-				curSpeed := cfg.EffectiveFetchSpeed()
-				ui.Column().Style(s.Width(s.Fill)).Children(func() {
-					sectionGroupHeader(p, L.SourcesDeviceTitle(), L.ScopeThisDevice(), "", nil)
+				a.verifyPanel(p, st, "src", a.node.ListFetchChallenges())
+			}
+			if mobile {
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap)).Children(actions)
+			}
+			if curLib != nil {
+				ui.Text(L.ScopeLibrary()+" · "+curLib.Name).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+			}
+			btn(p, btnOpts{key: "src-settings", label: L.VerifyFlowSettings(), icon: icChevronDown, variant: btnDefault, onClick: a.act(func() { st.srcSettings = !st.srcSettings })})
+			if st.srcSettings {
+				setting := func(title, desc string, controls func()) {
+					if !mobile {
+						insetRow(p, nil, title, desc, controls)
+						return
+					}
+					ui.Column().Style(s.Width(s.Fill), s.Padding(onlineGap), s.Gap(onlineSmallGap)).Children(func() {
+						ui.Text(title).Style(s.TextColor(p.text), s.FontWeight(600))
+						ui.Text(desc).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
+						controls()
+					})
+				}
+				// Library scope bar + Auto-fetch toggle.
+				scopeBar(p, L.ScopeLibrary(), func() {
+					var curID identity.LibraryID
+					if curLib != nil {
+						curID = curLib.LibraryID
+					}
+					a.libraryScopePicker(p, "src-lib-sel", false, curID, func() identity.LibraryID {
+						if l := a.resolveManagedLibrary(a.selectedFetchLib); l != nil {
+							return l.LibraryID
+						}
+						return ""
+					}, func(lid identity.LibraryID) {
+						a.selectedFetchLib = lid
+						a.selectedLibraryID = lid
+						if l := a.findLibrary(lid); l != nil && l.FetchSourceScope == fetch.FetchSourceScopeCustom {
+							a.loadLibraryFetchProviders(lid)
+						} else {
+							st.srcOverrideLib = ""
+							st.srcOverrides = nil
+						}
+						a.changed()
+					})
+					ui.Box().Style(s.Grow(1))
+					autoOn := curLib != nil && curLib.AutoFetch
+					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Text(L.SourcesAutoFetchNew()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.NoWrap(true))
+						toggleSwitch("src-autofetch-tog", autoOn, curLib == nil, func(nextVal bool) {
+							if curLib == nil {
+								return
+							}
+							next := *curLib
+							next.AutoFetch = nextVal
+							a.saveSourcesLibrarySettings(next, nil)
+						}).Label(L.SourcesAutoFetchNew())
+					})
+				})
+
+				// Per-library source scope & fetch mode inset group.
+				if curLib != nil {
+					lib := *curLib
 					insetList(p, false,
 						func() {
-							insetRow(p, nil, L.SourcesBgFetchTitle(), L.SourcesBgFetchDesc(), func() {
-								toggleSwitch("src-bg-fetch-tog", bgOn, false, func(nextVal bool) {
-									v := nextVal
-									a.updateDeviceFetchSettings(core.DeviceFetchSettings{BackgroundEnabled: &v})
-								}).Label(L.SourcesBgFetchTitle())
+							setting(L.SourcesListLabel(), L.SourcesListDesc(lib.Name), func() {
+								sourceChoices(p, "src-scope-seg", mobile, []segOpt{
+									{
+										key: "src-scope-def", label: L.SourcesScopeDefault(), active: !isCustomScope,
+										onClick: func() {
+											if !isCustomScope {
+												return
+											}
+											next := lib
+											next.FetchSourceScope = fetch.FetchSourceScopeDefault
+											a.saveSourcesLibrarySettings(next, func() {
+												st.srcOverrideLib = ""
+												st.srcOverrides = nil
+											})
+										},
+									},
+									{
+										key: "src-scope-cust", label: L.SourcesScopeCustom(), active: isCustomScope,
+										onClick: func() {
+											if isCustomScope {
+												return
+											}
+											next := lib
+											next.FetchSourceScope = fetch.FetchSourceScopeCustom
+											a.saveSourcesLibrarySettings(next, func() {
+												a.loadLibraryFetchProviders(lib.LibraryID)
+											})
+										},
+									},
+								})
 							})
 						},
 						func() {
-							insetRow(p, nil, L.SourcesSpeedTitle(), L.SourcesSpeedDesc(), func() {
-								setSpeed := func(sp string) func() {
-									return func() {
-										if curSpeed == sp {
-											return
-										}
-										v := sp
-										a.updateDeviceFetchSettings(core.DeviceFetchSettings{Speed: &v})
-									}
-								}
-								segControl(p, "src-speed-seg", []segOpt{
-									{key: "src-spd-gentle", label: L.SourcesSpeedGentle(), active: curSpeed == config.FetchSpeedGentle, onClick: setSpeed(config.FetchSpeedGentle)},
-									{key: "src-spd-balanced", label: L.SourcesSpeedBalanced(), active: curSpeed == config.FetchSpeedBalanced, onClick: setSpeed(config.FetchSpeedBalanced)},
-									{key: "src-spd-fast", label: L.SourcesSpeedFast(), active: curSpeed == config.FetchSpeedFast, onClick: setSpeed(config.FetchSpeedFast)},
+							setting(L.SourcesWhenFetching(), L.SourcesWhenFetchingDesc(), func() {
+								sourceChoices(p, "src-mode-seg", mobile, []segOpt{
+									{
+										key: "src-mode-miss", label: L.SourcesModeMissing(), active: lib.FetchMode != fetch.ModeFullRefresh,
+										onClick: func() {
+											if lib.FetchMode == fetch.ModeFillMissing {
+												return
+											}
+											next := lib
+											next.FetchMode = fetch.ModeFillMissing
+											a.saveSourcesLibrarySettings(next, nil)
+										},
+									},
+									{
+										key: "src-mode-all", label: L.SourcesModeAll(), active: lib.FetchMode == fetch.ModeFullRefresh,
+										onClick: func() {
+											if lib.FetchMode == fetch.ModeFullRefresh {
+												return
+											}
+											next := lib
+											next.FetchMode = fetch.ModeFullRefresh
+											a.saveSourcesLibrarySettings(next, nil)
+										},
+									},
 								})
 							})
 						},
 					)
+				}
+
+				// Device-local Fetch settings (background auto-fetch + speed level).
+				if a.node != nil {
+					cfg := a.node.Config()
+					bgOn := cfg.EffectiveFetchBackgroundEnabled()
+					curSpeed := cfg.EffectiveFetchSpeed()
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						sectionGroupHeader(p, L.SourcesDeviceTitle(), L.ScopeThisDevice(), "", nil)
+						insetList(p, false,
+							func() {
+								insetRow(p, nil, L.SourcesBgFetchTitle(), L.SourcesBgFetchDesc(), func() {
+									toggleSwitch("src-bg-fetch-tog", bgOn, false, func(nextVal bool) {
+										v := nextVal
+										a.updateDeviceFetchSettings(core.DeviceFetchSettings{BackgroundEnabled: &v})
+									}).Label(L.SourcesBgFetchTitle())
+								})
+							},
+							func() {
+								setting(L.SourcesSpeedTitle(), L.SourcesSpeedDesc(), func() {
+									setSpeed := func(sp string) func() {
+										return func() {
+											if curSpeed == sp {
+												return
+											}
+											v := sp
+											a.updateDeviceFetchSettings(core.DeviceFetchSettings{Speed: &v})
+										}
+									}
+									sourceChoices(p, "src-speed-seg", mobile, []segOpt{
+										{key: "src-spd-gentle", label: L.SourcesSpeedGentle(), active: curSpeed == config.FetchSpeedGentle, onClick: setSpeed(config.FetchSpeedGentle)},
+										{key: "src-spd-balanced", label: L.SourcesSpeedBalanced(), active: curSpeed == config.FetchSpeedBalanced, onClick: setSpeed(config.FetchSpeedBalanced)},
+										{key: "src-spd-fast", label: L.SourcesSpeedFast(), active: curSpeed == config.FetchSpeedFast, onClick: setSpeed(config.FetchSpeedFast)},
+									})
+								})
+							},
+						)
+					})
+				}
+
+				// Filter bar.
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
+					sourceChoices(p, "src-filter-seg", mobile, []segOpt{
+						{key: "src-f-all", label: L.SourcesFilterAll(), active: st.srcFilter == "", onClick: a.act(func() { st.srcFilter = "" })},
+						{key: "src-f-works", label: L.SourcesFilterWorks(), active: st.srcFilter == "works", onClick: a.act(func() { st.srcFilter = "works" })},
+						{key: "src-f-people", label: L.SourcesFilterPeople(), active: st.srcFilter == "people", onClick: a.act(func() { st.srcFilter = "people" })},
+						{key: "src-f-setup", label: L.SourcesFilterNeedsSetup(), active: st.srcFilter == "setup", onClick: a.act(func() { st.srcFilter = "setup" })},
+					})
+					ui.Box().Style(s.Grow(1))
+					ui.Text(L.SourcesOrderHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				})
+
 			}
-
-			// Pending human-verification banners (user opens browser, completes check, resumes).
-			a.renderVerifyChallengeBanners(p, st, "src", true)
-
-			// Filter bar.
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-				segControl(p, "src-filter-seg", []segOpt{
-					{key: "src-f-all", label: L.SourcesFilterAll(), active: st.srcFilter == "", onClick: a.act(func() { st.srcFilter = "" })},
-					{key: "src-f-works", label: L.SourcesFilterWorks(), active: st.srcFilter == "works", onClick: a.act(func() { st.srcFilter = "works" })},
-					{key: "src-f-people", label: L.SourcesFilterPeople(), active: st.srcFilter == "people", onClick: a.act(func() { st.srcFilter = "people" })},
-					{key: "src-f-setup", label: L.SourcesFilterNeedsSetup(), active: st.srcFilter == "setup", onClick: a.act(func() { st.srcFilter = "setup" })},
-				})
-				ui.Box().Style(s.Grow(1))
-				ui.Text(L.SourcesOrderHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-			})
-
 			// Live fetch progress bar or connection-check spinner.
 			if fetchBusy {
 				detail := L.SourcesSubtitle()
@@ -3030,9 +3070,11 @@ func (a *App) sourcesPage() {
 						}
 					}
 				}
-				scanBar(p, "src-scan-bar", L.SourcesFetchBarTitle(), detail, countText, pct, func() {
-					a.navigateTo(pageTasks)
-				}, cancelFn)
+				var viewTasks func()
+				if !mobile {
+					viewTasks = func() { a.followPage(pageTasks) }
+				}
+				scanBar(p, "src-scan-bar", L.SourcesFetchBarTitle(), detail, countText, pct, viewTasks, cancelFn)
 			} else if st.srcChecking {
 				ui.Row().Key("src-checking-bar").Style(
 					s.Width(s.Fill), s.Padding(10, 14), s.Radius(radiusCtl),
@@ -3062,7 +3104,7 @@ func (a *App) sourcesPage() {
 				).Children(func() {
 					ui.Icon(ic).Style(s.Width(14), s.Height(14), s.TextColor(fg), s.NoShrink(true))
 					ui.Text(noticeText).Style(s.FontSize(fontSmall), s.TextColor(fg), s.Grow(1))
-					if noticeTone == "warn" || noticeTone == "danger" {
+					if !mobile && (noticeTone == "warn" || noticeTone == "danger") {
 						btn(p, btnOpts{
 							key:     "src-notice-tasks",
 							label:   L.NavTasks(),
@@ -3077,6 +3119,15 @@ func (a *App) sourcesPage() {
 						a.fetchCredNotice = ""
 					}))
 				})
+			}
+
+			if isCustomScope && st.srcLibPrioInputs == nil {
+				if st.srcOverrideFailed {
+					btn(p, btnOpts{key: "src-retry-library", label: L.ActionRetry(), onClick: func() { a.loadLibraryFetchProviders(fetchLibID); a.changed() }})
+				} else {
+					ui.Spinner()
+				}
+				return
 			}
 
 			// Helper to render one provider row inside an insetList.
@@ -3094,7 +3145,7 @@ func (a *App) sourcesPage() {
 					hasAnySiteKey := hasGroupKey
 					hasRequiredSiteKey := false
 					for _, sp := range sites {
-						if a.node != nil && a.node.HasFetchCredential(sp.ID) {
+						if sp.ID != "fc2ppvdb" && a.node != nil && a.node.HasFetchCredential(sp.ID) {
 							hasAnySiteKey = true
 						}
 						if sp.AuthMode == fetch.SiteAuthAPIKey {
@@ -3105,7 +3156,7 @@ func (a *App) sourcesPage() {
 					ui.Column().Key("src-row-" + pr.ProviderID).Style(s.Width(s.Fill)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
 
-							if reorderable {
+							if reorderable && st.srcSettings {
 								ui.Icon(icGrip).Style(s.Width(14), s.Height(14), s.TextColor(p.faint), s.NoShrink(true))
 							} else if leadIcon != nil {
 								iconTile(p, leadIcon, 30, leadTone)
@@ -3139,7 +3190,7 @@ func (a *App) sourcesPage() {
 
 							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true), s.MaxWidth(s.Fill)).Children(func() {
 								statusPill(p, stTone, stLbl)
-								if reorderable {
+								if reorderable && st.srcSettings {
 									elUp := btn(p, btnOpts{
 										key:      "src-up-" + pr.ProviderID,
 										icon:     icArrowUp,
@@ -3322,6 +3373,11 @@ func (a *App) sourcesPage() {
 						})
 
 						// Expandable per-site breakdown with independent status & credentials.
+						if len(sites) > 0 && !expanded && pr.Enabled {
+							for _, sp := range sites {
+								a.siteLookupRow(p, sp, siteStatuses[sp.ID])
+							}
+						}
 						if len(sites) > 0 && expanded {
 							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
 							ui.Column().Key("src-sites-"+pr.ProviderID).Style(
@@ -3330,7 +3386,7 @@ func (a *App) sourcesPage() {
 								for si, spec := range sites {
 									sp := spec
 									sLabel := localizedSiteLabel(sp)
-									sHasKey := a.node != nil && a.node.HasFetchCredential(sp.ID)
+									sHasKey := sp.ID != "fc2ppvdb" && a.node != nil && a.node.HasFetchCredential(sp.ID)
 									sStat, sHasStat := siteStatuses[sp.ID]
 									sTone, sStatLbl := siteStatusMeta(sStat, sHasStat, sp.AuthMode, sHasKey)
 									authLbl := L.SourceAuthNone()
@@ -3347,7 +3403,7 @@ func (a *App) sourcesPage() {
 										ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
 									}
 									ui.Row().Key("src-site-"+sp.ID).Style(
-										s.Width(s.Fill), s.Padding(9, 16, 9, 40), s.Gap(10), s.Align(s.Center),
+										s.Width(s.Fill), s.Padding(9, 16), s.Gap(10), s.Align(s.Center), s.Wrap(true),
 									).Children(func() {
 										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 											ui.Text(sLabel).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text))
@@ -3360,24 +3416,7 @@ func (a *App) sourcesPage() {
 											}
 										})
 										statusPill(p, sTone, sStatLbl)
-										if sStat.Status == "blocked" || sStat.NeedsVerify {
-											sid := sp.ID
-											btn(p, btnOpts{
-												key:     "src-verify-" + sid,
-												icon:    icShieldAlert,
-												label:   L.SourcesVerifyBtn(),
-												variant: btnDefault,
-												small:   true,
-												onClick: a.act(func() {
-													if st.verifySiteID == sid {
-														st.verifySiteID = ""
-													} else {
-														st.verifySiteID = sid
-													}
-												}),
-											})
-										}
-										if sp.AuthMode != fetch.SiteAuthNone {
+										if sp.AuthMode != fetch.SiteAuthNone && sp.ID != "fc2ppvdb" {
 											sid := sp.ID
 											btn(p, btnOpts{
 												key:     "src-key-" + sid,
@@ -3441,6 +3480,29 @@ func (a *App) sourcesPage() {
 				}
 			}
 
+			if !st.srcSettings {
+				for _, enabled := range []bool{true, false} {
+					var rows []func()
+					for _, pr := range effective {
+						if pr.Enabled == enabled {
+							rows = append(rows, renderProviderRow(pr, nil, 0, false, icGlobe, "accent", pr.ProviderID == "local"))
+						}
+					}
+					if len(rows) == 0 {
+						continue
+					}
+					if enabled {
+						sectionGroupHeader(p, L.SourcesEnabled(), "", strconv.Itoa(len(rows)), nil)
+					} else {
+						btn(p, btnOpts{key: "src-disabled", label: L.SourcesDisabled() + " · " + strconv.Itoa(len(rows)), icon: icChevronDown, variant: btnGhost, onClick: a.act(func() { st.srcDisabled = !st.srcDisabled })})
+						if !st.srcDisabled {
+							continue
+						}
+					}
+					insetList(p, false, rows...)
+				}
+				return
+			}
 			// Group 1: Local files.
 			if len(localProvs) > 0 {
 				ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -3546,8 +3608,14 @@ func (a *App) sourcesPage() {
 					if a.fetchPrioInputs == nil {
 						a.fetchPrioInputs = map[string]*ui.Signal[string]{}
 					}
-					sig, ok := a.fetchPrioInputs[f]
-					if !ok {
+					sig := a.fetchPrioInputs[f]
+					if isCustomScope {
+						sig = st.srcLibPrioInputs[f]
+						if sig == nil {
+							sig = ui.NewSignal("")
+							st.srcLibPrioInputs[f] = sig
+						}
+					} else if sig == nil {
 						sig = ui.NewSignal(strings.Join(a.fetchFieldPrios[f], ", "))
 						a.fetchPrioInputs[f] = sig
 					}
@@ -3602,7 +3670,7 @@ func (a *App) sourcesPage() {
 func (a *App) renderCredentialEditor(p *palette, st *manageOpsState, credID, displayName string) {
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
 	ui.Row().Key("src-cred-row-"+credID).Style(
-		s.Width(s.Fill), s.Padding(10, 16, 10, 40), s.Gap(8), s.Align(s.Center),
+		s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Align(s.Center), s.Wrap(true),
 		s.Background(p.pane),
 	).Children(func() {
 		ui.Text(displayName).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.NoWrap(true))
@@ -3800,16 +3868,30 @@ func (a *App) loadLibraryFetchProviders(libraryID identity.LibraryID) {
 	}
 	st := a.getManageState()
 	st.srcOverrideLib = libraryID
+	st.srcOverrides = nil
+	st.srcLibPrioInputs = nil
+	st.srcOverrideFailed = false
 	st.srcOverrideSeq++
 	seq := st.srcOverrideSeq
 	a.async(func() {
 		ov, err := a.node.ListLibraryFetchProviders(a.ctx, libraryID)
-		if err != nil {
-			return
+		var priorities map[string][]string
+		if err == nil {
+			priorities, err = a.node.ListLibraryFetchFieldPriorities(a.ctx, libraryID)
 		}
 		a.laterQuiet(func() {
 			if st.srcOverrideSeq != seq || st.srcOverrideLib != libraryID {
 				return
+			}
+			if err != nil {
+				st.srcNotice, st.srcNoticeTone = uiErr(err), "warn"
+				st.srcOverrideFailed = true
+				a.changed()
+				return
+			}
+			st.srcLibPrioInputs = map[string]*ui.Signal[string]{}
+			for field, ids := range priorities {
+				st.srcLibPrioInputs[field] = ui.NewSignal(strings.Join(ids, ", "))
 			}
 			st.srcOverrides = ov
 			a.changed()
@@ -3844,147 +3926,6 @@ func (a *App) openExternalHTTP(rawURL string) {
 		fn = mygo.Shell.OpenExternal
 	}
 	_ = fn(trimmed)
-}
-
-func (a *App) verifyCookieSignal(st *manageOpsState, siteID string) *ui.Signal[string] {
-	if st.verifyCookies == nil {
-		st.verifyCookies = map[string]*ui.Signal[string]{}
-	}
-	sig, ok := st.verifyCookies[siteID]
-	if !ok {
-		sig = ui.NewSignal("")
-		st.verifyCookies[siteID] = sig
-	}
-	return sig
-}
-
-// renderVerifyChallengeBanners renders amber user-assisted verification cards
-// for each upstream site awaiting a manual human check in the user's browser
-// (plus an optional manually selected blocked site when includeManual is true).
-func (a *App) renderVerifyChallengeBanners(p *palette, st *manageOpsState, keyPrefix string, includeManual bool) {
-	if a.node == nil {
-		return
-	}
-	list := a.node.ListFetchChallenges()
-	seen := make(map[string]bool, len(list))
-	for _, ch := range list {
-		seen[ch.SiteID] = true
-	}
-	if includeManual && st.verifySiteID != "" && !seen[st.verifySiteID] {
-		if sp, ok := fetch.SiteSpecByID(st.verifySiteID); ok {
-			list = append(list, fetch.PendingChallenge{
-				SiteID:  sp.ID,
-				GroupID: sp.GroupID,
-				Label:   localizedSiteLabel(sp),
-				URL:     sp.ProbeURL,
-			})
-		}
-	}
-	if len(list) == 0 {
-		return
-	}
-	for _, item := range list {
-		ch := item
-		sid := ch.SiteID
-		siteLbl := ch.Label
-		if sp, ok := fetch.SiteSpecByID(sid); ok {
-			siteLbl = localizedSiteLabel(sp)
-		}
-		if siteLbl == "" {
-			siteLbl = sid
-		}
-		targetURL := ch.URL
-		if targetURL == "" {
-			if sp, ok := fetch.SiteSpecByID(sid); ok {
-				targetURL = sp.ProbeURL
-			}
-		}
-		cookieSig := a.verifyCookieSignal(st, sid)
-		ui.Column().Key(keyPrefix+"-verify-card-"+sid).Style(
-			s.Width(s.Fill), s.Padding(14, 16), s.Radius(radiusCard),
-			s.Background(p.warnBg), s.BorderWidth(1), s.BorderColor(p.warnBorder), s.Gap(10),
-		).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-				iconTile(p, icShieldAlert, 30, "warn")
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-						ui.Text(L.SourcesVerifyBannerTitle()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
-						statusPill(p, "warn", siteLbl)
-					})
-					ui.Text(L.SourcesVerifyBannerBody(siteLbl)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
-				})
-				if targetURL != "" {
-					u := targetURL
-					btn(p, btnOpts{
-						key:     keyPrefix + "-verify-open-" + sid,
-						icon:    icExternal,
-						label:   L.SourcesVerifyOpenBrowser(),
-						variant: btnDefault,
-						small:   true,
-						onClick: func() { a.openExternalHTTP(u) },
-					})
-				}
-			})
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-				ui.TextInput(cookieSig).Placeholder(L.SourcesVerifyCookiePlaceholder()).Password(true).Key(keyPrefix+"-verify-ck-"+sid).Style(s.Grow(1), s.MinWidth(220))
-				btn(p, btnOpts{
-					key:     keyPrefix + "-verify-resume-" + sid,
-					icon:    icCheck,
-					label:   L.SourcesVerifyResume(),
-					variant: btnPrimary,
-					small:   true,
-					onClick: func() {
-						if a.node == nil {
-							return
-						}
-						ck := strings.TrimSpace(cookieSig.Peek())
-						cookieSig.Set("")
-						if st.verifySiteID == sid {
-							st.verifySiteID = ""
-						}
-						a.async(func() {
-							err := a.node.ResolveFetchChallenge(a.ctx, sid, ck)
-							a.later(func() {
-								if err != nil {
-									st.srcNotice = uiErr(err)
-									st.srcNoticeTone = "warn"
-								} else {
-									a.fetchCredNotice = ""
-									st.srcNotice = L.SourcesVerifyResumed(siteLbl)
-									st.srcNoticeTone = "ok"
-								}
-								a.Refresh()
-							})
-						})
-					},
-				})
-				btn(p, btnOpts{
-					key:     keyPrefix + "-verify-skip-" + sid,
-					label:   L.SourcesVerifySkip(),
-					variant: btnGhost,
-					small:   true,
-					onClick: func() {
-						if a.node == nil {
-							return
-						}
-						cookieSig.Set("")
-						if st.verifySiteID == sid {
-							st.verifySiteID = ""
-						}
-						a.async(func() {
-							_ = a.node.SkipFetchChallenge(a.ctx, sid)
-							a.later(func() {
-								a.fetchCredNotice = ""
-								st.srcNotice = L.SourcesVerifySkipped(siteLbl)
-								st.srcNoticeTone = "warn"
-								a.Refresh()
-							})
-						})
-					},
-				})
-			})
-		})
-	}
 }
 
 // taskStatusMeta maps a TaskRecord.Status token to its semantic statusPill tone
@@ -4028,7 +3969,7 @@ func taskKindIcon(kind string) (*ui.SVG, string) {
 	}
 }
 
-// tasksPage renders the v0.2 Task Center matching design/Tasks.html with
+// tasksPage renders the Task Center with
 // grouped running/paused/attention/finished sections, scanBar progress meters,
 // Pause/Resume/Cancel controls, per-card Dismiss & Clear alerts for stuck
 // attention/failed items, localized status labels, and emptyBox.
@@ -4189,7 +4130,9 @@ func (a *App) tasksPage() {
 					ui.Text(L.TasksRedactedHint()).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				})
 			}
-			a.renderVerifyChallengeBanners(p, st, "tasks", false)
+			if a.node != nil {
+				a.verifyPanel(p, st, "tasks", a.node.ListFetchChallenges())
+			}
 
 			if visibleCount == 0 {
 				if len(a.tasks) == 0 {
@@ -4226,6 +4169,12 @@ func (a *App) tasksPage() {
 								ui.Column().Style(s.Grow(1), s.MinWidth(180), s.Gap(2)).Children(func() {
 									ui.Text(t.Title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.text))
 									if d := storage.RedactLog(t.Detail); d != "" {
+										switch d {
+										case "verification_expired":
+											d = L.VerifyFlowExpired()
+										case "verification_interrupted":
+											d = L.VerifyFlowInterrupted()
+										}
 										ui.Text(d).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 									}
 								})
@@ -4349,17 +4298,21 @@ func (a *App) tasksPage() {
 										})
 										ui.Textf("%d%%", t.ProgressPct).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted))
 										statusPill(p, tone, stLbl)
-										btn(p, btnOpts{
-											key:      "task-resume-" + tid,
-											icon:     icPlayFilled,
-											label:    L.TaskResume(),
-											variant:  btnPrimary,
-											small:    true,
-											disabled: a.node == nil,
-											onClick: func() {
-												a.async(func() { _ = a.node.ResumeTask(a.ctx, tid) })
-											},
-										})
+										if t.Kind == "fetch" && t.Detail == "verification_required" {
+											btn(p, btnOpts{key: "task-verify-" + tid, label: L.SourcesVerifyBtn(), variant: btnPrimary, small: true, onClick: func() { st.srcTab = ""; a.followPage(pageSources) }})
+										} else {
+											btn(p, btnOpts{
+												key:      "task-resume-" + tid,
+												icon:     icPlayFilled,
+												label:    L.TaskResume(),
+												variant:  btnPrimary,
+												small:    true,
+												disabled: a.node == nil,
+												onClick: func() {
+													a.async(func() { _ = a.node.ResumeTask(a.ctx, tid) })
+												},
+											})
+										}
 										btn(p, btnOpts{
 											key:      "task-cancel-" + tid,
 											icon:     icClose,

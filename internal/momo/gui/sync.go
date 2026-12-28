@@ -657,8 +657,7 @@ func syncStateBadge(mode string, ps storage.SyncPeerLibraryState, hasState, onli
 // compiles untouched.
 func (a *App) backupPage() { a.syncPage() }
 
-// syncPage renders the v0.2 symmetric peer-sync workspace matching
-// design/Sync.html: paused-warning banners (#21), calm empty state with 0
+// syncPage renders the v0.2 symmetric peer-sync workspace with paused-warning banners (#21), calm empty state with 0
 // paired devices, explicit library scope bar, per-library × per-device access
 // matrix, initial-sync strategy modal (#22/#23), device-local sync options,
 // recovery area, and local library snapshot export/import.
@@ -831,7 +830,7 @@ func (a *App) syncPage() {
 							})
 						})
 					} else {
-						// Calm scope intro line matching design/Sync.html.
+						// Calm scope intro line
 						ui.Row().Key("sync-lead-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 							scopeTag(p, L.ScopeLibraryDevice())
 							ui.Text(L.SyncLead()).Style(s.FontSize(fontSmall), s.TextColor(p.muted), s.Grow(1), s.MinWidth(220))
@@ -1439,7 +1438,7 @@ func (a *App) renderSyncActiveTransfersBanner(p *palette, transfers []peersync.T
 }
 
 // renderSyncLibraryMatrix renders the per-library × per-device sharing card for
-// lib matching design/Sync.html. Remote root_path values are never shown.
+// lib. Remote root_path values are never shown.
 func (a *App) renderSyncLibraryMatrix(
 	p *palette,
 	lib storage.Library,
@@ -2310,7 +2309,7 @@ func (a *App) renderSyncRecoverySectionWithReason(p *palette, selLibID identity.
 }
 
 // renderSyncLocalSnapshotCard renders the offline single-library metadata
-// snapshot export/import card matching design/Sync.html.
+// snapshot export/import card.
 func (a *App) renderSyncLocalSnapshotCard(p *palette, selLibID, snapshotLibID identity.LibraryID) {
 	targetID := snapshotLibID
 	if targetID == "" {

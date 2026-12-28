@@ -46,6 +46,18 @@ const (
 // requestNodeChange keeps a network-only notice out of SQLite and out of unrelated pages.
 func (a *App) requestNodeChange(kind core.ChangeKind) {
 	var d dataDomains
+	if ms := a.mobile; ms != nil && !ms.background && !a.locked && a.canReadPage() {
+		if kind&core.RecoveryChanged != 0 && ms.tab == mobTabLibrary {
+			a.changed()
+		}
+		if kind&core.PeerCatalogChanged != 0 {
+			a.clearMissingCovers()
+			d |= a.visibleDomains() & (loadStatus | loadPeers | loadCatalog | loadDetail | loadSync)
+			if ms.tab == mobTabNodes || ms.tab == mobTabLibrary {
+				a.mobileRefreshPeerPerms()
+			}
+		}
+	}
 	if kind&core.DataChanged != 0 {
 		d |= loadChanges
 	}
@@ -71,6 +83,9 @@ func (a *App) visibleDomains() dataDomains {
 		case mobTabLibrary:
 			d |= loadCatalog | loadFavorites
 		case mobTabFavorites:
+			if a.onlineFavoriteSelected() {
+				return d
+			}
 			switch ms.favSubTab {
 			case mobFavSubLists:
 				d |= loadLists
@@ -81,6 +96,8 @@ func (a *App) visibleDomains() dataDomains {
 			}
 		case mobTabNodes:
 			d |= loadSync
+		case mobTabSources:
+			d |= loadFetch
 		}
 		return d
 	}
@@ -154,6 +171,10 @@ func (a *App) runRefresh() {
 	favTab, histFilter := a.favTab, a.histFilter
 	fq, hq := a.buildFavoritesQuery(pst), a.buildHistoryQuery(pst)
 	mobile := a.mobile != nil
+	var mobileList string
+	if mobile && a.mobile.tab == mobTabFavorites && a.mobile.favSubTab == mobFavSubLists && !a.mobile.detailOpen {
+		mobileList = a.mobile.selectedLst
+	}
 	caps := resolver.DefaultClientCaps()
 	if mobile && d&loadDetail != 0 {
 		caps = a.mobile.clientCaps()
@@ -263,6 +284,14 @@ func (a *App) runRefresh() {
 		var membership map[string]bool
 		if d&loadLists != 0 {
 			membership = a.readLists(ctx, mid, d&loadDetail != 0, !mobile && favTab == 2, ids, add)
+			if mobileList != "" {
+				if members, err := a.node.Store().ListCustomListMediaIDs(ctx, mobileList); err == nil {
+					for _, id := range members {
+						ids[id] = true
+					}
+					add(func() { a.mobile.listMembers[mobileList] = members })
+				}
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -270,13 +299,33 @@ func (a *App) runRefresh() {
 		if d&(loadCatalog|loadDetail|loadFavorites|loadHistory) != 0 || len(ids) > 0 {
 			flush(false)
 		}
-		a.readCatalog(ctx, d, query, add)
+		var preview func(core.CatalogSummaryPage)
+		if mobile {
+			preview = func(page core.CatalogSummaryPage) {
+				add(func() { a.catalogPage = page })
+				flush(false)
+			}
+		}
+		a.readCatalog(ctx, d, query, add, preview)
+		if mobile && d&loadCatalog != 0 {
+			flush(false)
+		}
 		if ctx.Err() != nil {
 			return
 		}
 		if d&loadFavorites != 0 && !mobile && favTab != 2 {
-			if v, err := a.node.QueryFavoritesPage(ctx, fq); err == nil {
+			requestedPage := fq.Page
+			v, err := a.node.QueryFavoritesPage(ctx, fq)
+			if err == nil && fq.Page > 1 && len(v.Items) == 0 {
+				fq.Page = max(1, (v.Total+fq.PageSize-1)/fq.PageSize)
+				v, err = a.node.QueryFavoritesPage(ctx, fq)
+			}
+			if err == nil {
 				add(func() {
+					if v.Page < requestedPage && a.page == pageFavorites {
+						a.lastRow(len(v.Items))
+					}
+					pst.favFilter.pageNum = v.Page
 					pst.favPage = v
 					pst.favPageLoaded = true
 					pst.favPageTab = favTab
@@ -285,8 +334,18 @@ func (a *App) runRefresh() {
 			}
 		}
 		if d&loadHistory != 0 && !mobile {
-			if v, err := a.node.QueryHistoryPage(ctx, hq); err == nil {
+			requestedPage := hq.Page
+			v, err := a.node.QueryHistoryPage(ctx, hq)
+			if err == nil && hq.Page > 1 && len(v.Items) == 0 {
+				hq.Page = max(1, (v.Total+hq.PageSize-1)/hq.PageSize)
+				v, err = a.node.QueryHistoryPage(ctx, hq)
+			}
+			if err == nil {
 				add(func() {
+					if v.Page < requestedPage && a.page == pageHistory {
+						a.lastRow(len(v.Items))
+					}
+					pst.histFilterState.pageNum = v.Page
 					pst.histPage = v
 					pst.histPageLoaded = true
 					pst.histPageStatus = histFilter
@@ -573,15 +632,22 @@ func (a *App) readUserLists(ctx context.Context, d dataDomains, ids map[identity
 }
 
 // readCatalog corrects an empty last page without reloading unrelated domains.
-func (a *App) readCatalog(ctx context.Context, d dataDomains, query core.LibraryQuery, add func(func())) {
+func (a *App) readCatalog(ctx context.Context, d dataDomains, query core.LibraryQuery, add func(func()), preview func(core.CatalogSummaryPage)) {
 	if d&loadCatalog != 0 {
-		cat, err := a.node.QueryLibrary(ctx, query)
+		requestedPage := query.Page
+		cat, err := a.node.QueryLibraryPreview(ctx, query, preview)
 		if err == nil && cat.Page > 1 && len(cat.Items) == 0 {
 			query.Page = max(1, (cat.Total+query.PageSize-1)/query.PageSize)
 			cat, err = a.node.QueryLibrary(ctx, query)
 		}
 		if err == nil {
-			add(func() { a.catalogPage = cat; a.libraryPageNum = query.Page })
+			add(func() {
+				if cat.Page < requestedPage && (a.mobile == nil && a.page == pageLibrary || a.mobile != nil && a.mobile.tab == mobTabLibrary) {
+					a.lastRow(len(cat.Items))
+				}
+				a.catalogPage = cat
+				a.libraryPageNum = cat.Page
+			})
 		}
 		if v, err := a.node.OfflineFilesSummary(ctx); err == nil {
 			add(func() {

@@ -41,8 +41,8 @@ var builtinSiteSpecs = []SiteSpec{
 
 	{ID: "fc2_product", Label: "FC2", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://adult.contents.fc2.com/"},
 	{ID: "fc2cmadb", Label: "FC2CMADB", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://fc2cmadb.com/"},
-	{ID: "fc2ppvdb", Label: "FC2PPV-DB", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://fc2ppvdb.com/"},
-	{ID: "javten", Label: "JAVten", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://javten.com/"},
+	{ID: "fc2ppvdb", Label: "FC2PPV-DB", GroupID: "fc2", AuthMode: SiteAuthOptionalCookie, ProbeURL: fc2DBOrigin + "/"},
+	{ID: "javten", Label: "JAVten", GroupID: "fc2", AuthMode: SiteAuthOptionalCookie, ProbeURL: javtenOrigin + "/"},
 	{ID: "javarchive", Label: "JavArchive", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://javarchive.com/"},
 
 	{ID: "fc2club", Label: "FC2Club", GroupID: "amane_opt", AuthMode: SiteAuthNone, ProbeURL: "https://fc2club.top/"},
@@ -61,9 +61,11 @@ var builtinSiteSpecs = []SiteSpec{
 	{ID: "instagram", Label: "Instagram", GroupID: "people", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.instagram.com/"},
 }
 
+var javDBLink = regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`)
+
 // init supplies source-specific policies before opening the first node.
 func init() {
-	InstallCatalog(Catalog{Sites: builtinSiteSpecs, Defaults: defaultProviders, Register: register, Probe: probeSite, Normalize: normFetchNS, PublicFallback: "western", PortraitGroup: "people", LegacyCredentialKeys: []string{"stashdb", "theporndb", "dmm", "javbus", "javdb", "mgstage", "instagram"}})
+	InstallCatalog(Catalog{Sites: builtinSiteSpecs, Defaults: defaultProviders, Register: register, Probe: probeSite, Normalize: normFetchNS, NeedsMore: needsMoreMetadata, PublicFallback: "western", PortraitGroup: "people", LegacyCredentialKeys: []string{"stashdb", "theporndb", "dmm", "javbus", "javdb", "mgstage", "instagram"}})
 }
 
 // register binds each authorized source to the node's shared transport and limiter.
@@ -91,17 +93,19 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 			&StructuredHTMLProvider{ProviderID: "dahlia", Ver: "1", URLTemplate: "https://dahlia-av.jp/works/%s/", StudioHint: "DAHLIA", Confidence: 0.95, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dahlia")},
 		},
 	})
+	// FC2 may use JavDB only through the separately authorized general group.
+	ordinary := map[string]bool{identity.NamespaceStandard: true, "amateur": true, avidentity.NamespaceUncensored: true}
 	e.Register(&ChainProvider{
 		ProviderID: "general", Ver: "1",
-		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, avidentity.NamespaceUncensored: true},
+		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, avidentity.NamespaceUncensored: true, avidentity.NamespaceFC2: true},
 		OnMember:   e.RecordSiteOutcome,
 		ShouldSkip: e.ShouldSkipSite,
 		Members: []Provider{
 			&R18DevProvider{Client: cli, Limiter: lim, HeaderFn: cookieHeader("r18dev")},
-			&StructuredHTMLProvider{ProviderID: "dmm", Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return formatDMMCID(s, "") }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm")},
-			&StructuredHTMLProvider{ProviderID: "avbase", Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim, HeaderFn: cookieHeader("avbase")},
-			&StructuredHTMLProvider{ProviderID: "javbus", Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus")},
-			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`), VerifyCodeMatch: true, Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb")},
+			&StructuredHTMLProvider{ProviderID: "dmm", Namespaces: ordinary, Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return formatDMMCID(s, "") }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm")},
+			&StructuredHTMLProvider{ProviderID: "avbase", Namespaces: ordinary, Ver: "1", URLTemplate: "https://www.avbase.net/works/%s", Confidence: 0.90, Client: cli, Limiter: lim, HeaderFn: cookieHeader("avbase")},
+			&StructuredHTMLProvider{ProviderID: "javbus", Namespaces: ordinary, Ver: "1", URLTemplate: "https://www.javbus.com/%s", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javbus")},
+			&StructuredHTMLProvider{ProviderID: "javdb", Ver: "1", URLTemplate: "https://javdb.com/search?q=%s&f=all", SearchLinkPattern: javDBLink, VerifyCodeMatch: true, Confidence: 0.87, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javdb")},
 		},
 	})
 	e.Register(&ChainProvider{
@@ -116,16 +120,17 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 		},
 	})
 	e.Register(&ChainProvider{
-		ProviderID: "fc2", Ver: "1",
-		Namespaces: map[string]bool{avidentity.NamespaceFC2: true},
-		OnMember:   e.RecordSiteOutcome,
-		ShouldSkip: e.ShouldSkipSite,
+		ProviderID: "fc2", Ver: "2",
+		MergeMember: mergeFC2Member,
+		Namespaces:  map[string]bool{avidentity.NamespaceFC2: true},
+		OnMember:    e.RecordSiteOutcome,
+		ShouldSkip:  e.ShouldSkipSite,
 		Members: []Provider{
-			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.88, Client: cli, Limiter: lim, HeaderFn: cookieHeader("fc2_product")},
-			&StructuredHTMLProvider{ProviderID: "fc2cmadb", Ver: "1", URLTemplate: "https://fc2cmadb.com/video/%s", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.85, Client: cli, Limiter: lim, HeaderFn: cookieHeader("fc2cmadb")},
-			&StructuredHTMLProvider{ProviderID: "fc2ppvdb", Ver: "1", URLTemplate: "https://fc2ppvdb.com/articles/%s", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.84, Client: cli, Limiter: lim, HeaderFn: cookieHeader("fc2ppvdb")},
-			&StructuredHTMLProvider{ProviderID: "javten", Ver: "1", URLTemplate: "https://javten.com/video/%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.82, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javten")},
-			&StructuredHTMLProvider{ProviderID: "javarchive", Ver: "1", URLTemplate: "https://javarchive.com/fc2-ppv-%s/", CodeTransform: FC2NumericID, StudioHint: "FC2", Confidence: 0.82, Client: cli, Limiter: lim, HeaderFn: cookieHeader("javarchive")},
+			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", CodeTransform: FC2NumericID, Confidence: 0.88, Client: cli, Limiter: lim},
+			&StructuredHTMLProvider{ProviderID: "fc2cmadb", Ver: "1", URLTemplate: "https://fc2cmadb.com/video/%s", CodeTransform: FC2NumericID, Confidence: 0.85, Client: cli, Limiter: lim},
+			fc2Source("fc2ppvdb", cli, lim, nil),
+			fc2Source("javten", cli, lim, cookieHeader("javten")),
+			&StructuredHTMLProvider{ProviderID: "javarchive", Ver: "1", URLTemplate: "https://javarchive.com/fc2-ppv-%s/", CodeTransform: FC2NumericID, Confidence: 0.82, Client: cli, Limiter: lim},
 		},
 	})
 	e.Register(&ChainProvider{
@@ -177,7 +182,11 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 
 // probeSite selects the credential format and probe operation for one site.
 func probeSite(e *Engine, ctx context.Context, cli *http.Client, spec SiteSpec) SiteStatus {
-	cred := strings.TrimSpace(e.Credential(spec.ID))
+	var cred string
+	// Only a transient, origin-bound recheck may authorize the replacement domain.
+	if spec.AuthMode != SiteAuthNone && spec.ID != "fc2ppvdb" {
+		cred = strings.TrimSpace(e.Credential(spec.ID))
+	}
 	if spec.AuthMode == SiteAuthAPIKey && cred == "" {
 		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
 	}

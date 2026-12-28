@@ -1,0 +1,599 @@
+package gui
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/avidentity"
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
+	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
+	"github.com/egoist/mygo/ui"
+)
+
+var filmSources = []string{webmedia.MissAV, webmedia.Jable}
+
+// onlineState owns one window's private browsing history. Only favorites reach disk.
+type onlineState struct {
+	positions                map[online.Ref]webMark
+	source                   string
+	channels                 map[[2]string]*onlineRoute
+	paths                    map[[2]string][]*onlineRoute
+	last                     map[string]string
+	stack                    []*onlineRoute
+	recent                   map[string][]string
+	menu                     string
+	selectedFavorites        bool
+	favorites                *onlineRoute
+	saved                    []onlineFavorite
+	reading, loaded, writing bool
+	readErr, writeErr        error
+	covers                   map[online.Link]*onlineCover
+	coverSlots               chan struct{}
+}
+
+// onlineRoute keeps every parent list alive while a child result or player is open.
+type onlineRoute struct {
+	query                         webmedia.Query
+	film                          webmedia.Film
+	films                         []webmedia.Film
+	terms, options                []webmedia.Term
+	next                          string
+	cursors                       map[string]bool
+	pages                         int
+	pending                       *onlineResponse
+	selected                      online.Ref
+	scroll, horizontal, directory *ui.ScrollState
+	preview                       *ui.ScrollState
+	sections                      map[string]*onlineRoute
+	selectedSection               string
+	draft                         *ui.Signal[string]
+	scope                         webmedia.Term
+	local                         map[online.Ref]bool
+	focus, restore                bool
+	err                           error
+	request                       context.Context
+	cancel                        context.CancelFunc
+	refresh                       bool
+}
+
+// onlineResponse contains one source page, with no playback or transfer addresses resolved.
+type onlineResponse struct {
+	films []webmedia.Film
+	local map[online.Ref]bool
+	terms []webmedia.Term
+	next  string
+	err   error
+}
+
+// siteClient shares permission and ephemeral sessions within one unlocked profile.
+func (a *App) siteClient() *webmedia.Client {
+	if a.webClient == nil {
+		a.webClient = webmedia.New()
+	}
+	return a.webClient
+}
+
+// setSiteEnabled drops all affected browsing data when a site loses permission.
+func (a *App) setSiteEnabled(source string, enabled bool) {
+	if enabled && a.locked {
+		return
+	}
+	a.siteClient().SetEnabled(source, enabled)
+	if !enabled && a.webPlayerActive() && a.webPlayer.ref.AdapterID == source {
+		a.closeWebPlayer()
+	}
+	if source == webmedia.Mag18 && !enabled {
+		a.leaveResources(true)
+	}
+	if o := a.online; !enabled && o != nil && slices.Contains(filmSources, source) {
+		for k, r := range o.channels {
+			if k[0] == source {
+				r.stop()
+				delete(o.channels, k)
+			}
+		}
+		delete(o.recent, source)
+		for ref := range o.positions {
+			if ref.AdapterID == source {
+				delete(o.positions, ref)
+			}
+		}
+		delete(o.last, source)
+		for key := range o.paths {
+			if key[0] == source {
+				delete(o.paths, key)
+			}
+		}
+		for _, r := range o.stack {
+			if r.query.Source == source {
+				o.reset()
+				break
+			}
+		}
+		for i, f := range o.favorites.films {
+			if f.Ref.AdapterID == source {
+				o.favorites.films[i].Cover = online.Link{}
+			}
+		}
+		o.clearCovers()
+	}
+	a.changed()
+}
+
+// onlineModel creates the in-memory session without scheduling network activity.
+func (a *App) onlineModel() *onlineState {
+	if a.online == nil {
+		a.online = &onlineState{
+			source:     filmSources[0],
+			channels:   make(map[[2]string]*onlineRoute),
+			paths:      make(map[[2]string][]*onlineRoute),
+			last:       make(map[string]string),
+			recent:     make(map[string][]string),
+			favorites:  newOnlineRoute("", "favorites"),
+			covers:     make(map[online.Link]*onlineCover),
+			coverSlots: make(chan struct{}, 4),
+		}
+	}
+	return a.online
+}
+
+// newOnlineRoute attaches independent scroll positions to a source-scoped request.
+func newOnlineRoute(source, channel string) *onlineRoute {
+	r := &onlineRoute{query: webmedia.Query{Source: source, Channel: channel}, scroll: ui.NewScrollState(), horizontal: ui.NewScrollState(), directory: ui.NewScrollState()}
+	if channel == "categories" {
+		r.draft = ui.NewSignal("")
+		if kinds := webmedia.CapabilitiesFor(source).Kinds; len(kinds) > 0 {
+			r.query.Term.Kind = kinds[0]
+		}
+	}
+	if channel == "discover" {
+		r.sections = make(map[string]*onlineRoute)
+		for _, ch := range webmedia.CapabilitiesFor(source).Channels {
+			if ch == "popular" || ch == "collections" || ch == "released" {
+				r.sections[ch] = newOnlineRoute(source, ch)
+			}
+		}
+	}
+	if channel == "search" {
+		r.draft = ui.NewSignal("")
+		r.focus = true
+	}
+	return r
+}
+
+// top returns the active destination, or nil outside online browsing.
+func (o *onlineState) top() *onlineRoute {
+	if len(o.stack) == 0 {
+		return nil
+	}
+	return o.stack[len(o.stack)-1]
+}
+
+// stop invalidates deliveries even if the same route is immediately reopened.
+func (r *onlineRoute) stop() {
+	if r == nil {
+		return
+	}
+	for _, section := range r.sections {
+		section.stop()
+	}
+	if r.cancel != nil {
+		r.cancel()
+		r.cancel = nil
+		r.request = nil
+	}
+}
+
+// reset dismisses transient children and menus while preserving channel history.
+func (o *onlineState) reset() {
+	for _, r := range o.stack {
+		r.stop()
+	}
+	o.stack = nil
+	o.menu = ""
+}
+
+// push opens a nested page and suspends its parent until Back.
+func (o *onlineState) push(r *onlineRoute) {
+	o.top().stop()
+	o.menu = ""
+	o.stack = append(o.stack, r)
+}
+
+// channel switches the current site tab or pushes a full section from Discover.
+func (o *onlineState) channel(source, name string, push bool) {
+	if name == "" {
+		name = o.last[source]
+		if name == "" {
+			name = "discover"
+		}
+	}
+	if !push {
+		// Remember directly selected taxonomy pages independently of each site's tabs.
+		if len(o.stack) > 0 && o.stack[0] != o.favorites {
+			root := o.stack[0]
+			depth := 1
+			for depth < len(o.stack) && o.stack[depth].query.Channel == "categories" && o.stack[depth].query.Term.Ref.ItemID != "" {
+				depth++
+			}
+			o.paths[[2]string{root.query.Source, root.query.Channel}] = slices.Clone(o.stack[:depth])
+		}
+		o.reset()
+		o.source = source
+		o.last[source] = name
+	}
+	k := [2]string{source, name}
+	if !push && len(o.paths[k]) > 0 {
+		o.stack = slices.Clone(o.paths[k])
+		delete(o.paths, k)
+		return
+	}
+	r := o.channels[k]
+	if r == nil {
+		r = newOnlineRoute(source, name)
+		o.channels[k] = r
+	}
+	o.push(r)
+}
+
+// detail changes only the preview when selecting another card in a split pane.
+func (o *onlineState) detail(parent *onlineRoute, film webmedia.Film) {
+	if o.top() != parent {
+		o.pop()
+	}
+	parent.selected = film.Ref
+	parent.preview = ui.NewScrollState()
+	parent.restore = true
+	r := newOnlineRoute(film.Ref.AdapterID, "detail")
+	r.film = film
+	r.local = parent.local
+	if section := parent.sections[parent.selectedSection]; section != nil {
+		r.local = section.local
+	}
+	o.push(r)
+}
+
+// term preserves the originating category, search or film on the return stack.
+func (o *onlineState) term(source string, term webmedia.Term) {
+	r := newOnlineRoute(source, "categories")
+	r.query.Term = term
+	o.push(r)
+}
+
+// pop restores the original list and its focused card after leaving a film.
+func (o *onlineState) pop() {
+	r := o.top()
+	r.stop()
+	o.stack = slices.Delete(o.stack, len(o.stack)-1, len(o.stack))
+	if p := o.top(); p != nil && r.query.Channel == "detail" {
+		p.restore = true
+		p.preview = nil
+	}
+}
+
+// activate closes a split preview before a left-pane control changes the list.
+func (o *onlineState) activate(r *onlineRoute) {
+	if o.top() != r && len(o.stack) > 1 && o.stack[len(o.stack)-2] == r {
+		o.pop()
+	}
+}
+
+// onlineCanBack exposes menus and nested routes to the common Back dispatcher.
+func (a *App) onlineCanBack() bool {
+	return a.online != nil && (a.online.menu != "" || len(a.online.stack) > 1)
+}
+
+// onlineBack dismisses one sheet or route without touching local navigation.
+func (a *App) onlineBack() bool {
+	if !a.onlineCanBack() {
+		return false
+	}
+	if a.online.menu != "" {
+		a.online.menu = ""
+	} else {
+		a.online.pop()
+	}
+	a.changed()
+	return true
+}
+
+// leaveOnline cancels obsolete work and erases all sensitive state on lock or shutdown.
+func (a *App) leaveOnline(clear bool) {
+	if o := a.online; o != nil {
+		o.reset()
+		o.clearCovers()
+	}
+	if clear {
+		if c := a.webClient; c != nil {
+			for _, id := range []string{webmedia.MissAV, webmedia.Jable, webmedia.Mag18} {
+				c.SetEnabled(id, false)
+			}
+		}
+		a.online = nil
+		a.webClient = nil
+	}
+}
+
+// openOnlineSearch focuses an explicit search without sending a request while typing.
+func (a *App) openOnlineSearch() bool {
+	if a.locked || a.online == nil || a.online.top() == nil {
+		return false
+	}
+	o := a.online
+	r := o.top()
+	if r.query.Channel == "favorites" {
+		return false
+	}
+	if r.query.Channel != "search" {
+		q := newOnlineRoute(r.query.Source, "search")
+		if r.query.Term.Ref.ItemID != "" {
+			q.scope = r.query.Term
+			q.query.Filters = []webmedia.Term{q.scope}
+		}
+		o.push(q)
+	} else {
+		r.focus = true
+		o.menu = ""
+	}
+	a.changed()
+	return true
+}
+
+// submit sends just the user-confirmed text and the optional category restriction.
+func (o *onlineState) submit(r *onlineRoute) {
+	text := strings.TrimSpace(r.draft.Peek())
+	if text == "" {
+		return
+	}
+	r.query.Text = text
+	r.focus = false
+	recent := slices.DeleteFunc(o.recent[r.query.Source], func(s string) bool { return text == s })
+	o.recent[r.query.Source] = append([]string{text}, recent[:min(5, len(recent))]...)
+	r.restart()
+}
+
+// restart invalidates cursors when the user changes the request.
+func (r *onlineRoute) restart() {
+	r.stop()
+	for _, section := range r.sections {
+		section.restart()
+	}
+	r.films = nil
+	r.local = nil
+	r.terms = nil
+	r.cursors = nil
+	r.pending = nil
+	r.err = nil
+	r.pages = 0
+	r.next = ""
+	r.refresh = false
+	r.scroll = ui.NewScrollState()
+	r.horizontal = ui.NewScrollState()
+	r.selected = online.Ref{}
+	r.restore = false
+}
+
+// appendOnlineTerms deduplicates taxonomy entries by kind and opaque identifier.
+func appendOnlineTerms(dst []webmedia.Term, input ...webmedia.Term) []webmedia.Term {
+	for _, term := range input {
+		if term.Ref.ItemID != "" && term.Name != "" && !slices.ContainsFunc(dst, func(t webmedia.Term) bool { return t.Kind == term.Kind && t.Ref == term.Ref }) {
+			dst = append(dst, term)
+		}
+	}
+	return dst
+}
+
+// applyPending replaces the current list only after the user accepts the new arrivals.
+func (r *onlineRoute) applyPending() {
+	if r.pending == nil {
+		return
+	}
+	data := *r.pending
+	r.restart()
+	r.accept(data, false)
+}
+
+// accept commits a completed page once, retaining previous pages on error or refresh.
+func (r *onlineRoute) accept(data onlineResponse, refresh bool) {
+	r.err = data.err
+	if data.err != nil {
+		return
+	}
+	if refresh && r.pages > 0 && len(r.films) > 0 && (r.query.Channel == "discover" || r.query.Channel == "released" || r.query.Channel == "added") {
+		if len(data.films) > 0 && data.films[0].Ref != r.films[0].Ref {
+			r.pending = &data
+		} else {
+			r.pending = nil
+		}
+		return
+	}
+	if refresh {
+		r.restart()
+	}
+	if r.cursors == nil {
+		r.cursors = make(map[string]bool)
+	}
+	if r.local == nil || r.query.Channel == "detail" {
+		r.local = make(map[online.Ref]bool)
+	}
+	r.cursors[r.next] = true
+	seen := make(map[online.Ref]bool, len(r.films))
+	for _, f := range r.films {
+		seen[f.Ref] = true
+	}
+	for _, f := range data.films {
+		if f.Ref.Validate(r.query.Source) != nil || seen[f.Ref] || r.query.Channel == "released" && f.Released.IsZero() {
+			continue
+		}
+		seen[f.Ref] = true
+		r.films = append(r.films, f)
+		r.local[f.Ref] = data.local[f.Ref]
+		if r.query.Channel == "detail" && r.film.Ref == f.Ref {
+			r.film = f
+			r.sections = nil
+			if len(f.Related) > 0 {
+				section := newOnlineRoute(f.Ref.AdapterID, "related")
+				section.accept(onlineResponse{films: f.Related, local: data.local}, false)
+				r.sections = map[string]*onlineRoute{"related": section}
+			}
+		}
+		for _, t := range f.Terms {
+			if t.Kind == "tag" || t.Kind == "genre" {
+				r.options = appendOnlineTerms(r.options, t)
+			}
+		}
+	}
+	r.terms = appendOnlineTerms(r.terms, data.terms...)
+	r.pages++
+	r.next = data.next
+	if r.cursors[r.next] {
+		r.next = ""
+	}
+}
+
+// owns accepts only the active list or a visible section owned by that list.
+func (o *onlineState) owns(r *onlineRoute) bool {
+	parent := o.top()
+	return parent != nil && (parent == r || parent.sections[r.query.Channel] == r)
+}
+
+// localWebMatches checks one result page in a single read of the local media
+// database. A code match is a work-level hint only, never an edition or file claim.
+func localWebMatches(ctx context.Context, store *storage.Store, codes map[online.Ref]string) map[online.Ref]bool {
+	ids := make([]identity.MediaID, 0, len(codes))
+	byRef := make(map[online.Ref]identity.MediaID, len(codes))
+	for ref, text := range codes {
+		code := avidentity.ParseCode(text)
+		if !code.Matched {
+			continue
+		}
+		if mid, err := identity.MediaIDForCode(code.Namespace, code.Code); err == nil {
+			ids = append(ids, mid)
+			byRef[ref] = mid
+		}
+	}
+	if len(ids) == 0 || ctx.Err() != nil {
+		return nil
+	}
+	found, err := store.FilterMediaIDs(ctx, ids, storage.WorkFilter{AvailableOnly: true, HasFilesOnly: true})
+	if err != nil || len(found) == 0 {
+		return nil
+	}
+	local := make(map[online.Ref]bool, len(found))
+	for ref, mid := range byRef {
+		if found[mid] {
+			local[ref] = true
+		}
+	}
+	return local
+}
+
+// requestOnline reads exactly one page for the active route and rejects late deliveries.
+func (a *App) requestOnline(r *onlineRoute, refresh bool) {
+	o := a.online
+	if o == nil || !o.owns(r) || a.locked || !a.canReadPage() || r.request != nil && r.request.Err() == nil {
+		return
+	}
+	c := a.siteClient()
+	q := r.query
+	discovery := q.Channel == "discover"
+	if discovery {
+		q.Channel = "added"
+	}
+	if !c.Enabled(q.Source) || q.Channel == "search" && q.Text == "" {
+		return
+	}
+	ctx, cancel, ok := a.pageContext()
+	if !ok {
+		cancel()
+		return
+	}
+	r.stop()
+	r.request, r.cancel, r.refresh, r.err = ctx, cancel, refresh, nil
+	if !refresh {
+		q.Cursor = r.next
+	}
+	ref := r.film.Ref
+	post := ui.Current().Post
+	store := a.node.Store()
+	a.runRead(func() {
+		data := onlineResponse{}
+		switch {
+		case q.Channel == "detail":
+			film, err := c.Detail(ctx, ref)
+			data.err = err
+			if err == nil {
+				if film.Ref != ref {
+					data.err = online.ErrInvalid
+				} else {
+					data.films = []webmedia.Film{film}
+				}
+			}
+		case q.Channel == "categories" && q.Term.Ref.ItemID == "":
+			page, err := c.Categories(ctx, q)
+			data.terms, data.next, data.err = page.Items, page.NextCursor, err
+		default:
+			page, err := c.Browse(ctx, q)
+			data.films, data.next, data.err = page.Items, page.NextCursor, err
+			if discovery && err == nil && q.Cursor == "" {
+				for _, film := range page.Items {
+					data.terms = appendOnlineTerms(data.terms, film.Terms...)
+				}
+				if kinds := webmedia.CapabilitiesFor(q.Source).Kinds; len(data.terms) == 0 && len(kinds) > 0 {
+					terms, _ := c.Categories(ctx, webmedia.Query{Source: q.Source, Term: webmedia.Term{Kind: kinds[0]}})
+					data.terms = terms.Items
+				}
+			}
+		}
+		codes := make(map[online.Ref]string, len(data.films))
+		for _, f := range data.films {
+			codes[f.Ref] = f.Code
+			for _, related := range f.Related {
+				codes[related.Ref] = related.Code
+			}
+		}
+		data.local = localWebMatches(ctx, store, codes)
+		post(func() {
+			defer cancel()
+			if a.online != o || !o.owns(r) || r.request != ctx || ctx.Err() != nil || a.locked || !c.Enabled(q.Source) || !a.canReadPage() {
+				return
+			}
+			r.request, r.cancel = nil, nil
+			r.accept(data, refresh)
+			a.changed()
+		})
+	})
+}
+
+// onlineError exposes only actionable, translated status categories.
+func onlineError(err error) string {
+	switch {
+	case errors.Is(err, webmedia.ErrVerification):
+		return L.WebVerify()
+	case errors.Is(err, webmedia.ErrRestricted):
+		return L.WebBlocked()
+	case errors.Is(err, online.ErrUnauthorized):
+		return L.WebLogin()
+	case errors.Is(err, online.ErrRateLimited):
+		return L.WebLimited()
+	case errors.Is(err, online.ErrNotFound):
+		return L.WebMissing()
+	case errors.Is(err, online.ErrUnsupported):
+		return L.WebUnsupported()
+	case errors.Is(err, webmedia.ErrLayout), errors.Is(err, online.ErrInvalid):
+		return L.WebChanged()
+	default:
+		return L.WebUnavailable()
+	}
+}
+
+// onlineMonth returns a month relative to the first day, avoiding end-of-month overflow.
+func onlineMonth(now time.Time, offset int) string {
+	return now.AddDate(0, 0, 1-now.Day()).AddDate(0, offset, 0).Format("2006-01")
+}

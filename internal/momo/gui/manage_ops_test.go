@@ -162,6 +162,8 @@ func TestSourcesContainsZeroPeachOrAmaneAndLocalizedLabels(t *testing.T) {
 	tt := ui.NewTester(a.view, 1240, 1400)
 	tt.SetLocale("en")
 	tt.Frame()
+	mustClick(t, tt, en.VerifyFlowSettings())
+	tt.Frame()
 
 	for _, txt := range tt.Texts() {
 		low := strings.ToLower(txt)
@@ -776,7 +778,7 @@ func TestMacOSTitleBarButtonAlignment(t *testing.T) {
 			}
 
 			// Floating pane must keep symmetric top, right, and bottom gaps (paneMargin)
-			// and center pane-head controls inside paneHeaderH (design/momo.css).
+			// and center pane-head controls inside paneHeaderH.
 			// Sample each edge's interior fill (6 pt inside the pane border) so inner
 			// cards or tinted footers never obscure the measurement, skipping BoxShadow.
 			img := tt.Image()
@@ -1135,13 +1137,15 @@ func TestSourcesDeviceSettingsVerifyBannerAndSingleWorkFetch(t *testing.T) {
 	}
 
 	// Record a pending challenge and render Sources.
-	node.FetchEngine().RecordChallenge("javbus", "https://example.invalid/check")
+	node.FetchEngine().RecordChallenge("javbus", "https://www.javbus.com/check")
 	a.fetchProviders = fetch.DefaultProviders()
 	a.page = pageSources
 	a.changed()
 
 	tt := ui.NewTester(a.view, 1280, 960)
 	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	mustClick(t, tt, zh.VerifyFlowSettings())
 	tt.Frame()
 
 	for _, want := range []string{
@@ -1153,7 +1157,6 @@ func TestSourcesDeviceSettingsVerifyBannerAndSingleWorkFetch(t *testing.T) {
 		zh.SourcesSpeedFast(),
 		zh.SourcesVerifyBannerTitle(),
 		zh.SourcesVerifyOpenBrowser(),
-		zh.SourcesVerifyResume(),
 		zh.SourcesVerifySkip(),
 	} {
 		if !tt.HasText(want) {
@@ -1175,7 +1178,7 @@ func TestSourcesDeviceSettingsVerifyBannerAndSingleWorkFetch(t *testing.T) {
 	if err := tt.Click(zh.SourcesVerifyOpenBrowser()); err != nil {
 		t.Fatalf("click Open in browser: %v", err)
 	}
-	if len(opened) != 1 || opened[0] != "https://example.invalid/check" {
+	if len(opened) != 1 || opened[0] != "https://www.javbus.com/check" || len(node.ListFetchChallenges()) != 1 {
 		t.Fatalf("unexpected opened URLs: %v", opened)
 	}
 

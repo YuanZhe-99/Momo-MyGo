@@ -110,6 +110,8 @@ func TestRemainingViewsAndHonestCredentialStatus(t *testing.T) {
 	a.page = pageSources
 	a.changed()
 	tt.Frame()
+	mustClick(t, tt, L.In("en").VerifyFlowSettings())
+	tt.Frame()
 	if !tt.HasText(L.In("en").FetchCustomAddTitle()) || !tt.HasText(L.In("en").FetchFieldPriority()) {
 		t.Fatal("Sources page missing custom API or field priority card")
 	}

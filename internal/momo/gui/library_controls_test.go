@@ -115,6 +115,9 @@ func TestMobileForegroundLibrary(t *testing.T) {
 	if _, err = mobile.PairWithPeer(ctx, inv.URI, "", ""); err != nil {
 		t.Fatal(err)
 	}
+	// Both iterations start from a hidden phone. The initial pairing request
+	// may already have obtained its manifest before this library existed.
+	mobile.SetForeground(false)
 	root := t.TempDir()
 	lib, err := pc.CreateLibrary(ctx, core.CreateLibraryInput{Name: "Shared tests", Roots: []string{root}})
 	if err != nil {

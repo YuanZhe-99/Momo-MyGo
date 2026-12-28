@@ -55,6 +55,12 @@ Open **Settings** with `Ctrl+,` or `⌘,`. Search for an option and select a res
 - **Facet filters**: Combine instant text search with scope pills (**All / Local / Remote** or a specific paired device), **Playable**, **AV1**, and searchable **Library**, **Studio**, **Performers**, **Series**, and multi-select **Tags** filters. Mobile devices with no synced works are hidden from catalog device filters and the sidebar device list by default (and remain visible under **Devices** and **Sync**).
 - **Editions & multi-part works**: Files sharing a catalog code with identical cut and duration group into one **Edition** (such as multiple parts `cd1`/`cd2` or alternate resolutions/codecs), whereas distinct cuts (such as Director's Cut vs. Standard, or diverging durations) stay separate so resume positions never mix. You can reorder or assign multi-part numbers (`1..99`) directly in **Work Detail** or **Duplicates**, or relocate a work/edition/file to another library via **Move to library**.
 
+### Finding a film online
+
+Open **Online** and choose a source you have permission to use. Start with discovery, new releases or categories, or search by title or code. The available channels and filters depend on the source. A film added to a site today may have been released years ago. When comparing results, check which date the site supplies.
+
+Select a film to see its details. Use the favorite action to keep it under **Favorites → Online**. This does not import a library file. Play an available stream or open the source website if required. Use Back to retrace the list, film and player screens in order. Playing directly from History returns to History in one step.
+
 ### Offline Drives vs. Missing Files
 
 Momo MyGo distinguishes an unmounted drive from a deleted file:
@@ -71,7 +77,7 @@ All online metadata providers start disabled so Momo MyGo never sends unsolicite
 2. Enable only the source groups you want to use, adjust their priority order, and click **Configure** on keyed sites (such as StashDB, ThePornDB, or optional cookie-authenticated sites) to save credentials in your OS keychain. You can also add custom HTTP(S) JSON catalog endpoints.
 3. Click **Check sources** to verify connectivity and latency.
 4. Under **This device**, toggle **Background auto-fetch** and choose a rate-limit profile (**Gentle**, **Balanced**, or **Fast**). Per-library source overrides can also be configured when a library needs different providers from the global default.
-5. If a site presents an interactive browser verification page, Momo MyGo never attempts to bypass it; the task pauses cleanly with a **Verify** banner so you can open the site in your browser, optionally save a session cookie to your keychain, or click **Skip** to continue with other sources.
+5. Open a pending verification request in **Sources**, **Tasks** or the affected work. Each site shows how many works are waiting. Where available, choose **Verify in a private window**, complete the check and close the window. The app retries the original requests. External browsers keep their own sessions. You can recheck, skip the site or cancel an affected task. See [verification and credentials](automation-and-fetch.md).
 
 You can trigger metadata updates for an entire library, click **Fetch info** on any card or **Work Detail** header, or open **Targeted fetch** in **Work Detail** to refresh specific fields from a chosen source.
 
@@ -101,6 +107,8 @@ Open **Duplicates** to scan across one or all libraries for byte-identical copie
    - **Enter a target manually** using its `4×4` ID, `host:port` or URL and the six-digit code. This path skips the card preview. Use the full invitation when you need the expected fingerprint before connecting.
 
 If discovery is empty, check that both devices share the intended network. Refresh discovery to probe for devices. Refreshing this computer's addresses only updates its own announcement. For a paired computer, **Addresses** lets you set local overrides ahead of its shared and automatic addresses. See [peer networking](peer-network.md) for routing and certificate checks.
+
+On Android, open **Me → Devices** to pair. The phone contacts paired computers on startup and when returning to the foreground. You can browse local and cached items while it connects. Each computer's library appears as it becomes available. Pull down in **Library** to refresh a connection that's still pending.
 
 ### Sharing Modes (`Stream` and `Sync`)
 
@@ -133,7 +141,9 @@ Each **(Library × Paired Device)** pair operates in one of two modes (removing 
 
 ### Local and Paired-Device Downloads (`Downloads`)
 
-Open **Downloads** from the desktop navigation bar (or `Ctrl+K` / `⌘K`) or the Android dock. Only download content you own or have permission to download — metadata sources never search for or provide download links:
+Open **Downloads** from desktop navigation, `Ctrl+K` / `⌘K` or the Android dock. Only download content you own or have permission to download.
+
+To look for a resource, start from a film's details or a new download. Review the editable code or title and the destination site before searching. Select a result, check the device and library, then confirm. The results stay open so you can continue browsing. Use **View queue** to locate the new job. If you already have a link or torrent, follow these steps.
 
 1. Pick a destination: a local library on **This device**, or any regular library on a paired computer (enabled automatically once paired).
 2. Paste an HTTP(S) URL or `magnet:` link, or select a `.torrent` file, and submit.

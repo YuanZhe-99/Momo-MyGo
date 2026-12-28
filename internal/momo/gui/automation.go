@@ -80,6 +80,7 @@ type manageOpsState struct {
 	verification   *verificationWindow
 	verifyManual   string
 	verifyCookie   *ui.Signal[string]
+	siteInputs     map[string]*ui.Signal[string]
 	verifyBusy     map[string]bool
 	verifyFailure  map[string]string
 	openExternalFn func(string) error

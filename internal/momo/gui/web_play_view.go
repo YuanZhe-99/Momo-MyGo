@@ -57,7 +57,7 @@ func (a *App) webPlayerPage(mobile bool) bool {
 					}
 					return p.title
 				}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600))
-				ui.Text(webmedia.Name(p.ref.AdapterID)).Style(s.FontSize(fontSmall), s.NoShrink(true))
+				ui.Text(siteLabel(p.ref.AdapterID)).Style(s.FontSize(fontSmall), s.NoShrink(true))
 			})
 			ui.Box().Key("web-stage").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Position(s.Relative), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				show(a, func() any {
@@ -96,6 +96,8 @@ func (a *App) webPlayerPage(mobile bool) bool {
 				})
 				show(a, func() uint64 { return a.rev.Get() }, func(uint64) {
 					switch {
+					case p.website.View() != nil:
+						ui.WebView(p.website.View()).Key("website-player").Style(s.Width(s.Fill), s.Height(s.Fill))
 					case p.menu:
 						ui.ScrollView().Key("web-play-options").Style(s.Position(s.Absolute), s.Right(onlineGap), s.Bottom(onlineGap), s.MaxHeight(onlineSheetW), s.Top(onlineGap), s.Padding(onlineGap), s.Background(mobilePlayerBg), s.Gap(onlineSmallGap)).Children(func() {
 							ui.Text(L.PlayerQualityAndSource()).Style(s.FontWeight(600))
@@ -122,7 +124,7 @@ func (a *App) webPlayerPage(mobile bool) bool {
 						})
 					case p.problem != nil:
 						label := onlineError(p.problem)
-						if errors.Is(p.problem, webmedia.ErrWebsite) || errors.Is(p.problem, webmedia.ErrNetwork) {
+						if errors.Is(p.problem, webmedia.ErrWebsite) {
 							label = L.WebPlayFailed()
 						} else if errors.Is(p.problem, online.ErrExpired) {
 							label = L.WebPlayExpired()
@@ -132,8 +134,15 @@ func (a *App) webPlayerPage(mobile bool) bool {
 							ui.Row().Style(s.Wrap(true), s.Gap(onlineGap), s.Justify(s.Center)).Children(func() {
 								retry := func() { p.retried = false; a.openWebStream(p, nil, 0) }
 								a.siteVerification(p.ref.AdapterID, p.problem, &p.cancel, retry)
-								btn(a.pal(), btnOpts{key: "web-play-retry", label: L.ActionRetry(), variant: btnPrimary, onClick: retry}).Style(s.Height(onlineTouchH))
-								btn(a.pal(), btnOpts{key: "web-play-site", label: L.WebPlaySite(), onClick: func() { a.openExternalHTTP(webmedia.PageURL(p.ref)) }}).Style(s.Height(onlineTouchH))
+								site := btnOpts{key: "web-play-site", label: L.WebPlaySite(), onClick: func() { a.openExternalHTTP(a.siteClient().PageURL(p.ref)) }}
+								again := btnOpts{key: "web-play-retry", label: L.ActionRetry(), onClick: retry}
+								if errors.Is(p.problem, webmedia.ErrWebsite) {
+									site.variant = btnPrimary
+								} else {
+									again.variant = btnPrimary
+								}
+								btn(a.pal(), again).Style(s.Height(onlineTouchH))
+								btn(a.pal(), site).Style(s.Height(onlineTouchH))
 							})
 						})
 					case p.suspended:

@@ -165,11 +165,11 @@ func (v onlineView) header(r *onlineRoute) {
 		v.icon("web-back", icArrowLeft, L.ActionBack(), func() { v.onlineBack() })
 	}
 	if q.Channel == "detail" {
-		ui.Text(webmedia.Name(q.Source)).Style(s.TextColor(v.p.muted), s.FontSize(fontSmall))
+		ui.Text(siteLabel(q.Source)).Style(s.TextColor(v.p.muted), s.FontSize(fontSmall))
 		if v.mobile || v.favorites {
 			ui.Box().Style(s.Grow(1))
 		}
-		if url := webmedia.PageURL(r.film.Ref); url != "" {
+		if url := v.siteClient().PageURL(r.film.Ref); url != "" {
 			v.icon("web-open-site", icExternal, L.SourcesVerifyOpenBrowser(), func() { v.openExternalHTTP(url) })
 		}
 		return
@@ -179,7 +179,7 @@ func (v onlineView) header(r *onlineRoute) {
 	}
 	if q.Channel == "search" {
 		submit := v.act(func() { v.o.activate(r); v.o.submit(r) })
-		input := ui.TextInput(r.draft).Search().Placeholder(webmedia.Name(q.Source) + " · " + L.WebQuery()).Password(v.prefs.PrivacyBlur).MaxLength(100).OnSubmit(submit).Key("web-query-" + q.Source).Label(L.WebQuery())
+		input := ui.TextInput(r.draft).Search().Placeholder(siteLabel(q.Source) + " · " + L.WebQuery()).Password(v.prefs.PrivacyBlur).MaxLength(100).OnSubmit(submit).Key("web-query-" + q.Source).Label(L.WebQuery())
 		if v.mobile || v.favorites {
 			input.Style(s.Grow(1), s.MinWidth(0), s.Height(onlineTouchH))
 		} else {
@@ -214,7 +214,7 @@ func (v onlineView) header(r *onlineRoute) {
 
 // sourceButton names the active site before the user can submit a query.
 func (v onlineView) sourceButton(r *onlineRoute) {
-	btn(v.p, btnOpts{key: "web-source", label: webmedia.Name(r.query.Source), trailIcon: icChevronDown, variant: btnGhost, onClick: v.act(func() {
+	btn(v.p, btnOpts{key: "web-source", label: siteLabel(r.query.Source), trailIcon: icChevronDown, variant: btnGhost, onClick: v.act(func() {
 		if r != v.o.top() {
 			v.o.pop()
 		}
@@ -329,7 +329,7 @@ func (v onlineView) channelBar(r *onlineRoute) {
 func (v onlineView) sourceFilters(r *onlineRoute) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(onlineSmallGap), s.Wrap(true), s.Padding(0, onlinePad)).Children(func() {
 		for _, id := range append([]string{""}, filmSources...) {
-			label := webmedia.Name(id)
+			label := siteLabel(id)
 			if id == "" {
 				label = L.WebAllSources()
 			}
@@ -361,7 +361,7 @@ func (v onlineView) content(r *onlineRoute) {
 	}
 	if !v.siteClient().Enabled(q.Source) {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(onlinePad), s.Gap(onlineGap), s.Radius(radiusCard), s.Background(v.p.surface)).Children(func() {
-			v.heading(webmedia.Name(q.Source))
+			v.heading(siteLabel(q.Source))
 			v.note(L.WebConsent())
 			btn(v.p, btnOpts{key: "web-enable", label: L.WebAllow(), variant: btnPrimary, onClick: func() { v.setSiteEnabled(q.Source, true) }}).Style(s.Height(v.controlH()))
 		})
@@ -427,7 +427,15 @@ func (v onlineView) pageFailure(parent, r *onlineRoute) {
 			v.siteVerification(r.query.Source, r.err, &r.cancel, retry)
 		}
 		btn(v.p, btnOpts{key: "web-retry", label: L.ActionRetry(), icon: icRefresh, onClick: retry}).Style(s.Height(v.controlH()))
-		btn(v.p, btnOpts{key: "web-website", label: L.SourcesVerifyOpenBrowser(), icon: icExternal, onClick: func() { v.openExternalHTTP(webmedia.Website(r.query.Source)) }}).Style(s.Height(v.controlH()))
+		btn(v.p, btnOpts{key: "web-website", label: L.SourcesVerifyOpenBrowser(), icon: icExternal, onClick: func() {
+			client := v.siteClient()
+			target, accept := client.Verification(r.err)
+			if accept != nil && strings.HasPrefix(target.Raw(), client.Website(r.query.Source)) {
+				v.openExternalHTTP(target.Raw())
+				return
+			}
+			v.openExternalHTTP(client.Website(r.query.Source))
+		}}).Style(s.Height(v.controlH()))
 	})
 }
 
@@ -440,7 +448,7 @@ func (a *App) siteVerification(source string, problem error, slot *context.Cance
 	}
 	client := a.siteClient()
 	target, accept := client.Verification(problem)
-	if accept == nil || !strings.HasPrefix(target.Raw(), webmedia.Website(source)) {
+	if accept == nil || !strings.HasPrefix(target.Raw(), client.Website(source)) {
 		return
 	}
 	failed := ui.NewSignal(false)
@@ -458,7 +466,7 @@ func (a *App) siteVerification(source string, problem error, slot *context.Cance
 			return
 		}
 		post := ui.Current().Post
-		if !a.openPrivateSite(webmedia.Name(source), target.Raw(), func(values []mygo.Cookie, err error) {
+		if !a.openPrivateSite(siteLabel(source), target.Raw(), func(values []mygo.Cookie, err error) {
 			// Close runs in the private window. Retry in the original UI context.
 			post(func() {
 				defer cancel()
@@ -812,7 +820,7 @@ func (v onlineView) sheet(r *onlineRoute) {
 					switch v.o.menu {
 					case "sources":
 						for _, id := range filmSources {
-							v.chip("site-"+id, webmedia.Name(id), id == r.query.Source, func() {
+							v.chip("site-"+id, siteLabel(id), id == r.query.Source, func() {
 								v.o.menu = ""
 								if id == r.query.Source {
 									return

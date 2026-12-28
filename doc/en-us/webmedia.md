@@ -1,6 +1,6 @@
 # Online sources and access
 
-Online browsing and resource search use separate, opt-in sources. Use only sites and content you are authorized to access. The local library, [metadata Fetch](automation-and-fetch.md), pairing and background scans never initiate these requests. Enabling a site permits requests during the current session. Disabling it cancels active requests and discards its cookies. Locking the app closes all site sessions.
+Online browsing and magnet search are ready to use. Access only sites and content you are authorized to use. Opening Online requests a page. Resource searches start when you submit a query or browse the latest resources. Library scans, metadata Fetch and pairing never initiate these requests. Source switches and film domains are local preferences. Disabling a site or changing its domain cancels its requests and discards its session. Locking closes all website sessions.
 
 ## Available operations
 
@@ -8,8 +8,8 @@ The following table describes the routes the app can try. A listed operation can
 
 | Source | Browsing | On selection |
 |---|---|---|
-| `missav.live` | Discovery, release and addition lists, popular and subtitled listings, genres, performers, studios, series and text search | Read the film page and its related categories. Resolve a video only on request. |
-| `jable.tv` | Discovery, additions, popular listings, categories, tags, performers and text search | Read the film page and its related categories. Resolve a video only on request. |
+| MissAV (`missav.live`) | Discovery, release and addition lists, popular and subtitled listings, genres, performers, studios, series and text search | Read the film page and its related categories. Resolve a video only on request. |
+| Jable (`jable.tv`) | Discovery, additions, popular listings, categories, tags, performers and text search | Read the film page and its related categories. Resolve a video only on request. |
 | `18mag.net` | Latest resources and text search | Read a selected resource page if the result has no magnet URI. Review it separately before [downloading](downloads.md). |
 
 Film release, site addition and resource publication dates have distinct meanings. A missing date stays unknown. Each category belongs to its original site. A date range stays fixed while you page through a list, even after midnight. Date, duration and additional category filters operate on fields available on the requested page. A missing field cannot satisfy a filter. Sorting applies within a page. A filtered page may be empty even when another page is available.
@@ -24,13 +24,13 @@ The app distinguishes a verification prompt, a login requirement, denied access,
 
 Opening a site in an external browser leaves that browser's cookies separate. On systems without isolated sessions, retry the original operation after access changes, switch sites or leave the source disabled. Returning to another page or revoking access invalidates a pending handoff.
 
-`internal/momo/webmedia` reads public HTML over HTTPS without executing site scripts. It keeps cookies in a separate in-memory jar for each site. Requests for artwork and playback carry no page cookies. Initial destinations and redirects must match the source's permitted hosts and purpose. The client resolves each new connection, rejects non-public network destinations and dials the checked address with TLS hostname verification. Image reads are limited to 5 MiB and 12 million pixels.
+Windows and macOS load film pages through isolated WebView2 and WKWebView sessions when available. The engine runs site scripts and may load embedded resources. Momo renders the resulting listings and details with native controls. Each page has a time and size limit. The engine handles its own connections. Direct HTML reads on other platforms and for magnet search do not run site scripts. Direct requests check DNS answers, reject non-public destinations and verify the TLS hostname. Native artwork and stream requests carry no page cookies. Image reads are limited to 5 MiB and 12 million pixels. Film pages can redirect within the configured HTTPS host. Variable path prefixes are separate from favorite identifiers. Changing hosts requires saving a new domain in Sources.
 
 Playback resolution reads the selected film page again and checks the item identity. It accepts direct HTML video choices, checks explicit expiration and leaves ambiguous players, embedded frames and script-only players to the website. Playback clients must check each manifest child and redirect through the same source policy. Temporary URLs stay out of the catalog, peer state and diagnostics.
 
 Desktop and Android players receive a temporary loopback address for the selected video. For MP4 and WebM the player can request byte ranges. For unencrypted HLS the app rebuilds supported playlists with local addresses and checks each variant and segment before fetching it. Encrypted streams, unknown playlist directives and unsupported containers require the website. No stream URL is sent to an external player.
 
-Use **Quality & source** to switch between choices offered for this item. After a connection failure or an expired link the app can look up the same item again once. Retry repeats that lookup manually. Back closes the menu, exits full screen, then returns to the film. Leaving the player retires its local address and stops active reads.
+Use **Quality & source** to switch between native choices. If Play requires the website's player or a browser check, Momo opens the film page automatically. Windows and macOS use an isolated web view when available. Otherwise the system browser opens, including on Android and Linux. The website controls playback and may require another tap. Website progress stays separate from native playback. Closing the in-app player discards its web session. External browser tabs remain under your control. After a connection failure or an expired link the app can look up the same item again once. Back closes the menu, exits full screen, then returns to the film.
 
 Resume points belong to the site and item in the current unlocked session. A different reported duration starts a fresh timeline. Disabling a site clears its positions. App Lock and quitting clear all positions. They never enter library history, local edition progress or peer sync.
 

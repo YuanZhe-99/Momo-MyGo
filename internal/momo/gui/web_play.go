@@ -8,6 +8,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	"github.com/YuanZhe-99/MyGo-MediaCore/androidhost"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
@@ -37,6 +38,7 @@ type webPlayerState struct {
 	seekAt                                       time.Time
 	seekTries                                    int
 	vp                                           *ui.VideoPlayer
+	website                                      mediagui.WebsitePlayer
 	exo                                          androidhost.ExoPlayerView
 	sub                                          io.Closer
 }
@@ -80,6 +82,7 @@ func (a *App) playWeb(item webmedia.Film) {
 
 // release drops this decoder and its entire relay, including pending HTTP requests.
 func (p *webPlayerState) release() {
+	p.website.Close()
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil
@@ -144,7 +147,7 @@ func (a *App) openWebStream(p *webPlayerState, choices []online.Stream, index in
 			err = webmedia.ErrWebsite
 		}
 		if err == nil {
-			addr, err = serveWebStream(ctx, ref.AdapterID, choices[index], client.OpenStream, func(cause error) {
+			addr, err = client.ServeStream(ctx, ref.AdapterID, choices[index], func(cause error) {
 				a.laterQuiet(func() {
 					if ctx.Err() == nil && a.webPlayer == p {
 						a.webFailure(p, cause)
@@ -218,9 +221,12 @@ func (a *App) attachWebDecoder(p *webPlayerState, addr string) {
 	a.changed()
 }
 
-// webFailure retries a broken transport or expired capability once. Verification,
-// denial, unsupported media and rate limits always require user action.
+// webFailure retries transient failures once and hands website-only playback
+// to the original film page. A revoked or hidden player cannot open a browser.
 func (a *App) webFailure(p *webPlayerState, err error) {
+	if a.webPlayer != p || p.suspended || p.website.View() != nil || a.locked || a.ctx.Err() != nil || !a.siteClient().Enabled(p.ref.AdapterID) {
+		return
+	}
 	if !p.retried && (errors.Is(err, online.ErrExpired) || errors.Is(err, webmedia.ErrNetwork)) {
 		p.retried = true
 		a.openWebStream(p, nil, 0)
@@ -229,7 +235,36 @@ func (a *App) webFailure(p *webPlayerState, err error) {
 	p.release()
 	p.problem = err
 	a.setPlaybackAwake(false)
+	if mediagui.NeedsWebsite(err) {
+		p.choices, p.menu = nil, false
+		a.websitePlayback(p)
+	}
 	a.changed()
+}
+
+// websitePlayback opens only the selected film, never an extracted stream or
+// arbitrary redirect. The untrusted view has no app bridge, popups or shared cookies.
+func (a *App) websitePlayback(p *webPlayerState) {
+	if a.screenLocked || a.suspended || a.quitting || a.mobile != nil && a.mobile.background || a.window != nil && (!a.window.IsVisible() || a.window.IsMinimized()) {
+		return
+	}
+	target := a.siteClient().PageURL(p.ref)
+	if target == "" {
+		return
+	}
+	err := p.website.Open(a.window, a.siteClient().Client, p.ref.AdapterID, target, a.getManageState().openExternalFn, a.laterQuiet, func(reason error) {
+		if a.webPlayer == p {
+			p.problem = reason
+			a.changed()
+		}
+	})
+	if err == nil && a.webPlayer == p {
+		if p.website.View() == nil {
+			a.closeWebPlayer()
+		} else {
+			p.problem = nil
+		}
+	}
 }
 
 // updateClock changes just the timeline signals, leaving the native surface mounted.
@@ -291,7 +326,7 @@ func (a *App) observeWebPosition(p *webPlayerState, pos, dur time.Duration, play
 
 // seekWeb submits the latest target immediately, including a deliberate seek to zero.
 func (a *App) seekWeb(p *webPlayerState, pos time.Duration) {
-	if a.webPlayer != p || p.duration <= 0 {
+	if a.webPlayer != p || p.website.View() != nil || p.duration <= 0 {
 		return
 	}
 	p.position = max(0, min(pos, p.duration))
@@ -313,7 +348,7 @@ func (a *App) seekWeb(p *webPlayerState, pos time.Duration) {
 
 // toggleWebPlayback resumes a paused player or re-resolves after suspension.
 func (a *App) toggleWebPlayback(p *webPlayerState) {
-	if a.webPlayer != p {
+	if a.webPlayer != p || p.website.View() != nil {
 		return
 	}
 	if p.ended {

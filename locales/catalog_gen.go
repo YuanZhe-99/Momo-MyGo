@@ -2341,13 +2341,13 @@ func (msgs Messages) WebPlaySite() string {
 	return Catalog.Format(msgs.locale, "WebPlaySite", nil)
 }
 
-// WebPlayFailed says "This video can’t play here. You can try again or watch on the website."
+// WebPlayFailed says "This video requires the website’s player."
 // in the language the app shows.
 func WebPlayFailed() string {
 	return Catalog.Say("WebPlayFailed", nil)
 }
 
-// WebPlayFailed says "This video can’t play here. You can try again or watch on the website."
+// WebPlayFailed says "This video requires the website’s player."
 // in the language of msgs.
 func (msgs Messages) WebPlayFailed() string {
 	return Catalog.Format(msgs.locale, "WebPlayFailed", nil)
@@ -2653,16 +2653,64 @@ func (msgs Messages) WebAllSources() string {
 	return Catalog.Format(msgs.locale, "WebAllSources", nil)
 }
 
-// WebAllow says "Enable for this session"
+// WebAllow says "Enable source"
 // in the language the app shows.
 func WebAllow() string {
 	return Catalog.Say("WebAllow", nil)
 }
 
-// WebAllow says "Enable for this session"
+// WebAllow says "Enable source"
 // in the language of msgs.
 func (msgs Messages) WebAllow() string {
 	return Catalog.Format(msgs.locale, "WebAllow", nil)
+}
+
+// WebMissAV says "MissAV"
+// in the language the app shows.
+func WebMissAV() string {
+	return Catalog.Say("WebMissAV", nil)
+}
+
+// WebMissAV says "MissAV"
+// in the language of msgs.
+func (msgs Messages) WebMissAV() string {
+	return Catalog.Format(msgs.locale, "WebMissAV", nil)
+}
+
+// WebJable says "Jable"
+// in the language the app shows.
+func WebJable() string {
+	return Catalog.Say("WebJable", nil)
+}
+
+// WebJable says "Jable"
+// in the language of msgs.
+func (msgs Messages) WebJable() string {
+	return Catalog.Format(msgs.locale, "WebJable", nil)
+}
+
+// WebDomain says "Site domain"
+// in the language the app shows.
+func WebDomain() string {
+	return Catalog.Say("WebDomain", nil)
+}
+
+// WebDomain says "Site domain"
+// in the language of msgs.
+func (msgs Messages) WebDomain() string {
+	return Catalog.Format(msgs.locale, "WebDomain", nil)
+}
+
+// WebDomainHint says "Enter a valid public domain without a path or port. Clear to restore the default."
+// in the language the app shows.
+func WebDomainHint() string {
+	return Catalog.Say("WebDomainHint", nil)
+}
+
+// WebDomainHint says "Enter a valid public domain without a path or port. Clear to restore the default."
+// in the language of msgs.
+func (msgs Messages) WebDomainHint() string {
+	return Catalog.Format(msgs.locale, "WebDomainHint", nil)
 }
 
 // WebConsent says "Browsing sends page requests and submitted searches to this site. Only continue if you have permission to access the …"
@@ -2905,13 +2953,13 @@ func (msgs Messages) WebLogin() string {
 	return Catalog.Format(msgs.locale, "WebLogin", nil)
 }
 
-// WebVerify says "The site requires verification. Your browser session stays separate. Retry here to check access."
+// WebVerify says "The site requested a browser check. Open the website if the check cannot finish here."
 // in the language the app shows.
 func WebVerify() string {
 	return Catalog.Say("WebVerify", nil)
 }
 
-// WebVerify says "The site requires verification. Your browser session stays separate. Retry here to check access."
+// WebVerify says "The site requested a browser check. Open the website if the check cannot finish here."
 // in the language of msgs.
 func (msgs Messages) WebVerify() string {
 	return Catalog.Format(msgs.locale, "WebVerify", nil)

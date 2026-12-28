@@ -14,53 +14,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 	"golang.org/x/net/html"
 )
-
-// request scopes a page read and result to one opt-in and one caller context.
-// An older completion cannot replace the status of a newer operation.
-func request[T any](ctx context.Context, c *Client, source string, load func(context.Context, uint64) (T, error)) (T, error) {
-	var zero T
-	if err := ctx.Err(); err != nil {
-		return zero, err
-	}
-	if Name(source) == "" {
-		return zero, online.ErrUnsupported
-	}
-	c.mu.Lock()
-	s := c.sites[source]
-	if s == nil || !s.Enabled {
-		c.mu.Unlock()
-		return zero, ErrDisabled
-	}
-	s.sequence++
-	seq := s.sequence
-	c.mu.Unlock()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(s.ctx, cancel)
-	defer stop()
-	value, err := load(context.WithValue(ctx, sessionKey{}, s), s.generation)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if ctx.Err() != nil {
-		return zero, ctx.Err()
-	}
-	if c.sites[source] != s {
-		return zero, context.Canceled
-	}
-	if seq == s.sequence && err != online.ErrInvalid && err != online.ErrUnsupported {
-		s.Checked = c.now()
-		s.Err = err
-		if challenge, ok := err.(*pageChallenge); ok {
-			s.Err = challenge.reason
-		}
-	}
-	if err != nil {
-		return zero, err
-	}
-	return value, nil
-}
 
 // listing carries the parsed page and immutable request parameters to a decoder.
 type listing struct {
@@ -131,7 +87,7 @@ func (q *Query) prepare(day string) (online.BrowseQuery, error) {
 // readPage binds continuation to the source, session, operation and all filters.
 // Only a next page advertised by this response can continue the result.
 func readPage[T any](ctx context.Context, c *Client, q Query, parse func(listing) ([]T, error)) (online.Page[T], error) {
-	return request(ctx, c, q.Source, func(ctx context.Context, generation uint64) (online.Page[T], error) {
+	return web.Request(ctx, c.Client, q.Source, func(ctx context.Context, generation uint64) (online.Page[T], error) {
 		var result online.Page[T]
 		cursor := q.Cursor
 		q.Cursor = ""
@@ -139,7 +95,7 @@ func readPage[T any](ctx context.Context, c *Client, q Query, parse func(listing
 		// of the first page. A fresh request always uses today's calendar date.
 		day := ""
 		if q.Range != "" && q.Range != "month" {
-			day = c.now().Format(time.DateOnly)
+			day = c.Now().Format(time.DateOnly)
 			if cursor != "" {
 				day, _, _ = strings.Cut(cursor, "/")
 			}
@@ -163,7 +119,7 @@ func readPage[T any](ctx context.Context, c *Client, q Query, parse func(listing
 		if err != nil {
 			return result, err
 		}
-		root, base, err := c.document(ctx, q.Source, u.String())
+		root, base, err := c.Document(ctx, q.Source, c.PageAddress(q.Source, u))
 		if err != nil {
 			return result, err
 		}
@@ -194,7 +150,7 @@ func segment(s string) bool {
 	return s != "" && len(s) <= 400 && utf8.ValidString(s) && s != "." && s != ".." && !strings.ContainsAny(s, "/\\%?#") && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
-// route constructs a fixed site path. Neither query parameters nor cursors can
+// route constructs the logical site path. Neither query parameters nor cursors can
 // supply the target host, arbitrary paths, authorization data or redirects.
 func route(q Query, n int) (*url.URL, error) {
 	if q.Text != "" {
@@ -259,6 +215,18 @@ func route(q Query, n int) (*url.URL, error) {
 	return u, nil
 }
 
+// logicalPath removes routing prefixes before a site's own language or item
+// namespace. The prefix can vary from link to link within one response.
+func logicalPath(source, raw string) string {
+	parts := strings.Split(strings.Trim(raw, "/"), "/")
+	for i, part := range parts {
+		if source == MissAV && part == "en" || source == Jable && (part == "videos" || part == "categories" || part == "tags" || part == "models" || part == "search" || part == "latest-updates" || part == "hot") {
+			return "/" + strings.Join(parts[i:], "/")
+		}
+	}
+	return strings.TrimRight(raw, "/")
+}
+
 // nextPage accepts only an adjacent canonical page, never a raw next URL.
 func nextPage(root *html.Node, base *url.URL, q Query, n int) bool {
 	expected, err := route(q, n)
@@ -269,41 +237,17 @@ func nextPage(root *html.Node, base *url.URL, q Query, n int) bool {
 		if node.Data != "a" && node.Data != "link" {
 			continue
 		}
-		u := resolve(base, attr(node, "href"))
-		if allowed(q.Source, u, page) && strings.TrimRight(u.Path, "/") == strings.TrimRight(expected.Path, "/") && u.Query().Encode() == expected.RawQuery {
+		u := web.Resolve(base, web.Attr(node, "href"))
+		if sites[q.Source].Allows(base.Host, u, web.Page) && logicalPath(q.Source, u.Path) == logicalPath(q.Source, expected.Path) && u.Query().Encode() == expected.RawQuery {
 			return true
 		}
 	}
 	return false
 }
 
-// resolve joins a site-relative link without trusting its result.
-func resolve(base *url.URL, raw string) *url.URL {
-	if raw == "" || len(raw) > 8192 {
-		return nil
-	}
-	u, err := base.Parse(raw)
-	if err != nil {
-		return nil
-	}
-	return u
-}
-
-// attr returns the first nonempty attribute in preference order.
-func attr(node *html.Node, keys ...string) string {
-	for _, key := range keys {
-		for _, a := range node.Attr {
-			if a.Key == key && a.Val != "" {
-				return strings.TrimSpace(a.Val)
-			}
-		}
-	}
-	return ""
-}
-
 // class checks a full class token to avoid unrelated styling matches.
 func class(node *html.Node, key string) bool {
-	return slices.Contains(strings.Fields(attr(node, "class")), key)
+	return slices.Contains(strings.Fields(web.Attr(node, "class")), key)
 }
 
 // text collects displayable content and never evaluates page scripts or styles.

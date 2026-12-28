@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -11,6 +12,37 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// TestWebsitePlaybackHandoff checks the fallback URL, one-shot return and stale callbacks.
+func TestWebsitePlaybackHandoff(t *testing.T) {
+	a := New(nil, "", t.TempDir())
+	defer a.Stop()
+	a.async = func(func()) {}
+	a.onlineModel()
+	a.saveSite(webmedia.Jable, "video.example.com", true)
+	item := sampleOnlineFilm(webmedia.Jable, 8)
+	var opened []string
+	a.getManageState().openExternalFn = func(raw string) error { opened = append(opened, raw); return nil }
+	for _, reason := range []error{webmedia.ErrWebsite, webmedia.ErrVerification} {
+		a.playWeb(item)
+		p := a.webPlayer
+		ctx := p.ctx
+		a.webFailure(p, reason)
+		a.webFailure(p, reason)
+		if a.webPlayerActive() || ctx.Err() == nil || len(opened) != 1 || opened[0] != "https://video.example.com/videos/sample-8/" {
+			t.Fatal("website handoff did not restore the caller")
+		}
+		opened = nil
+	}
+	a.playWeb(item)
+	p := a.webPlayer
+	a.webFailure(p, webmedia.ErrRestricted)
+	a.enterLock()
+	a.webFailure(p, webmedia.ErrWebsite)
+	if len(opened) != 0 {
+		t.Fatal("restricted or stale request opened a browser")
+	}
+}
+
 // TestWebPlaybackContinuity checks replacement, delayed native ticks, direction
 // changes, session-only resume and cancellation without contacting a real site.
 func TestWebPlaybackContinuity(t *testing.T) {
@@ -20,6 +52,7 @@ func TestWebPlaybackContinuity(t *testing.T) {
 	var jobs []func()
 	a.async = func(job func()) { jobs = append(jobs, job) }
 	item := sampleOnlineFilm(webmedia.MissAV, 1)
+	a.setSiteEnabled(item.Ref.AdapterID, false)
 	a.playWeb(item)
 	if len(jobs) != 0 {
 		t.Fatal("disabled source resolved")
@@ -149,7 +182,12 @@ func TestWebPlayerView(t *testing.T) {
 			if old.Err() == nil || n != 2 {
 				t.Fatal("choice did not supersede previous load")
 			}
+			var opened string
+			a.getManageState().openExternalFn = func(raw string) error { opened = raw; return errors.New("browser unavailable") }
 			a.webFailure(p, webmedia.ErrWebsite)
+			if opened != webmedia.PageURL(item.Ref) {
+				t.Fatal("automatic handoff missing")
+			}
 			a.prefs.PrivacyBlur = true
 			a.changed()
 			frame()
@@ -157,7 +195,7 @@ func TestWebPlayerView(t *testing.T) {
 				t.Fatal("hidden film was exposed")
 			}
 			shoot(t, tt, fmt.Sprint("web-fallback-", width))
-			var opened string
+			opened = ""
 			a.getManageState().openExternalFn = func(raw string) error { opened = raw; return nil }
 			click(L.WebPlaySite())
 			if opened != webmedia.PageURL(item.Ref) {

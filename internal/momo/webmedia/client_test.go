@@ -9,7 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
+
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -42,9 +42,77 @@ func fixture(t *testing.T, h http.HandlerFunc) *Client {
 	s := httptest.NewTLSServer(h)
 	t.Cleanup(s.Close)
 	c := New()
-	c.transport = siteFixture{s}
-	c.now = func() time.Time { return time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC) }
+	c.Transport = siteFixture{s}
+	c.Now = func() time.Time { return time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC) }
 	return c
+}
+
+// TestMovingSite checks origin changes, independent route prefixes and session isolation.
+func TestMovingSite(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "films.example.com" {
+			t.Errorf("unexpected host %s", r.Host)
+			return
+		}
+		switch r.URL.RequestURI() {
+		case "/en/":
+			http.Redirect(w, r, "/route/one/en", 301)
+		case "/route/one/en":
+			http.SetCookie(w, &http.Cookie{Name: "test", Value: "one", Path: "/"})
+			io.WriteString(w, `<article><a href="/other/en/test-001?private=ignored">Fixture</a><a href="/another/en/genres/a">Term</a></article><a href="/variant/en/new">Latest</a><a href="https://other.example.com/en/test-002">Other</a>`)
+		case "/other/en/test-001":
+			io.WriteString(w, `<h1>Fixture</h1><link rel="canonical" href="/new-path/en/test-001">`)
+		case "/variant/en/new":
+			io.WriteString(w, `<article><a href="/en/test-003">Fixture</a></article><a href="/second/en/new?page=2">Next</a>`)
+		case "/second/en/new?page=2":
+			io.WriteString(w, `<p>No results</p>`)
+		case "/en/search/out":
+			http.Redirect(w, r, "https://external.example.com/en/", 302)
+		default:
+			t.Errorf("unexpected route %s", r.URL.RequestURI())
+			http.NotFound(w, r)
+		}
+	})
+	for _, bad := range []string{"localhost", "127.0.0.1", "https://example.com:8000", "http://example.com", "example.com/a", "me@example.com", "example.com?query", "-bad.example.com", "example.com#x", "https://"} {
+		if c.SetDomain(MissAV, bad) {
+			t.Fatal("accepted invalid domain", bad)
+		}
+	}
+	if !c.SetDomain(MissAV, "https://FILMS.example.com/") {
+		t.Fatal("valid origin rejected")
+	}
+	c.SetEnabled(MissAV, true)
+	ctx := t.Context()
+	home, err := c.Browse(ctx, Query{Source: MissAV, Channel: "discover"})
+	if err != nil || len(home.Items) != 1 || len(home.Items[0].Terms) != 1 {
+		t.Fatal("discovery", err, len(home.Items))
+	}
+	ref := home.Items[0].Ref
+	if _, err = c.Detail(ctx, ref); err != nil {
+		t.Fatal("detail", err)
+	}
+	q := Query{Source: MissAV, Channel: "added"}
+	one, err := c.Browse(ctx, q)
+	if err != nil || one.NextCursor == "" {
+		t.Fatal("next", err)
+	}
+	q.Cursor = one.NextCursor
+	if _, err = c.Browse(ctx, q); err != nil {
+		t.Fatal("continuation", err)
+	}
+	if _, err = c.Browse(ctx, Query{Source: MissAV, Text: "out"}); !errors.Is(err, ErrRestricted) {
+		t.Fatal("cross-site redirect", err)
+	}
+	if !c.SetDomain(MissAV, "next.example.com") || c.Enabled(MissAV) || c.PageURL(ref) != "https://next.example.com/en/test-001" {
+		t.Fatal("stale session or favorite")
+	}
+	c.SetEnabled(MissAV, true)
+	if _, err = c.Browse(ctx, q); !errors.Is(err, online.ErrInvalid) {
+		t.Fatal("stale cursor", err)
+	}
+	if !c.SetDomain(Jable, "watch.example.com") || !c.AllowedStream(Jable, "https://cdn.watch.example.com/video.mp4") || c.AllowedStream(Jable, "https://cdn.jable.tv/video.mp4") || !c.SetDomain(Jable, "") || c.Name(Jable) != Name(Jable) {
+		t.Fatal("relay origin or reset")
+	}
 }
 
 // TestBrowseContracts covers permission, source routes, term traversal, paging,
@@ -165,7 +233,7 @@ func TestCategoryScopeAndCalendar(t *testing.T) {
 		t.Fatal("first day", err)
 	}
 	q.Cursor = first.NextCursor
-	c.now = func() time.Time { return time.Date(2026, 1, 13, 1, 0, 0, 0, time.UTC) }
+	c.Now = func() time.Time { return time.Date(2026, 1, 13, 1, 0, 0, 0, time.UTC) }
 	second, err := c.Browse(ctx, q)
 	if err != nil || len(second.Items) != 1 || second.Items[0].Ref.ItemID != "test-002" {
 		t.Fatal("second page changed its date window", err)
@@ -219,7 +287,7 @@ func TestDetailAndPlayback(t *testing.T) {
 	if len(f.Related) != 1 || f.Related[0].Ref != (online.Ref{AdapterID: Jable, ItemID: "test-006"}) || f.Related[0].Duration != 255*time.Second {
 		t.Fatal("related cards must be distinct from the selected film and restricted to its source")
 	}
-	if b, err := c.Cover(ctx, f.Cover); err != nil || !bytes.HasPrefix(b, []byte("\x89PNG")) {
+	if b, err := c.Cover(ctx, Jable, f.Cover); err != nil || !bytes.HasPrefix(b, []byte("\x89PNG")) {
 		t.Fatal("cover", err)
 	}
 	choices, err := c.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref})
@@ -406,7 +474,7 @@ func TestPrivatePageRecheck(t *testing.T) {
 	values := []*http.Cookie{
 		{Name: "passed", Value: "one", Domain: ".missav.live", Path: "/en/search", Secure: true},
 		{Name: "other", Value: "two", Domain: Name(Jable), Path: "/"},
-		{Name: "expired", Value: "three", Domain: Name(MissAV), Expires: c.now()},
+		{Name: "expired", Value: "three", Domain: Name(MissAV), Expires: c.Now()},
 		{Name: "unknown", Value: "four"},
 	}
 	if !resume(values) || resume(values) || c.Status(MissAV).Err != ErrVerification || checks.Load() != 1 {
@@ -450,7 +518,7 @@ func TestImageAndStreamGuards(t *testing.T) {
 	ctx := t.Context()
 	c.SetEnabled(Jable, true)
 	for name, want := range map[string]error{"redirect.jpg": ErrRestricted, "wrong.jpg": ErrRestricted, "oversized.png": ErrLayout, "invalid.png": ErrLayout, "logout": ErrRestricted} {
-		if _, err := c.Cover(ctx, online.NewLink(Website(Jable)+name)); err != want {
+		if _, err := c.Cover(ctx, Jable, online.NewLink(Website(Jable)+name)); err != want {
 			t.Errorf("cover category %v, want %v", err, want)
 		}
 	}
@@ -464,19 +532,5 @@ func TestImageAndStreamGuards(t *testing.T) {
 	cancel()
 	if _, err := c.Browse(cancelled, Query{Source: Jable}); err != context.Canceled {
 		t.Fatal("lost cancellation", err)
-	}
-}
-
-// TestDestinations covers DNS rebinding targets and confused URL forms.
-func TestDestinations(t *testing.T) {
-	for _, ip := range strings.Fields("127.0.0.1 127.7.8.9 ::1 ::ffff:10.1.1.1 169.254.169.254 fc00::1 100.64.0.7 192.168.1.1 2001:db8::1 64:ff9b::7f00:1 0.0.0.0 192.0.2.1 198.18.1.4 2002:7f00:1::1") {
-		if publicIP(netip.MustParseAddr(ip)) {
-			t.Errorf("non-public destination %s", ip)
-		}
-	}
-	for _, raw := range []string{"http://jable.tv/a.mp4", "https://other.invalid/a.mp4", "https://jable.tv:444/a.mp4", "https://jable.tv.evil.invalid/a.mp4", "https://user@jable.tv/a.mp4", "https://jable.tv/a.mp4#secret", "https://jable.tv/key.bin", "https://surrit.com/item.mp4", "https://jable.tv/%2e%2e/a.mp4"} {
-		if AllowedStream(Jable, raw) {
-			t.Error("untrusted stream accepted")
-		}
 	}
 }

@@ -205,6 +205,13 @@ fixtures. Do not write tests for UI wording, private internal state, or one-off 
 
 ## Working with shared Go modules
 
+For online browsing or playback changes, fix reusable behavior in MyGo-MediaCore
+first (`online/web` for domain policy, sessions, page loading and relay, `mediagui`
+for native browser and website player lifecycle). Add the regression test there.
+Keep concrete website domains, routes, selectors, catalog identity, preferences,
+navigation and localized views here. Do not duplicate shared fixes in a host adapter.
+Verify integration with an external workspace, then consume the published module.
+
 Resolve `github.com/YuanZhe-99/MyGo-UI` and `github.com/YuanZhe-99/MyGo-MediaCore` through `go.mod`.
 Read each module's `doc/en-us/architecture.md` and `doc/en-us/functions/INDEX.md` in the directory
 reported by `go list -m` before extending a feature. Import their public packages, preserve host

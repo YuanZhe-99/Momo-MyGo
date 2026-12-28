@@ -217,7 +217,27 @@ func TestVerifyLibraryScope(t *testing.T) {
 	}
 }
 
-// TestVerifySourcePurposes exercises distinct, session-only permissions through both native shells.
+// TestSitePreferences checks restart, domain reset and explicit disabling without network requests.
+func TestSitePreferences(t *testing.T) {
+	dir := t.TempDir()
+	a := New(nil, "", dir)
+	a.saveSite(webmedia.MissAV, "films.example.com", true)
+	a.setSiteEnabled(webmedia.Mag18, false)
+	a.Stop()
+	b := New(nil, "", dir)
+	defer b.Stop()
+	c := b.siteClient()
+	if c.Name(webmedia.MissAV) != "films.example.com" || !c.Enabled(webmedia.MissAV) || c.Enabled(webmedia.Mag18) || !c.Enabled(webmedia.Jable) {
+		t.Fatal("source choices lost on restart")
+	}
+	b.saveSite(webmedia.MissAV, webmedia.Name(webmedia.MissAV), true)
+	b.leaveOnline(true)
+	if b.siteClient().Name(webmedia.MissAV) != webmedia.Name(webmedia.MissAV) || b.siteClient().Enabled(webmedia.Mag18) {
+		t.Fatal("reset changed another source")
+	}
+}
+
+// TestVerifySourcePurposes exercises persistent independent switches through both native shells.
 func TestVerifySourcePurposes(t *testing.T) {
 	for _, size := range [][2]float32{{1440, 900}, {1024, 768}, {390, 844}, {900, 720}} {
 		t.Run(fmt.Sprint(size[0]), func(t *testing.T) {
@@ -237,13 +257,14 @@ func TestVerifySourcePurposes(t *testing.T) {
 			shoot(t, w, fmt.Sprint("verify-", size[0]))
 			click := func(label string) { t.Helper(); mustClick(t, w, label); w.Frame(); w.Frame() }
 			click(L.VerifyFlowOnline())
-			click(webmedia.Name(webmedia.Jable))
-			if !a.siteClient().Enabled(webmedia.Jable) || a.siteClient().Enabled(webmedia.Mag18) {
+			shoot(t, w, fmt.Sprint("domains-", size[0]))
+			click(siteLabel(webmedia.Jable))
+			if a.siteClient().Enabled(webmedia.Jable) || !a.siteClient().Enabled(webmedia.Mag18) {
 				t.Fatal("wrong browsing permission")
 			}
 			click(L.VerifyFlowDownloads())
-			click(webmedia.Name(webmedia.Mag18))
-			if !a.siteClient().Enabled(webmedia.Mag18) || a.siteClient().Enabled(webmedia.MissAV) {
+			click(siteLabel(webmedia.Mag18))
+			if a.siteClient().Enabled(webmedia.Mag18) || !a.siteClient().Enabled(webmedia.MissAV) {
 				t.Fatal("wrong resource permission")
 			}
 			click(L.VerifyFlowMetadata())

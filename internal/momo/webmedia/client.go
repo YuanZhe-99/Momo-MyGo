@@ -5,12 +5,12 @@ package webmedia
 
 import (
 	"context"
-	"errors"
-	"net/http"
-	"sync"
+	"runtime"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 )
 
 // Source identifiers are stable within the local online profile.
@@ -20,14 +20,14 @@ const (
 	Mag18  = "18mag"
 )
 
-// Errors identify recoverable states without retaining URLs or site responses.
+// Errors mirror the shared client categories for host presentation.
 var (
-	ErrDisabled     = errors.New("webmedia: source disabled")
-	ErrVerification = errors.New("webmedia: verification required")
-	ErrRestricted   = errors.New("webmedia: restricted access")
-	ErrWebsite      = errors.New("webmedia: website playback only")
-	ErrLayout       = errors.New("webmedia: page format changed")
-	ErrNetwork      = errors.New("webmedia: connection failed")
+	ErrDisabled     = web.ErrDisabled
+	ErrVerification = web.ErrVerification
+	ErrRestricted   = web.ErrRestricted
+	ErrWebsite      = web.ErrWebsite
+	ErrLayout       = web.ErrLayout
+	ErrNetwork      = web.ErrNetwork
 )
 
 // Term retains the owning source when a category is reused as a filter.
@@ -83,24 +83,14 @@ func CapabilitiesFor(source string) Capabilities {
 	return Capabilities{}
 }
 
-// Status records only a completed page request and its sanitized result.
-type Status struct {
-	Enabled bool
-	Checked time.Time
-	Err     error
-}
-
-// Client synchronizes per-source opt-in and session replacement across UI workers.
-type Client struct {
-	mu        sync.Mutex
-	sites     map[string]*session
-	transport http.RoundTripper
-	now       func() time.Time
-}
+// Client adds the host's catalog and resource decoders to a shared web session.
+type Client struct{ *web.Client }
 
 // New creates a disabled, network-idle client for one local profile.
 func New() *Client {
-	return &Client{sites: make(map[string]*session), transport: safeTransport(), now: time.Now}
+	c := web.New(sites)
+	c.UserAgent = "Momo-MyGo/" + version.Version + " (" + runtime.GOOS + ")"
+	return &Client{Client: c}
 }
 
 // Browse reads one film page. Search requires a nonempty Text.

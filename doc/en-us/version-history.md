@@ -1,5 +1,10 @@
 # Version history
 
+## 0.4.1 — 2026-12-28
+
+- Online browsing and magnet search open directly with persistent source switches. MissAV and Jable support editable domains, same-host redirects and variable path prefixes. Windows and macOS use WebView2 and WKWebView respectively for film pages when available. Play hands off to the website automatically when its own player is required.
+- Go `1.27.5`, MyGo `v1.0.0-beta.17`, MyGo-UI `v0.3.1` and MyGo-Network `v0.4.0` checked, unchanged. Updated MyGo-MediaCore to `v0.5.1` for shared browser sessions and playback relay.
+
 ## 0.4.0 · 2026-12-27
 
 - Back now restores the actual entry, edition, filters, page and reading position across desktop, phone and foldable views. Playing directly from History returns there in one step.

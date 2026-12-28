@@ -59,7 +59,9 @@ Open **Settings** with `Ctrl+,` or `⌘,`. Search for an option and select a res
 
 Open **Online** and choose a source you have permission to use. Start with discovery, new releases or categories, or search by title or code. The available channels and filters depend on the source. A film added to a site today may have been released years ago. When comparing results, check which date the site supplies.
 
-Select a film to see its details. Use the favorite action to keep it under **Favorites → Online**. This does not import a library file. Play an available stream or open the source website if required. Use Back to retrace the list, film and player screens in order. Playing directly from History returns to History in one step.
+When a site moves, open **Sources → Browsing**, enter its trusted new domain and save. Clear the field and save to restore the default. Browsing and magnet search no longer ask for permission each session. Disable either in Sources. Downloads still require confirmation.
+
+Select a film to see its details. Use the favorite action to keep it under **Favorites → Online**. This does not import a library file. Press **Play** to try native playback. If the website's player is required, its page opens automatically in the playback area or the system browser. The site may require another tap to start. Use Back to retrace the list, film and player screens in order. Playing directly from History returns to History in one step.
 
 ### Offline Drives vs. Missing Files
 

@@ -87,7 +87,7 @@ func (v onlineView) watchCover(f webmedia.Film) {
 				return
 			}
 			var bitmap *ui.Bitmap
-			if data, err := client.Cover(ctx, link); err == nil && ctx.Err() == nil {
+			if data, err := client.Cover(ctx, src, link); err == nil && ctx.Err() == nil {
 				bitmap = onlineBitmap(data)
 			}
 			post(func() {
@@ -241,7 +241,7 @@ func (v onlineView) card(r, section *onlineRoute, f webmedia.Film, index int) {
 				meta = L.WebLocal() + " · " + meta
 			}
 			if r.query.Channel == "favorites" {
-				v.note(webmedia.Name(f.Ref.AdapterID))
+				v.note(siteLabel(f.Ref.AdapterID))
 			}
 			ui.Text(meta).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(v.p.muted), s.SingleLine(true), s.Ellipsis("…"))
 		})

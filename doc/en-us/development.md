@@ -55,7 +55,9 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-The [online adapter guide](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.0/doc/en-us/online-adapters.md) describes the common `online` contracts. `internal/momo/webmedia` owns the site adapters. Keep references scoped to their original source and temporary links in memory. A channel can be browsed without a keyword. A keyword search requires nonempty input. Cancel obsolete requests when changing the source or closing the view.
+The [online adapter guide](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.1/doc/en-us/online-adapters.md) describes the common `online` contracts. `internal/momo/webmedia` owns the site adapters. Keep references scoped to their original source and temporary links in memory. A channel can be browsed without a keyword. A keyword search requires nonempty input. Cancel obsolete requests when changing the source or closing the view.
+
+Shared origin checks, sessions and playback relay belong in `online/web`. Native browser and website player lifetimes belong in `mediagui`. The application owns concrete domains, routes, selectors, preferences and views.
 
 Keep online activity separate from metadata enrichment in `internal/momo/providers`. Check authorization for the chosen source. Validate expiry, redirects and player support before playback. Magnet results require independent review and user confirmation of the destination library before normal download permission and source checks. Exclude queries, full addresses and credentials from the catalog, sync records and diagnostic bundles.
 

@@ -76,27 +76,28 @@ const (
 
 // Prefs stores UI-only preferences in gui.json inside the node data dir.
 type Prefs struct {
-	Library               libraryPrefs      `json:"library"`
-	Gestures              gesturePrefs      `json:"gestures"`
-	Theme                 string            `json:"theme"`    // "system", "light", "dark"
-	Language              string            `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
-	Accent                string            `json:"accent"`   // "" (system) or "peach"
-	NavLayout             string            `json:"navLayout"`
-	SidebarRail           bool              `json:"sidebarRail"`
-	PlayerDetached        bool              `json:"playerDetached"`
-	ExternalPlayerDefault bool              `json:"externalPlayerDefault"`
-	PlayerVolume          *float64          `json:"playerVolume,omitempty"`
-	PlayerMuted           bool              `json:"playerMuted,omitempty"`
-	SourcePolicy          string            `json:"sourcePolicy"` // "", "best", "quality", "fastest"
-	StartMinimized        bool              `json:"startMinimized"`
-	CloseQuits            bool              `json:"closeQuits"`
-	HideDockWhenClosed    bool              `json:"hideDockWhenClosed"`
-	NotificationsDisabled bool              `json:"notificationsDisabled"`
-	RedactedNotifications *bool             `json:"redactedNotifications,omitempty"`
-	PrivacyBlur           bool              `json:"privacyBlur"`
-	SkippedSetup          bool              `json:"skippedSetup"`
-	Autostart             bool              `json:"autostart"`
-	Lock                  privacy.LockState `json:"lock"`
+	Sites                 map[string]sitePreference `json:"sites,omitempty"`
+	Library               libraryPrefs              `json:"library"`
+	Gestures              gesturePrefs              `json:"gestures"`
+	Theme                 string                    `json:"theme"`    // "system", "light", "dark"
+	Language              string                    `json:"language"` // "", "en", "zh-Hans", "zh-Hant", "ja"
+	Accent                string                    `json:"accent"`   // "" (system) or "peach"
+	NavLayout             string                    `json:"navLayout"`
+	SidebarRail           bool                      `json:"sidebarRail"`
+	PlayerDetached        bool                      `json:"playerDetached"`
+	ExternalPlayerDefault bool                      `json:"externalPlayerDefault"`
+	PlayerVolume          *float64                  `json:"playerVolume,omitempty"`
+	PlayerMuted           bool                      `json:"playerMuted,omitempty"`
+	SourcePolicy          string                    `json:"sourcePolicy"` // "", "best", "quality", "fastest"
+	StartMinimized        bool                      `json:"startMinimized"`
+	CloseQuits            bool                      `json:"closeQuits"`
+	HideDockWhenClosed    bool                      `json:"hideDockWhenClosed"`
+	NotificationsDisabled bool                      `json:"notificationsDisabled"`
+	RedactedNotifications *bool                     `json:"redactedNotifications,omitempty"`
+	PrivacyBlur           bool                      `json:"privacyBlur"`
+	SkippedSetup          bool                      `json:"skippedSetup"`
+	Autostart             bool                      `json:"autostart"`
+	Lock                  privacy.LockState         `json:"lock"`
 }
 
 func defaultPrefs() Prefs {

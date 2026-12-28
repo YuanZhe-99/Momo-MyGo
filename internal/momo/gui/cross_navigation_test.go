@@ -128,8 +128,8 @@ func TestReturnAfterFindingResources(t *testing.T) {
 				t.Fatal("search did not retain the originating film")
 			}
 			back()
-			if !w.HasText(last.Title) || !w.HasText(L.WebFind()) || a.siteClient().Enabled(webmedia.Mag18) {
-				t.Fatal("cancel did not restore details or unexpectedly enabled a second site")
+			if !w.HasText(last.Title) || !w.HasText(L.WebFind()) || !a.siteClient().Status(webmedia.Mag18).Checked.IsZero() {
+				t.Fatal("cancel did not restore details or unexpectedly contacted a second site")
 			}
 			back()
 			if o.top() != list || list.selected != last.Ref || list.pages != 2 || scroll <= 0 || list.scroll.Y() != scroll {

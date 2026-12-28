@@ -6,7 +6,7 @@ The queue filters transfers across **All**, **Active**, **Needs attention** (pau
 
 ## Find download resources
 
-Expand **New download** and open **Magnet search**, or select **Find download resources** on a local or online title. Enable `18mag.net` for the session and review the editable code or title. Only pressing **Search** sends the query. Playback addresses, source identifiers, sessions and history stay separate. Use **Latest resources** to browse without a query. For listings without an inline link, selecting a row loads its details before duplicate detection. Searching and reviewing results never launch the transfer engine or contact trackers.
+Expand **New download** and open **Magnet search**, or select **Find download resources** on a local or online title. Before submitting to `18mag.net`, review the editable code or title. Only pressing **Search** sends the query. Playback addresses, source identifiers, sessions and history stay separate. Use **Latest resources** to browse without a query. For listings without an inline link, selecting a row loads its details before duplicate detection. Searching and reviewing results never launch the transfer engine or contact trackers.
 
 Results combine compatible listings of the same resource. The default order favors exact matches, then other versions and similar titles, with higher known seeder counts first in each group. Filter by quality or size, hide queued and locally available works, or sort by size, seeders or **Resource published**. The publication date belongs to the resource. Unknown values are shown separately from zero. A matching work in the library may be a different edition.
 

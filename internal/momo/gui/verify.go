@@ -30,7 +30,7 @@ func (a *App) mobileWorkFetch(mc mobileColors, d *core.WorkDetail, lib identity.
 	})
 }
 
-// sourcePurpose keeps session permissions distinct from stored library settings.
+// sourcePurpose separates metadata providers from local website preferences.
 func (a *App) sourcePurpose(p *palette, st *manageOpsState, mobile bool) {
 	ui.Row().Key("source-purpose").Style(s.Width(s.Fill), s.Gap(onlineSmallGap), s.Wrap(true)).Children(func() {
 		for _, tab := range []struct{ id, label string }{{"", L.VerifyFlowMetadata()}, {"online", L.VerifyFlowOnline()}, {"resources", L.VerifyFlowDownloads()}} {
@@ -63,7 +63,8 @@ func (a *App) sourcePurpose(p *palette, st *manageOpsState, mobile bool) {
 	}
 	ui.Text(notice).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
 	for _, source := range sources {
-		name := webmedia.Name(source)
+		name := siteLabel(source)
+		hostName := a.siteClient().Name(source)
 		ui.Row().Key("permission-"+source).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineGap), s.MinHeight(onlineTouchH)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Text(name).Style(s.TextColor(p.text), s.FontWeight(600))
@@ -71,6 +72,34 @@ func (a *App) sourcePurpose(p *palette, st *manageOpsState, mobile bool) {
 			})
 			toggleSwitch("source-access-"+source, a.siteClient().Enabled(source), a.locked, func(enabled bool) { a.setSiteEnabled(source, enabled) }).Label(name)
 		})
+		if source == webmedia.Mag18 {
+			continue
+		}
+		if st.siteInputs == nil {
+			st.siteInputs = make(map[string]*ui.Signal[string])
+		}
+		if st.siteInputs[source] == nil {
+			st.siteInputs[source] = ui.NewSignal(hostName)
+		}
+		input := st.siteInputs[source]
+		save := func() {
+			host, ok := webmedia.Domain(source, input.Peek())
+			if !ok || a.locked {
+				return
+			}
+			a.saveSite(source, host, a.siteClient().Enabled(source))
+			input.Set(host)
+		}
+		ui.Row().Key("domain-"+source).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineSmallGap)).Children(func() {
+			ui.TextInput(input).Placeholder(webmedia.Name(source)).OnSubmit(save).Key("domain-input-"+source).Label(L.WebDomain()+" · "+name).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(onlineTouchH))
+			ui.Button(L.ActionSave()).Key("domain-save-" + source).Disabled(func() bool {
+				host, ok := webmedia.Domain(source, input.Get())
+				return !ok || host == hostName || a.locked
+			}).OnClick(save).Style(s.MinHeight(onlineTouchH))
+		})
+	}
+	if st.srcTab == "online" {
+		ui.Text(L.WebDomainHint()).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
 	}
 }
 

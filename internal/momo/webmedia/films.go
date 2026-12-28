@@ -12,6 +12,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/avidentity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 	"golang.org/x/net/html"
 )
 
@@ -39,12 +40,22 @@ func PageURL(ref online.Ref) string {
 	return ""
 }
 
+// PageURL resolves a stable favorite against this profile's current site.
+func (c *Client) PageURL(ref online.Ref) string {
+	raw := PageURL(ref)
+	if raw == "" {
+		return ""
+	}
+	u, _ := url.Parse(raw)
+	return c.PageAddress(ref.AdapterID, u)
+}
+
 // filmRef accepts only an actual card path on the selected domain.
-func filmRef(source string, u *url.URL) online.Ref {
-	if !allowed(source, u, page) {
+func filmRef(source, origin string, u *url.URL) online.Ref {
+	if !sites[source].Allows(origin, u, web.Page) {
 		return online.Ref{}
 	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	parts := strings.Split(strings.Trim(logicalPath(source, u.Path), "/"), "/")
 	if len(parts) != 2 || source == MissAV && parts[0] != "en" || source == Jable && parts[0] != "videos" {
 		return online.Ref{}
 	}
@@ -64,11 +75,11 @@ func terms(root *html.Node, base *url.URL, source, kind string) []Term {
 		if el.Data != "a" {
 			continue
 		}
-		u := resolve(base, attr(el, "href"))
-		if !allowed(source, u, page) {
+		u := web.Resolve(base, web.Attr(el, "href"))
+		if !sites[source].Allows(base.Host, u, web.Page) {
 			continue
 		}
-		p := strings.Trim(u.Path, "/")
+		p := strings.Trim(logicalPath(source, u.Path), "/")
 		if source == MissAV {
 			p = strings.TrimPrefix(p, "en/")
 		}
@@ -80,11 +91,11 @@ func terms(root *html.Node, base *url.URL, source, kind string) []Term {
 			if kind != "" && k != kind || directory(source, k) != dir {
 				continue
 			}
-			label := cmp.Or(attr(el, "title"), text(el))
+			label := cmp.Or(web.Attr(el, "title"), text(el))
 			if label == "" {
 				for child := range el.Descendants() {
 					if child.Data == "img" {
-						label = attr(child, "alt", "title")
+						label = web.Attr(child, "alt", "title")
 						break
 					}
 				}
@@ -131,7 +142,7 @@ func duration(raw string) time.Duration {
 
 // imageLink keeps only a URL belonging to this site's image policy.
 func imageLink(source string, base *url.URL, raw string) online.Link {
-	if u := resolve(base, raw); allowed(source, u, cover) {
+	if u := web.Resolve(base, raw); sites[source].Allows(base.Host, u, web.Cover) {
 		return online.NewLink(u.String())
 	}
 	return online.Link{}
@@ -148,8 +159,8 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 		}
 		switch el.Data {
 		case "a":
-			if filmRef(source, resolve(base, attr(el, "href"))) == f.Ref {
-				label := cmp.Or(attr(el, "title"), text(el))
+			if filmRef(source, base.Host, web.Resolve(base, web.Attr(el, "href"))) == f.Ref {
+				label := cmp.Or(web.Attr(el, "title"), text(el))
 				if label != "" && duration(label) == 0 {
 					linked = label
 				}
@@ -160,16 +171,16 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 			}
 		case "img":
 			if !detail && f.Cover.Raw() == "" {
-				f.Cover = imageLink(source, base, attr(el, "data-src", "data-original", "src"))
-				alt = attr(el, "alt")
+				f.Cover = imageLink(source, base, web.Attr(el, "data-src", "data-original", "src"))
+				alt = web.Attr(el, "alt")
 			}
 		case "video":
 			if f.Cover.Raw() == "" {
-				f.Cover = imageLink(source, base, attr(el, "poster"))
+				f.Cover = imageLink(source, base, web.Attr(el, "poster"))
 			}
 		case "meta":
-			content := attr(el, "content")
-			switch attr(el, "property", "name", "itemprop") {
+			content := web.Attr(el, "content")
+			switch web.Attr(el, "property", "name", "itemprop") {
 			case "og:title":
 				f.Title = content
 			case "og:description", "description":
@@ -186,16 +197,16 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 				}
 			}
 		}
-		if value := attr(el, "data-release-date"); value != "" {
+		if value := web.Attr(el, "data-release-date"); value != "" {
 			f.Released = date(value)
 		}
-		if value := attr(el, "data-added", "data-upload-date"); value != "" {
+		if value := web.Attr(el, "data-added", "data-upload-date"); value != "" {
 			f.Added = date(value)
 		}
 		if el.Data == "time" || class(el, "release-date") || class(el, "upload-date") {
-			d := date(cmp.Or(attr(el, "datetime"), text(el)))
+			d := date(cmp.Or(web.Attr(el, "datetime"), text(el)))
 			if !d.IsZero() {
-				if class(el, "release-date") || attr(el, "itemprop") == "releaseDate" {
+				if class(el, "release-date") || web.Attr(el, "itemprop") == "releaseDate" {
 					f.Released = d
 				} else {
 					f.Added = d
@@ -258,15 +269,18 @@ func filmPage(p listing) ([]Film, error) {
 		if el.Data != "a" {
 			continue
 		}
-		ref := filmRef(p.Source, resolve(p.base, attr(el, "href")))
+		u := web.Resolve(p.base, web.Attr(el, "href"))
+		ref := filmRef(p.Source, p.base.Host, u)
 		if ref.ItemID == "" || seen[ref] {
 			continue
 		}
-		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(PageURL(ref))}
+		u.RawQuery = ""
+		u.ForceQuery = false
+		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(u.String())}
 		card := cardRoot(el)
 		metadata(&f, card, p.base, false)
 		if card == el {
-			f.Title = cmp.Or(attr(el, "title"), f.Title, text(el))
+			f.Title = cmp.Or(web.Attr(el, "title"), f.Title, text(el))
 			f.Code = avidentity.ParseCode(f.Title).Code
 		}
 		if f.Title == "" || len(f.Title) > 4096 || duration(f.Title) > 0 {
@@ -301,22 +315,22 @@ func filmPage(p listing) ([]Film, error) {
 // detailPage checks the final address and canonical reference before isolating
 // the selected film. Only a detail read asks for the site's related cards.
 func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film) (*html.Node, *url.URL, error) {
-	raw := PageURL(ref)
+	raw := c.PageURL(ref)
 	if raw == "" {
 		return nil, nil, online.ErrInvalid
 	}
-	root, base, err := c.document(ctx, ref.AdapterID, raw)
+	root, base, err := c.Document(ctx, ref.AdapterID, raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	if filmRef(ref.AdapterID, base) != ref {
+	if filmRef(ref.AdapterID, base.Host, base) != ref {
 		return nil, nil, online.ErrNotFound
 	}
 	for el := range root.Descendants() {
-		if el.Data == "link" && attr(el, "rel") == "canonical" && filmRef(ref.AdapterID, resolve(base, attr(el, "href"))) != ref {
+		if el.Data == "link" && web.Attr(el, "rel") == "canonical" && filmRef(ref.AdapterID, base.Host, web.Resolve(base, web.Attr(el, "href"))) != ref {
 			return nil, nil, online.ErrNotFound
 		}
-		if el.Data == "form" && strings.Contains(attr(el, "action"), "/login") && class(el, "login-required") {
+		if el.Data == "form" && strings.Contains(web.Attr(el, "action"), "/login") && class(el, "login-required") {
 			return nil, nil, online.ErrUnauthorized
 		}
 	}
@@ -357,8 +371,8 @@ func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film
 
 // Detail reads only metadata for the selected reference and does not open video.
 func (c *Client) Detail(ctx context.Context, ref online.Ref) (Film, error) {
-	return request(ctx, c, ref.AdapterID, func(ctx context.Context, _ uint64) (Film, error) {
-		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(PageURL(ref))}
+	return web.Request(ctx, c.Client, ref.AdapterID, func(ctx context.Context, _ uint64) (Film, error) {
+		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(c.PageURL(ref))}
 		root, base, err := c.detailPage(ctx, ref, &f.Related)
 		if err != nil {
 			return Film{}, err
@@ -376,62 +390,11 @@ func (c *Client) Detail(ctx context.Context, ref online.Ref) (Film, error) {
 // keys or protected media. A website-only player is a normal outcome.
 func (c *Client) ResolvePlayback(ctx context.Context, req online.PlaybackRequest) ([]online.Stream, error) {
 	ref := req.Item
-	return request(ctx, c, ref.AdapterID, func(ctx context.Context, _ uint64) ([]online.Stream, error) {
+	return web.Request(ctx, c.Client, ref.AdapterID, func(ctx context.Context, _ uint64) ([]online.Stream, error) {
 		root, base, err := c.detailPage(ctx, ref, nil)
 		if err != nil {
 			return nil, err
 		}
-		var streams []online.Stream
-		seen := map[string]bool{}
-		expired := false
-		var player *html.Node
-		for el := range root.Descendants() {
-			if el.Data != "video" && !(el.Data == "source" && el.Parent != nil && el.Parent.Data == "video") {
-				continue
-			}
-			video := el
-			if el.Data == "source" {
-				video = el.Parent
-			}
-			if player != nil && player != video {
-				return nil, ErrWebsite
-			}
-			player = video
-			if attr(el, "data-drm") != "" || attr(video, "data-drm") != "" || strings.HasPrefix(attr(el, "type"), "audio/") {
-				continue
-			}
-			u := resolve(base, attr(el, "src"))
-			if !allowed(ref.AdapterID, u, stream) || seen[u.String()] {
-				continue
-			}
-			choice := online.Stream{Format: online.Progressive, URL: online.NewLink(u.String())}
-			if strings.HasSuffix(u.Path, ".m3u8") {
-				choice.Format = online.HLS
-			} else if !strings.HasSuffix(u.Path, ".mp4") && !strings.HasSuffix(u.Path, ".webm") {
-				continue
-			}
-			if label := resolution.FindString(attr(el, "label", "data-quality")); label != "" {
-				choice.Label = label
-			}
-			if epoch, err := strconv.ParseInt(cmp.Or(u.Query().Get("expires"), u.Query().Get("exp")), 10, 64); err == nil {
-				choice.ExpiresAt = time.Unix(epoch, 0)
-			}
-			if err := choice.Validate(c.now()); err != nil {
-				expired = expired || err == online.ErrExpired
-				continue
-			}
-			streams = append(streams, choice)
-			seen[u.String()] = true
-			if len(streams) >= 12 {
-				break
-			}
-		}
-		if len(streams) == 0 {
-			if expired {
-				return nil, online.ErrExpired
-			}
-			return nil, ErrWebsite
-		}
-		return streams, nil
+		return c.DirectStreams(ref.AdapterID, root, base)
 	})
 }

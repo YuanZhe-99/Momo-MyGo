@@ -11,6 +11,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/avidentity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 )
 
 var (
@@ -83,13 +84,13 @@ func resourcePage(p listing) ([]Resource, error) {
 			for el := range row.Descendants() {
 				switch {
 				case el.Data == "a":
-					href := attr(el, "href")
+					href := web.Attr(el, "href")
 					if strings.HasPrefix(href, "magnet:") {
 						r.URI = candidateURI(href)
 						continue
 					}
-					u := resolve(p.base, href)
-					if !allowed(Mag18, u, page) {
+					u := web.Resolve(p.base, href)
+					if !sites[Mag18].Allows(Name(Mag18), u, web.Page) {
 						continue
 					}
 					id := strings.Trim(u.Path, "/")
@@ -104,7 +105,7 @@ func resourcePage(p listing) ([]Resource, error) {
 				case class(el, "leechers"):
 					r.Leechers = count(text(el))
 				case el.Data == "time":
-					r.Published = date(attr(el, "datetime"))
+					r.Published = date(web.Attr(el, "datetime"))
 				}
 			}
 			if r.Title == "" || seen[r.Ref.ItemID] {
@@ -157,8 +158,8 @@ func (c *Client) Resource(ctx context.Context, r Resource) (Resource, error) {
 	if r.Ref.Validate(Mag18) != nil || !resourceID.MatchString(r.Ref.ItemID) || r.Title == "" {
 		return Resource{}, online.ErrInvalid
 	}
-	return request(ctx, c, Mag18, func(ctx context.Context, _ uint64) (Resource, error) {
-		root, u, err := c.document(ctx, Mag18, Website(Mag18)+r.Ref.ItemID)
+	return web.Request(ctx, c.Client, Mag18, func(ctx context.Context, _ uint64) (Resource, error) {
+		root, u, err := c.Document(ctx, Mag18, Website(Mag18)+r.Ref.ItemID)
 		if err != nil {
 			return Resource{}, err
 		}
@@ -175,7 +176,7 @@ func (c *Client) Resource(ctx context.Context, r Resource) (Resource, error) {
 				continue
 			}
 			for child := range el.Descendants() {
-				raw := attr(child, "value", "href")
+				raw := web.Attr(child, "value", "href")
 				if !strings.HasPrefix(raw, "magnet:") {
 					continue
 				}

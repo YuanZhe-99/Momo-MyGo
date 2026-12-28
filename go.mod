@@ -5,7 +5,7 @@ go 1.27.5
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
-	github.com/YuanZhe-99/MyGo-MediaCore v0.5.0
+	github.com/YuanZhe-99/MyGo-MediaCore v0.5.1
 	github.com/YuanZhe-99/MyGo-Network v0.4.0
 	github.com/YuanZhe-99/MyGo-UI v0.3.1
 	github.com/egoist/mygo v1.0.0-beta.17

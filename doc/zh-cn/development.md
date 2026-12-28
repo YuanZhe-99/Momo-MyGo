@@ -55,7 +55,9 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.0/doc/zh-cn/online-adapters.md)说明了共用的 `online` 接口。`internal/momo/webmedia` 负责具体站点适配。条目标识只在原来源有效，临时地址只保存在内存中。浏览栏目无需关键词，提交搜索则要求输入非空。切换来源或关闭页面时取消过时请求。
+[在线服务适配器指南](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.5.1/doc/zh-cn/online-adapters.md)说明了共用的 `online` 接口。`internal/momo/webmedia` 负责具体站点适配。条目标识只在原来源有效，临时地址只保存在内存中。浏览栏目无需关键词，提交搜索则要求输入非空。切换来源或关闭页面时取消过时请求。
+
+通用域名检查、网页会话与播放中继归 `online/web`，网页内核与网站播放器生命周期归 `mediagui`。具体域名、路由、选择器、偏好和界面由应用维护。
 
 在线功能与 `internal/momo/providers` 的元数据补全分开。授权检查由宿主按来源执行。播放前检查有效期、重定向和播放器支持。磁力候选需要单独预览并由用户确认目标媒体库，再走原有下载权限与来源校验。不得将检索词、完整地址或凭据写入目录、同步记录或诊断包。
 

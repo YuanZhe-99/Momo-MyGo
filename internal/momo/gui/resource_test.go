@@ -98,8 +98,8 @@ func TestResourceFlow(t *testing.T) {
 			const key, code, title = "film:one", "MOMO-104", "Synthetic title"
 			a.findResources(key, code, title)
 			w.Frame()
-			if a.siteClient().Enabled(webmedia.Mag18) {
-				t.Fatal("opened site without consent")
+			if !a.siteClient().Status(webmedia.Mag18).Checked.IsZero() {
+				t.Fatal("opening a draft submitted a request")
 			}
 			click(L.MagUseTitle())
 			click(L.ActionCancel())
@@ -109,7 +109,7 @@ func TestResourceFlow(t *testing.T) {
 				t.Fatal("cancel lost query", w.Texts())
 			}
 			click(L.MagUseCode())
-			click(L.WebAllow())
+
 			fixture := sampleResource(0, code+" Synthetic title 1080p")
 			calls := 0
 			a.resources.search = func(ctx context.Context, q webmedia.Query) (online.Page[webmedia.Resource], error) {
@@ -199,7 +199,7 @@ func TestResourceDownloadDraft(t *testing.T) {
 	}
 	w.Type("https://example.org/sample.mp4")
 	click(L.MagSearch())
-	click(L.WebAllow())
+
 	sample := sampleResource(2, "Synthetic result")
 	a.resources.search = func(ctx context.Context, q webmedia.Query) (online.Page[webmedia.Resource], error) {
 		if q.Channel != "latest" || q.Text != "" {
@@ -240,7 +240,7 @@ func TestResourceCancelAndRevoke(t *testing.T) {
 	if f, ok := w.AccessByRole(ui.RoleTextField, L.MagQuery()); !ok || f.Value != "Synthetic title" {
 		t.Fatal("untrusted code was forwarded")
 	}
-	mustClick(t, w, L.WebAllow())
+
 	w.Frame()
 	item := sampleResource(77, "Late response")
 	var deferred func()

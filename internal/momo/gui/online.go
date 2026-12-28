@@ -3,6 +3,7 @@ package gui
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -11,12 +12,24 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/egoist/mygo/ui"
 )
 
 var filmSources = []string{webmedia.MissAV, webmedia.Jable}
+
+// siteLabel keeps the source identity independent of changes to its domain.
+func siteLabel(source string) string {
+	switch source {
+	case webmedia.MissAV:
+		return L.WebMissAV()
+	case webmedia.Jable:
+		return L.WebJable()
+	}
+	return webmedia.Name(source)
+}
 
 // onlineState owns one window's private browsing history. Only favorites reach disk.
 type onlineState struct {
@@ -71,27 +84,61 @@ type onlineResponse struct {
 	err   error
 }
 
-// siteClient shares permission and ephemeral sessions within one unlocked profile.
+// sitePreference persists only explicit overrides, never site sessions or queries.
+type sitePreference struct {
+	Domain   string `json:"domain,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
+}
+
+// siteClient restores local switches without making any network requests.
 func (a *App) siteClient() *webmedia.Client {
 	if a.webClient == nil {
 		a.webClient = webmedia.New()
+		a.webClient.RenderPage = mediagui.NewPageRenderer(a.window)
+		for _, id := range []string{webmedia.MissAV, webmedia.Jable, webmedia.Mag18} {
+			pref := a.prefs.Sites[id]
+			if id != webmedia.Mag18 && !a.webClient.SetDomain(id, pref.Domain) {
+				continue
+			}
+			a.webClient.SetEnabled(id, !pref.Disabled)
+		}
 	}
 	return a.webClient
 }
 
-// setSiteEnabled drops all affected browsing data when a site loses permission.
+// setSiteEnabled remembers the user's switch across locks and restarts.
 func (a *App) setSiteEnabled(source string, enabled bool) {
-	if enabled && a.locked {
+	a.saveSite(source, a.siteClient().Name(source), enabled)
+}
+
+// saveSite retires activity tied to the previous host before activating a new one.
+func (a *App) saveSite(source, host string, enabled bool) {
+	if a.locked {
 		return
 	}
-	a.siteClient().SetEnabled(source, enabled)
-	if !enabled && a.webPlayerActive() && a.webPlayer.ref.AdapterID == source {
+	c := a.siteClient()
+	changed := host != c.Name(source)
+	if changed && !c.SetDomain(source, host) {
+		return
+	}
+	c.SetEnabled(source, enabled)
+	p := a.prefs
+	p.Sites = maps.Clone(p.Sites)
+	if p.Sites == nil {
+		p.Sites = make(map[string]sitePreference)
+	}
+	if host == webmedia.Name(source) {
+		host = ""
+	}
+	p.Sites[source] = sitePreference{Domain: host, Disabled: !enabled}
+	a.savePrefs(p)
+	if (changed || !enabled) && a.webPlayerActive() && a.webPlayer.ref.AdapterID == source {
 		a.closeWebPlayer()
 	}
 	if source == webmedia.Mag18 && !enabled {
 		a.leaveResources(true)
 	}
-	if o := a.online; !enabled && o != nil && slices.Contains(filmSources, source) {
+	if o := a.online; (changed || !enabled) && o != nil && slices.Contains(filmSources, source) {
 		for k, r := range o.channels {
 			if k[0] == source {
 				r.stop()

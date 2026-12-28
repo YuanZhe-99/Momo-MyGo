@@ -59,14 +59,6 @@ func TestOnlineRevocation(t *testing.T) {
 	defer w.Close()
 	w.Frame()
 	w.Frame()
-	if len(pending) != 0 {
-		t.Fatal("request before permission")
-	}
-	if err := w.Click(L.WebAllow()); err != nil {
-		t.Fatal(err)
-	}
-	w.Frame()
-	w.Frame()
 	if len(pending) != 1 {
 		t.Fatalf("expected one guarded request, got %d", len(pending))
 	}
@@ -179,6 +171,7 @@ func TestOnlineFavoriteRemoval(t *testing.T) {
 			a := New(nil, "", dir)
 			defer a.Stop()
 			a.async = func(fn func()) { fn() }
+			a.setSiteEnabled(webmedia.MissAV, false)
 			first, other, last := sampleOnlineFilm(webmedia.MissAV, 1), sampleOnlineFilm(webmedia.Jable, 2), sampleOnlineFilm(webmedia.MissAV, 3)
 			if err := saveOnlineFavorites(dir, []onlineFavorite{favoriteRecord(first), favoriteRecord(other), favoriteRecord(last)}); err != nil {
 				t.Fatal(err)
@@ -201,7 +194,7 @@ func TestOnlineFavoriteRemoval(t *testing.T) {
 				w.Frame()
 			}
 			click(L.WebTitle())
-			click(webmedia.Name(webmedia.MissAV))
+			click(siteLabel(webmedia.MissAV))
 			if w.HasText(other.Title) || !w.HasText(first.Title) {
 				t.Fatal("source filter leaked rows")
 			}
@@ -393,8 +386,8 @@ func TestOnlineNestedViews(t *testing.T) {
 			if o.top() != term || len(term.query.Filters) != 1 || term.query.MaxDuration == 0 || term.query.Text != "" {
 				t.Fatal("filters lost")
 			}
-			click(webmedia.Name(webmedia.MissAV))
-			click(webmedia.Name(webmedia.Jable))
+			click(siteLabel(webmedia.MissAV))
+			click(siteLabel(webmedia.Jable))
 			source := o.top()
 			if !a.openOnlineSearch() {
 				t.Fatal("search not opened")
@@ -413,13 +406,14 @@ func TestOnlineNestedViews(t *testing.T) {
 				t.Fatal("search did not restore source")
 			}
 			w.Frame()
-			click(webmedia.Name(webmedia.Jable))
-			click(webmedia.Name(webmedia.MissAV))
+			click(siteLabel(webmedia.Jable))
+			click(siteLabel(webmedia.MissAV))
 			if o.top() != term || len(o.top().query.Filters) != 1 || len(o.top().films) != 1 {
 				t.Fatal("site switch dropped the previous category results")
 			}
+			oldClient := a.siteClient()
 			a.leaveOnline(true)
-			if a.onlineCanBack() || a.siteClient().Enabled(webmedia.Jable) {
+			if a.onlineCanBack() || oldClient.Enabled(webmedia.Jable) || !a.siteClient().Enabled(webmedia.Jable) {
 				t.Fatal("lock retained private state")
 			}
 		})

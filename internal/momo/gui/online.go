@@ -549,6 +549,8 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 	}
 	c := a.siteClient()
 	q := r.query
+	// Discovery sections and the fallback category directory use their parent page's language.
+	q.Locale = o.top().query.Locale
 	discovery := q.Channel == "discover"
 	if discovery {
 		q.Channel = "added"
@@ -573,7 +575,7 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 		data := onlineResponse{}
 		switch {
 		case q.Channel == "detail":
-			film, err := c.Detail(ctx, ref)
+			film, err := c.Detail(ctx, ref, q.Locale)
 			data.err = err
 			if err == nil {
 				if film.Ref != ref {
@@ -593,7 +595,7 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 					data.terms = appendOnlineTerms(data.terms, film.Terms...)
 				}
 				if kinds := webmedia.CapabilitiesFor(q.Source).Kinds; len(data.terms) == 0 && len(kinds) > 0 {
-					terms, _ := c.Categories(ctx, webmedia.Query{Source: q.Source, Term: webmedia.Term{Kind: kinds[0]}})
+					terms, _ := c.Categories(ctx, webmedia.Query{Source: q.Source, Locale: q.Locale, Term: webmedia.Term{Kind: kinds[0]}})
 					data.terms = terms.Items
 				}
 			}

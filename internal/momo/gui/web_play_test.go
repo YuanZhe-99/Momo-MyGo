@@ -23,7 +23,7 @@ func TestWebsitePlaybackHandoff(t *testing.T) {
 	var opened []string
 	a.getManageState().openExternalFn = func(raw string) error { opened = append(opened, raw); return nil }
 	for _, reason := range []error{webmedia.ErrWebsite, webmedia.ErrVerification} {
-		a.playWeb(item)
+		a.playWeb(item, "en")
 		p := a.webPlayer
 		ctx := p.ctx
 		a.webFailure(p, reason)
@@ -33,7 +33,7 @@ func TestWebsitePlaybackHandoff(t *testing.T) {
 		}
 		opened = nil
 	}
-	a.playWeb(item)
+	a.playWeb(item, "en")
 	p := a.webPlayer
 	a.webFailure(p, webmedia.ErrRestricted)
 	a.enterLock()
@@ -53,12 +53,12 @@ func TestWebPlaybackContinuity(t *testing.T) {
 	a.async = func(job func()) { jobs = append(jobs, job) }
 	item := sampleOnlineFilm(webmedia.MissAV, 1)
 	a.setSiteEnabled(item.Ref.AdapterID, false)
-	a.playWeb(item)
+	a.playWeb(item, "en")
 	if len(jobs) != 0 {
 		t.Fatal("disabled source resolved")
 	}
 	a.setSiteEnabled(item.Ref.AdapterID, true)
-	a.playWeb(item)
+	a.playWeb(item, "en")
 	p := a.webPlayer
 	first := p.ctx
 	base := time.Unix(12, 0)
@@ -84,7 +84,7 @@ func TestWebPlaybackContinuity(t *testing.T) {
 	if a.webResume(changed) != 0 {
 		t.Fatal("changed timeline inherited resume")
 	}
-	a.playWeb(item)
+	a.playWeb(item, "en")
 	p = a.webPlayer
 	decoder := &recoveryExoMock{}
 	p.exo = decoder
@@ -112,7 +112,7 @@ func TestWebPlaybackContinuity(t *testing.T) {
 		t.Fatal("revoked site retained resume")
 	}
 	a.setSiteEnabled(item.Ref.AdapterID, true)
-	a.playWeb(item)
+	a.playWeb(item, "en")
 	pending := a.webPlayer.ctx
 	a.enterLock()
 	if pending.Err() == nil || a.webPlayerActive() {
@@ -147,8 +147,14 @@ func TestWebPlayerRecommendations(t *testing.T) {
 			parent.film = item
 			parent.accept(onlineResponse{films: []webmedia.Film{item}}, false)
 			o.push(parent)
-			a.playWeb(item)
+			a.playWeb(item, "en")
 			p := a.webPlayer
+			vp, err := ui.NewVideoPlayer(&stubVideoDecoder{dur: item.Duration})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.vp = vp
+			vp.Play()
 			tt := ui.NewTester(func() { a.webPlayerPage(mobile) }, w, h)
 			defer tt.Close()
 			frame := func() { tt.Frame(); tt.Frame() }
@@ -158,6 +164,36 @@ func TestWebPlayerRecommendations(t *testing.T) {
 				t.Fatal("related film missing from player")
 			}
 			shoot(t, tt, fmt.Sprint("web-recommendations-", w))
+			before, ok := tt.Find(L.PlayerFullscreen())
+			if !ok || !vp.Playing() {
+				t.Fatal("expected active playback with visible controls")
+			}
+			lookup := p.ctx
+			if err := tt.Click(L.WebHideRelated()); err != nil {
+				t.Fatal(err)
+			}
+			frame()
+			after, ok := tt.Find(L.PlayerFullscreen())
+			if !ok || !vp.Playing() || tt.HasText(next.Title) || mobile && after.Y <= before.Y || !mobile && after.X <= before.X {
+				t.Fatalf("collapsing did not enlarge the player: %v -> %v", before, after)
+			}
+			shoot(t, tt, fmt.Sprint("web-collapsed-", w))
+			a.webFullscreen(p, true)
+			frame()
+			if _, ok := tt.Find(L.WebShowRelated()); ok || !a.webPlayerBack() {
+				t.Fatal("fullscreen retained the recommendation control or lost Back")
+			}
+			frame()
+			if tt.HasText(next.Title) {
+				t.Fatal("leaving fullscreen forgot the collapsed state")
+			}
+			if err := tt.Click(L.WebShowRelated()); err != nil {
+				t.Fatal(err)
+			}
+			frame()
+			if !tt.HasText(next.Title) || !vp.Playing() || lookup.Err() != nil || a.webPlayer != p || p.ctx != lookup {
+				t.Fatal("restoring recommendations lost the list or restarted playback")
+			}
 			a.webFullscreen(p, true)
 			frame()
 			if tt.HasText(next.Title) || !a.webPlayerBack() || a.webPlayer != p {
@@ -166,7 +202,7 @@ func TestWebPlayerRecommendations(t *testing.T) {
 			a.prefs.PrivacyBlur = true
 			a.changed()
 			frame()
-			if tt.HasText(next.Title) {
+			if _, ok := tt.Find(L.WebHideRelated()); ok || tt.HasText(next.Title) {
 				t.Fatal("private recommendation was exposed")
 			}
 			a.prefs.PrivacyBlur = false
@@ -204,7 +240,7 @@ func TestWebPlayerView(t *testing.T) {
 			a.setSiteEnabled(item.Ref.AdapterID, true)
 			n := 0
 			a.async = func(func()) { n++ }
-			a.playWeb(item)
+			a.playWeb(item, "en")
 			p := a.webPlayer
 			vp, err := ui.NewVideoPlayer(&stubVideoDecoder{dur: item.Duration})
 			if err != nil {
@@ -216,6 +252,9 @@ func TestWebPlayerView(t *testing.T) {
 			defer tt.Close()
 			frame := func() { tt.Frame(); tt.Frame() }
 			frame()
+			if _, ok := tt.Find(L.WebHideRelated()); ok {
+				t.Fatal("player offered an empty list of recommendations")
+			}
 			click := func(label string) {
 				t.Helper()
 				if err := tt.Click(label); err != nil {
@@ -247,7 +286,7 @@ func TestWebPlayerView(t *testing.T) {
 			var opened string
 			a.getManageState().openExternalFn = func(raw string) error { opened = raw; return errors.New("browser unavailable") }
 			a.webFailure(p, webmedia.ErrWebsite)
-			if opened != webmedia.PageURL(item.Ref) {
+			if opened != webmedia.Website(webmedia.Jable)+"videos/sample-3/" {
 				t.Fatal("automatic handoff missing")
 			}
 			a.prefs.PrivacyBlur = true
@@ -260,7 +299,7 @@ func TestWebPlayerView(t *testing.T) {
 			opened = ""
 			a.getManageState().openExternalFn = func(raw string) error { opened = raw; return nil }
 			click(L.WebPlaySite())
-			if opened != webmedia.PageURL(item.Ref) {
+			if opened != webmedia.Website(webmedia.Jable)+"videos/sample-3/" {
 				t.Fatal("handoff must use a canonical item page")
 			}
 			click(L.ActionRetry())

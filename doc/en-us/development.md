@@ -4,7 +4,7 @@ Momo MyGo builds and runs natively on **Windows**, **macOS**, and **Linux** (`x6
 
 ## Requirements
 
-- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.18`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
+- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.19`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
 - **Desktop GUI prerequisites**:
   - **Windows** (`x64` / `ARM64`): No C compiler required for `CGO_ENABLED=0` builds and unit tests; install NSIS (`makensis`) only when packaging the standalone `.exe` setup installer.
   - **macOS** (Apple silicon / Intel, macOS 14+): Xcode Command Line Tools (`xcode-select --install`).

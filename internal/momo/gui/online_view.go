@@ -120,6 +120,19 @@ func (a *App) onlineBody(mobile, split, favorites bool) {
 
 // pane keeps the controls above a tracked list and the mobile dock clear of its tail.
 func (v onlineView) pane(r *onlineRoute) {
+	if r.query.Source == webmedia.MissAV && r.query.Channel != "favorites" {
+		lang := v.effectiveLanguage()
+		if r.query.Locale != "" && r.query.Locale != lang {
+			// A cached list or pending delivery must never continue in another language.
+			r.restart()
+			r.options = nil
+			if r.query.Channel == "detail" {
+				r.sections = nil
+				r.film.Related = nil
+			}
+		}
+		r.query.Locale = lang
+	}
 	q := r.query
 	if r == v.o.top() && q.Channel != "favorites" && r.pages == 0 && r.err == nil && v.o.menu == "" {
 		v.requestOnline(r, false)
@@ -168,8 +181,10 @@ func (v onlineView) header(r *onlineRoute) {
 		if v.mobile || v.favorites {
 			ui.Box().Style(s.Grow(1))
 		}
-		if url := v.siteClient().PageURL(r.film.Ref); url != "" {
-			v.icon("web-open-site", icExternal, L.SourcesVerifyOpenBrowser(), func() { v.openExternalHTTP(url) })
+		if webmedia.ValidFilmRef(r.film.Ref) {
+			v.icon("web-open-site", icExternal, L.SourcesVerifyOpenBrowser(), func() {
+				v.openExternalHTTP(v.siteClient().PageURL(r.film.Ref, r.query.Locale))
+			})
 		}
 		return
 	}

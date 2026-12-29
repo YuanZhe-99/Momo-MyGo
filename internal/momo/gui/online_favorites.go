@@ -58,7 +58,7 @@ func readOnlineFavorites(dir string) ([]onlineFavorite, error) {
 	}
 	seen := map[online.Ref]bool{}
 	for _, v := range rows {
-		if !slices.Contains(filmSources, v.Ref.AdapterID) || webmedia.PageURL(v.Ref) == "" || strings.TrimSpace(v.Title) == "" || v.Duration < 0 || seen[v.Ref] {
+		if !webmedia.ValidFilmRef(v.Ref) || strings.TrimSpace(v.Title) == "" || v.Duration < 0 || seen[v.Ref] {
 			return nil, online.ErrInvalid
 		}
 		seen[v.Ref] = true
@@ -140,7 +140,7 @@ func (o *onlineState) filterFavorites(source string) {
 // toggleOnlineFavorite publishes changes only after durable replacement, one writer at a time.
 func (a *App) toggleOnlineFavorite(f webmedia.Film) {
 	o := a.online
-	if o == nil || a.locked || !o.loaded || o.writing || webmedia.PageURL(f.Ref) == "" {
+	if o == nil || a.locked || !o.loaded || o.writing || !webmedia.ValidFilmRef(f.Ref) {
 		return
 	}
 	rows := slices.DeleteFunc(slices.Clone(o.saved), func(v onlineFavorite) bool { return v.Ref == f.Ref })

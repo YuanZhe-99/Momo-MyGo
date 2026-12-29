@@ -55,7 +55,7 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 | 组件 | 当前版本 / 基线 | 权威定义位置 |
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
-| MyGo | `v1.0.0-beta.18` | `go.mod` |
+| MyGo | `v1.0.0-beta.19` | `go.mod` |
 | MyGo-MediaCore | `v0.6.0` | `go.mod` |
 | MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |

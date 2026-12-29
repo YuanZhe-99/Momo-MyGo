@@ -205,9 +205,21 @@ func (v onlineView) grid(r *onlineRoute, films []webmedia.Film) {
 	}
 }
 
+// filmCardTitle keeps the site's displayed code even when its spelling differs
+// from the normalized library key, for example a date with an underscore.
+func filmCardTitle(f webmedia.Film) string {
+	if id := f.Ref.ItemID; f.Ref.AdapterID == webmedia.MissAV && len(f.Title) >= len(id) && strings.EqualFold(f.Title[:len(id)], id) {
+		return strings.ToUpper(id) + f.Title[len(id):]
+	}
+	if f.Code != "" && !strings.Contains(strings.ToUpper(f.Title), strings.ToUpper(f.Code)) {
+		return f.Code + " · " + f.Title
+	}
+	return f.Title
+}
+
 // card restores the stable selected film after returning or changing posture.
 func (v onlineView) card(r, section *onlineRoute, f webmedia.Film, index int) {
-	label := v.private(f.Title)
+	label := v.private(filmCardTitle(f))
 	selected := f.Ref == r.selected && (r.selectedSection == "" || r.selectedSection == section.query.Channel)
 	bg := s.Transparent
 	if selected {
@@ -231,11 +243,7 @@ func (v onlineView) card(r, section *onlineRoute, f webmedia.Film, index int) {
 				rank = index + 1
 			}
 			v.cover(f, rank)
-			title := label
-			if f.Code != "" && !v.prefs.PrivacyBlur && !strings.Contains(strings.ToUpper(label), strings.ToUpper(f.Code)) {
-				title = f.Code + " · " + label
-			}
-			ui.Text(title).Style(s.Width(s.Fill), s.FontSize(fontBody), s.FontWeight(600), s.TextColor(v.p.text), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(label).Style(s.Width(s.Fill), s.FontSize(fontBody), s.FontWeight(600), s.TextColor(v.p.text), s.MaxLines(2), s.Ellipsis("…"))
 			meta := filmDate(f, section.query.Channel == "added" || section.query.Channel == "discover")
 			if section.local[f.Ref] && !v.prefs.PrivacyBlur {
 				meta = L.WebLocal() + " · " + meta
@@ -275,7 +283,7 @@ func (v onlineView) detailView(r *onlineRoute) {
 			if pos := v.webResume(f); pos > 0 && !v.prefs.PrivacyBlur {
 				play = L.MobResumeAt(formatClock(pos))
 			}
-			btn(v.p, btnOpts{key: "web-play", icon: icPlayFilled, label: play, variant: btnPrimary, disabled: !v.siteClient().Enabled(f.Ref.AdapterID), onClick: func() { r.stop(); v.playWeb(f) }}).Style(s.Height(v.controlH()))
+			btn(v.p, btnOpts{key: "web-play", icon: icPlayFilled, label: play, variant: btnPrimary, disabled: !v.siteClient().Enabled(f.Ref.AdapterID), onClick: func() { r.stop(); v.playWeb(f, r.query.Locale) }}).Style(s.Height(v.controlH()))
 			btn(v.p, btnOpts{key: "web-resources", icon: icDownload, label: L.WebFind(), onClick: func() { r.stop(); v.findResources("web:"+f.Ref.AdapterID+":"+f.Ref.ItemID, f.Code, f.Title) }}).Style(s.Height(v.controlH()))
 			fav, icon := L.ActionFavorite(), icStar
 			if slices.ContainsFunc(v.o.saved, func(v onlineFavorite) bool { return v.Ref == f.Ref }) {

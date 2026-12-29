@@ -231,6 +231,10 @@ var (
 	icMark = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" d="M12 8.9 C10.3 6.8 6.5 7.0 4.9 9.9 C3.3 12.8 4.4 16.7 7.6 19.3 C9.2 20.6 10.9 21.5 12 22.0 C13.1 21.5 14.8 20.6 16.4 19.3 C19.6 16.7 20.7 12.8 19.1 9.9 C17.5 7.0 13.7 6.8 12 8.9 Z M12.2 10.3 C13.7 11.4 14.3 13.1 13.8 15.0 C13.6 15.5 13.0 15.6 12.7 15.2 C12.5 14.9 12.5 14.6 12.6 14.2 C12.9 13.0 12.5 11.9 11.6 11.2 C11.3 10.9 11.4 10.3 11.8 10.2 C12.0 10.1 12.1 10.2 12.2 10.3 Z" fill="currentColor"/><path d="M12.5 5.9 C12.8 3.5 15.1 2.2 17.8 2.5 C17.3 4.9 15.2 6.2 12.5 5.9 Z" fill="currentColor"/><path d="M11.3 6.1 C9.1 6.3 7.3 5.2 6.9 3.3 C9.2 3.1 11.0 4.2 11.3 6.1 Z" fill="currentColor"/></svg>`))
 
 	icSidebar     = svg(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>`)
+	icHideRight   = svg(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18M8 9l3 3-3 3"/>`)
+	icShowRight   = svg(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18M11 9l-3 3 3 3"/>`)
+	icHideBottom  = svg(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18M9 8l3 3 3-3"/>`)
+	icShowBottom  = svg(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18M9 11l3-3 3 3"/>`)
 	icPlus        = svg(`<path d="M5 12h14"/><path d="M12 5v14"/>`)
 	icSearch      = svg(`<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>`)
 	icHome        = svg(`<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`)

@@ -22,7 +22,7 @@ type webMark struct{ position, duration time.Duration }
 // closing native handles so even callbacks queued during Close are obsolete.
 type webPlayerState struct {
 	ref                                          online.Ref
-	title                                        string
+	title, locale                                string
 	advertised                                   time.Duration
 	position, duration                           time.Duration
 	seek                                         *ui.Signal[float64]
@@ -32,7 +32,7 @@ type webPlayerState struct {
 	choices                                      []online.Stream
 	selected                                     int
 	problem                                      error
-	menu, fullscreen, wasFull                    bool
+	menu, fullscreen, wasFull, relatedHidden     bool
 	paused, buffering, ended, retried, suspended bool
 	pending                                      bool
 	seekAt                                       time.Time
@@ -66,9 +66,9 @@ func (a *App) webResume(item webmedia.Film) time.Duration {
 	return mark.position
 }
 
-// playWeb starts resolution only on an explicit request for an enabled film site.
-func (a *App) playWeb(item webmedia.Film) {
-	if a.locked || a.ctx.Err() != nil || webmedia.PageURL(item.Ref) == "" || !a.siteClient().Enabled(item.Ref.AdapterID) || a.mobile != nil && a.mobile.background {
+// playWeb starts resolution on request and keeps the detail page's language for retries and handoff.
+func (a *App) playWeb(item webmedia.Film, locale string) {
+	if a.locked || a.ctx.Err() != nil || !webmedia.ValidFilmRef(item.Ref) || !a.siteClient().Enabled(item.Ref.AdapterID) || a.mobile != nil && a.mobile.background {
 		return
 	}
 	a.closeWebPlayer()
@@ -79,7 +79,7 @@ func (a *App) playWeb(item webmedia.Film) {
 		a.videoPlayer.Pause()
 		a.savePlayerProgress()
 	}
-	p := &webPlayerState{ref: item.Ref, title: item.Title, advertised: item.Duration, position: a.webResume(item), duration: item.Duration, clock: ui.NewSignal(""), seek: ui.NewSignal(0.0)}
+	p := &webPlayerState{ref: item.Ref, title: item.Title, locale: locale, advertised: item.Duration, position: a.webResume(item), duration: item.Duration, clock: ui.NewSignal(""), seek: ui.NewSignal(0.0)}
 	a.webPlayer = p
 	p.updateClock()
 	a.openWebStream(p, nil, 0)
@@ -120,7 +120,7 @@ func (a *App) openWebStream(p *webPlayerState, choices []online.Stream, index in
 	p.pending, p.seekAt, p.seekTries = p.position > 0, time.Time{}, 0
 	ctx, cancel := context.WithCancel(a.ctx)
 	p.ctx, p.cancel = ctx, cancel
-	client, ref := a.siteClient(), p.ref
+	client, ref, locale := a.siteClient(), p.ref, p.locale
 	var preferred online.Stream
 	if choices != nil {
 		p.selected = index
@@ -135,7 +135,7 @@ func (a *App) openWebStream(p *webPlayerState, choices []online.Stream, index in
 		}
 		var err error
 		if len(choices) == 0 || choices[index].Validate(time.Now()) != nil {
-			choices, err = client.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref})
+			choices, err = client.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref, Locale: locale})
 			index = 0
 			for i, s := range choices {
 				if s.Label == preferred.Label && s.Format == preferred.Format {
@@ -253,7 +253,7 @@ func (a *App) websitePlayback(p *webPlayerState) {
 	if a.screenLocked || a.suspended || a.quitting || a.mobile != nil && a.mobile.background || a.window != nil && (!a.window.IsVisible() || a.window.IsMinimized()) {
 		return
 	}
-	target := a.siteClient().PageURL(p.ref)
+	target := a.siteClient().PageURL(p.ref, p.locale)
 	if target == "" {
 		return
 	}

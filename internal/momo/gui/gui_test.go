@@ -2,6 +2,7 @@ package gui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -118,6 +119,24 @@ func shoot(t *testing.T, tt *ui.Tester, name string) {
 	defer f.Close()
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestStartInTray checks manual and login launches with and without a usable tray.
+func TestStartInTray(t *testing.T) {
+	p := loadPrefs(t.TempDir())
+	if p.StartInTray(false, true) || !p.StartInTray(true, true) || p.StartInTray(true, false) {
+		t.Fatal("only a login launch with a usable tray should start hidden by default")
+	}
+	for _, enabled := range []bool{true, false} {
+		dir := t.TempDir()
+		if err := persistPrefs(dir, fmt.Appendf(nil, `{"autostart":true,"startMinimized":%t}`, enabled)); err != nil {
+			t.Fatal(err)
+		}
+		p := loadPrefs(dir)
+		if p.StartInTray(false, true) || p.StartInTray(true, true) != enabled || p.StartInTray(true, false) {
+			t.Fatalf("wrong launch behavior with startMinimized=%t", enabled)
+		}
 	}
 }
 

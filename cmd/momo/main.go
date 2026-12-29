@@ -270,6 +270,7 @@ func main() {
 		// Queue initialization is asynchronous. Register it before a window can
 		// mount the transfer panel and read platform callbacks.
 		app.StartDownloads()
+		startHidden := false
 		if runtime.GOOS != "android" {
 			mygo.Updater.ConfirmStart()
 			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
@@ -277,9 +278,9 @@ func main() {
 				{Role: mygo.RoleEditMenu},
 				{Role: mygo.RoleWindowMenu},
 			}))
-			app.NewTray()
+			tray := app.NewTray()
+			startHidden = app.Prefs().StartInTray(mygo.App.WasOpenedAtLogin(), tray != nil)
 		}
-		startHidden := runtime.GOOS != "android" && (app.Prefs().StartMinimized || mygo.App.WasOpenedAtLogin())
 		if !forwardDeepLinkArgs(flag.Args()) {
 			if !startHidden {
 				app.Focus()

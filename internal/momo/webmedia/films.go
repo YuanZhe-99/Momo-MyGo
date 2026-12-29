@@ -22,31 +22,23 @@ var (
 	calendar = regexp.MustCompile(`\b\d{4}[-/]\d{2}[-/]\d{2}`)
 )
 
-// PageURL builds the public fallback from a site-scoped reference, without
-// preserving redirect URLs, session tokens or playback query strings.
-func PageURL(ref online.Ref) string {
-	if !slug.MatchString(ref.ItemID) {
-		return ""
-	}
-	switch ref.AdapterID {
-	case MissAV:
-		if !strings.ContainsAny(ref.ItemID, "0123456789") {
-			return ""
-		}
-		return Website(MissAV) + "en/" + ref.ItemID
-	case Jable:
-		return Website(Jable) + "videos/" + ref.ItemID + "/"
-	}
-	return ""
+// ValidFilmRef validates a source-scoped identifier independently of the display language.
+func ValidFilmRef(ref online.Ref) bool {
+	return slug.MatchString(ref.ItemID) && (ref.AdapterID == Jable ||
+		ref.AdapterID == MissAV && strings.ContainsAny(ref.ItemID, "0123456789"))
 }
 
-// PageURL resolves a stable favorite against this profile's current site.
-func (c *Client) PageURL(ref online.Ref) string {
-	raw := PageURL(ref)
-	if raw == "" {
+// PageURL resolves a stable reference against the configured site and requested language.
+func (c *Client) PageURL(ref online.Ref, locale string) string {
+	if !ValidFilmRef(ref) {
 		return ""
 	}
-	u, _ := url.Parse(raw)
+	u, _ := url.Parse(Website(ref.AdapterID))
+	if ref.AdapterID == MissAV {
+		u.Path = missAVPrefix(locale) + ref.ItemID
+	} else {
+		u.Path = "/videos/" + ref.ItemID + "/"
+	}
 	return c.PageAddress(ref.AdapterID, u)
 }
 
@@ -55,12 +47,15 @@ func filmRef(source, origin string, u *url.URL) online.Ref {
 	if !sites[source].Allows(origin, u, web.Page) {
 		return online.Ref{}
 	}
-	parts := strings.Split(strings.Trim(logicalPath(source, u.Path), "/"), "/")
-	if len(parts) != 2 || source == MissAV && parts[0] != "en" || source == Jable && parts[0] != "videos" {
-		return online.Ref{}
+	id := catalogPath(source, u.Path)
+	if source == Jable {
+		var ok bool
+		if id, ok = strings.CutPrefix(id, "videos/"); !ok {
+			return online.Ref{}
+		}
 	}
-	r := online.Ref{AdapterID: source, ItemID: parts[1]}
-	if PageURL(r) == "" {
+	r := online.Ref{AdapterID: source, ItemID: id}
+	if !ValidFilmRef(r) {
 		return online.Ref{}
 	}
 	return r
@@ -92,10 +87,7 @@ func terms(root *html.Node, base *url.URL, source, kind string) []Term {
 		if !sites[source].Allows(base.Host, u, web.Page) {
 			continue
 		}
-		p := strings.Trim(logicalPath(source, u.Path), "/")
-		if source == MissAV {
-			p = strings.TrimPrefix(p, "en/")
-		}
+		p := catalogPath(source, u.Path)
 		dir, id, _ := strings.Cut(p, "/")
 		if !segment(id) || seen[p] {
 			continue
@@ -161,11 +153,36 @@ func imageLink(source string, base *url.URL, raw string) online.Link {
 	return online.Link{}
 }
 
+// setTitle prefers the card's wording over a repeated URL slug. MissAV puts the
+// slug in the alt attribute of the poster, duration and title links alike.
+func (f *Film) setTitle(labels ...string) {
+	f.Title = ""
+	for _, label := range labels {
+		label = strings.TrimSpace(label)
+		if label == "" || len(label) > 4096 || duration(label) > 0 {
+			continue
+		}
+		if f.Ref.AdapterID == MissAV && strings.EqualFold(label, f.Ref.ItemID) {
+			f.Title = strings.ToUpper(label)
+			continue
+		}
+		f.Title = label
+		break
+	}
+	f.Code = avidentity.ParseCode(f.Title).Code
+	if f.Code == "" && f.Ref.AdapterID == MissAV {
+		f.Code = avidentity.ParseCode(f.Ref.ItemID).Code
+	}
+	if n := len(f.Code); n > 0 && len(f.Title) >= n && strings.EqualFold(f.Title[:n], f.Code) {
+		f.Title = f.Code + f.Title[n:]
+	}
+}
+
 // metadata reads common HTML and Open Graph fields. Only explicit release
 // labels identify release dates. Upload and publication times stay separate.
 func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 	source := f.Ref.AdapterID
-	var heading, alt, linked string
+	var heading, linked, linkTitle, linkAlt, imageAlt string
 	for el := range root.Descendants() {
 		if el.Type != html.ElementNode {
 			continue
@@ -173,16 +190,20 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 		switch el.Data {
 		case "a":
 			if filmRef(source, base.Host, cardLink(base, el)) == f.Ref {
-				label := cmp.Or(web.Attr(el, "title", "alt"), text(el))
-				if label != "" && duration(label) == 0 {
+				if label := text(el); label != "" && duration(label) == 0 && (linked == "" || !strings.EqualFold(label, f.Ref.ItemID)) {
 					linked = label
 				}
+				linkTitle = cmp.Or(web.Attr(el, "title"), linkTitle)
+				linkAlt = cmp.Or(web.Attr(el, "alt"), linkAlt)
 			}
 		case "h1", "h2", "h3", "h4", "h5", "h6":
 			if heading == "" && (!detail || el.Data == "h1" || el.Data == "h4" || class(el, "video-title")) {
 				heading = text(el)
 			}
 		case "img":
+			if !detail && imageAlt == "" {
+				imageAlt = web.Attr(el, "alt", "title")
+			}
 			if !detail && f.Cover.Raw() == "" {
 				for _, attr := range []string{"data-src", "data-original", "src"} {
 					if link := imageLink(source, base, web.Attr(el, attr)); link.Raw() != "" {
@@ -190,7 +211,6 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 						break
 					}
 				}
-				alt = web.Attr(el, "alt")
 			}
 		case "video":
 			if f.Cover.Raw() == "" {
@@ -247,8 +267,7 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 			}
 		}
 	}
-	f.Title = cmp.Or(f.Title, heading, linked, alt)
-	f.Code = avidentity.ParseCode(f.Title).Code
+	f.setTitle(f.Title, heading, linked, linkTitle, imageAlt, linkAlt)
 	f.Terms = terms(root, base, source, "")
 }
 
@@ -318,10 +337,9 @@ func filmPage(p listing) ([]Film, error) {
 		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(u.String())}
 		metadata(&f, card, p.base, false)
 		if card == el {
-			f.Title = cmp.Or(web.Attr(el, "title"), f.Title, text(el))
-			f.Code = avidentity.ParseCode(f.Title).Code
+			f.setTitle(web.Attr(el, "title"), f.Title, text(el))
 		}
-		if f.Title == "" || len(f.Title) > 4096 || duration(f.Title) > 0 {
+		if f.Title == "" {
 			continue
 		}
 		seen[ref] = true
@@ -352,14 +370,13 @@ func filmPage(p listing) ([]Film, error) {
 
 // detailPage checks the final address and canonical reference before isolating
 // the selected film. Only a detail read asks for the site's related cards.
-func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film) (*html.Node, *url.URL, error) {
-	raw := c.PageURL(ref)
+func (c *Client) detailPage(ctx context.Context, ref online.Ref, raw string, related *[]Film) (*html.Node, *url.URL, error) {
 	if raw == "" {
 		return nil, nil, online.ErrInvalid
 	}
 	if related != nil && ref.AdapterID == MissAV {
 		// The first render already has empty bindings and placeholder links.
-		ctx = web.WithReadySelector(ctx, `.thumbnail a[href*="/en/"] img[data-src*=".jpg"]`)
+		ctx = web.WithReadySelector(ctx, `.thumbnail a[href] img[data-src*=".jpg"]`)
 	}
 	root, base, err := c.Document(ctx, ref.AdapterID, raw)
 	if err != nil {
@@ -421,15 +438,16 @@ func (c *Client) detailPage(ctx context.Context, ref online.Ref, related *[]Film
 }
 
 // Detail reads only metadata for the selected reference and does not open video.
-func (c *Client) Detail(ctx context.Context, ref online.Ref) (Film, error) {
+func (c *Client) Detail(ctx context.Context, ref online.Ref, locale string) (Film, error) {
 	return web.Request(ctx, c.Client, ref.AdapterID, func(ctx context.Context, _ uint64) (Film, error) {
-		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(c.PageURL(ref))}
-		root, base, err := c.detailPage(ctx, ref, &f.Related)
+		raw := c.PageURL(ref, locale)
+		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(raw)}
+		root, base, err := c.detailPage(ctx, ref, raw, &f.Related)
 		if err != nil {
 			return Film{}, err
 		}
 		metadata(&f, root, base, true)
-		if f.Title == "" || len(f.Title) > 4096 {
+		if f.Title == "" {
 			return Film{}, ErrLayout
 		}
 		return f, nil
@@ -442,7 +460,7 @@ func (c *Client) Detail(ctx context.Context, ref online.Ref) (Film, error) {
 func (c *Client) ResolvePlayback(ctx context.Context, req online.PlaybackRequest) ([]online.Stream, error) {
 	ref := req.Item
 	return web.Request(ctx, c.Client, ref.AdapterID, func(ctx context.Context, _ uint64) ([]online.Stream, error) {
-		root, base, err := c.detailPage(ctx, ref, nil)
+		root, base, err := c.detailPage(ctx, ref, c.PageURL(ref, req.Locale), nil)
 		if err != nil {
 			return nil, err
 		}

@@ -100,13 +100,20 @@ type Prefs struct {
 	Lock                  privacy.LockState         `json:"lock"`
 }
 
+// defaultPrefs supplies defaults for new profiles and missing preference fields.
 func defaultPrefs() Prefs {
 	redacted := true
 	return Prefs{
 		Theme:                 "system",
+		StartMinimized:        true,
 		SourcePolicy:          resolver.PolicyBestOverall,
 		RedactedNotifications: &redacted,
 	}
+}
+
+// StartInTray keeps manual launches visible and requires a way to reopen a hidden window.
+func (p Prefs) StartInTray(openedAtLogin, trayAvailable bool) bool {
+	return openedAtLogin && p.StartMinimized && trayAvailable
 }
 
 // notificationsRedacted reports whether redacted notifications/logs are enabled (default true).

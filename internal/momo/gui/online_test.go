@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +47,71 @@ func TestOnlinePaging(t *testing.T) {
 	r.applyPending()
 	if r.films[0].Ref != two.Ref || len(r.films) != 2 {
 		t.Fatal("new results were not applied")
+	}
+}
+
+// onlinePages serves synthetic film pages only at their specified locale paths.
+type onlinePages map[string]string
+
+// RoundTrip preserves the requested URL for the site policy and never opens a connection.
+func (pages onlinePages) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, ok := pages[r.URL.RequestURI()]
+	if !ok {
+		return nil, errors.New("unexpected fixture route")
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}}, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+// TestOnlineLanguageSwitch checks the system language, a saved override, and player handoff.
+func TestOnlineLanguageSwitch(t *testing.T) {
+	a, _ := newTestApp(t, false)
+	c := a.siteClient()
+	c.RenderPage = nil
+	c.Transport = onlinePages{
+		"/cn/new": `<article><a href="/cn/test-123" alt="test-123">test-123 雨后的山谷与河畔小镇</a></article>
+		<article><a href="/cn/fixturehouse-123456_101">fixturehouse-123456_101 日落时分的海边小路</a></article><a href="?page=2">Next</a>`,
+		"/new":         `<article><a href="/test-123" alt="test-123">test-123 雨後的山谷與河畔小鎮</a></article>`,
+		"/ja/new":      `<article><a href="/ja/test-123" alt="test-123">test-123 雨上がりの谷</a></article>`,
+		"/ja/test-123": `<h1>TEST-123 雨上がりの谷</h1>`,
+	}
+	a.onlineModel().channel(webmedia.MissAV, "added", false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(a.rev.Get, func(uint64) { a.onlinePage(false, false) }) })
+	}, 1024, 720)
+	defer tt.Close()
+	defer tt.SetLocale("")
+	frame := func() { tt.Frame(); tt.Frame(); tt.Frame() }
+	tt.SetLocale("zh-CN")
+	frame()
+	if !tt.HasExactText("TEST-123 雨后的山谷与河畔小镇") || !tt.HasExactText("FIXTUREHOUSE-123456_101 日落时分的海边小路") {
+		t.Fatal("initial cards should show the supplied title and exactly one uppercase code")
+	}
+	shoot(t, tt, "online-localized-cards")
+	tt.SetLocale("zh-TW")
+	a.OnLocaleChanged()
+	frame()
+	if !tt.HasText("TEST-123 雨後的山谷與河畔小鎮") || tt.HasText("雨后的山谷") {
+		t.Fatal("cached listing survived a system language change")
+	}
+	a.prefs.Language = "ja"
+	a.changed()
+	frame()
+	if err := tt.Click("TEST-123 雨上がりの谷"); err != nil {
+		t.Fatal(err)
+	}
+	frame()
+	var opened string
+	a.getManageState().openExternalFn = func(raw string) error { opened = raw; return nil }
+	if err := tt.Click(L.SourcesVerifyOpenBrowser()); err != nil || opened != webmedia.Website(webmedia.MissAV)+"ja/test-123" {
+		t.Fatal("detail handoff lost the selected language", err)
+	}
+	opened = ""
+	if err := tt.Click(L.ActionPlay()); err != nil {
+		t.Fatal(err)
+	}
+	frame()
+	if opened != webmedia.Website(webmedia.MissAV)+"ja/test-123" {
+		t.Fatal("website player lost the selected language")
 	}
 }
 

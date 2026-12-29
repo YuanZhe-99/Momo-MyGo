@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
-
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -72,6 +72,97 @@ func TestFilmCardIdentity(t *testing.T) {
 	}
 }
 
+// TestMissAVLocalizedPages follows one reference across localized lists, filters and playback.
+func TestMissAVLocalizedPages(t *testing.T) {
+	for _, tc := range []struct{ locale, prefix string }{{"zh-Hans", "/cn/"}, {"zh-Hant", "/"}, {"ja", "/ja/"}, {"en", "/en/"}} {
+		t.Run(tc.locale, func(t *testing.T) {
+			ctx := t.Context()
+			prefix := tc.prefix
+			ref := online.Ref{AdapterID: MissAV, ItemID: "test-123"}
+			c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.RequestURI() {
+				case prefix + "new":
+					fmt.Fprintf(w, `<article><a href="/dm987%[1]stest-123">TEST-123 Film</a><a href="/dm222%[1]sgenres/group">Group</a></article><a href="/dm77%[1]snew?page=2">Next</a>`, prefix)
+				case "/dm77" + prefix + "new?page=2":
+					io.WriteString(w, `<p class="no-results"></p>`)
+				case prefix + "genres":
+					fmt.Fprintf(w, `<a href="/dm222%sgenres/group">Group</a>`, prefix)
+				case "/dm222" + prefix + "genres/group", prefix + "search/test%20123":
+					fmt.Fprintf(w, `<article><a href="%stest-123">TEST-123 Film</a></article>`, prefix)
+				case "/dm987" + prefix + "test-123":
+					fmt.Fprintf(w, `<link rel="canonical" href="/en/test-123"><h1>TEST-123 Film</h1><video src="/main.mp4"></video><div class="thumbnail"><a href="/dm42%stest-124">TEST-124 Other</a></div>`, prefix)
+				default:
+					t.Errorf("unexpected localized route %s", r.URL.RequestURI())
+					http.NotFound(w, r)
+				}
+			})
+			c.SetEnabled(MissAV, true)
+			q := Query{Source: MissAV, Channel: "added", Locale: tc.locale}
+			page, err := c.Browse(ctx, q)
+			if err != nil || len(page.Items) != 1 || page.Items[0].Ref != ref || len(page.Items[0].Terms) != 1 || page.NextCursor == "" {
+				t.Fatalf("localized page lost identity, category or continuation: %v", err)
+			}
+			q.Cursor = page.NextCursor
+			wrong := q
+			wrong.Locale = "ja"
+			if tc.locale == "ja" {
+				wrong.Locale = "en"
+			}
+			if _, err := c.Browse(ctx, wrong); !errors.Is(err, online.ErrInvalid) {
+				t.Fatal("accepted continuation after a language change", err)
+			}
+			if _, err := c.Browse(ctx, q); err != nil {
+				t.Fatal("localized continuation", err)
+			}
+			dir, err := c.Categories(ctx, Query{Source: MissAV, Locale: tc.locale, Term: Term{Kind: "genre"}})
+			if err != nil || len(dir.Items) != 1 || dir.Items[0].Ref != page.Items[0].Terms[0].Ref {
+				t.Fatal("localized category directory", err)
+			}
+			for _, query := range []Query{{Source: MissAV, Locale: tc.locale, Text: "test 123"}, {Source: MissAV, Locale: tc.locale, Channel: "categories", Term: dir.Items[0]}} {
+				if res, err := c.Browse(ctx, query); err != nil || len(res.Items) != 1 || res.Items[0].Ref != ref {
+					t.Fatal("localized search or category", err)
+				}
+			}
+			film, err := c.Detail(ctx, ref, tc.locale)
+			if err != nil || len(film.Related) != 1 || film.Related[0].Ref.ItemID != "test-124" || film.PageURL.Raw() != "https://missav.live/dm987"+prefix+ref.ItemID {
+				t.Fatal("localized detail or recommendations", err)
+			}
+			if streams, err := c.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref, Locale: tc.locale}); err != nil || len(streams) != 1 {
+				t.Fatal("localized playback", err)
+			}
+			if c.PageURL(ref, wrong.Locale) == film.PageURL.Raw() {
+				t.Fatal("a learned routing prefix overrode the new language")
+			}
+		})
+	}
+}
+
+// TestMissAVCardTitles reproduces the repeated slug in anchor attributes on real card layouts.
+func TestMissAVCardTitles(t *testing.T) {
+	var calls atomic.Int32
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		io.WriteString(w, `<div class="thumbnail group"><div class="relative">
+		<a href="/cn/test-101" alt="test-101"><img alt="封面说明" data-src="/cover.jpg"></a>
+		<a href="/cn/test-101" alt="test-101"><span>01:25</span></a></div>
+		<div class="truncate"><a href="/cn/test-101" alt="test-101">test-101 小桥 &amp; Blue Sky</a></div></div>
+		<article><a href="/cn/test-102" alt="test-102"><img alt="封面上的片名"></a><a href="/cn/test-102">test-102</a></article>
+		<article><a href="/cn/test-103" alt="test-103"><span>02:22</span></a></article>
+		<article><a href="/cn/test-104" title="TEST-104 Mixed Case" alt="test-104">test-104</a></article>`)
+	})
+	c.SetEnabled(MissAV, true)
+	p, err := c.Browse(t.Context(), Query{Source: MissAV, Locale: "zh-Hans", Channel: "added"})
+	if err != nil || len(p.Items) != 4 || calls.Load() != 1 {
+		t.Fatalf("got %d cards in %d requests: %v", len(p.Items), calls.Load(), err)
+	}
+	for i, want := range []string{"TEST-101 小桥 & Blue Sky", "封面上的片名", "TEST-103", "TEST-104 Mixed Case"} {
+		f := p.Items[i]
+		if f.Title != want || f.Code != fmt.Sprintf("TEST-%d", 101+i) || f.Ref.ItemID != fmt.Sprintf("test-%d", 101+i) {
+			t.Errorf("card %d has title %q, code %q, ID %q", i, f.Title, f.Code, f.Ref.ItemID)
+		}
+	}
+}
+
 // TestRenderedRecommendations checks sibling grids and sidebars outside explicitly named related sections.
 func TestRenderedRecommendations(t *testing.T) {
 	for _, tc := range []struct{ source, prefix, card string }{{MissAV, "/dynamic/en/", "thumbnail group"}, {Jable, "/videos/", "video-img-box"}} {
@@ -85,7 +176,7 @@ func TestRenderedRecommendations(t *testing.T) {
 			})
 			c.SetEnabled(tc.source, true)
 			ref := online.Ref{AdapterID: tc.source, ItemID: "sample-1"}
-			f, err := c.Detail(t.Context(), ref)
+			f, err := c.Detail(t.Context(), ref, "en")
 			if err != nil || f.Duration != 0 || f.Cover.Raw() != Website(tc.source)+"main.jpg" || len(f.Related) != 2 || f.Related[0].Ref.ItemID != "sample-2" || f.Related[1].Ref.ItemID != "sample-3" || strings.Contains(f.Related[0].PageURL.Raw(), "#") {
 				t.Fatalf("bad detail or related cards (%d): %v", len(f.Related), err)
 			}
@@ -138,7 +229,7 @@ func TestMovingSite(t *testing.T) {
 		t.Fatal("discovery", err, len(home.Items))
 	}
 	ref := home.Items[0].Ref
-	if _, err = c.Detail(ctx, ref); err != nil {
+	if _, err = c.Detail(ctx, ref, "en"); err != nil {
 		t.Fatal("detail", err)
 	}
 	q := Query{Source: MissAV, Channel: "added"}
@@ -153,7 +244,7 @@ func TestMovingSite(t *testing.T) {
 	if _, err = c.Browse(ctx, Query{Source: MissAV, Text: "out"}); !errors.Is(err, ErrRestricted) {
 		t.Fatal("cross-site redirect", err)
 	}
-	if !c.SetDomain(MissAV, "next.example.com") || c.Enabled(MissAV) || c.PageURL(ref) != "https://next.example.com/en/test-001" {
+	if !c.SetDomain(MissAV, "next.example.com") || c.Enabled(MissAV) || c.PageURL(ref, "en") != "https://next.example.com/en/test-001" {
 		t.Fatal("stale session or favorite")
 	}
 	c.SetEnabled(MissAV, true)
@@ -330,8 +421,8 @@ func TestDetailAndPlayback(t *testing.T) {
 	c.SetEnabled(Jable, true)
 	ctx := t.Context()
 	ref := online.Ref{AdapterID: Jable, ItemID: "test-001"}
-	f, err := c.Detail(ctx, ref)
-	if err != nil || f.Duration != time.Hour || len(f.Terms) != 1 || f.PageURL.Raw() != PageURL(ref) {
+	f, err := c.Detail(ctx, ref, "en")
+	if err != nil || f.Duration != time.Hour || len(f.Terms) != 1 || f.PageURL.Raw() != Website(Jable)+"videos/test-001/" {
 		t.Fatal("detail", err)
 	}
 	if len(f.Related) != 1 || f.Related[0].Ref != (online.Ref{AdapterID: Jable, ItemID: "test-006"}) || f.Related[0].Duration != 255*time.Second {

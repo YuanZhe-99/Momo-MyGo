@@ -49,12 +49,13 @@ type Resource struct {
 }
 
 // Query selects a single channel page. Cursors belong to one session and query.
+// Locale is the active app language, independent of category and film identifiers.
 // Month uses YYYY-MM. Duration limits are inclusive and zero means unrestricted.
 type Query struct {
-	Source, Channel, Text, Cursor, Sort, Range, Month string
-	Term                                              Term
-	Filters                                           []Term
-	MinDuration, MaxDuration                          time.Duration
+	Source, Channel, Locale, Text, Cursor, Sort, Range, Month string
+	Term                                                      Term
+	Filters                                                   []Term
+	MinDuration, MaxDuration                                  time.Duration
 }
 
 // Capabilities lists website routes and local filters offered for one source.

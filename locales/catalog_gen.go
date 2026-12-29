@@ -2593,6 +2593,30 @@ func (msgs Messages) WebRelated() string {
 	return Catalog.Format(msgs.locale, "WebRelated", nil)
 }
 
+// WebHideRelated says "Hide related films"
+// in the language the app shows.
+func WebHideRelated() string {
+	return Catalog.Say("WebHideRelated", nil)
+}
+
+// WebHideRelated says "Hide related films"
+// in the language of msgs.
+func (msgs Messages) WebHideRelated() string {
+	return Catalog.Format(msgs.locale, "WebHideRelated", nil)
+}
+
+// WebShowRelated says "Show related films"
+// in the language the app shows.
+func WebShowRelated() string {
+	return Catalog.Say("WebShowRelated", nil)
+}
+
+// WebShowRelated says "Show related films"
+// in the language of msgs.
+func (msgs Messages) WebShowRelated() string {
+	return Catalog.Format(msgs.locale, "WebShowRelated", nil)
+}
+
 // WebSubtitles says "Chinese subtitles"
 // in the language the app shows.
 func WebSubtitles() string {
@@ -7165,37 +7189,37 @@ func (msgs Messages) SettingsAutostartDescPC() string {
 	return Catalog.Format(msgs.locale, "SettingsAutostartDescPC", nil)
 }
 
-// SettingsStartTrayMac says "Start in the menu bar"
+// SettingsStartTrayMac says "Start in the menu bar at login"
 // in the language the app shows.
 func SettingsStartTrayMac() string {
 	return Catalog.Say("SettingsStartTrayMac", nil)
 }
 
-// SettingsStartTrayMac says "Start in the menu bar"
+// SettingsStartTrayMac says "Start in the menu bar at login"
 // in the language of msgs.
 func (msgs Messages) SettingsStartTrayMac() string {
 	return Catalog.Format(msgs.locale, "SettingsStartTrayMac", nil)
 }
 
-// SettingsStartTrayPC says "Start in the system tray"
+// SettingsStartTrayPC says "Start in the system tray at login"
 // in the language the app shows.
 func SettingsStartTrayPC() string {
 	return Catalog.Say("SettingsStartTrayPC", nil)
 }
 
-// SettingsStartTrayPC says "Start in the system tray"
+// SettingsStartTrayPC says "Start in the system tray at login"
 // in the language of msgs.
 func (msgs Messages) SettingsStartTrayPC() string {
 	return Catalog.Format(msgs.locale, "SettingsStartTrayPC", nil)
 }
 
-// SettingsStartTrayDesc says "Keep running quietly without opening a window."
+// SettingsStartTrayDesc says "Hide the window only when the app starts automatically at login. Opening it yourself always shows the window."
 // in the language the app shows.
 func SettingsStartTrayDesc() string {
 	return Catalog.Say("SettingsStartTrayDesc", nil)
 }
 
-// SettingsStartTrayDesc says "Keep running quietly without opening a window."
+// SettingsStartTrayDesc says "Hide the window only when the app starts automatically at login. Opening it yourself always shows the window."
 // in the language of msgs.
 func (msgs Messages) SettingsStartTrayDesc() string {
 	return Catalog.Format(msgs.locale, "SettingsStartTrayDesc", nil)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -150,6 +151,21 @@ func segment(s string) bool {
 	return s != "" && len(s) <= 400 && utf8.ValidString(s) && s != "." && s != ".." && !strings.ContainsAny(s, "/\\%?#") && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
+// missAVPrefix maps our four catalog languages to the site's language roots.
+// Traditional Chinese is the unprefixed site, including behind a routing prefix.
+func missAVPrefix(locale string) string {
+	switch locale {
+	case "zh-Hans":
+		return "/cn/"
+	case "zh-Hant":
+		return "/"
+	case "ja":
+		return "/ja/"
+	default:
+		return "/en/"
+	}
+}
+
 // route constructs the logical site path. Neither query parameters nor cursors can
 // supply the target host, arbitrary paths, authorization data or redirects.
 func route(q Query, n int) (*url.URL, error) {
@@ -175,7 +191,7 @@ func route(q Query, n int) (*url.URL, error) {
 		}
 	} else {
 		if q.Source == MissAV {
-			u.Path = "/en/"
+			u.Path = missAVPrefix(q.Locale)
 		}
 		switch q.Channel {
 		case "discover":
@@ -215,16 +231,41 @@ func route(q Query, n int) (*url.URL, error) {
 	return u, nil
 }
 
+var missAVRoutePrefix = regexp.MustCompile(`^/dm[0-9]+/`)
+
 // logicalPath removes routing prefixes before a site's own language or item
 // namespace. The prefix can vary from link to link within one response.
 func logicalPath(source, raw string) string {
+	if source == MissAV {
+		// The Traditional Chinese site can have a routing prefix but no language segment.
+		raw = missAVRoutePrefix.ReplaceAllString(raw, "/")
+	}
 	parts := strings.Split(strings.Trim(raw, "/"), "/")
 	for i, part := range parts {
-		if source == MissAV && part == "en" || source == Jable && (part == "videos" || part == "categories" || part == "tags" || part == "models" || part == "search" || part == "latest-updates" || part == "hot") {
+		if source == MissAV {
+			switch part {
+			case "en", "cn", "ja", "search", "genres", "actresses", "makers", "series":
+				return "/" + strings.Join(parts[i:], "/")
+			}
+		} else if source == Jable && (part == "videos" || part == "categories" || part == "tags" || part == "models" || part == "search" || part == "latest-updates" || part == "hot") {
 			return "/" + strings.Join(parts[i:], "/")
 		}
 	}
 	return strings.TrimRight(raw, "/")
+}
+
+// catalogPath drops only a recognized MissAV language segment for identity comparisons.
+// Pagination and the shared path cache keep the language in logicalPath.
+func catalogPath(source, raw string) string {
+	p := strings.Trim(logicalPath(source, raw), "/")
+	if source == MissAV {
+		lang, rest, _ := strings.Cut(p, "/")
+		switch lang {
+		case "en", "cn", "ja":
+			return rest
+		}
+	}
+	return p
 }
 
 // nextPage accepts only an adjacent canonical page, never a raw next URL.

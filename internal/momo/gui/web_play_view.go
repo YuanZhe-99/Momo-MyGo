@@ -53,6 +53,25 @@ func (a *App) webPlayerPage(mobile bool) bool {
 			ui.Shortcut(0, ui.KeyLeft, func() { a.seekWeb(p, p.position-10*time.Second) })
 			ui.Shortcut(0, ui.KeyRight, func() { a.seekWeb(p, p.position+10*time.Second) })
 		}
+		// Change the arrangement without rebuilding the native surface during resize.
+		axis := func() s.Axis {
+			size := c.Size().Get()
+			if size.Width >= onlineWide || size.Width >= webRelatedLandscape && size.Width > size.Height {
+				return s.Horizontal
+			}
+			return s.Vertical
+		}
+		// Keep temporary visibility restrictions separate from the viewer's choice.
+		relatedDetail := func() *onlineRoute {
+			if p.fullscreen || p.suspended || a.prefs.PrivacyBlur || a.online == nil || axis() == s.Vertical && c.Size().Get().Height < webRelatedMinHeight {
+				return nil
+			}
+			r := a.online.top()
+			if r == nil || r.film.Ref != p.ref || r.sections["related"] == nil || len(r.sections["related"].films) == 0 {
+				return nil
+			}
+			return r
+		}
 		ui.Column().Key("web-player").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(mobilePlayerBg), s.TextColor(webPlayerText), s.MinHeight(0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(onlineSmallGap, onlineGap), s.Align(s.Center), s.Gap(onlineGap), s.NoShrink(true)).Children(func() {
 				iconButton("web-play-back", icArrowLeft, L.ActionBack(), func() { a.webPlayerBack() })
@@ -64,6 +83,28 @@ func (a *App) webPlayerPage(mobile bool) bool {
 					return p.title
 				}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600))
 				ui.Text(siteLabel(p.ref.AdapterID)).Style(s.FontSize(fontSmall), s.NoShrink(true))
+				show(a, func() *ui.SVG {
+					if relatedDetail() == nil {
+						return nil
+					}
+					hide, expand := icHideRight, icShowRight
+					if axis() == s.Vertical {
+						hide, expand = icHideBottom, icShowBottom
+					}
+					if p.relatedHidden {
+						return expand
+					}
+					return hide
+				}, func(icon *ui.SVG) {
+					if icon == nil {
+						return
+					}
+					label := L.WebHideRelated()
+					if p.relatedHidden {
+						label = L.WebShowRelated()
+					}
+					iconButton("web-toggle-related", icon, label, a.act(func() { p.relatedHidden = !p.relatedHidden }))
+				})
 				show(a, func() [2]bool { return [2]bool{p.embedded(), p.fullscreen} }, func(_ [2]bool) {
 					if !p.embedded() {
 						return
@@ -165,7 +206,7 @@ func (a *App) webPlayerPage(mobile bool) bool {
 								ui.Row().Style(s.Wrap(true), s.Gap(onlineGap), s.Justify(s.Center)).Children(func() {
 									retry := func() { p.retried = false; a.openWebStream(p, nil, 0) }
 									a.siteVerification(p.ref.AdapterID, p.problem, &p.cancel, retry)
-									site := btnOpts{key: "web-play-site", label: L.WebPlaySite(), onClick: func() { a.openExternalHTTP(a.siteClient().PageURL(p.ref)) }}
+									site := btnOpts{key: "web-play-site", label: L.WebPlaySite(), onClick: func() { a.openExternalHTTP(a.siteClient().PageURL(p.ref, p.locale)) }}
 									again := btnOpts{key: "web-play-retry", label: L.ActionRetry(), onClick: retry}
 									if errors.Is(p.problem, webmedia.ErrWebsite) {
 										site.variant = btnPrimary
@@ -231,21 +272,16 @@ func (a *App) webPlayerPage(mobile bool) bool {
 					})
 				})
 			}
-			// Change the arrangement without rebuilding the native surface during resize.
-			axis := func() s.Axis {
-				size := c.Size().Get()
-				if size.Width >= onlineWide || size.Width >= webRelatedLandscape && size.Width > size.Height {
-					return s.Horizontal
-				}
-				return s.Vertical
-			}
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Direction(axis), s.Align(s.Stretch)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0)).Children(stage)
-				show(a, func() bool {
-					return !p.fullscreen && !p.suspended && !a.prefs.PrivacyBlur && (axis() == s.Horizontal || c.Size().Get().Height >= webRelatedMinHeight)
-				}, func(visible bool) {
-					if visible && a.online != nil {
-						a.webRecommendations(p, mobile, axis)
+				show(a, func() *onlineRoute {
+					if p.relatedHidden {
+						return nil
+					}
+					return relatedDetail()
+				}, func(r *onlineRoute) {
+					if r != nil {
+						a.webRecommendations(p, r, mobile, axis)
 					}
 				})
 			})
@@ -255,12 +291,8 @@ func (a *App) webPlayerPage(mobile bool) bool {
 }
 
 // webRecommendations reuses the current detail's cards and keeps the decoder out of the scroll view.
-func (a *App) webRecommendations(p *webPlayerState, mobile bool, axis func() s.Axis) {
+func (a *App) webRecommendations(p *webPlayerState, r *onlineRoute, mobile bool, axis func() s.Axis) {
 	o := a.online
-	r := o.top()
-	if r == nil || r.film.Ref != p.ref || r.sections["related"] == nil {
-		return
-	}
 	section := r.sections["related"]
 	v := onlineView{App: a, o: o, p: a.pal(), mobile: mobile}
 	c := ui.Current()
@@ -278,7 +310,8 @@ func (a *App) webRecommendations(p *webPlayerState, mobile bool, axis func() s.A
 			v.heading(L.WebRelated())
 			ui.ScrollView().Key("web-related-list").TrackScroll(section.scroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(onlineGap)).Children(func() {
 				for _, f := range section.films {
-					ui.ButtonBase().Key("web-related-"+f.Ref.ItemID).Label(f.Title).Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radiusCard), s.Hover(s.Background(v.p.hover))).OnClick(a.act(func() {
+					label := filmCardTitle(f)
+					ui.ButtonBase().Key("web-related-"+f.Ref.ItemID).Label(label).Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radiusCard), s.Hover(s.Background(v.p.hover))).OnClick(a.act(func() {
 						if a.webPlayer != p || a.online != o || o.top() != r || f.Ref.AdapterID != p.ref.AdapterID || a.locked {
 							return
 						}
@@ -289,7 +322,7 @@ func (a *App) webRecommendations(p *webPlayerState, mobile bool, axis func() s.A
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineGap)).Children(func() {
 							ui.Box().Style(s.Width(webRelatedCover), s.NoShrink(true)).Children(func() { v.cover(f, 0) })
 							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(onlineSmallGap)).Children(func() {
-								ui.Text(f.Title).Style(s.Width(s.Fill), s.FontSize(fontBody), s.FontWeight(600), s.MaxLines(2), s.Ellipsis("…"))
+								ui.Text(label).Style(s.Width(s.Fill), s.FontSize(fontBody), s.FontWeight(600), s.MaxLines(2), s.Ellipsis("…"))
 								if !f.Added.IsZero() || !f.Released.IsZero() {
 									v.note(filmDate(f, false))
 								}

@@ -14,9 +14,11 @@ The following table describes the routes the app can try. Actual availability of
 
 Film release, site addition and resource publication dates have distinct meanings. A missing date stays unknown. Each category belongs to its original site. A date range stays fixed while you page through a list, even after midnight. Date, duration and additional category filters operate on fields available on the requested page. A missing field cannot satisfy a filter. Sorting applies within a page. A filtered page may be empty even when another page is available.
 
-MissAV listings use the structure of each film card to distinguish films from numbered channel links. The image loader checks lazy image attributes and poster addresses against the site's artwork policy. Permission to load artwork from a host grants no permission to play video from it.
+MissAV uses the active app language for lists, searches, categories, details and playback. Simplified Chinese uses `/cn/`, Traditional Chinese uses the root path, Japanese uses `/ja/` and English uses `/en/`. Language and routing prefixes stay separate from the film identifier, so the same favorite opens in the current language.
 
-On a film page you can follow the site's category links or open a related film. Back returns to the previous film and its scroll position. Details and playback share up to ten distinct recommendations from the same page and source. The app excludes inactive templates, the current film and duplicate cards. Previews, tags and durations stay separate from the selected film.
+MissAV listings distinguish film cards from numbered channel links. Cards show the title supplied on the listing and capitalize the catalog code without fetching individual detail pages. The image loader checks lazy image attributes and poster addresses against the site's artwork policy. Permission to load artwork from a host grants no permission to play video from it.
+
+On a film page you can follow the site's category links or open a related film. Back returns to the previous film and its scroll position. Details and playback share up to ten distinct recommendations from the same page and source. The player toolbar lets you hide or show them without interrupting playback. The app excludes inactive templates, the current film and duplicate cards. Previews, tags and durations stay separate from the selected film.
 
 Use **Favorites → Online** to filter saved items by source. The profile's `online-favorites.json` stores source references and display information locally. It excludes queries, credentials, image links and temporary playback addresses. These entries remain separate from paired library favorites. Removing an entry leaves library files and downloads untouched.
 

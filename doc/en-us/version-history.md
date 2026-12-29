@@ -1,5 +1,12 @@
 # Version history
 
+## 0.4.3 — 2026-12-29
+
+- MissAV follows the app language for browsing, search, film details and playback. Cards show the available title with the catalog code in uppercase, without opening each film.
+- The player toolbar can hide and restore related films during MissAV and Jable playback.
+- Opening the desktop app manually brings up the window. The option to start in the tray or menu bar applies only at login.
+- Updated MyGo to `v1.0.0-beta.19`. Go `1.27.5`, MyGo-UI `v0.3.1`, MyGo-Network `v0.4.0`, MyGo-MediaCore `v0.6.0` and MyGo-Helper `v0.1.2` checked, unchanged.
+
 ## 0.4.2 — 2026-12-28
 
 - Fixed MissAV listings that included numbered channels as films and missed cover images. MissAV and Jable now show recommendations from the selected film in a native list beside or below the player. Full screen hides the list.

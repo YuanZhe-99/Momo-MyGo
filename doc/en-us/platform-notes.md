@@ -38,7 +38,7 @@ Momo MyGo supports **Windows**, **macOS**, **Linux**, **headless Linux / NAS / D
 ## Verification coverage
 
 - The native MyGo UI tests exercise desktop, narrow, phone and foldable layouts. They cover nested online lists, restoring a scrolled second page after resource review, removing a selected favorite and returning directly from History playback. Synthetic site responses exercise source isolation, cancellation, cursor handling and destination checks.
-Continuous integration (`.github/workflows/ci.yml`) executes on every push and pull request across Linux (`x64`, `ARM64`), macOS (`arm64`, plus universal `arm64` + `amd64` `.dmg`/`.app` packaging checks), Windows (`x64`, `ARM64`), and Android (`arm64-v8a` unified package):
+Continuous integration (`.github/workflows/ci.yml`) executes on code pushes to `main` and pull requests across Linux (`x64`, `ARM64`), macOS (`arm64`, plus universal `arm64` + `amd64` `.dmg`/`.app` packaging checks), Windows (`x64`, `ARM64`), and Android (`arm64-v8a` unified package):
 
 - Static and structural gates: `gofmt`, cross-OS `go vet`, `go tool mygo vet .`, four-locale ARB checks (`go tool mygo i18n check -generated`), `go run ./tools/checkdocs`, `govulncheck`, and `gitleaks`.
 - Core, sync, and UI suites: `default`, `CGO_ENABLED=0`, and `-race` test suites covering multi-node pinned mTLS 1.3 pairing, catalog and symmetric file sync, outage guards, legacy three-database schema upgrades and interrupted-migration rollbacks, download grants and `aria2` staging, Peach/Jellyfin read-only migration, and multi-locale desktop/phone/foldable/tablet UI layouts via `ui.NewTester`.

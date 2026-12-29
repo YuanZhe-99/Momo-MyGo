@@ -9,43 +9,55 @@ on:
 permissions:
   contents: read
 
+env:
+  GOWORK: 'off'
+
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       code: ${{ steps.diff.outputs.code }}
       android: ${{ steps.diff.outputs.android }}
+      rust: ${{ steps.diff.outputs.rust }}
+      runners: ${{ steps.route.outputs.runners }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - id: diff
-        shell: bash
+      - name: Classify changes
+        id: diff
         env:
-          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B .github/scripts/ci.py changes
+      - name: Select runners
+        id: route
+        env:
+          MYGO_MACOS_ARM64_RUNNER: ${{ vars.MYGO_MACOS_ARM64_RUNNER }}
+          MYGO_LINUX_ARM64_RUNNER: ${{ vars.MYGO_LINUX_ARM64_RUNNER }}
+          MYGO_RUNNER_FALLBACK: ${{ vars.MYGO_RUNNER_FALLBACK }}
+          GH_TOKEN: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && secrets.MYGO_RUNNER_READ_TOKEN || '' }}
+        run: python3 -B .github/scripts/ci.py ci
+      - name: Check delivery contracts
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Lint workflows
+        shell: bash
         run: |
-          code=true
-          android=true
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -n "$BEFORE" ] &&
-            git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            changed=$(git diff --name-only "$BEFORE" HEAD)
-            if ! echo "$changed" | grep -qvE '^doc/|^design/|\.md$|^\.github/(dependabot\.yml|workflows/release\.yml)$'; then
-              code=false
-            fi
-            if [ "$code" = false ] || ! echo "$changed" | grep -qE '^(cmd/|go\.(mod|sum)$|mygo\.json$|locales/|packaging/|\.github/workflows/ci\.yml$|internal/(momo|version)/)'; then
-              android=false
-            fi
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
-          echo "code=$code android=$android"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes= .github/workflows/*.yml
 
   check:
+    timeout-minutes: 75
     name: Checks
     runs-on: ubuntu-latest
     steps:
@@ -56,6 +68,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - run: go mod tidy -diff
+      - run: go mod verify
       - name: Formatting
         run: |
           unformatted=$(gofmt -l cmd internal tools locales)
@@ -80,6 +94,7 @@ jobs:
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact .
 
   test:
+    timeout-minutes: 75
     name: Test (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -92,7 +107,7 @@ jobs:
           - { os: macos-latest, target: darwin/arm64, race: true, vet_ui: true }
           - { os: windows-latest, target: windows/amd64, race: false, vet_ui: true }
           - { os: windows-11-arm, target: windows/arm64, race: false, vet_ui: false }
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os || fromJSON(needs.changes.outputs.runners)[matrix.os] || matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
     steps:
@@ -114,12 +129,8 @@ jobs:
       - name: Go tests (default & CGO_ENABLED=0)
         shell: bash
         run: |
-          go test -count=1 -timeout 10m ./...
-          CGO_ENABLED=0 go test -count=1 -timeout 10m ./...
-      - name: Go tests with race detector
-        if: matrix.race
-        shell: bash
-        run: go test -race -count=1 -timeout 15m ./...
+          ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B .github/scripts/ci.py test -count=1 -timeout 10m ./...
+          CGO_ENABLED=0 ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B .github/scripts/ci.py test -count=1 -timeout 10m ./...
       # The app's ./... no longer traverses the media engine after extraction.
       - name: Exercise the selected MediaCore with real FFmpeg
         if: matrix.race
@@ -166,6 +177,7 @@ jobs:
           done
 
   android:
+    timeout-minutes: 75
     name: Android (arm64-v8a)
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -186,19 +198,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-android-${{ hashFiles('go.sum') }}
+          key: gradle-android-17-${{ hashFiles('packaging/android/**', 'mygo.json', 'go.mod') }}
           restore-keys: |
             gradle-android-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            build/easytier-build
-            build/aria-sources
-          key: android-native-engines-${{ hashFiles('go.sum') }}-et-v2.7.2-v1
-          restore-keys: |
-            android-native-engines-
       - name: Configure Gradle Maven Central mirror
         run: |
           mkdir -p ~/.gradle/init.d
@@ -235,6 +237,34 @@ jobs:
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" >/dev/null
+      - name: Identify Android engine sources and compiler
+        id: engines
+        shell: bash
+        run: |
+          set -euo pipefail
+          core=$(go list -m -f '{{.Dir}}' github.com/YuanZhe-99/MyGo-MediaCore)
+          if [ -z "$core" ]; then
+            go mod download github.com/YuanZhe-99/MyGo-MediaCore
+            core=$(go list -m -f '{{.Dir}}' github.com/YuanZhe-99/MyGo-MediaCore)
+          fi
+          ndk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk/29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          {
+            echo 'arm64-v8a api26 16K'
+            rustc +stable -vV
+            cat "$ndk/source.properties"
+            (cd "$core/tools" && sha256sum build_android_aria2.sh build_android_easytier.sh)
+            sha256sum packaging/android/{build,sources}.sh
+          } > "$RUNNER_TEMP/native-inputs"
+          echo "key=$(sha256sum "$RUNNER_TEMP/native-inputs" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/easytier-build
+            build/aria-sources
+          key: android-engines-arm64-v2-${{ steps.engines.outputs.key }}
       - name: Vet and verify unified 16 KB Android package
         run: |
           set -euo pipefail
@@ -243,3 +273,57 @@ jobs:
           ndk="$sdk/ndk/29.0.14206865"
           CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" go vet ./...
           bash packaging/android/build.sh -debug
+
+  race:
+    timeout-minutes: 75
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: Race (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os || fromJSON(needs.changes.outputs.runners)[matrix.os] || matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/ci.yml
+      - name: Install FFmpeg (Linux & macOS)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          elif [ "$RUNNER_OS" = macOS ]; then
+            brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          fi
+      - name: Go tests with race detector
+        shell: bash
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B .github/scripts/ci.py test -race -count=1 -timeout 15m ./...
+
+  result:
+    name: Result
+    needs: [changes, check, test, android, race]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Verify expected jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EXPECTED: '{"check":"always","test":"code","android":"android","race":"code"}'
+        run: python3 -B .github/scripts/ci.py result
+      - name: Full verification
+        if: needs.changes.outputs.code == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.android == 'true'
+        run: echo 'Full verification passed.' >> "$GITHUB_STEP_SUMMARY"

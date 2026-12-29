@@ -23,8 +23,24 @@ export MEDIA_JNI_LIBS="$PWD/build/full/jniLibs"
 export MEDIA_ARIA_JNI="$MEDIA_JNI_LIBS"
 export SOURCE_CACHE=${SOURCE_CACHE:-"$PWD/build/aria-sources"}
 export EASYTIER_BUILD_CACHE=${EASYTIER_BUILD_CACHE:-"$PWD/build/easytier-build"}
-bash "$core/tools/build_android_aria2.sh" "$MEDIA_JNI_LIBS" arm64-v8a
-bash "$core/tools/build_android_easytier.sh" "$MEDIA_JNI_LIBS" arm64-v8a
+# In CI the engines have independent inputs. Keep the local low-resource path.
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  stage=$(mktemp -d)
+  trap 'rm -rf -- "$stage"' EXIT
+  JOBS=2 bash "$core/tools/build_android_aria2.sh" "$stage/aria" arm64-v8a &
+  aria=$!
+  CARGO_BUILD_JOBS=2 bash "$core/tools/build_android_easytier.sh" "$stage/mesh" arm64-v8a &
+  mesh=$!
+  failed=0
+  wait "$aria" || failed=1
+  wait "$mesh" || failed=1
+  ((failed == 0)) || exit 1
+  mkdir -p "$MEDIA_JNI_LIBS/arm64-v8a"
+  install -m 755 "$stage/aria/arm64-v8a/libaria2c.so" "$stage/mesh/arm64-v8a/libeasytier_ffi.so" "$MEDIA_JNI_LIBS/arm64-v8a/"
+else
+  bash "$core/tools/build_android_aria2.sh" "$MEDIA_JNI_LIBS" arm64-v8a
+  bash "$core/tools/build_android_easytier.sh" "$MEDIA_JNI_LIBS" arm64-v8a
+fi
 bash packaging/android/sources.sh "$core" "$SOURCE_CACHE" "$EASYTIER_BUILD_CACHE" "$out/$name-sources.tar"
 for attempt in 1 2 3; do
   if go tool mygo build -platform android/arm64 "$@" .; then break; fi

@@ -1,0 +1,90 @@
+{
+  "slug": "momo-mygo",
+  "artifacts": [
+    "windows",
+    "macos",
+    "linux-amd64",
+    "linux-arm64",
+    "android"
+  ],
+  "targets": [
+    "windows-amd64",
+    "windows-arm64",
+    "darwin-arm64",
+    "darwin-amd64",
+    "linux-amd64",
+    "linux-arm64"
+  ],
+  "downloads": [
+    [
+      "momo-mygo-setup-{v}-amd64.exe",
+      "momo-mygo-{v}-windows-amd64-setup.exe",
+      "Windows x64 · 安装包 / Setup"
+    ],
+    [
+      "Momo-MyGo-{v}-windows-amd64.zip",
+      "momo-mygo-{v}-windows-amd64-portable.zip",
+      "Windows x64 · 便携版 / Portable"
+    ],
+    [
+      "momo-mygo-setup-{v}-arm64.exe",
+      "momo-mygo-{v}-windows-arm64-setup.exe",
+      "Windows ARM64 · 安装包 / Setup"
+    ],
+    [
+      "Momo-MyGo-{v}-windows-arm64.zip",
+      "momo-mygo-{v}-windows-arm64-portable.zip",
+      "Windows ARM64 · 便携版 / Portable"
+    ],
+    [
+      "momo-mygo-{v}-arm64.dmg",
+      "momo-mygo-{v}-darwin-arm64-installer.dmg",
+      "macOS · Apple Silicon"
+    ],
+    [
+      "momo-mygo-{v}-amd64.dmg",
+      "momo-mygo-{v}-darwin-amd64-installer.dmg",
+      "macOS · Intel"
+    ],
+    [
+      "momo-mygo_{v}_amd64.deb",
+      "momo-mygo_{v}_amd64.deb",
+      "Linux x64 · Debian"
+    ],
+    [
+      "momo-mygo-{v}-linux-amd64.tar.gz",
+      "momo-mygo-{v}-linux-amd64.tar.gz",
+      "Linux x64 · 归档 / Archive"
+    ],
+    [
+      "momo-mygo_{v}_arm64.deb",
+      "momo-mygo_{v}_arm64.deb",
+      "Linux ARM64 · Debian"
+    ],
+    [
+      "momo-mygo-{v}-linux-arm64.tar.gz",
+      "momo-mygo-{v}-linux-arm64.tar.gz",
+      "Linux ARM64 · 归档 / Archive"
+    ],
+    [
+      "install.sh",
+      "install.sh",
+      "Linux · 安装脚本 / Installer"
+    ],
+    [
+      "Momo-MyGo-{v}-android-arm64.apk",
+      "Momo-MyGo-{v}-android-arm64.apk",
+      "Android ARM64 · APK"
+    ],
+    [
+      "Momo-MyGo-{v}-android-arm64.aab",
+      "Momo-MyGo-{v}-android-arm64.aab",
+      "Android · App Bundle"
+    ],
+    [
+      "Momo-MyGo-{v}-android-arm64-sources.tar",
+      "Momo-MyGo-{v}-android-arm64-sources.tar",
+      "Android · 引擎源码 / Engine sources"
+    ]
+  ]
+}

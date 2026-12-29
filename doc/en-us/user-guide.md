@@ -8,8 +8,8 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 | Platform | Package | Installation |
 |---|---|---|
-| **Windows** (x64, ARM64) | `momo-mygo-setup-<version>-<arch>.exe` or `.zip` | Run the setup installer for a standard per-user installation (no administrator prompt), or extract the portable `.zip` into any writable folder. |
-| **macOS** (Apple silicon, Intel, 14+) | `momo-mygo-<version>-<arch>.dmg` | Open the `.dmg` disk image and drag **Momo MyGo** into `/Applications`. |
+| **Windows** (x64, ARM64) | `momo-mygo-<version>-windows-<arch>-setup.exe` or `.zip` | Run the setup installer for a standard per-user installation (no administrator prompt), or extract the portable `.zip` into any writable folder. |
+| **macOS** (Apple silicon, Intel, 14+) | `momo-mygo-<version>-darwin-<arch>-installer.dmg` | Open the `.dmg` disk image and drag **Momo MyGo** into `/Applications`. |
 | **Linux** (x64, ARM64) | `.deb` or `.tar.gz` | Run `sudo apt install ./momo-mygo_<version>_<arch>.deb`, or unpack the `.tar.gz` archive and run `./install.sh` to install under `~/.local` without root. Install `libayatana-appindicator3-1` if your desktop uses StatusNotifier tray icons. |
 | **Android** (ARM64, Android 8.0+) | `Momo-MyGo-<version>-android-arm64.apk` | Open the APK on your phone, foldable, or tablet and allow installation. |
 | **Headless Linux / NAS / Docker** | `momo --headless` or `Dockerfile` | Run the Linux binary with `--headless`, or deploy the container image (see [Section 7](#7-headless-deployment-and-cli-reference-momo)). |

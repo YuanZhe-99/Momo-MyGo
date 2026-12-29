@@ -8,8 +8,8 @@
 
 | 平台 | 安装包 | 安装方式 |
 |---|---|---|
-| **Windows**（x64、ARM64） | `momo-mygo-setup-<version>-<arch>.exe` 或 `.zip` | 运行安装程序完成免管理员权限的当前用户安装，或将便携版 `.zip` 解压到任意可写目录。 |
-| **macOS**（Apple silicon、Intel，14+） | `momo-mygo-<version>-<arch>.dmg` | 打开 `.dmg` 磁盘映像，将 **Momo MyGo** 拖入 `/Applications`。 |
+| **Windows**（x64、ARM64） | `momo-mygo-<version>-windows-<arch>-setup.exe` 或 `.zip` | 运行安装程序完成免管理员权限的当前用户安装，或将便携版 `.zip` 解压到任意可写目录。 |
+| **macOS**（Apple silicon、Intel，14+） | `momo-mygo-<version>-darwin-<arch>-installer.dmg` | 打开 `.dmg` 磁盘映像，将 **Momo MyGo** 拖入 `/Applications`。 |
 | **Linux**（x64、ARM64） | `.deb` 或 `.tar.gz` | 执行 `sudo apt install ./momo-mygo_<version>_<arch>.deb`，或解压 `.tar.gz` 后运行 `./install.sh` 免 root 安装至 `~/.local`。若桌面环境使用 StatusNotifier 托盘图标，建议安装 `libayatana-appindicator3-1`。 |
 | **Android**（ARM64，Android 8.0+） | `Momo-MyGo-<version>-android-arm64.apk` | 在手机、折叠屏或平板上打开 APK 并允许安装。 |
 | **无界面 Linux / NAS / Docker** | `momo --headless` 或 `Dockerfile` | 直接以 `--headless` 运行 Linux 二进制，或部署容器镜像（详见[第 7 节](#7-无界面部署与命令行速查momo)）。 |

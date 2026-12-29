@@ -36,3 +36,21 @@ Momo MyGo is private by default: zero telemetry, local App Lock, instant Privacy
   - **Android**: Signs the unified APK and AAB with `MOMO_MYGO_ANDROID_KEYSTORE`, `MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`, `MOMO_MYGO_ANDROID_KEY_ALIAS`, and `MOMO_MYGO_ANDROID_KEY_PASSWORD`, publishing corresponding engine sources (`-sources.tar`) and `SHA256SUMS.txt`.
   - **Windows**: Ships per-user NSIS `.exe` installers and portable `.zip` archives (not Authenticode-signed).
   - **Key custody**: Private keys, certificates, and passwords are never stored in the repository; they reside exclusively in GitHub Secrets and offline maintainer backups.
+
+## CI and release verification
+
+`CI` runs on pull requests, pushes to `main` and manual dispatch. The `Result` job checks the expected jobs against the change classification. Ordinary documentation edits can omit platform jobs. An unknown base, a change to the version history or a manual check runs the full matrix. `GOWORK=off` isolates the module. CI runs `python3 -B -m unittest discover -s .github/scripts` and validates the workflow syntax with a checksum-pinned actionlint binary.
+
+Run `Release` manually for a preview without production signing keys or publication. Pull requests that change delivery scripts also get a preview. Only a pushed annotated `vX.Y.Z` tag can publish. Push the commit first, let the full `main` CI pass, then push the tag. Preflight checks the exact commit, the version and both histories. Publication verifies the remote draft and the published files. A conflicting draft or a public release is never overwritten. The `release-preview` artifact contains the bilingual page.
+
+`.github/distribution.json` lists the platform targets and the mapping from build outputs to manual downloads. Only the public names of standalone installers, disk images and portable ZIPs change during staging. Older releases keep their original names. The application continues to read the existing `update-<os>-<arch>.json` feed. Every signed update must have a matching target, URL, byte count and signature. The release publishes the platform download table, signing status, checksums and links to the tagged sources.
+
+Separate Linux and macOS race jobs run alongside ordinary tests. Android builds prepare aria2 and EasyTier in separate temporary directories before combining the libraries and checking the APK, AAB and corresponding sources.
+
+### Runner selection
+
+Hosted runners are the default. `MYGO_MACOS_ARM64_RUNNER`, `MYGO_MACOS_X64_RUNNER` and `MYGO_LINUX_ARM64_RUNNER` select `github` or `self-hosted` for existing targets. `MYGO_MACOS_RELEASE_RUNNER` selects a separate signing Mac where applicable. Provide a read-only `MYGO_RUNNER_READ_TOKEN` for the repository runner inventory. Before dispatch, `MYGO_RUNNER_FALLBACK=github` chooses the matching hosted platform if no eligible runner is available. Set `stop` to fail instead. After dispatch, GitHub queues the selected job. Cancel and rerun it if the machine goes offline.
+
+Use isolated ephemeral workers restricted to trusted workflows. Standard self-hosted labels must include OS, architecture and `mygo-native` for tests, `mygo-release` for signing or `mygo-apple-lab` for the isolated Linux ARM64 job. Labels alone cannot restrict access. Keep untrusted pull requests on hosted runners. Configure access controls before registering a worker.
+
+`MYGO_MACOS_UNDER_LINUX` defaults to `off`. `manual` accepts a manual experiment on `main`, and `shadow` also runs alongside pushes to `main`. The experiment cross-compiles for Darwin without an Apple SDK. Only an authorized, separately provisioned Linux worker with `MYGO_APPLE_LAB_APPROVED=true` can run the optional `/opt/mygo-lab/bin/macos-under-linux` adapter. It receives `--source`, `--output` and `--commit`. No release consumes these outputs. Native checks remain required.

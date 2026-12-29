@@ -38,7 +38,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 ## 自动化验证覆盖范围
 
 - 原生 MyGo 界面测试覆盖桌面、窄窗、手机与折叠屏布局，检查多层在线片单、从资源复核返回第二页原滚动位置、取消选中影片的收藏，以及从历史播放后直接返回。合成站点响应覆盖来源隔离、取消、分页游标与目标校验。
-持续集成工作流（`.github/workflows/ci.yml`）在每次推送与 Pull Request 时覆盖 Linux（`x64`、`ARM64`）、macOS（`arm64`，含 `arm64` + `amd64` 双架构 `.dmg`/`.app` 打包校验）、Windows（`x64`、`ARM64`）与 Android（`arm64-v8a` 统一发行包）：
+持续集成工作流（`.github/workflows/ci.yml`）在`main` 代码推送与 Pull Request 时覆盖 Linux（`x64`、`ARM64`）、macOS（`arm64`，含 `arm64` + `amd64` 双架构 `.dmg`/`.app` 打包校验）、Windows（`x64`、`ARM64`）与 Android（`arm64-v8a` 统一发行包）：
 
 - 静态与结构门禁：`gofmt`、跨系统 `go vet`、`go tool mygo vet .`、四语种 ARB 目录完整性检查（`go tool mygo i18n check -generated`）、`go run ./tools/checkdocs`、`govulncheck` 漏洞扫描与 `gitleaks` 密钥扫描。
 - 核心业务、同步与界面套件：默认、`CGO_ENABLED=0` 与 `-race` 竞态测试套件覆盖双节点固定指纹双向 TLS 1.3 配对、全局索引与对称文件同步、异常熔断保护、旧版三库结构平滑升级与中断回退、按库下载授权与 `aria2` 暂存入库、Peach / Jellyfin 只读迁移，以及基于 `ui.NewTester` 的多语言桌面 / 手机 / 折叠屏 / 平板界面布局测试。

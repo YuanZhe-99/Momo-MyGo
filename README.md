@@ -54,8 +54,8 @@ Android releases ship as one unified, 16 KB page-aligned ARM64 package bundling 
 
 Download the latest release for your platform from [GitHub Releases](https://github.com/YuanZhe-99/Momo-MyGo/releases):
 
-- **Windows**: Run `momo-mygo-setup-<version>-<arch>.exe` (per-user install, no administrator rights required), or extract `Momo-MyGo-<version>-windows-<arch>.zip`.
-- **macOS**: Open `momo-mygo-<version>-<arch>.dmg` and drag **Momo MyGo** to `Applications`. Because builds are signed with an Apple Development certificate rather than Apple-notarized, clear the quarantine attribute on first download if Gatekeeper blocks launch:
+- **Windows**: Run `momo-mygo-<version>-windows-<arch>-setup.exe` (per-user install, no administrator rights required), or extract `momo-mygo-<version>-windows-<arch>-portable.zip`.
+- **macOS**: Open `momo-mygo-<version>-darwin-<arch>-installer.dmg` and drag **Momo MyGo** to `Applications`. Because builds are signed with an Apple Development certificate rather than Apple-notarized, clear the quarantine attribute on first download if Gatekeeper blocks launch:
   ```bash
   xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"
   ```

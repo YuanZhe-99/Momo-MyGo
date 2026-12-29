@@ -7,7 +7,8 @@
 | 项目 | 在 Momo MyGo 中的角色 | 契约与许可证边界 |
 |---|---|---|
 | **MyGo** (`egoist/mygo`) | 跨平台原生 UI 框架、窗口外壳、视频播放器、多语言生成、自动更新与打包工具链 | 直接依赖（`MIT`，跟随 `go.mod` 最新标签） |
-| **MyGo-MediaCore** (`YuanZhe-99/MyGo-MediaCore`) | 共享节点核心、三库 SQLite 存储、双向 TLS 节点网络、双向同步、下载引擎、串流、AV1 优化器与 Android 桥接层 | 直接模块依赖（`AGPL-3.0-only`，使用 `go.mod` 已发布标签） |
+| **MyGo-MediaCore** (`YuanZhe-99/MyGo-MediaCore`) | 共享节点核心、三库 SQLite 存储、双向 TLS 节点网络、双向同步、下载引擎、网站会话与播放中继、串流、AV1 优化器与 Android 桥接层 | 直接模块依赖（`AGPL-3.0-only`，使用 `go.mod` 已发布标签） |
+| **MyGo-Network** (`YuanZhe-99/MyGo-Network`) | 共享 `4×4` `NodeID` 共识、生命周期感知 `bridge.Manager`、三通道 `peerdisc` 与 `_mygo._tcp.local.` `landisc` 发现、持久化动态 TCP 端口、防重复组网仲裁、`netaddr` 过滤与按需 `easytier-core` 下载器 | 直接模块依赖（`MIT`，使用 `go.mod` 已发布标签） |
 | **MyGo-UI** (`YuanZhe-99/MyGo-UI`) | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 直接模块依赖（`MIT`，使用 `go.mod` 已发布标签） |
 | **Peach** (`peach-mitao/peach`) 与 **amane** | 元数据来源能力矩阵、`<movie>` NFO 字段约定及只读 `Peach Data` 导入表结构参考 | 固定参考基线 `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0` `b8cd4ff27a7a56c6c2ac88358a091d57b2f684d3`）；仅作数据格式与路由参考，未复制源码 |
 | **Jellyfin** (`jellyfin/jellyfin`) | 只读 REST 用户观看状态与主封面导入契约 | 对照 Jellyfin `12.4.0` 实测 REST 接口；仅作协议参考，未复制源码 |

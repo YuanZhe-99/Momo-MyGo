@@ -1,10 +1,10 @@
 # Online sources and access
 
-Online browsing and magnet search are ready to use. Access only sites and content you are authorized to use. Opening Online requests a page. Resource searches start when you submit a query or browse the latest resources. Library scans, metadata Fetch and pairing never initiate these requests. Source switches and film domains are local preferences. Disabling a site or changing its domain cancels its requests and discards its session. Locking closes all website sessions.
+Momo MyGo provides opt-in online source browsing, playback resolution, and separate download resource search. Access only sites and content you are authorized to use. Opening Online requests a page. Resource searches start when you submit a query or browse the latest resources. Library scans, metadata Fetch and pairing never initiate these requests. Source switches and film domains are local preferences. Disabling a site or changing its domain cancels its requests and discards its session. Locking closes all website sessions.
 
 ## Available operations
 
-The following table describes the routes the app can try. A listed operation can be unavailable because of site rules, location, a sign-in requirement, verification or a page change. Access to both film sites and native playback still require live acceptance with authorized material.
+The following table describes the routes the app can try. Actual availability of third-party site routes and direct stream extraction depends on the configured site's current page structure, regional reachability, sign-in or verification requirements, and authorized material.
 
 | Source | Browsing | On selection |
 |---|---|---|

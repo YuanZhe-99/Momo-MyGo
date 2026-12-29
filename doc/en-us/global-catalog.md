@@ -5,7 +5,7 @@ Paired Momo MyGo nodes present all authorized libraries as one deduplicated glob
 ## Lightweight incremental index exchange
 
 - `GET /peer/v1/catalog/changes?afterSeq={seq}&limit={n}` (over pinned mutual TLS 1.3) returns only compact `CatalogEntry` rows (`media_id`, `node_id`, `library_id`, `sync_group_id`, `namespace`, `code`, `availability`, `metadata_revision`, `seq`, `deleted`, `updated_at`) for libraries where the caller holds browse permission (`stream` or `sync`).
-- Unshared private libraries (`off`) never appear in `changes`, `browse`, `summaries`, `works`, or `search`.
+- Libraries without browse authorization (`can_browse = 0`, such as internal `<dataDir>/cache/offline` caches or ungranted rows) are filtered out in SQL and never appear in `changes`, `browse`, `summaries`, `works`, or `search`.
 - Receivers apply change batches idempotently via `Store.ApplyPeerCatalogBatch` and advance `peer_cursors.last_seq`, ensuring replayed pages never regress state and works held on multiple devices deduplicate cleanly by `MediaID` in `QueryGlobalCatalog`.
 - Deleting a local library marks only the deleting node's own `catalog_entries` deleted; paired peers retain their own files and catalog rows untouched.
 

@@ -26,27 +26,26 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## Linux 与无界面部署
 
-- **桌面依赖。** Linux 桌面安装包需要 GTK 4.14 或更高版本。托盘通过 D-Bus 使用 StatusNotifier，原生播放器使用 GStreamer。打包设置 `linux.webview: false` 让 WebKitGTK 保持可选。
+- **桌面依赖**：Linux 桌面安装包需要 GTK 4.14 或更高版本。托盘通过 D-Bus 使用 StatusNotifier，原生播放器使用 GStreamer。打包设置 `linux.webview: false` 让 WebKitGTK 6.0 保持按需可选。
 - **文件系统与无界面同构性**：使用 `renameat2(..., RENAME_NOREPLACE)` 实现无竞态原子移动，并在每次扫描与同步前通过 `.momo-root-id` 标记与 `CheckRootHealth` 识别未挂载或空挂载的 SMB/NFS 目录。运行 `momo --headless`（无论直接部署在服务器 / NAS 上还是通过 `UID 10001` 非特权 `Dockerfile` 容器运行）均执行同一套纯 Go（`CGO_ENABLED=0`）核心、三库存储、下载服务与固定指纹双向 TLS 1.3 `/peer/v1` 服务；在缺少桌面 Secret Service 钥匙串的服务器上，`SecretStore.IsAvailable()` 自动回退为内存态凭据并在设置中如实提示。
 
 ## Android
 
-- **自适应界面与生命周期**。Android 8.0+ ARM64 手机采用底部导航岛，大屏采用侧边导航栏和双栏布局（`androidx.window` `FoldingFeature`）。Android 12+ 支持动态取色。`androidhost.RegisterNetworkBridge` 接入 `MyGoIdentityProvider`、组网助手的 `BridgeService` 和 `ConnectivityManager` 链路快照。退入后台时将播放进度加入本地写入队列、暂停播放，并按设置上锁。网络服务保持活动的时长受传输租约和 Android 后台限制影响。
+- **自适应界面与生命周期**：Android 8.0+ ARM64 手机端采用底部导航岛，大屏采用侧边导航栏与双栏布局（`androidx.window` `FoldingFeature`），并在 Android 12+ 上支持动态取色。`androidhost.RegisterNetworkBridge` 接入 `MyGoIdentityProvider`、`EasyTier MyGo` App 组网助手的 `BridgeService` 与 `ConnectivityManager` 链路快照。退入后台时将播放进度加入本地写入队列、暂停播放，并按设置自动上锁；活跃传输通过传输租约独立持有网络资源，后台保活时长遵循 Android 系统限制。
 - **Media3 播放、手势与防息屏**：内嵌 AndroidX Media3 / ExoPlayer（`1.5.1`），通过仅允许回环明文（`localhost` / `127.0.0.1` / `::1`）的票据代理解封装远端双向 TLS 1.3 Range 流与实时转码流，支持应用内多音轨与字幕轨切换、按视频比例自动旋转与挖孔屏全屏延展、横向拖动预览跳转、可选左半屏窗口亮度与右半屏播放器音量上下滑动手势，以及活跃播放期间的 `FLAG_KEEP_SCREEN_ON` 屏幕常亮。
-- **16 KB 页对齐统一发行包**：`packaging/android/build.sh` 与 `verify.py` 构建并严格校验单一统一的 ARM64 发行包，内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`，与 `EasyTier MyGo` 组网助手协同提供免 VPN 槽位的进程内内置 EasyTier 组网）并附带对应 `-sources.tar` 开源源码包，全面满足 Android 15+ 的 16 KB ELF 段对齐与 `zipalign -P 16` 要求，并通过 `aapt2 dump xmltree` 校验合并后的 `AndroidManifest.xml` `<provider android:authorities="com.yuanzhe.momomygo.mygo.netid">` 与 `<queries>` 清单条目。
+- **16 KB 页对齐统一发行包**：`packaging/android/build.sh` 与 `verify.py` 构建并严格校验单一统一的 ARM64 发行包，内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`，与 `EasyTier MyGo` App 组网助手协同提供免 VPN 槽位的进程内内置 EasyTier 组网）并附带对应 `-sources.tar` 开源源码包，全面满足 Android 15+ 的 16 KB ELF 段对齐与 `zipalign -P 16` 要求，并通过 `aapt2 dump xmltree` 校验合并后的 `AndroidManifest.xml` `<provider android:authorities="com.yuanzhe.momomygo.mygo.netid">` 与 `<queries>` 清单条目。
 
 ## 自动化验证覆盖范围
 
-- 原生 MyGo 界面测试覆盖桌面、窄窗、手机与折叠屏布局，检查多层在线片单、从资源复核返回第二页原滚动位置、取消选中影片的收藏，以及从历史播放后直接返回。合成站点响应覆盖来源隔离、取消、分页游标与目标校验。
-持续集成工作流（`.github/workflows/ci.yml`）在`main` 代码推送与 Pull Request 时覆盖 Linux（`x64`、`ARM64`）、macOS（`arm64`，含 `arm64` + `amd64` 双架构 `.dmg`/`.app` 打包校验）、Windows（`x64`、`ARM64`）与 Android（`arm64-v8a` 统一发行包）：
+持续集成工作流（`.github/workflows/ci.yml`）在 `main` 代码推送、Pull Request 与手动触发时覆盖 Linux（`x64`、`ARM64`）、macOS（`arm64`，含 `arm64` + `amd64` 双架构 `.dmg`/`.app` 打包校验）、Windows（`x64`、`ARM64`）与 Android（`arm64-v8a` 统一发行包）：
 
-- 静态与结构门禁：`gofmt`、跨系统 `go vet`、`go tool mygo vet .`、四语种 ARB 目录完整性检查（`go tool mygo i18n check -generated`）、`go run ./tools/checkdocs`、`govulncheck` v1.11.0 漏洞扫描与 `gitleaks` 密钥扫描。
-- 核心业务、同步与界面套件：默认、`CGO_ENABLED=0` 与 `-race` 竞态测试套件覆盖双节点固定指纹双向 TLS 1.3 配对、全局索引与对称文件同步、异常熔断保护、旧版三库结构平滑升级与中断回退、按库下载授权与 `aria2` 暂存入库、Peach / Jellyfin 只读迁移，以及基于 `ui.NewTester` 的多语言桌面 / 手机 / 折叠屏 / 平板界面布局测试。
-- 真实媒体引擎与打包校验：在 `MyGo-MediaCore` 中调用真实 `ffmpeg`/`ffprobe` 实测直接播放、直接串流、实时转码及 `libsvtav1` + VMAF/SSIM 永久编码流水线；在 macOS 上挂载验证 `.dmg`、`codesign --strict` 签名与 `lipo` 架构；在 Android 上通过 `packaging/android/verify.py`、`aapt2` 清单检查、`zipalign` 与 `apksigner` 校验统一包产物。
+- **静态、工作流与桥接门禁**：`.github/scripts` Python 单元测试、经 SHA-256 校验的 `actionlint 1.7.12`、`go mod tidy -diff`、`go mod verify`、`gofmt`、跨系统 `go vet`、`go tool mygo vet .`、四语种 ARB 目录完整性检查（`go tool mygo i18n check -generated`）、`go run ./tools/checkdocs`、`./tools/check-androidbridge.ps1`、跨系统 `govulncheck v1.11.0` 漏洞扫描与 `gitleaks` 密钥扫描。
+- **核心业务、同步、在线与界面套件**：默认、`CGO_ENABLED=0` 与并行 Linux/macOS `-race` 竞态测试套件覆盖双节点固定指纹双向 TLS 1.3 配对、全局索引与对称文件同步、异常熔断保护、旧版三库结构平滑升级与中断回退、按库下载授权与 `aria2` 暂存入库、Peach / Jellyfin 只读迁移、合成站点响应下的在线来源隔离 / 取消 / 分页游标 / 目标校验，以及基于 `ui.NewTester` 的多语言桌面、窄窗、手机、折叠屏与平板导航测试（覆盖多层在线片单、从资源复核返回第二页原滚动位置、取消选中影片收藏以及从历史起播一步返回）。
+- **真实媒体引擎、打包与 Darwin 辅助验证**：在 `MyGo-MediaCore` 中调用真实 `ffmpeg`/`ffprobe` 实测直接播放、直接串流、实时转码及 `libsvtav1` + VMAF/SSIM 永久编码流水线；在 macOS 上挂载验证 `.dmg`、`codesign --strict` 签名与 `lipo` 架构；在 Android 上通过 `packaging/android/verify.py`、`aapt2` 清单检查、`zipalign` 与 `apksigner` 校验统一包产物。此外，`.github/workflows/macos-under-linux.yml` 提供免 Apple SDK 的 Linux 宿主 `CGO_ENABLED=0` Darwin（`arm64` / `amd64`）`./cmd/momo` Mach-O 架构辅助校验，自动跟随 `owngoal-dev/xcodebuild-linux-action-arm64` 已发布的最高稳定版 `vX.Y.Z`（与原生 macOS 测试及发布签名严格隔离，详见 [security-and-packaging.md](security-and-packaging.md)）。
 
 ## 已知限制
 
-- **在线来源。** Windows 使用 WebView2，macOS 使用 WKWebView，Linux 使用 WebKitGTK，Android 使用系统 WebView，各自保留原生用户代理。隔离视图支持渲染文档、人工验证和[网站播放](webmedia.md)。没有可用的隔离内核时，应用直接读取 HTML，标明应用和操作系统，网站播放交给系统浏览器。
+- **在线来源**：Windows 使用 WebView2，macOS 使用 WKWebView，Linux 使用 WebKitGTK 6.0，Android 使用系统 WebView，各自保留原生用户代理。隔离视图支持渲染文档、人工验证和[网站播放](webmedia.md)。没有可用的隔离内核时，应用直接读取 HTML，标明应用和操作系统，网站播放交给系统浏览器：
   - Linux 按需加载 `libwebkitgtk-6.0.so.4`（Debian 与 Ubuntu 的包名为 `libwebkitgtk-6.0-4`）。请按媒体格式安装相应的 GStreamer 解码器。ARM64 已验证有无 WebKitGTK 两种环境下的启动、独立存储、实网列表和详情，以及合成 WebM 的播放。
   - Android 需要 AndroidX WebKit 的 `MULTI_PROFILE` 和 `DELETE_BROWSING_DATA` 能力，验证还需要 `GET_COOKIE_INFO`。每个视图使用全新的配置。关闭、锁定和切到后台时销毁视图，异步清除 Cookie、缓存和站点存储。Chromium 可能将配置保留在磁盘上，直到下次进程初始化浏览器。Android 16 ARM64 模拟器验证覆盖 Cookie 与存储隔离、动态文档、控件布局和清理。设备解码能力、厂商 WebView 及折叠屏切换仍需真机验证。
   - ARM64 上的 WebView2、WebKitGTK 和 Android 桥接均已读取两个站点的列表并播放合成 WebM 短片。网站脚本、登录要求和媒体格式仍可能影响具体影片的播放。第三方网站实际音视频和 WKWebView 运行情况需要另行验证。

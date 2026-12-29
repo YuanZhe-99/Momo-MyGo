@@ -1,12 +1,12 @@
 # 安全、隐私、自动更新与打包发行
 
-Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键模糊封面、请求头与路径全面脱敏、无特权用户态登录自启动、经严格校验的 Android 统一包构建，以及带完整性校验数据库回退保护的 Ed25519 签名桌面更新。
+Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键模糊封面、请求头与路径全面脱敏、无特权用户态登录自启动、经严格校验的 16 KB Android 统一包构建、带完整性校验数据库回退保护的 Ed25519 签名桌面更新，以及经过主干 CI 认证的多平台发布验证体系。
 
 ## 隐私保护与应用锁
 
 - **零遥测**：Momo MyGo 从不采集或上报任何使用统计、崩溃记录、影片标题或媒体库内容。
 - **PIN 与生物识别应用锁（`MyGo-MediaCore/privacy`）**：`LockState.SetPIN` 采用 100,000 轮加盐 HMAC-SHA256 派生摘要，从不明文存储 PIN。`VerifyPIN` 使用常量时间比较（`subtle.ConstantTimeCompare`），连续 5 次输入错误强制触发 30 秒冷却锁定，并将 `FailedAttempts` 与 `CooldownUntil` 持久化落盘，防止通过重启应用绕过冷却期。Android 端同时集成系统 `BiometricPrompt` 生物识别 / 设备凭据解锁，并在切入后台（`OnHide`）时自动上锁；桌面端支持空闲超时与系统锁屏自动上锁。
-- **屏幕隐私（模糊封面）**：按 `Ctrl+Shift+B`（macOS 为 `⌘⇧B`）或点击导航栏底部的隐私图标即可立即模糊全部封面、遮蔽标题并隐藏敏感信息；`HideHistoryHome` 可隐藏首页的**继续观看**，触发应用锁时也会立即清空未提交的下载草稿。
+- **屏幕隐私（模糊封面）**：按 `Ctrl+Shift+B`（macOS 为 `⌘⇧B`）或点击导航栏底部的隐私图标即可立即模糊全部封面、遮蔽标题并隐藏敏感信息；`HideHistoryHome` 可隐藏首页的**继续观看**，触发应用锁时也会立即清空命令面板查询、活跃网页会话与未提交的下载草稿。
 - **日志、通知与诊断包脱敏**：任务日志、界面错误提示、系统桌面通知（固定映射为 `scan`、`backup`、`optimizer`、`sync`、`task` 五类泛化事件）与 `GET /api/v1/diagnostics`（含 FFmpeg/FFprobe 状态、AV1 编码器探测结果与失败原因、近期任务及优化任务摘要）统一经过 `storage.RedactLog` 与 `ProbeReport.Redacted()` 过滤，完整剥离 `Authorization`、`Proxy-Authorization`、`Cookie`、`Set-Cookie` 与 `X-Momo-Token` 请求头的全部值（含认证方案前缀与多段凭据），并脱敏 API 密钥、影片标题以及本机用户目录、挂载点与 UNC 网络路径（`/Users`、`/home`、`/Volumes`、`/mnt`、`/media` 及 Windows 盘符路径）。
 
 ## 访问边界
@@ -23,36 +23,45 @@ Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键�
 
 - **桌面与无界面统一二进制**：`cmd/momo` 支持构建 `windows/{amd64,arm64}`、`darwin/{arm64,amd64}` 与 `linux/{amd64,arm64}` 六大桌面目标，同一二进制既可运行原生图形界面，也可传入 `--headless` 部署于 Linux 服务器、NAS 或基于 `debian:bookworm-slim`（内置 `ffmpeg`、以非特权 `UID/GID 10001` 运行）的多阶段 `Dockerfile` 容器。
 - **Android 统一包构建与校验（`packaging/android/`）**：
-  - 输出单一 ARM64 发行包（`Momo-MyGo-<version>-android-arm64.{apk,aab}`），统一内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`），并由 `sources.sh` 同步生成对应的 `-sources.tar` 开源源码归档包。
+  - 输出单一 ARM64 发行包（`Momo-MyGo-<version>-android-arm64.{apk,aab}`），统一内置 `libmygoapp.so`、`libaria2c.so`（`aria2 1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`）与 `libeasytier_ffi.so`（`EasyTier v2.7.2`），并由 `sources.sh` 同步生成对应的 `-sources.tar` 开源源码归档包。在 GitHub Actions 中，`build.sh` 先在各自独立的临时目录中并行构建 `aria2` 与 `EasyTier`，再合并原生库。
   - `verify.py` 直接读取 APK 与 AAB：逐一检查全部三个 ARM64 `.so` 的 ELF `PT_LOAD` 段是否满足 16 KB 页对齐，逐字节比对打包的 `libaria2c.so` 与 `libeasytier_ffi.so` 与 `MEDIA_JNI_LIBS` 输入一致，通过 `aapt2 dump xmltree` 校验合并后的 `AndroidManifest.xml`（`MyGoIdentityProvider` 与 `<queries>`），并串联执行 `zipalign -c -P 16 4` 与 `apksigner verify`。
 - **统一品牌图标与高清托盘模板**：`packaging/icon.png`（`1024×1024`）、`packaging/android/foreground.png`（`432×432`，严格置于 `#161213` 背景的 `66/108` 自适应图标安全区内）与应用内徽标共用双叶桃纹标识；桌面托盘图标（`tray-darwin.png` `36×36`、`tray.png` `48×48`）采用纯黑 Alpha 通道模板（`IconIsTemplate: true`），自动适配深浅色系统栏。
 
-## CI 与发布签名
+## 持续集成、运行器路由与 Darwin 辅助验证
 
-- **持续集成（`.github/workflows/ci.yml`）**：`main` 代码推送与 PR 执行 `gofmt`、跨系统 `go vet`（`windows`、`darwin`、`linux`）、四语种 ARB 校验（`mygo i18n check -generated`）、`tools/checkdocs`、`govulncheck`、`gitleaks`、覆盖 Linux / macOS / Windows（`x64` 与 `ARM64`）的测试套件（默认、`CGO_ENABLED=0`、`-race` 与 `mygo vet`）、在 Linux 与 macOS 上调用真实 FFmpeg 运行 `MyGo-MediaCore` 串流与 AV1 测试、macOS `.dmg`/`.app` 挂载签名与架构检查，以及 Android 统一包的 16 KB 对齐与清单校验。
-- **发布构建签名（`.github/workflows/release.yml`）**：
-  - **桌面更新签名（Ed25519）**：配置 `MYGO_UPDATER_PRIVATE_KEY` 时自动签名更新包、差分包与 `update-<target>.json` 清单。
-  - **macOS 代码签名**：通过 `MOMO_MYGO_MACOS_CERT_P12` 与 `MOMO_MYGO_MACOS_CERT_PASSWORD` 导入 Apple Development 证书签名 `.app` 与 `.dmg`（未走 Apple 公证；未配置密钥时回退至 ad-hoc 签名）。
-  - **Android 发布签名**：使用 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS` 与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 签名统一 APK / AAB，并随附对应引擎源码包（`-sources.tar`）与 `SHA256SUMS.txt`。
-  - **Windows 安装包**：发布当前用户态 NSIS `.exe` 安装程序与便携 `.zip` 压缩包（未附加 Authenticode 签名）。
-  - **密钥保管**：所有私钥、证书与口令均绝不提交入库，仅存放于 GitHub Secrets 与维护者离线备份中。
+### CI 流水线与变更分类（`.github/workflows/ci.yml`）
 
-## 持续集成与发布验证
+`CI` 在拉取请求、`main` 分支推送与手动 `workflow_dispatch` 时运行，全程设置 `GOWORK=off` 隔离当前模块：
 
-`CI` 检查拉取请求、推送到 `main` 的提交和手动运行。`Result` 按变更分类检查各任务的结果。普通文档改动可跳过平台任务。基准不明、修改版本历史或手动检查时运行完整矩阵。`GOWORK=off` 隔离当前模块。CI 执行 `python3 -B -m unittest discover -s .github/scripts`，并使用经过摘要校验的 actionlint 检查工作流语法。
+- **`Changes`**：执行 `python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'`，使用经 SHA-256 校验的 `actionlint 1.7.12` 检查工作流语法，解析运行器路由标签，并对变更路径做精准分类（`.github/scripts/ci.py`）。仅修改 `README.md` 或 `doc/*.md`（不含 `doc/*/version-history.md`）的纯文档提交在完成静态与文档检查后跳过原生平台构建任务；对比基线未知、涉及 `version-history.md`、标签事件或手动触发均执行完整矩阵（仅涉及 `internal/gui/` 或 `locales/` 的拉取请求跳过 Rust 重编，仍完整运行 Go 与 ABI 测试）。
+- **`Checks`（Linux）**：依次执行 `go mod tidy -diff`、`go mod verify`、`gofmt`、跨系统 `go vet`（`windows`、`darwin`、`linux`）、四语种 ARB 完整性检查（`go tool mygo i18n check -generated`）、`go run ./tools/checkdocs`、Android 原生桥接同步校验（`./tools/check-androidbridge.ps1`）、跨系统 `govulncheck v1.11.0` 漏洞扫描与 `gitleaks` 密钥扫描。
+- **`Test` 与并行 `Race`**：`Test` 在 `ubuntu-24.04`、`ubuntu-24.04-arm`、`macos-latest`、`windows-latest` 与 `windows-11-arm` 上运行默认与 `CGO_ENABLED=0` 测试套件（由 `ci.py test` 强制要求实际通过用例数非零）、`go tool mygo vet .` 与 `./cmd/momo` 编译检查，在 Linux 与 macOS 上调用真实 FFmpeg 执行 `MyGo-MediaCore` 的 `optimizer` 和 `streaming`（`TestRealFFmpeg*`）实测套件，并在 macOS 上完成双架构（`arm64` + `amd64`）`.dmg` / `.app` 的 `hdiutil` 挂载、`codesign --verify --deep --strict` 与 `lipo` 校验。独立的 `Race` 任务在 `ubuntu-24.04` 与 `macos-latest` 上并行执行 `go test -race ./...`。
+- **`Android (unified arm64-v8a)` 与 `Result`**：运行 `packaging/android` Python 单测、Android NDK `GOOS=android GOARCH=arm64 CGO_ENABLED=1 go vet ./cmd/momo` 与 `bash packaging/android/build.sh -debug`。最后由 `Result` 严格核对所有预定任务结果与 `Changes` 分类一一相符（`code == true` 时记录 `Full verification`）。
 
-手动运行 `Release` 可预览发布结果，无需正式签名密钥，也不会公开版本。修改交付脚本的拉取请求同样会生成预览。仅推送附注标签 `vX.Y.Z` 才能发布。先推送提交，等待 `main` 的完整 CI 通过，再推送标签。预检核对同一提交、版本号和两种语言的版本历史。发布时检查远端草稿和公开后的文件，不覆盖有冲突的草稿或已公开版本。可在 `release-preview` 产物中查看双语页面。
+### 运行器选择与角色隔离
 
-`.github/distribution.json` 定义平台目标和手动下载文件名。分发阶段仅调整独立安装程序、磁盘映像与便携 ZIP 的公开名称。历史版本仍沿用原名。应用继续读取原有的 `update-<os>-<arch>.json` 清单。每个签名更新包均须通过目标、地址、字节数和签名检查。发布页包含平台下载表、签名状态、校验清单及对应标签的源码链接。
+所有工作流默认使用 GitHub 托管运行器。对于受信任的 `main` 事件（或经核验的发布标签），`.github/scripts/ci.py` 支持可选的单一角色自建运行器路由：
 
-Linux 和 macOS 的竞态检测任务与普通测试并行。Android 在独立临时目录中准备 aria2 和 EasyTier，再合并原生库，并检查 APK、AAB 和对应源码。
+- **路由变量**：`MYGO_MACOS_ARM64_RUNNER`、`MYGO_MACOS_X64_RUNNER` 与 `MYGO_LINUX_ARM64_RUNNER` 可为 CI 目标选择 `github` 或携带 `[self-hosted, <OS>, <ARCH>, mygo-native]` 标签的自建测试机；`MYGO_MACOS_RELEASE_RUNNER` 单独选择携带 `[self-hosted, macOS, ARM64, mygo-release]` 标签的发布签名 Mac；独立的 Linux ARM64 实验任务则要求 `[self-hosted, linux, ARM64, mygo-apple-lab]`。
+- **空闲探测与回退策略**：配置只读 `MYGO_RUNNER_READ_TOKEN` 后，`ci.py` 会在派发前查询在线空闲运行器，并拒绝同时挂载多个角色标签（`mygo-native`、`mygo-release`、`mygo-apple-lab`）的机器，确保签名机与测试机严格隔离。若派发前无符合条件的空闲自建机，默认的 `MYGO_RUNNER_FALLBACK=github` 自动回退至同平台托管运行器，设为 `stop` 则立即报错停止。外部拉取请求始终固定运行在 GitHub 托管运行器上；注册自建机前应先配置仓库访问控制并采用一次性隔离环境。
 
-### 运行器选择
+### 原生 macOS 验证与 Linux 宿主 Darwin 辅助验证对比
 
-默认使用 GitHub 托管运行器。`MYGO_MACOS_ARM64_RUNNER`、`MYGO_MACOS_X64_RUNNER` 和 `MYGO_LINUX_ARM64_RUNNER` 可为已有目标选择 `github` 或 `self-hosted`。有签名需求时，`MYGO_MACOS_RELEASE_RUNNER` 单独选择发布用 Mac。自建机清单查询需要只读的 `MYGO_RUNNER_READ_TOKEN`。派发前若找不到符合条件的空闲主机，默认的 `MYGO_RUNNER_FALLBACK=github` 会选择同平台托管机。设为 `stop` 则停止。任务派发后由 GitHub 排队，主机中途离线时需要取消并重跑。
+Momo MyGo 将权威的原生 macOS 构建验证与 Linux 宿主 Darwin 辅助验证严格分离（`.github/workflows/macos-under-linux.yml` 与 `.github/scripts/owngoal.py`）：
 
-自建机应使用隔离的一次性环境，仅对受信任的工作流开放。在系统、架构及 `self-hosted` 标签外，测试机使用 `mygo-native`，签名机使用 `mygo-release`，独立的 Linux ARM64 实验任务使用 `mygo-apple-lab`。仅靠标签无法限制访问。注册前需配置访问控制，来自外部的拉取请求继续使用托管环境。
+- **原生 macOS 运行器（`ci.yml` 与 `release.yml`）**：提供完整 Apple SDK 与原生系统框架（`AVFoundation`、`WKWebView`、`VideoToolbox`、钥匙串、`LaunchAgents`），执行 macOS 原生 `go test` / `-race` 与真实 FFmpeg 测试，使用 Apple Development 证书签名 `.app` 与 `.dmg`，并产出正式 macOS 发行包。
+- **Linux 宿主免 SDK Darwin 二进制验证（`hosted-arm64` / `hosted-x64`）**：即使实验环境处于关闭状态，也可随时在 `main` 上手动触发单次 GitHub 托管检查。每次运行自动跨大版本解析 [`owngoal-dev/xcodebuild-linux-action-arm64`](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64/releases) 已发布的最高稳定版 `vX.Y.Z`（自动排除草稿、预发布预览版与工具链标签），在任务摘要中记录所解析的标签与提交哈希，以 `CGO_ENABLED=0` 交叉编译 `GOOS=darwin`（`arm64` 与 `amd64`）的 `./cmd/momo`，并调用 `owngoal` 验证器校验 Mach-O 架构。该路径不使用 Apple SDK、不启动客体系统、不接触任何签名密钥，也绝不上传发布产物。
+- **可选的隔离 Linux ARM64 客体探针（`configured`）**：受 `MYGO_MACOS_UNDER_LINUX` 控制（默认 `off` 关闭；`manual` 允许手动触发；`shadow` 随 `main` 推送并行执行）。仅另行授权且显式设置 `MYGO_APPLE_LAB_APPROVED=true` 的一次性 `mygo-apple-lab` Linux ARM64 自建运行器才允许启动客体（运维方部署前须自行核实适用的 Apple 授权并在任务结束后销毁运行器）。默认 `adapter` 驱动调用 `/opt/mygo-lab/bin/macos-under-linux`（传入 `--source`、`--output`、`--commit`）；`MYGO_APPLE_LAB_DRIVER=idroid` 使用预置的 `/opt/mygo-lab/guest/root` 与 `/opt/mygo-lab/guest/build-ikernel/ikernel`，按同一次 `owngoal` 检出时记录的 SHA-256 摘要校验启动器，加锁独占客体并要求 `./internal/version` 的 `TestOlder` 实际运行通过。
 
-在 `main` 手动运行 **macOS under Linux** 时，选择 `hosted-arm64` 或 `hosted-x64` 即可在 GitHub 托管机器上检查一次，无需开启常驻实验。工作流使用 `CGO_ENABLED=0` 交叉编译 Darwin ARM64 / x86_64，链接 `./cmd/momo`，再用 [owngoal 验证器](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64/releases) 核对 Mach-O 架构。每次运行自动选择已发布的最高 `vX.Y.Z` 正式版，包含新大版本，排除草稿、预发布和工具链归档。任务摘要记录本次使用的标签和提交。该路径不使用 Apple SDK、客体系统或签名密钥，也不上传发布文件。
+## 发布产物分拣、代码签名与非破坏性公开
 
-`configured` 遵循 `MYGO_MACOS_UNDER_LINUX`。默认 `off` 关闭这条路径，`manual` 允许手动运行，`shadow` 还会随 `main` 推送并行运行。只有另行授权的独立一次性 Linux ARM64 运行器设置 `MYGO_APPLE_LAB_APPROVED=true` 后才可启动客体。默认的 `adapter` 驱动向 `/opt/mygo-lab/bin/macos-under-linux` 传入 `--source`、`--output` 和 `--commit`。使用 `MYGO_APPLE_LAB_DRIVER=idroid` 时，预置隔离的 `/opt/mygo-lab/guest/root` 和配套的 `/opt/mygo-lab/guest/build-ikernel/ikernel`。启动器和验证器来自本次检出的同一份源码。脚本按检出时记录的摘要校验启动器，独占客体，并要求 `TestOlder` 实际通过。部署前须核实适用的 Apple 授权，任务结束后销毁运行器。原生 macOS 检查和发布签名保持独立。
+`.github/workflows/release.yml`、`.github/distribution.json` 与 `.github/scripts/{release,packages}.py` 共同执行“先推提交过 CI、再推附注标签发布”的认证流水线：
+
+- **发布预览与附注标签正式发布**：在 `main` 上手动触发 `Release`（或提交修改交付脚本 / 工作流的拉取请求）会在不加载正式签名密钥、绝不公开版本的前提下构建各平台产物，并生成双语 `release-preview` 预览包。只有推送附注标签（annotated tag）`vX.Y.Z` 才能正式发布：先将发布提交推送到 `main`，等待 `main` 推送触发的完整 `CI`（`Full verification`）全部通过后，再推送标签。`Preflight` 会严格复核提交归属 `main`、`internal/version.Version` 与 `mygo.json` 一致（含 `android.versionCode == major*10000 + minor*100 + patch`）、中英双语 `version-history.md` 均存在对应版本章节，以及正式版语义化版本号严格递增。
+- **公开手动下载命名与自动更新源兼容（`.github/distribution.json`）**：分拣阶段将独立手动下载文件统一重命名为规范公开名称（`momo-mygo-<version>-windows-<arch>-setup.exe`、`momo-mygo-<version>-windows-<arch>-portable.zip`、`momo-mygo-<version>-darwin-<arch>-installer.dmg`、`momo-mygo_<version>_<arch>.deb`、`momo-mygo-<version>-linux-<arch>.tar.gz`、`install.sh`、`Momo-MyGo-<version>-android-arm64.{apk,aab}`、`Momo-MyGo-<version>-android-arm64-sources.tar` 与 `SHA256SUMS.txt`），同时保持桌面应用内自动更新器读取的 `update-<os>-<arch>.json` 清单文件名不变，并逐一通过 OpenSSL 校验每个签名更新包的目标平台、下载地址、字节数与 Ed25519 签名。
+- **各平台签名与密钥隔离**：
+  - **桌面更新签名（Ed25519）**：使用 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包、差分包与 `update-<os>-<arch>.json` 清单（对照 `mygo.json` 中的 `updates.publicKey` 验签）。
+  - **macOS 代码签名**：通过 `MOMO_MYGO_MACOS_CERT_P12` 与 `MOMO_MYGO_MACOS_CERT_PASSWORD` 导入 Apple Development 证书签名 `.app` 与 `.dmg`（未走 Apple 公证；预览运行回退至 ad-hoc 签名）。
+  - **Android 发布签名**：使用 `MOMO_MYGO_ANDROID_KEYSTORE`、`MOMO_MYGO_ANDROID_KEYSTORE_PASSWORD`、`MOMO_MYGO_ANDROID_KEY_ALIAS` 与 `MOMO_MYGO_ANDROID_KEY_PASSWORD` 签名 16 KB 统一 APK 与 AAB。
+  - **Windows 安装包**：发布当前用户态 NSIS `*-setup.exe` 安装程序与 `*-portable.zip` 便携包（未附加 Authenticode 签名）。
+  - **非破坏性公开与密钥保管**：所有私钥、证书与口令仅存放于 GitHub Secrets 与维护者离线备份中，绝不入库。`publish` 先上传至绑定当前提交标记的远端草稿，逐项核对 GitHub 侧存储字节数与 SHA-256 摘要无误后才切换为公开版本，绝不覆盖任何已公开版本或存在冲突的草稿。

@@ -4,12 +4,11 @@ Momo MyGo 的 Android 客户端（`com.yuanzhe.momomygo`，ARM64，支持 Androi
 
 ## 自适应 Material 3 Expressive 界面
 
-设置目录每次打开一个类别。返回时回到目录，从下载中心进入下载设置时则直接返回下载中心。语言选择区分跟随系统和四种手动选择。手机底部安全区达到 120 个逻辑像素时，导航岛会隐藏。扫描配对码后，先核对填入的连接信息，再确认连接。播放时按返回键会先关闭来源或音轨选择器。
-
 - **手机、折叠屏与平板自适应布局**：
-  - **手机端。** 底部导航岛包括媒体库、在线、收藏、下载和我的。历史与清单位于收藏的「我的媒体库」下，在「我的」中可打开设备、来源和设置。系统返回（`KeyBack` / `KeyEscape`）沿实际访问路径逐层回退，包括在线片单和下载确认。顶栏提供隐私模糊与应用锁。
-  - **折叠屏与平板端**：当窗口满足 `width >= 600 dp`、`height >= 480 dp` 且 `width / height >= 0.82`（或 Jetpack Window 报告竖向半开铰链 `FoldingFeature`）时，自动切换为左侧导航栏（Navigation Rail）加双栏主从分栏布局，并在软键盘弹出时平滑收敛底部留白。
-- **网站播放。** 播放器嵌入当前 Activity 的 Android 原生视图。相关推荐随可用空间移到播放器下方或右侧。返回键会先取消正在进行的站点验证或退出全屏，再回到影片详情。切到后台会销毁网页视图，回到前台后点按播放可重新打开。
+  - **手机端**：底部导航岛提供**媒体库**、**在线**、**收藏**、**下载**与**我的**五大入口（当底部软键盘 / 系统安全区达到 `120 pt` 时自动隐藏）。**历史**与自定义片单位于**收藏**的“我的媒体库”分区下，在**我的**中可打开设备、来源与设置。系统返回（`KeyBack` / `KeyEscape`）沿实际访问路径逐层回退（涵盖多层在线片单、音轨 / 来源选择器与下载确认），顶栏提供**模糊封面**与**应用锁**。
+  - **折叠屏与平板端**：当窗口满足 `width >= 600 dp`、`height >= 480 dp` 且 `width / height >= 0.82`（或 Jetpack Window 报告竖向半开铰链 `FoldingFeature`）时，自动切换为左侧边导航栏（Navigation Rail）加双栏主从分栏布局，并在软键盘弹出时平滑收敛底部留白。
+- **设置目录与扫码配对确认**：设置目录每次打开一个类别；按返回键回到目录，若从下载中心快捷入口打开下载设置则直接返回**下载中心**。语言选择明确区分跟随系统与四种显式语言，扫描 `momo://pair` 配对二维码后会填入连接信息供核对确认。
+- **内嵌网站播放**：内嵌网站播放器运行在当前 Activity 的原生 Android WebView 中，相关推荐随可用视口空间自动排布在播放器下方或右侧。返回键优先取消正在进行的站点验证或退出全屏，再回到影片详情；应用切入后台时立即销毁网页视图并清理其隔离配置档，回到前台后点击**播放**即可重新建立干净会话。
 - **媒体库浏览、多维筛选与触控交互**：
   - 媒体库工具栏支持切换**网格**与**列表**视图、调整海报**卡片大小**（**小 / 中 / 大**）、按**更新时间 / 名称 / 年份**升序或降序排列（以及跨翻页保持稳定的**随机**排序与**重新打乱**），并可将所选本机或配对电脑媒体库的**厂家**、**人物**、**系列**及多选**标签**筛选器与搜索词、**可播放**、**AV1** 自由组合。
   - 直接在海报上纵向拖动即可顺畅滚动，横向滑动筛选栏可展开更多配对设备，轻点打开**作品详情**，在列表顶部下拉即可触发刷新。
@@ -17,13 +16,11 @@ Momo MyGo 的 Android 客户端（`com.yuanzhe.momomygo`，ARM64，支持 Androi
 
 ## Kotlin 原生桥接层（`MyGo-MediaCore/androidhost`）
 
-`RegisterNetworkBridge` 接入 Android 网络观测、组网助手和经应用证书校验的设备 ID 共享。进入后台时，`Node.SetForeground(false)` 取消常规前台任务，活跃传输独立持有网络租约。首次显示、完成配对和返回前台时，即使关闭入站访问，手机也会主动联系已配对电脑。`Node.QueryLibraryPreview` 会先显示已有缓存，再补充缺失的摘要。连接状态条由 `Node.CatalogRecovery` 驱动，下拉刷新复用进行中的请求。每台设备接通后都会独立更新可见页面。详见[节点互联](peer-network.md)。
-
 Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe_99.mygo_mediacore.androidhost`）与 `MyGo-MediaCore/download/transferhost` 将系统能力桥接至 Go：
 
+- **组网桥接、按需待机与增量目录恢复（`RegisterNetworkBridge`、`Node.SetForeground`）**：接入 Android `ConnectivityManager` 链路快照、`EasyTier MyGo` App 组网助手（`BridgeService`）以及经证书校验的 `MyGoIdentityProvider` 统一节点 ID 共识。切入后台时调用 `Node.SetForeground(false)` 进入按需待机（活跃传输仍独立持有传输租约）；在首次显示、完成配对或回到前台时，即便关闭了入站访问也会主动联系已配对电脑，通过 `Node.QueryLibraryPreview` 先即时渲染本地与已缓存条目，由 `Node.CatalogRecovery` 驱动顶部连接状态条（下拉刷新自动复用在途请求），并在每台电脑接通后独立刷新当前页面（详见 [peer-network.md](peer-network.md)）。
 - **屏幕、铰链姿态与硬件解码探测**：`Info()` 与 `DynamicPalette()` 读取屏幕参数与 Material You 色板；`WatchPosture()` 监听 Jetpack Window `FoldingFeature` 铰链开合状态；`Decoders()` 枚举 `MediaCodecList` 中的 `AV1`（`video/av01`）、`HEVC` 与 `H.264` 软硬解能力及 10-bit 配置档，供播放选源器参考。
 - **系统硬件密钥库与生物识别安全**：使用 Android Keystore（`AES/GCM/NoPadding`）封装本机 32 字节主密钥（`momo-mygo-master` / `momo-master.bin`），集成 `BiometricPrompt` 生物识别与锁屏凭据验证（`AuthenticateDevice()`），并在窗口退入后台（`OnHide`）时提交播放进度到本地写入队列、暂停视频并按策略上锁。
-
 - **相机扫码配对与 SAF 归档导出**：内置无需 Google Play 服务的离线 ZXing 扫码界面（`QrScanActivity`，`exported=false`）用于扫描 `momo://pair` 配对二维码（并支持直接输入 `4×4` `NodeID`、IP/域名或 URL 配对）；通过 `transferhost` 监听 Wi-Fi 状态、维护下载前台通知，并向用户授权的 Android Storage Access Framework 公共目录写出经 SHA-256 校验的**归档副本**。
 
 ## 视频播放、触控手势与屏幕常亮
@@ -37,6 +34,6 @@ Android 运行时通过 MyGo 的 Kotlin 原生模块机制（`com.github.yuanzhe
 
 ## 轻量同步、下载中心与离线缓存
 
-[配对](peer-network.md)时，选择发现卡片会保留所选网络和地址，以便预览并确认。扫描完整邀请会先清除之前的选择和配对码，再提交邀请。[下载服务初始化](downloads.md)等待应用可见，离开面板后已启动的队列仍可运行。
+- **发现卡片配对与前台下载初始化**：选择[发现卡片](peer-network.md)会保留所选网络与地址供 TLS 预览确认，扫描完整 `momo://pair` 二维码邀请则会先清除旧卡片选择与配对码再提交；[下载服务初始化](downloads.md)等待应用进入前台，离开面板后已启动队列仍继续运行。
 
 - **共享、下载与远端任务触发**：已配对手机无需额外按库开关即可自动串流配对电脑上的所有常规媒体库、使用委托下载并同步个人资料（完整文件夹双向 `Sync` 仅面向电脑间同步；移除设备立即撤销访问权限）。统一 Android 安装包支持本机直接运行内置 `aria2` 完成 HTTP(S)、种子与磁力下载（默认**仅限 Wi-Fi**）以及向配对电脑投递委托下载（详见 [downloads.md](downloads.md)）；此外支持在**作品详情**中将远端影片**离线保存**（`Node.SaveWorkOffline`）、一键清理封面与离线播放缓存（`Node.ClearMobileCache`，不影响**本机下载**媒体库），以及远程触发配对电脑执行扫描、Fetch、同步或 AV1 任务。

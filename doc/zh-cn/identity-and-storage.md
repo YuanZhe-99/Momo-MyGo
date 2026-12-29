@@ -18,12 +18,12 @@ Momo MyGo 将**作品（Work，`MediaID`）**、**版本（Edition，`EditionID`
 
 ## 三库物理隔离
 
-三个数据库的表结构演进均采用**纯增量、零清库**迁移策略（当前模式版本：`catalog.db` **v3**、`media.db` **v20**、`userdata.db` **v5**）：
+三个数据库的表结构演进均采用**纯增量、零清库**迁移策略（当前模式版本：`catalog.db` **v3**、`media.db` **v22**、`userdata.db` **v5**）：
 
 | 数据库 | 当前版本与核心表 | 边界契约 |
 |---|---|---|
 | `catalog.db` | **v3**：`catalog_entries`（含 `sync_group_id`）、`peer_cursors`、`node_seq`、`catalog_fts` | 仅存作品身份与可用性轻量索引；不含任何标题、封面、简介、下载链接或文件路径列 |
-| `media.db` | **v20**：`libraries`、`library_roots`、`works`（含 `domain_meta_json`）、`work_field_revs`、`field_locks`、`editions`（含 `unit_kind`、`unit_index`）、`media_files`（含 `unit_kind`、`unit_index`、`fast_hash`、`missing_streak`、AV1 谱系及同步列）、`media_sidecars`、`studios`、`performers`、`series`、`tags`、`entity_aliases`、`review_items`、`paired_peers`、`peer_library_permissions`（配对默认开启串流、下载、AV1 与 `stream \| sync`）、`sync_requests`、`download_tasks`、`download_outbox`、`download_targets`、`download_files`、`sync_peer_library_state`、`sync_file_tombstones`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`、`fetch_providers`、`library_fetch_providers`、`library_fetch_field_priorities`、`fetch_provenance`、`organize_batches`、`organize_ops`、`import_batches`、`external_identities`、`optimizer_policies`、`optimizer_jobs`、`optimizer_recovery`、`backup_*`、`restore_drills`、`tasks`、`works_fts` | 本地权威元数据、文件绑定与后台任务库。用户锁定或已审核字段始终优先于 Fetch、导入与同步；定向单库元数据导出自动剔除本机下载队列、节点授权、同步状态、恢复区日志与熔断记录 |
+| `media.db` | **v22**：`libraries`、`library_roots`、`works`（含 `domain_meta_json`）、`work_field_revs`、`field_locks`、`editions`（含 `unit_kind`、`unit_index`）、`media_files`（含 `unit_kind`、`unit_index`、`fast_hash`、`missing_streak`、AV1 谱系及同步列）、`media_sidecars`、`studios`、`performers`、`series`、`tags`、`entity_aliases`、`review_items`、`paired_peers`、`peer_library_permissions`（配对默认开启串流、下载、AV1 与 `stream \| sync`）、`sync_requests`、`download_tasks`、`download_outbox`、`download_targets`、`download_files`、`sync_peer_library_state`、`sync_file_tombstones`、`sync_deferred_ops`、`sync_recovery`、`sync_move_journal`、`sync_library_guards`、`fetch_providers`、`library_fetch_providers`、`library_fetch_field_priorities`、`fetch_provenance`、`organize_batches`、`organize_ops`、`import_batches`、`external_identities`、`optimizer_policies`、`optimizer_jobs`、`optimizer_recovery`、`backup_*`、`restore_drills`、`tasks`、`works_fts` | 本地权威元数据、文件绑定与后台任务库。用户锁定或已审核字段始终优先于 Fetch、导入与同步；定向单库元数据导出自动剔除本机下载队列、节点授权、同步状态、恢复区日志与熔断记录 |
 | `userdata.db` | **v5**：`favorites`、`edition_progress`、`watch_history`（含 `deleted`、`logical_rev`、`updated_at`）、`custom_lists`、`userdata_oplog`、`userdata_peer_cursors` | 私有用户状态库；播放进度严格绑定 `EditionID`，取消收藏与删除观看历史均写入显式墓碑 |
 
 ## 观看历史合并与多机传递重放

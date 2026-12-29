@@ -2,11 +2,11 @@
 
 ## 1. 适用范围
 
-`doc/en-us/` 为权威英文文档目录，`doc/zh-cn/` 为其完整对应的简体中文镜像。图形界面多语言文案独立维护在 `locales/*.json` 的四份 ARB 目录中（`en`、`zh-Hans`、`zh-Hant`、`ja`）。仓库根目录下的开发规划文件（`PLAN.md` 与 `ROADMAP.md`，在计划存续期间）直接以中文编写，不在 `doc/` 下做双语镜像。
+`doc/en-us/` 为权威英文文档目录，`doc/zh-cn/` 为其完整对应的简体中文镜像。图形界面多语言文案独立维护在 `locales/*.json` 的四份 ARB 目录中（`en`、`zh-Hans`、`zh-Hant`、`ja`）。
 
 ## 2. 结构一致性
 
-`doc/` 下的每个语言目录必须包含完全相同的 Markdown 文件集合，且每个对应文件的标题数量、表格行数完全相等，围栏代码块（` ``` `）逐字节完全一致。CI 与本地提交前验证均通过 `go run ./tools/checkdocs` 自动强制检查。
+`doc/` 下的每个语言目录必须包含完全相同的 Markdown 文件集合，且每个对应文件的标题数量与标题层级序列（`#`、`##`、`###`、`####`）、表格行数完全相等，围栏代码块（` ``` `）逐字节完全一致。CI 与本地提交前验证均通过 `go run ./tools/checkdocs` 自动强制检查。
 
 ## 3. 保持原样不翻译的内容
 
@@ -92,10 +92,21 @@
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
 | Node ID | 节点 ID | 節點 ID |
+| unified Node ID | 统一节点 ID | 統一節點 ID |
+| App Network Assistant | App 组网助手 | App 組網助手 |
 | Connect via EasyTier MyGo App Network Assistant | 通过 EasyTier MyGo 组网助手接入 | 透過 EasyTier MyGo 組網助手接入 |
 | Built-in EasyTier Networks | 内置 EasyTier 网络 | 內建 EasyTier 網路 |
 | Managed by EasyTier MyGo | 已由 EasyTier MyGo 接管 | 已由 EasyTier MyGo 接管 |
 | Non-VPN coexistence | 非 VPN 共存模式 | 非 VPN 共存模式 |
+| on-demand standby | 按需待机 | 按需待機 |
+| isolated website session | 隔离网站会话 | 隔離網站工作階段 |
+| embedded website player | 内嵌网站播放器 | 內嵌網站播放器 |
+| navigation island | 导航岛 | 導覽島 |
+| side rail | 侧边导航栏 | 側邊導覽列 |
+| predictive back | 预测式返回 | 預測式返回 |
+| first-run tour | 首次启动引导 | 首次啟動導覽 |
+| annotated tag | 附注标签 | 附註標籤 |
+| Function Explanation Layer | 函数说明层 | 函式說明層 |
 
 ## 6. 自检清单
 

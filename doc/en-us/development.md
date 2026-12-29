@@ -8,16 +8,19 @@ Momo MyGo builds and runs natively on **Windows**, **macOS**, and **Linux** (`x6
 - **Desktop GUI prerequisites**:
   - **Windows** (`x64` / `ARM64`): No C compiler required for `CGO_ENABLED=0` builds and unit tests; install NSIS (`makensis`) only when packaging the standalone `.exe` setup installer.
   - **macOS** (Apple silicon / Intel, macOS 14+): Xcode Command Line Tools (`xcode-select --install`).
-  - **Linux** (`x64` / `ARM64`) uses GTK 4.14 or newer. WebKitGTK 6.0 is optional for embedded browsing and website playback. Keep `linux.webview` false to avoid a mandatory package dependency. Building with the `mygo_nowebview` tag removes browser support entirely.
+  - **Linux** (`x64` / `ARM64`): GTK 4.14 or newer development packages. WebKitGTK 6.0 (`libwebkitgtk-6.0-4`) is loaded on demand at runtime for embedded browsing and website playback (`mygo.json` keeps `linux.webview: false` to avoid a mandatory package dependency, and building with `-tags mygo_nowebview` omits browser views entirely).
 - **Android prerequisites** (`arm64-v8a`): JDK 17, Android SDK (Platform 36, Build Tools `36.0.0`), Android NDK `29.0.14206865` (`ANDROID_HOME` and `ANDROID_NDK_HOME`), Rust (`stable` with `aarch64-linux-android` target), `protobuf-compiler`, `libclang`, Bash, and Python 3.
 - **Optional runtime media tools**: `ffmpeg` and `ffprobe` on `PATH` to exercise live transcoding, lossless remuxing, and permanent AV1 encoder tests.
 
 ## Verification commands
 
-Run the full local verification gate from the repository root before submitting changes:
+For fast daily iteration, keep Go build and test caches warm and start with the affected package (for example `GOWORK=off go test -p 1 ./internal/momo/gui`), reserving `-count=1` for deliberate fresh runs. Before submitting changes, run the full local verification gate from the repository root with `GOWORK=off`:
 
 ```bash
+export GOWORK=off
 gofmt -l cmd internal tools locales
+go mod tidy -diff
+go mod verify
 go vet ./...
 go test ./...
 CGO_ENABLED=0 go test ./...
@@ -26,11 +29,17 @@ go tool mygo vet .
 go tool mygo i18n check -generated
 go run ./tools/checkdocs
 python3 -B -m unittest discover -s packaging/android
+python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
 ```
 
-The refresh regression separates worker admission from UI delivery. A burst of 100 overlapping requests must produce one initial read and one trailing read. The two-node resume test cancels during an observed partial read, checks the retained staging file, resumes the transfer and compares the completed file with the original fixture.
+On PowerShell (`pwsh` or Windows PowerShell), also verify that the resolved `MyGo-Network` and `MyGo-MediaCore` Android Kotlin bridges match:
 
-When a test advances time while a node is running, pass `syncTestClock.Now` to `Open` and use `Advance` to move the clock forward. File watchers and background tasks can read the clock while the test writes metadata or updates playback history. Run the two-node tests with `go test -race -run '^TestTwoNode' ./internal/momo` on a platform that supports the Go race detector.
+```powershell
+$env:GOWORK = 'off'
+./tools/check-androidbridge.ps1 `
+  -NetworkRoot (go list -m -f '{{.Dir}}' github.com/YuanZhe-99/MyGo-Network) `
+  -MediaRoot (go list -m -f '{{.Dir}}' github.com/YuanZhe-99/MyGo-MediaCore)
+```
 
 When `ffmpeg` and `ffprobe` are installed locally, you can also run the live FFmpeg streaming and AV1 suites in the resolved `MyGo-MediaCore` module:
 
@@ -42,9 +51,9 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 
 ## Working with shared modules
 
-Dependabot checks GitHub Actions and Go modules weekly. For MyGo updates, preview the migration with `go tool mygo migrate-ui .` and test the affected UI behavior before merging.
+Dependabot checks GitHub Actions and Go modules weekly. For MyGo updates, preview migrations with `go tool mygo migrate-ui .` and verify the affected UI views before merging.
 
-Momo MyGo uses the published MediaCore, Network and UI versions in `go.mod`. For coordinated development, use an external `go.work` in the parent directory. A new workspace can be created there with `go work init ./Momo-MyGo ./MyGo-MediaCore`. Keep local overrides outside `go.mod` and verify release builds independently with `GOWORK=off`.
+Momo MyGo consumes published `MyGo-MediaCore`, `MyGo-Network`, and `MyGo-UI` versions in `go.mod`. For coordinated multi-repo development, create an external `go.work` in the parent workspace directory (for example `go work init ./Momo-MyGo ./MyGo-MediaCore`) — never commit `replace` directives in `go.mod`, and always validate standalone release builds with `GOWORK=off`:
 
 ```bash
 export GOWORK=off GOFLAGS=-mod=readonly
@@ -57,13 +66,10 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-The [online adapter guide](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.6.0/doc/en-us/online-adapters.md) describes the common `online` contracts. `internal/momo/webmedia` owns the site adapters. Keep references scoped to their original source and temporary links in memory. A channel can be browsed without a keyword. A keyword search requires nonempty input. Cancel obsolete requests when changing the source or closing the view.
+All shared module replacements must print `<nil>` before committing `go.mod` and `go.sum`:
 
-Shared origin checks, sessions and playback relay belong in `online/web`. Native browser and website player lifetimes belong in `mediagui`. The application owns concrete domains, routes, selectors, preferences and views.
-
-Keep online activity separate from metadata enrichment in `internal/momo/providers`. Check authorization for the chosen source. Validate expiry, redirects and player support before playback. Magnet results require independent review and user confirmation of the destination library before normal download permission and source checks. Exclude queries, full addresses and credentials from the catalog, sync records and diagnostic bundles.
-
-All shared module replacements must print `<nil>` before committing `go.mod` and `go.sum`.
+- **Online browsing & website playback division**: Shared origin checks, isolated cookie/profile sessions, and playback relay belong in `MyGo-MediaCore/online/web`, while native browser and website player lifetimes belong in `MyGo-MediaCore/mediagui` (see the upstream [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.6.0/doc/en-us/online-adapters.md) contract). `internal/momo/webmedia` owns concrete site domains, routes, selectors, preferences, and localized views, keeping item references scoped to their source and temporary stream URLs strictly in memory.
+- **Metadata vs. online & resource boundaries**: Keep online browsing and resource search separate from metadata enrichment in `internal/momo/providers`. Browse channels work without keywords, whereas keyword search requires non-empty input; changing sources or closing a view cancels obsolete requests. Validate authorization, expiry, redirects, and player support before playback; require independent user review and destination library confirmation for magnet candidates before running normal download permission checks; and never persist search queries, full temporary URLs, or credentials in `catalog.db`, sync records, or diagnostic bundles.
 
 ## Running and packaging
 
@@ -86,11 +92,13 @@ docker build -t momo-mygo:local .
 
 `packaging/android/build.sh` builds and validates the single unified Android ARM64 package (`Momo-MyGo-<version>-android-arm64.{apk,aab}` + `-sources.tar`):
 - Resolves `MyGo-MediaCore/download` via `go list`, compiles `libaria2c.so` (`aria2 1.37.0`) and `libeasytier_ffi.so` (`EasyTier v2.7.2`) into writable `build/full/jniLibs` (`MEDIA_JNI_LIBS` / `MEDIA_ARIA_JNI`), packages the matching GPL/LGPL/Apache/zlib source archive via `packaging/android/sources.sh`, runs `go tool mygo build -platform android/arm64`, verifies byte-for-byte `libaria2c.so` and `libeasytier_ffi.so` inclusion and 16 KB ELF `PT_LOAD` alignment across all three `.so` entries (`libmygoapp.so`, `libaria2c.so`, `libeasytier_ffi.so`) via `packaging/android/verify.py`, checks the merged `AndroidManifest.xml` (`MyGoIdentityProvider` + `<queries>`) via `aapt2 dump xmltree`, and validates `zipalign -c -P 16 4` and `apksigner verify`.
+- For CI pipeline structure, self-hosted runner routing, Linux-hosted Darwin binary verification (`macos-under-linux.yml`), and `.github/distribution.json` release staging, see [security-and-packaging.md](security-and-packaging.md).
 
 ## Interface drafts and testing principles
 
-- Use synthetic data for interface previews. Check navigation, light and dark themes, Privacy Blur, and [adaptive layouts](mobile-client.md) against the [native interface](interface.md).
-- **Testing principles**:
+- **Interface verification**: Use synthetic sample data for interface previews, and verify navigation, light and dark themes, Privacy Blur, and [adaptive Android layouts](mobile-client.md) against [interface.md](interface.md).
+- **Contract & concurrency regression discipline**:
   - Write table-driven tests covering product contracts, security boundaries, code normalization, timeline/edition matching, path templates, catalog/file/userdata sync convergence, outage guards, and database migrations/rollbacks.
-  - Include a regression test with every bug fix, use controllable clocks for time-dependent logic, and use strictly synthetic or licensed sample data (never real media titles, covers, or personal paths).
+  - Refresh coalescing tests separate background worker admission from UI delivery (a burst of 100 overlapping refresh requests must execute at most one initial read and one trailing read). Two-node resumable transfer tests cancel mid-read after observing partial bytes, verify retained `.momo-staging` files, resume transfer, and compare final bytes against the fixture.
+  - Include a regression test with every bug fix, use controllable clocks (`syncTestClock.Now` passed to `Open` and advanced via `Advance` so watchers and background loops share a race-free clock), run `go test -race -run '^TestTwoNode' ./internal/momo` on race-detector platforms when modifying multi-node flows, and use strictly synthetic or licensed sample fixtures (never real commercial media titles, covers, or personal paths).
   - Do not write brittle tests coupled to exact UI prose or private internal fields (`go tool mygo i18n check -generated` validates all four ARB catalogs).

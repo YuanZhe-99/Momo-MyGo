@@ -7,7 +7,8 @@ This document records the reference projects, external APIs, database schemas, a
 | Project | Role in Momo MyGo | Contract & License Boundary |
 |---|---|---|
 | **MyGo** (`egoist/mygo`) | Native cross-platform UI toolkit, window chrome, video player, i18n, updater, and packager | Direct dependency (`MIT`, latest tag in `go.mod`) |
-| **MyGo-MediaCore** (`YuanZhe-99/MyGo-MediaCore`) | Shared node core, three-database SQLite storage, mTLS peers, sync, downloads, streaming, optimizer, and Android host bridge | Direct module (`AGPL-3.0-only`, published tag in `go.mod`) |
+| **MyGo-MediaCore** (`YuanZhe-99/MyGo-MediaCore`) | Shared node core, three-database SQLite storage, mTLS peers, sync, downloads, website sessions & playback relay, streaming, optimizer, and Android host bridge | Direct module (`AGPL-3.0-only`, published tag in `go.mod`) |
+| **MyGo-Network** (`YuanZhe-99/MyGo-Network`) | Shared `4×4` `NodeID` consensus, lifecycle-aware `bridge.Manager`, three-channel `peerdisc` & `_mygo._tcp.local.` `landisc` discovery, persisted dynamic TCP ports, duplicate-mesh arbitration, `netaddr` filtering, and on-demand `easytier-core` downloader | Direct module (`MIT`, published tag in `go.mod`) |
 | **MyGo-UI** (`YuanZhe-99/MyGo-UI`) | Shared frameless desktop shell, reactive signals, forms, centered columns, setup tour primitives, tray helpers, and mobile navigation | Direct module (`MIT`, published tag in `go.mod`) |
 | **Peach** (`peach-mitao/peach`) & **amane** | Metadata source capability matrix, `<movie>` NFO fields, and read-only `Peach Data` migration schema | Reference baseline `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0` `b8cd4ff27a7a56c6c2ac88358a091d57b2f684d3`); format and route reference only (zero source copied) |
 | **Jellyfin** (`jellyfin/jellyfin`) | Read-only REST user-state and primary cover migration | REST API contract verified against Jellyfin `12.4.0`; protocol reference only (zero source copied) |

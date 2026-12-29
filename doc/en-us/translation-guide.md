@@ -2,11 +2,11 @@
 
 ## 1. Scope
 
-`doc/en-us/` is the authoritative English documentation tree and `doc/zh-cn/` is its complete Simplified Chinese mirror. User-interface strings live separately in the ARB localization catalogs (`locales/*.json`: `en`, `zh-Hans`, `zh-Hant`, and `ja`). Active repository planning files (`PLAN.md` and `ROADMAP.md`, when present) are written in Chinese and are not mirrored under `doc/`.
+`doc/en-us/` is the authoritative English documentation tree and `doc/zh-cn/` is its complete Simplified Chinese mirror. User-interface strings live separately in the ARB localization catalogs (`locales/*.json`: `en`, `zh-Hans`, `zh-Hant`, and `ja`).
 
 ## 2. Structural parity
 
-Every language directory under `doc/` must contain the exact same Markdown files, with identical heading counts, table row counts, and byte-identical fenced code blocks. `go run ./tools/checkdocs` enforces this automatically in CI and local pre-commit verification.
+Every language directory under `doc/` must contain the exact same Markdown files, with identical heading counts and heading level sequences (`#`, `##`, `###`, `####`), identical table row counts, and byte-identical fenced code blocks. `go run ./tools/checkdocs` enforces structural parity automatically in CI and local pre-commit verification.
 
 ## 3. Never translated
 
@@ -92,10 +92,21 @@ Write clear, natural, idiomatic prose aimed at users and external developers rat
 | app lock | 应用锁 | 應用程式鎖 |
 | blur covers | 模糊封面 | 模糊封面 |
 | Node ID | 节点 ID | 節點 ID |
+| unified Node ID | 统一节点 ID | 統一節點 ID |
+| App Network Assistant | App 组网助手 | App 組網助手 |
 | Connect via EasyTier MyGo App Network Assistant | 通过 EasyTier MyGo 组网助手接入 | 透過 EasyTier MyGo 組網助手接入 |
 | Built-in EasyTier Networks | 内置 EasyTier 网络 | 內建 EasyTier 網路 |
 | Managed by EasyTier MyGo | 已由 EasyTier MyGo 接管 | 已由 EasyTier MyGo 接管 |
 | Non-VPN coexistence | 非 VPN 共存模式 | 非 VPN 共存模式 |
+| on-demand standby | 按需待机 | 按需待機 |
+| isolated website session | 隔离网站会话 | 隔離網站工作階段 |
+| embedded website player | 内嵌网站播放器 | 內嵌網站播放器 |
+| navigation island | 导航岛 | 導覽島 |
+| side rail | 侧边导航栏 | 側邊導覽列 |
+| predictive back | 预测式返回 | 預測式返回 |
+| first-run tour | 首次启动引导 | 首次啟動導覽 |
+| annotated tag | 附注标签 | 附註標籤 |
+| Function Explanation Layer | 函数说明层 | 函式說明層 |
 
 ## 6. Review checklist
 

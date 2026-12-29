@@ -17,7 +17,7 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) v1.64.0 | BSD-3-Clause | Pure-Go SQLite + FTS5 storage (`CGO_ENABLED=0`) |
 | [Lucide](https://lucide.dev) icons | ISC | Line icons drawn in `internal/momo/gui` |
 | [AndroidX Media3](https://developer.android.com/media/media3) 1.5.1 | Apache-2.0 | Android ExoPlayer video playback and track selection (`MyGo-MediaCore/androidhost`) |
-| [AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window) 1.4.0 | Apache-2.0 | Android foldable hinge posture detection (`MyGo-MediaCore/androidhost`) |
+| [AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window) 1.4.0 / 1.5.1 | Apache-2.0 | Android foldable hinge posture and window metrics (`1.4.0` in `MyGo-MediaCore/androidhost`; `1.5.1` via `MyGo-UI/mobile/androidstyle`) |
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.14.0 | Apache-2.0 | Android isolated website profiles and playback (`MyGo-MediaCore/androidhost`) |
 | [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) 4.3.0 | Apache-2.0 | Android camera QR-code pairing without Google Play Services |
 | [ZXing Core](https://github.com/zxing/zxing) 3.5.3 | Apache-2.0 | QR-code decoding engine |
@@ -31,7 +31,7 @@ from [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Windows/Li
 [Martin Riedl FFmpeg Builds](https://ffmpeg.martin-riedl.de/) (macOS) into `<dataDir>/bin`; Momo
 MyGo does not bundle FFmpeg binaries in release installers.
 
-## MyGo-UI
+## MyGo-UI, MyGo-Network, and MyGo-Helper
 
 MIT License
 

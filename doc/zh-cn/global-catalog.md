@@ -5,7 +5,7 @@
 ## 轻量增量索引交换
 
 - `GET /peer/v1/catalog/changes?afterSeq={seq}&limit={n}`（基于固定指纹双向 TLS 1.3）仅返回调用方拥有浏览权限（`stream` 或 `sync`）的轻量 `CatalogEntry` 行（`media_id`、`node_id`、`library_id`、`sync_group_id`、`namespace`、`code`、`availability`、`metadata_revision`、`seq`、`deleted`、`updated_at`）。
-- 未共享的私有媒体库（`off`）绝不会出现在 `changes`、`browse`、`summaries`、`works` 或 `search` 任何响应中。
+- 未授予浏览权限的媒体库（`can_browse = 0`，如内部 `<dataDir>/cache/offline` 离线缓存或未授权行）在 SQL 层直接过滤，绝不会出现在 `changes`、`browse`、`summaries`、`works` 或 `search` 任何响应中。
 - 接收端通过 `Store.ApplyPeerCatalogBatch` 幂等应用变更批次并推进 `peer_cursors.last_seq`，重复接收不会导致状态回退；多台设备共有的同一作品在 `QueryGlobalCatalog` 中按 `MediaID` 自动去重合并。
 - 删除本地媒体库仅将本节点自身的 `catalog_entries` 标为已删除；配对节点各自拥有的文件与索引记录保持原样。
 

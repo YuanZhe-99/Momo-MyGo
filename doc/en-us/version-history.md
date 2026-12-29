@@ -166,7 +166,7 @@ Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged. The application now consum
 ## 0.1.13 · 2026-12-19
 
 2026-12-19 Release `v0.1.13` — Fix macOS floating pane top/bottom gap asymmetry and bring Library-style Grid, List, and multi-facet filtering to desktop Favorites and History (`internal/version` and `mygo.json` updated to `0.1.13`; zero database schema migrations):
-- **Symmetric floating pane margins & header centering:** Removed the macOS `paneTop` top-margin collapse (which shrank the floating pane's top gap to `0–2 pt` against `8 pt` right and bottom margins) and `paneHeadMetrics` vertical skew in `internal/gui/{titlebar,shell,setup}.go`. Both the main floating pane and first-run setup pane now keep symmetric `paneMargin` (`8 pt`) top, right, and bottom gaps with `pane-head` vertically centered inside `paneHeaderH` (`48 pt`) matching `design/momo.css`, while `sb-top` and `topbar` continue aligning to macOS traffic lights. Updated `TestMacOSTitleBarButtonAlignment` to assert pixel-exact top/right/bottom pane symmetry on `macOS-26-27` and `macOS-15` and verified live on physical macOS 27.2.1 (`darwin/arm64`).
+- **Symmetric floating pane margins & header centering:** Removed the macOS `paneTop` top-margin collapse (which shrank the floating pane's top gap to `0–2 pt` against `8 pt` right and bottom margins) and `paneHeadMetrics` vertical skew in `internal/gui/{titlebar,shell,setup}.go`. Both the main floating pane and first-run setup pane now keep symmetric `paneMargin` (`8 pt`) top, right, and bottom gaps with `pane-head` vertically centered inside `paneHeaderH` (`48 pt`) matching `design/momo.css`, while `sb-top` and `topbar` continue aligning to macOS traffic lights. Updated `TestMacOSTitleBarButtonAlignment` to assert pixel-exact top/right/bottom pane symmetry on `macOS-26-27` and `macOS-15` and verified live on macOS 27.2.1 (`darwin/arm64`).
 - **Favorites & History Grid, List, and Library-style filters:** Added `Store.FilterMediaIDs`, `Store.QueryGlobalCatalogByIDs`, `Store.ListAllFavorites`, `Store.ListAllWatchHistory`, and `Store.ListEditionProgressByIDs`, plus `Node.HydrateCatalogSummaries`, `Node.QueryFavoritesPage`, and `Node.QueryHistoryPage` (removing the prior 48-item Favorites cap and 8-item Continue Watching progress limit on History). Updated desktop **Favorites** (default Grid, toggleable to Library-style List table) and **History** (default List, toggleable to day-grouped poster Grid) with a header **Grid / List** toggle, pinned Library-style search + `All / Local / Remote` + paired-device + `Playable` + `AV1` toolbar, independent searchable facet popovers (**Library**, **Studio**, **Performers**, **Series**, multi-select **Tags**, and **Clear filter**), flush responsive CSS poster grids, and pagination while preserving custom list chips, star ratings, day buckets, Watched badges, and Resume/Watch again/Remove actions. Updated `design/{Favorites,History}.html` and mirrored `doc/{en-us,zh-cn}/{interface,functions/INDEX,version-history}.md`; added `TestQueryFavoritesAndHistoryFilteringAndPagination` and `TestFavoritesAndHistoryGridListFiltersAndPaneSymmetry`.
 Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-19, unchanged.
 
@@ -229,7 +229,7 @@ Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-1
 - **True edge-to-edge video fullscreen:** Upgraded docked and detached desktop player fullscreen (`icMinimize`, `shell-player-fs` wrapped in `ui.DynamicOn(a.rev.Get())`) to hide sidebar/rail/topBar, pane header, borders, and padding over `#09090B` with an auto-hiding floating HUD (`2500 ms`), `F` / `Esc` / double-click (`ui.PointerPress`, `Clicks == 2`) toggles, OS `OnLeaveFullScreen` callback sync, and clean auto-exit on navigation, lock, pop-out/dock, and window close.
 - **Recoverable duplicate video cleanup:** Added `peersync.RecoveryReasonDuplicateCleanup` and `Engine.DeleteLocalFileWithReason` (reusing `<root>/.momo-recovery/sync/`, `sync_recovery`, and `sync_file_tombstone` with default 14-day retention, or verified deletion when retention is `0`). Added `Node.ScanDuplicates`, `Node.ScanDuplicatesWithPreference`, `ApplyDuplicatePreference`, and `Node.CleanDuplicates` grouping same-work files by `(CutProfile, PartNumber)` (never flagging distinct `#1`/`#2` parts as duplicates), lazily scanning candidate directories once for companion subtitles (`.srt`/`.ass`/`.ssa`/`.vtt`/`.sub`/`.sup`), classifying `exact` (including cross-work byte-identical copies preferring coded works), `quality`, and `different_cuts` (kept by default), switching `subtitle`/`quality`/`size`/`keep_all` presets in memory, refusing to remove the last remaining copy of a work unless a surviving byte-identical copy exists elsewhere, soft-deleting emptied editions, and leaving sidecars untouched. Added the desktop **Duplicates** view (`pageDuplicates`, `icCopy`, wired into sidebar, rail, top bar, and command palette) with summary KPI cards, library/category/preset controls, a master-detail per-code comparison panel (inline preview, attribute chips, keep/remove toggles with last-copy guard, two-click confirmation), and a filtered **Recovery** tab with one-click restore.
 - **Organize-mode NFO & cover migration (verified delete + auto-writeback):** Added additive `media.db` **v12** migration (`libraries.organize_confirmed` default `0` and `idx_works_cover_asset`), `Library.SidecarsInLibrary()`, `SetLibraryOrganizeConfirmed`, `AssetNeedsLocalCache`, `ListWorkIDsByCoverAsset`, and `Store.ResolveAssetPath` (checking `<dataDir>/assets/` first, then falling back to root-bounded companion covers while excluding `peer-*`, shared by `Node.CoverAssetPath` and single-library metadata bundle export). Updated `scanner` (`hashOrCacheAsset`) to skip writing covers back to `<dataDir>/assets/` for formally-organized libraries. Only the first explicit successful `ApplyLibraryOrganizePlan` (`FailedCount == 0`) confirms Organize mode (toggling to preview does not; switching back to `index_only` resets `organize_confirmed = 0`, and watcher `autoOrganizeHighConfidence` is gated behind `SidecarsInLibrary()` and never self-confirms). Added `Node.SyncWorkSidecars` and `Node.SyncLibrarySidecars` to atomically write `<stem>.nfo` and `<stem>-poster.<ext>` (removing stale `<stem>-poster.<otherExt>` siblings on extension changes and calling `watcher.RecordKnown`), verify committed covers by size + SHA-256, and delete `<dataDir>/assets/` copies only once verified across all referencing works and unreferenced by performers/studios or index-only/unconfirmed libraries; subsequent edits, review merges, Fetch updates, imports, and organize moves auto-write sidecars.
-- **Locales, docs & verification:** Added 52 keys across all 4 ARB catalogs (1,265 messages/locale), updated mirrored `doc/{en-us,zh-cn}/{identity-and-storage,library-and-playback,version-history}.md` and `functions/INDEX.md`, trimmed completed workflows/todos in `PLAN.md` and `ROADMAP.md` down to core decisions, doc pointers, and the 7 remaining real-device/external verification items, added permanent regression tests (`multipart_merge_test.go`, `multipart_fullscreen_test.go`, `internal/core/duplicates_test.go`, `internal/gui/duplicates_test.go`, `internal/core/sidecars_test.go`), and verified `gofmt`, `git diff --check`, `checkdocs`, `mygo vet`, `mygo i18n check -generated`, 3-OS `CGO_ENABLED=0 go vet ./...`, and `CGO_ENABLED=0 go test -count=1 ./...` (24/24 test-bearing packages) on Windows 11 ARM64.
+- **Locales, docs & verification:** Added 52 keys across all 4 ARB catalogs (1,265 messages/locale), updated mirrored `doc/{en-us,zh-cn}/{identity-and-storage,library-and-playback,version-history}.md` and `functions/INDEX.md`, added permanent regression tests (`multipart_merge_test.go`, `multipart_fullscreen_test.go`, `internal/core/duplicates_test.go`, `internal/gui/duplicates_test.go`, `internal/core/sidecars_test.go`), and verified `gofmt`, `git diff --check`, `checkdocs`, `mygo vet`, `mygo i18n check -generated`, 3-OS `CGO_ENABLED=0 go vet ./...`, and `CGO_ENABLED=0 go test -count=1 ./...` (24/24 test-bearing packages) on Windows 11 ARM64.
 Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-18, unchanged.
 
 ## 0.1.5 · 2026-12-18
@@ -274,7 +274,7 @@ Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-1
 
 ## 0.1.1 · 2026-12-18
 
-2026-12-18 Release `v0.1.1` — post-`v0.1.0` overhaul & redesign (`#1–#24`, 19 commits on top of
+2026-12-18 Release `v0.1.1` — post-`v0.1.0` overhaul & redesign (19 commits on top of
 `v0.1.0`; `internal/version` and `mygo.json` updated to `0.1.1`):
 - **Landed foundation & engine commits (`6fe7c50`..`19eb6e0`, unit-tested on Windows 11 ARM64 with
   `go1.27.5` `CGO_ENABLED=0`):** v0.2 static interface drafts (`design/`), Kyokai-aligned 3D setup
@@ -284,25 +284,25 @@ Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-1
   lockout counters, `RollbackUpgrade` `PRAGMA integrity_check`, `ResolveFailoverWithCaps`,
   `Candidate.FileRole`, `RevokePeer` active-stream cancellation, `ResponseHeaderTimeout`), 1,092
   four-locale ARB messages, primitives (`config` device-local `AV1*`/`Sync*`, `probe.FastHash`,
-  `safefs` root guards & two-hop case-only rename, `identity` `#23` `SameReencode` & `#24`
+  `safefs` root guards & two-hop case-only rename, `identity` `SameReencode` &
   multi-part `ParseCode`), additive zero-wipe storage migrations (`catalog.db` v3, `media.db` v10,
   `userdata.db` v5, fixed `backupExistingBeforeMigrate` `VACUUM INTO`, 30-minute watch-history
-  coalescing, 3-PC transitive oplog replay), `fetch`/`optimizer`/`backup` S3 fixes,
-  `scanner`/`organize`/`watcher` S3 hardening, rewrite-grade single `Peach Data` folder & Jellyfin
+  coalescing, 3-PC transitive oplog replay), `fetch`/`optimizer`/`backup` fixes,
+  `scanner`/`organize`/`watcher` hardening, rewrite-grade single `Peach Data` folder & Jellyfin
   read-only importer, `internal/peer` protocol v2 + `internal/peersync` symmetric sync engine
-  (`#12`, `#19`–`#23`, 13 `/peer/v1/sync/*` routes), desktop v0.2 chrome/media pages/icon-only
+  (13 `/peer/v1/sync/*` routes), desktop v0.2 chrome/media pages/icon-only
   player HUD, and Android Material 3 Expressive polish.
-- **Documentation & `design/Sync.html`:** Updated `AGENTS.md`, `PLAN.md`, `ROADMAP.md`, and all
+- **Documentation & `design/Sync.html`:** Updated `AGENTS.md` and all
   mirrored `doc/{en-us,zh-cn}/` docs (including `third-party.md` `tourart.go` attributions and
-  `golang.org/x/image v0.46.0` direct promotion); removed mock remote `D:\Media\Main` path from
+  `golang.org/x/image v0.46.0` direct promotion); removed sample remote host path from
   `design/Sync.html` per zero-`root_path` policy and added a paused/initial-sync preview tab.
-- **Landed core/server S4 & desktop management pages (`5e519b2`, `fc16ac7`, `09a8a16`, plus
+- **Landed core/server integration & desktop management pages (`5e519b2`, `fc16ac7`, `09a8a16`, plus
   post-merge verification polish):** Wired `internal/peersync` into `internal/core` and
   `internal/server` (`/api/v1/sync/*`, library CRUD, Task Center scan/import progress & zombie
   cleanup, `NodeStatus.SyncWarnings`, device AV1/sync settings, per-library fetch overrides, SSE
   keepalive, redacted error responses, and multi-node loopback mTLS integration tests). Replaced
   `internal/gui/backup.go` with `internal/gui/sync.go` (per-library × per-device `Off | Stream |
-  Sync` matrix, `#21` paused-warning banners, `#22`/`#23` initial-sync strategy modal, recovery
+  Sync` matrix, paused-warning banners, initial-sync strategy modal, recovery
   area, device-local sync options, local snapshot export/import), updated `Devices` (`nodes.go`) and
   `Settings` (`settings.go`, live search key fix, library CRUD, idle lock `1/5/15/Never`, collapsed
   Diagnostics disclosure), and aligned `Review`, `Organize`, `Sources`, `Tasks`, `Import` (2-step
@@ -317,13 +317,12 @@ Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-1
   `internal/safefs`, and `internal/streaming` (0 races). Live Windows/macOS/Linux native GUI &
   tray, real macOS/Linux/x64 hardware & remaining `-race` suites, live dual-PC / cross-OS
   Windows↔WSL2 sync, fresh Android APK/device testing, real `ffmpeg`/hardware AV1, live external
-  Fetch upstreams, and a fresh CI run remain unverified and tracked in [platform-notes.md](platform-notes.md)
-  and `ROADMAP.md`.
+  Fetch upstreams, and a fresh CI run remain unverified and tracked in [platform-notes.md](platform-notes.md).
 Go 1.27.5 (latest stable) and MyGo v1.0.0-beta.14 (latest tag) checked on 2026-12-18, unchanged.
 
 ## 0.1.0 · 2026-12-17
 
-2026-12-17 First unified PC (workflows 01–10) and Android (workflows 11–16) release `v0.1.0`
+2026-12-17 First unified PC and Android release `v0.1.0`
 (publishing `ba1ffd8`, `8f15b53`, `1fd011e`, and `71557a6` on top of `v0.0.15`; per the
 2026-12-16 decision cancelling a separate `v0.2.0`). Configured the public GitHub remote
 (`YuanZhe-99/Momo-MyGo`) and all 7 repository signing secrets (`MYGO_UPDATER_PRIVATE_KEY`, macOS
@@ -343,7 +342,7 @@ FFmpeg), and fixed three cross-platform GUI issues surfaced on the first CI run 
   pollute the exact-URI assertion, and added `security find-identity` plus `apksigner verify` to
   `.github/workflows/release.yml`.
 - Remaining physical hardware, Apple notarization, Windows Authenticode, and live-network Fetch
-  checks stay tracked in `platform-notes.md` and `ROADMAP.md`.
+  checks stay tracked in [platform-notes.md](platform-notes.md).
 Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged.
 
 2026-12-17 Final plan audit, autostart/headless/Docker/CI completion & documentation/README rewrite
@@ -361,7 +360,7 @@ Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged.
   or logged); unified read-only SQLite RFC 3986 URI escaping (`storage.ReadOnlySQLiteDSN`) across
   Peach migration and metadata archive verification; routed UI notices through `uiErr` redaction;
   added `.github/workflows/ci.yml`, multi-stage `Dockerfile`, and `.dockerignore`; cleaned up
-  bilingual docs and `ROADMAP.md`; and rewrote the root `README.md`.
+  bilingual docs; and rewrote the root `README.md`.
 Go 1.27.5 and MyGo v1.0.0-beta.14 checked, unchanged.
 
 2026-12-17 MyGo upgrade & UI/documentation polish (on top of `ba1ffd8`, version remains `0.0.15`
@@ -390,7 +389,7 @@ pending user confirmation for release/tag):
 - **Documentation sync:** Updated mirrored `en-us`/`zh-cn` `README.md`, `development.md`,
   `third-party.md`, `upstream.md`, `interface.md`, `architecture.md` (full `/api/v1` route groups
   including `DELETE /api/v1/sources/{providerID}` and `/api/v1/fetch/field-priorities[/{field}]`),
-  `platform-notes.md`, and `ROADMAP.md`.
+  and `platform-notes.md`.
 Go 1.27.5 checked, unchanged; MyGo upgraded from v1.0.0-beta.13 to v1.0.0-beta.14.
 
 2026-12-17 Completed remaining code-solvable items from the post-`0.0.15` audit (commit `ba1ffd8`,
@@ -444,7 +443,7 @@ Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 re-verification and cross-platform fixes on top of `e9e7d7b`: fixed a `peer.Server` Start/Stop
 data race on `s.srv` (`internal/peer/transport.go`, plus local capture in `internal/server/server.go`
 and `TestServerImmediateStartStopNoRace`), added the Android per-peer `Sync user data` opt-in
-switch required for symmetric P0-1 bidirectional sync, scoped mobile Work Detail playback sources
+switch required for symmetric bidirectional sync, scoped mobile Work Detail playback sources
 strictly to the active edition, added `momo://pair` deep-link routing on both Android and desktop
 Manual/URI tab, responsive 3–4 column phone landscape grid, `fmtBytes` cache labels, stale
 `peerPerms` pruning, Android `OnHide` progress flush/pause, platform-aware `Ctrl+` shortcut hints
@@ -454,22 +453,22 @@ navigation and window close. Verified across all 23 test-bearing packages on Win
 (including new NTFS `MoveFileExW` and isolated registry tests), all 5 real FFmpeg / dual-OS-process
 mTLS 1.3 tests with temporary portable `jellyfin-ffmpeg 8.1.3-2`, live native Windows `momo.exe`
 window (`1240×800`, 96 DPI), 10 core/backend packages with `-race` on WSL2 Debian ARM64, and live
-`Pixel_9a_API_36` Android 16 emulator E2E using 16 KB page-aligned `momo-mygo-0.0.14.apk` / `.aab`
-(including bidirectional P0-1 sync with zero hidden-library leak, Media3 Direct Play and live 480p
+Android 16 ARM64 emulator E2E using 16 KB page-aligned `momo-mygo-0.0.14.apk` / `.aab`
+(including bidirectional userdata sync with zero hidden-library leak, Media3 Direct Play and live 480p
 FFmpeg transcode, `.mkv` offline save, foldable split, landscape grid, and revoke purge). Also added
 Kyokai-aligned release signing configuration (`updates.publicKey` in `mygo.json`,
 `.github/workflows/release.yml`, and mirrored signing docs in `security-and-packaging.md`; private
 keys live strictly outside this repository). Shipped in `0.0.15`. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
-2026-12-17 Second-review P0 fixes (P0-1 symmetric userdata sync auth + `userdata.db` v4 cursors,
-P0-2 allow-listed single-library `metadata_only` export/restore, P0-3 hash-verified AV1 crash
+2026-12-17 Second-review critical fixes (symmetric userdata sync auth + `userdata.db` v4 cursors,
+allow-listed single-library `metadata_only` export/restore, hash-verified AV1 crash
 recovery + atomic `RENAME_EXCL`/`RENAME_NOREPLACE`/`MoveFileExW` no-overwrite moves), full
 26-screen macOS desktop UI parity (`⌘K` Command Palette, pure-Go ISO/IEC 18004 QR modal, live
 Settings search, player lifecycle progress flush & decoder release, clean human-readable badges,
-553 four-locale ARB messages), real Apple M1 (`macOS 27.2.1` `arm64`) verification across native
+553 four-locale ARB messages), Apple silicon (`macOS 27.2.1` `arm64`) verification across native
 GUI + AVPlayer, `Momo MyGo.app` packaging + `codesign --strict`, APFS/NFC-NFD/offline mounts,
 LaunchAgent `plutil -lint`, real FFmpeg 9.1 (VideoToolbox H.264/HEVC, `libsvtav1`, `libvmaf` 99.09,
-480p/720p live transcode), dual-OS-process mTLS 1.3 E2E, Phase 5 stability fixes (bulk O(N)
+480p/720p live transcode), dual-OS-process mTLS 1.3 E2E, stability fixes (bulk O(N)
 `ReconcileCatalog`, `PurgeExpiredCaches`, pooled mTLS `streaming.Manager` with `delta=+0`
 goroutines, `ReviewState == "reviewed"` protection, deterministic cross-node search pagination),
 Peach-referenced Fetch hardening (29 amane studios, FC2 numeric IDs, AVBase `__NEXT_DATA__`,
@@ -504,7 +503,7 @@ test `TestMobileDockHidesOnKeyboardAndStaysAtBottom`); polished all 19 desktop v
 labels, unified Privacy toggles, centered App Lock copy, `coverBitmapForWork` negative caching to
 prevent reactive loops, and 373-message four-locale ARB catalogs). Verified with `gofmt`, `go vet`,
 `CGO_ENABLED=0 go test -count=1 ./...`, `mygo vet`, `mygo i18n check -generated`, `checkdocs`,
-Windows 11 ARM64 <-> WSL2 Debian ARM64 two-node mTLS E2E, live `Pixel_9a_API_36` Android 16 ARM64
+Windows 11 ARM64 <-> WSL2 Debian ARM64 two-node mTLS E2E, Android 16 ARM64
 emulator E2E (including live remote H.264 Media3 playback and `.mkv` offline save), all 6 desktop
 `CGO_ENABLED=0` cross-builds, and Android ARM64 debug APK/AAB builds. Hardware/environment-bound
 checks (macOS hardware, second physical PC, live `ffmpeg`/`ffprobe`, physical camera QR, and live
@@ -513,12 +512,12 @@ MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.13 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 16 (Android system integration & live `Pixel_9a_API_36` emulator E2E
-verification — all 16 PC + Android workflows for `v0.1.0` complete). Added SHA-256 verified
+2026-12-16 Android system integration & Android 16 ARM64 emulator E2E
+verification. Added SHA-256 verified
 optional offline media downloads (`Node.SaveWorkOffline`) and one-tap cover/offline cache cleanup
 (`Node.MobileCacheUsage`, `Node.ClearMobileCache`), Android biometric/device-credential unlock on
 `lockWall` (`Host.AuthenticateDevice`) with automatic lock-on-background (`OnHide`), mirrored
-`mobile-client.md`, and live verification on the `Pixel_9a_API_36` Android 16 ARM64 emulator:
+`mobile-client.md`, and live verification on the Android 16 ARM64 emulator:
 installed 16 KB page-aligned `momo-mygo-0.0.13.apk` (25.7 MB), verified zero `AndroidRuntime`/`Go`
 errors on cold launch, confirmed live Android Material You dynamic palette, edge-to-edge safe
 areas, and real-time Phone (`1080x2400`) -> Unfolded Foldable (`2208x1840`) 2-pane split transition
@@ -527,8 +526,8 @@ MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.12 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflows 13–15 (mobile global library, Media3 / ExoPlayer playback, and
-authorized remote PC management). Added on-demand mTLS 1.3 remote cover caching
+2026-12-16 Mobile global library, Media3 / ExoPlayer playback, and
+authorized remote PC management. Added on-demand mTLS 1.3 remote cover caching
 (`Node.CoverOrRemoteCachePath`), bilateral `POST /peer/v1/userdata/push` (`PushUserdataToPeer`)
 so mobile favorites/ratings/edition progress replicate immediately to paired PCs, permission-gated
 `POST /peer/v1/manage/trigger` (`internal/peer/manage.go`, enforcing `can_edit`/`can_backup`/`can_av1`),
@@ -541,9 +540,8 @@ unchanged.
 
 ## 0.0.11 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflows 11–12 (Android MyGo shell, Kotlin native bridge, adaptive foldable
-split, and multi-node pairing; per user decision, `v0.2.0` is cancelled and Android workflows
-11–16 merge into `v0.1.0`). Added `internal/androidhost` Kotlin native module (Material You dynamic
+2026-12-16 Android MyGo shell, Kotlin native bridge, adaptive foldable
+split, and multi-node pairing (unifying PC and Android scope into `v0.1.0`). Added `internal/androidhost` Kotlin native module (Material You dynamic
 palette, `MediaCodecList` AV1/HEVC/H.264 hardware decoder enumeration, Jetpack Window
 `FoldingFeature` hinge posture, Android Keystore AES-256-GCM master key, `BiometricPrompt`, and
 embedded AndroidX Media3 ExoPlayer `native.View`), `internal/gui/{mobile_theme.go,mobile_shell.go}`
@@ -556,7 +554,7 @@ MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.10 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 10 (PC productization — all 10 v0.1.0 workflows implemented). Added
+2026-12-16 PC productization. Added
 `internal/privacy` (100k-round salted HMAC-SHA256 PIN App Lock with constant-time compare,
 5-attempt cooldown, idle timeout, and redacted notifications), `internal/platform` (user-space
 Windows/Linux/macOS login autostart specs), `internal/updater` (Ed25519 signed release manifest
@@ -571,7 +569,7 @@ instant privacy blur shortcut, upgraded Privacy & Security settings, security bo
 
 ## 0.0.9 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 09 (AV1 auto-optimizer). Added `media.db` migration v7
+2026-12-16 AV1 auto-optimizer. Added `media.db` migration v7
 (`optimizer_policies`, `optimizer_jobs`, `optimizer_recovery`), pure-Go clean-room
 `internal/optimizer` (runtime synthetic-encode AV1 capability probing across NVENC/QSV/AMF/SVT-AV1/libaom,
 5-stage verified pipeline with VMAF/SSIM quality gate and >=20% minimum savings gate, file-level
@@ -583,7 +581,7 @@ active-job lock, `replace` recovery area with SHA-256 verified `RestoreOriginal`
 
 ## 0.0.8 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 08 (backup and user data sync). Added `media.db` migration v6
+2026-12-16 Backup and user data sync. Added `media.db` migration v6
 (`backup_rules`, `backup_copies`, `restore_drills`) and `userdata.db` migration v2
 (`userdata_peer_cursors`), `internal/backup` (selective per-library backup modes, resumable mTLS 1.3
 `HEAD`/`PUT` staging + mandatory SHA-256 `POST /commit` verification gated by `can_backup = 1`,
@@ -596,7 +594,7 @@ unchanged.
 
 ## 0.0.7 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 07 (playback and multi-source routing). Added mTLS 1.3
+2026-12-16 Playback and multi-source routing. Added mTLS 1.3
 `GET /peer/v1/files/{fileID}/stream` (`internal/peer/stream.go`, strictly gated by `can_play = 1`
 and root-bounded `FileID` resolution), `internal/resolver` (local/remote multi-source ranking by
 `best`/`fastest`/`quality` and timeline-safe `ResolveFailover` via `identity.SameTimeline`),
@@ -609,7 +607,7 @@ unchanged.
 
 ## 0.0.6 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 06 (distributed global catalog). Added mTLS 1.3 `/peer/v1/catalog/changes`,
+2026-12-16 Distributed global catalog. Added mTLS 1.3 `/peer/v1/catalog/changes`,
 `/peer/v1/metadata/summaries`, `/peer/v1/works/{mediaID}` (strictly `FileID` specs, zero remote disk
 paths), `/peer/v1/works/{mediaID}/cover`, and `/peer/v1/search` in `internal/peer/sync.go`,
 strictly gated by `can_browse = 1` per library; added `SyncPeer`/`SyncAllPeers`, page-scoped
@@ -621,7 +619,7 @@ WSL2 Debian ARM64. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.5 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 05 (PC peer networking). Added `media.db` migration v5 (`paired_peers`,
+2026-12-16 PC peer networking. Added `media.db` migration v5 (`paired_peers`,
 `peer_library_permissions`), `internal/peer` (Ed25519 TLS 1.3 identity outside SQLite, single-use
 6-digit pairing codes + QR URI with 5-attempt brute-force invalidation and TLS cert-bound HMAC
 proof, pinned mutual-TLS 1.3 peer server/client, opt-in UDP LAN discovery active only while remote
@@ -632,7 +630,7 @@ and MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.4 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 04 (unified data migration). Added `media.db` migration v4
+2026-12-16 Unified data migration. Added `media.db` migration v4
 (`import_batches` + `external_identities` helpers), `internal/migrate` (strictly read-only Peach
 SQLite reader adaptive to `0060` & legacy schemas, read-only paginated Jellyfin REST client,
 auto-inferred root path mapping, 4-stage identity matching, `identity.SameTimeline` playback
@@ -642,31 +640,31 @@ native MyGo 1.0 Import & Migration view. Go 1.27.5 and MyGo v1.0.0-beta.13 check
 
 ## 0.0.3 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 03 (automated management). Added `media.db` migration v3 (`fetch_providers`,
+2026-12-16 Automated management. Added `media.db` migration v3 (`fetch_providers`,
 `fetch_cache`, `fetch_provenance`, `review_items`, `organize_batches`, `organize_ops`, `tasks` with
 `RedactLog`), `internal/organize` (safe cross-platform path template sanitizer, Dry Run planner,
 same-name conflict protection, journaled same-volume & cross-volume SHA-256 verified moves, and
 one-click Undo), `internal/fetch` (8-category Peach `945ae9b`/amane `0.30.0` source matrix, lock-respecting
 field merger, conflict routing to Review Queue, graceful pause on auth/rate/layout errors, and
-undoable provenance), `internal/watcher` (debounced stability watcher), Workflow 03 `/api/v1/*`
+undoable provenance), `internal/watcher` (debounced stability watcher), automation `/api/v1/*`
 endpoints, 200-message four-locale ARB catalogs, and native MyGo 1.0 Review, Organize, Fetch & Sources,
 and Task Center views. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.2 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 02 (local media library). Added `internal/nfo` (Kodi/Jellyfin/Peach
+2026-12-16 Local media library. Added `internal/nfo` (Kodi/Jellyfin/Peach
 `<movie>` parser, non-overwriting atomic writer, companion cover finder), `internal/probe`
 (pure-Go MP4/MKV header probing, streaming SHA-256, optional `ffprobe`), `internal/scanner`
 (incremental scan, moved-file relinking preserving `FileID`/`EditionID`/progress, multi-edition
 splitting, offline volume retention), `media.db` migration v2 (`works_fts` + entity aliases and
-safe merge), Workflow 02 `/api/v1/*` endpoints, 165-message four-locale ARB catalogs, and native
+safe merge), library `/api/v1/*` endpoints, 165-message four-locale ARB catalogs, and native
 MyGo 1.0 Library cover rendering, Explore & merge, WorkDetail inline editor/rating/NFO export,
 offline Play guard, `Ctrl+K`/`Cmd+K` search shortcut, and built-in `ui/video` + external player.
 Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
 ## 0.0.1 · 2026-12-16
 
-2026-12-16 v0.1.0 Workflow 01 (engineering and data baseline) and completed pre-work verifications.
+2026-12-16 Engineering and data baseline.
 Added `internal/identity`, `internal/storage` (`catalog.db`, `media.db`, `userdata.db` on
 `modernc.org/sqlite v1.64.0`), `internal/config`, `internal/core`, `internal/server` (`/api/v1`),
 four-locale ARB catalogs (`locales/`), native MyGo 1.0 desktop shell (`internal/gui`), unified
@@ -675,7 +673,6 @@ v1.0.0-beta.13 checked, unchanged; `modernc.org/sqlite v1.64.0` added.
 
 2026-12-16 upstream review. Go 1.27.5 and MyGo v1.0.0-beta.13 checked, unchanged.
 
-2026-12-16 initialization. The repository's conventions (AGENTS.md), the plan (PLAN.md,
-ROADMAP.md, from development plan Rev 4), the mirrored documentation, the Go module with the
-version package and the documentation mirror check, and the interface drafts in `design/`. Go
-1.27.5, MyGo v1.0.0-beta.13.
+2026-12-16 initialization. Established repository conventions (`AGENTS.md`), mirrored bilingual
+documentation, the Go module with the version package and documentation mirror check, and the
+interface drafts in `design/`. Go 1.27.5, MyGo v1.0.0-beta.13.

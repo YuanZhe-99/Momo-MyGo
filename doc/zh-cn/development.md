@@ -4,7 +4,7 @@ Momo MyGo 支持在 **Windows**、**macOS** 与 **Linux**（`x64` 与 `ARM64`）
 
 ## 环境要求
 
-- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.17`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
+- **Go 1.27.5+**（见 `go.mod`）。MyGo CLI（`v1.0.0-beta.18`）已声明为 Go tool 依赖，直接通过 `go tool mygo …` 调用，无需单独全局安装。
 - **桌面图形界面构建依赖**：
   - **Windows**（`x64` / `ARM64`）：标准 `CGO_ENABLED=0` 编译与单测无需 C 编译器；仅在打包独立 `.exe` 安装程序时需安装 NSIS（`makensis`）。
   - **macOS**（Apple silicon / Intel，macOS 14+）：Xcode Command Line Tools（`xcode-select --install`）。
@@ -41,6 +41,8 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 ```
 
 ## 共享模块协作与校验
+
+Dependabot 每周检查 GitHub Actions 和 Go 模块。更新 MyGo 时，用 `go tool mygo migrate-ui .` 预览迁移建议，并在合并前验证实际界面行为。
 
 Momo MyGo 使用 `go.mod` 中指定的 MediaCore、Network 和 UI 正式版本。跨仓联调时可在父目录使用外部 `go.work`，新工作区可在该目录运行 `go work init ./Momo-MyGo ./MyGo-MediaCore` 创建。本地覆盖不写入 `go.mod`，发行构建使用 `GOWORK=off` 独立验证。
 

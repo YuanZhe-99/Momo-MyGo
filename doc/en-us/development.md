@@ -4,7 +4,7 @@ Momo MyGo builds and runs natively on **Windows**, **macOS**, and **Linux** (`x6
 
 ## Requirements
 
-- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.17`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
+- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.18`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
 - **Desktop GUI prerequisites**:
   - **Windows** (`x64` / `ARM64`): No C compiler required for `CGO_ENABLED=0` builds and unit tests; install NSIS (`makensis`) only when packaging the standalone `.exe` setup installer.
   - **macOS** (Apple silicon / Intel, macOS 14+): Xcode Command Line Tools (`xcode-select --install`).
@@ -41,6 +41,8 @@ go test -mod=readonly -count=1 -v -run '^TestRealFFmpeg' \
 ```
 
 ## Working with shared modules
+
+Dependabot checks GitHub Actions and Go modules weekly. For MyGo updates, preview the migration with `go tool mygo migrate-ui .` and test the affected UI behavior before merging.
 
 Momo MyGo uses the published MediaCore, Network and UI versions in `go.mod`. For coordinated development, use an external `go.work` in the parent directory. A new workspace can be created there with `go work init ./Momo-MyGo ./MyGo-MediaCore`. Keep local overrides outside `go.mod` and verify release builds independently with `GOWORK=off`.
 

@@ -272,11 +272,6 @@ func (a *App) view() {
 		a.removePeerModalOverlay()
 		a.downgradeConfirmModalOverlay()
 		a.commandPaletteOverlay()
-		// Modal layers block window shortcuts. Mount the alternate Back command
-		// above them while leaving Escape to each modal's own menu and search.
-		ui.Show(a.overlayActive, func() {
-			ui.Overlay(func() { ui.Box().Key("modal-back").OverlayShortcut(ui.Alt, ui.KeyLeft, func() { a.back() }) })
-		})
 	})
 }
 

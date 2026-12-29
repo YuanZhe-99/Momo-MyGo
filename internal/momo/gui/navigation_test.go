@@ -161,6 +161,13 @@ func TestNavFlowEntry(t *testing.T) {
 	}
 	w.Key(ui.Cmd, ui.KeyComma)
 	w.Frame()
+	a.settingsSearch.Set("playback")
+	w.Frame()
+	w.Key(ui.Alt, ui.KeyLeft)
+	w.Frame()
+	if !a.settingsOpen || a.settingsSearch.Peek() != "" || a.page != pageWorkDetail {
+		t.Fatal("Alt-Left should clear settings search before dismissing the sheet")
+	}
 	w.Key(ui.Alt, ui.KeyLeft)
 	w.Frame()
 	if a.settingsOpen || a.page != pageWorkDetail {

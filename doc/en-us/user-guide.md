@@ -41,7 +41,7 @@ Momo MyGo scans libraries, parses MP4/MOV and MKV/WebM headers, fetches metadata
 
 When you launch Momo MyGo for the first time, the setup wizard lets you pick your display language and register your first media folder (a local folder, external USB drive, or mounted SMB/NFS network share). You can manage libraries anytime under **Settings → Libraries**:
 
-Open **Settings** with `Ctrl+,` or `⌘,`. Search for an option and select a result to jump to it. Playback defaults are under **Playback**. Change sensitive notification previews under **Notifications**. Device name and network shortcuts are under **Devices & network**. On Android, select a category and use Back to return to the directory. In **History**, clearing watch history affects every record, including those hidden by filters. Confirm only if you also want the change to sync to paired devices.
+Open **Settings** with `Ctrl+,` or `⌘,`. Search for an option and select a result to jump to it. On desktop, `Alt+Left` clears the search first. With the search empty, it closes Settings and leaves the underlying page in place. Playback defaults are under **Playback**. Change sensitive notification previews under **Notifications**. Device name and network shortcuts are under **Devices & network**. On Android, select a category and use Back to return to the directory. In **History**, clearing watch history affects every record, including those hidden by filters. Confirm only if you also want the change to sync to paired devices.
 
 | Library Mode | Modifies Disk Files? | Cover & NFO Storage | Best For |
 |---|---|---|---|

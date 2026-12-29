@@ -1815,7 +1815,7 @@ func (a *App) syncInitModal(p *palette, st *syncViewState) {
 		}
 	})
 	ui.Overlay(func() {
-		ui.Box().Key("sync-init-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, dismiss).Style(
+		ui.Box().Key("sync-init-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, dismiss).OverlayShortcut(ui.Alt, ui.KeyLeft, dismiss).Style(
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 			s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(24),
 		).Children(func() {

@@ -13,7 +13,7 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 | [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) | Apache-2.0 | TLS in the bundled Android `libaria2c.so` executable |
 | [zlib 1.3.1](https://github.com/madler/zlib/releases/tag/v1.3.1) | zlib | Compression in the bundled Android `libaria2c.so` executable |
 | [MyGo](https://github.com/egoist/mygo) | MIT | Application framework, UI, i18n, and build tool (`go tool mygo`) |
-| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) v0.63.0 | [BSD-3-Clause](https://github.com/golang/net/blob/v0.63.0/LICENSE) | HTML parsing and public suffix checks for online source sessions. Copyright 2009 The Go Authors. Retain the license, conditions and disclaimer. |
+| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) v0.65.0 | [BSD-3-Clause](https://github.com/golang/net/blob/v0.65.0/LICENSE) | HTML parsing and public suffix checks for online source sessions. Copyright 2009 The Go Authors. Retain the license, conditions and disclaimer. |
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) v1.64.0 | BSD-3-Clause | Pure-Go SQLite + FTS5 storage (`CGO_ENABLED=0`) |
 | [Lucide](https://lucide.dev) icons | ISC | Line icons drawn in `internal/momo/gui` |
 | [AndroidX Media3](https://developer.android.com/media/media3) 1.5.1 | Apache-2.0 | Android ExoPlayer video playback and track selection (`MyGo-MediaCore/androidhost`) |
@@ -21,7 +21,7 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.14.0 | Apache-2.0 | Android isolated website profiles and playback (`MyGo-MediaCore/androidhost`) |
 | [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) 4.3.0 | Apache-2.0 | Android camera QR-code pairing without Google Play Services |
 | [ZXing Core](https://github.com/zxing/zxing) 3.5.3 | Apache-2.0 | QR-code decoding engine |
-| [github.com/ulikunitz/xz](https://github.com/ulikunitz/xz) v0.5.15 | BSD-3-Clause | Pure-Go `.tar.xz` decompression for optional Linux managed FFmpeg installation |
+| [github.com/ulikunitz/xz](https://github.com/ulikunitz/xz) v0.5.18 | BSD-3-Clause | Pure-Go `.tar.xz` decompression for optional Linux managed FFmpeg installation |
 
 Optional external tools (`ffmpeg` and `ffprobe`) are discovered from custom paths, private
 `<dataDir>/bin`, `PATH`, and OS package-manager directories at runtime for container enrichment,

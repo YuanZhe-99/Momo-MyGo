@@ -220,7 +220,7 @@ func (a *App) removePeerModalOverlay() {
 		anyBusy := sst.removePeerBusy || sst.removePeerDowngradeBusy
 
 		ui.Overlay(func() {
-			ui.Box().Key("remove-peer-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeRemovePeerModal).Style(
+			ui.Box().Key("remove-peer-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeRemovePeerModal).OverlayShortcut(ui.Alt, ui.KeyLeft, a.closeRemovePeerModal).Style(
 				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 				s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
 			).Children(func() {
@@ -393,7 +393,7 @@ func (a *App) downgradeConfirmModalOverlay() {
 		p := a.pal()
 
 		ui.Overlay(func() {
-			ui.Box().Key("downgrade-sync-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeDowngradeConfirmModal).Style(
+			ui.Box().Key("downgrade-sync-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeDowngradeConfirmModal).OverlayShortcut(ui.Alt, ui.KeyLeft, a.closeDowngradeConfirmModal).Style(
 				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 				s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
 			).Children(func() {

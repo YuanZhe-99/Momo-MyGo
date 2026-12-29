@@ -753,7 +753,7 @@ func (a *App) pairModalOverlay() {
 		p := a.pal()
 		sst := a.getSettingsState()
 		ui.Overlay(func() {
-			ui.Box().Key("pair-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closePairDialog).Style(
+			ui.Box().Key("pair-scrim").Modal().OverlayShortcut(0, ui.KeyEscape, a.closePairDialog).OverlayShortcut(ui.Alt, ui.KeyLeft, a.closePairDialog).Style(
 				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 				s.Background(p.scrim), s.Align(s.Center), s.Justify(s.Center), s.Padding(32),
 			).Children(func() {

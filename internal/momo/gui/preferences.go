@@ -54,7 +54,11 @@ func (a *App) settingsSheet() {
 		pages := a.settingsPages()
 		forms.Preferences(forms.Panel{
 			Title: L.NavSettings(), CloseLabel: L.CloseSettings(), CloseIcon: prefClose, MenuIcon: prefLayout,
-			Caption: func() { chrome.PanelButtons("set-win", a.captionPosition, a.windowButtons) },
+			Caption: func() {
+				// The caption stays in the modal's layer even in the compact layout.
+				ui.Box().Key("settings-back").OverlayShortcut(ui.Alt, ui.KeyLeft, func() { a.back() })
+				chrome.PanelButtons("set-win", a.captionPosition, a.windowButtons)
+			},
 			Dismiss: a.act(func() { a.settingsOpen = false }),
 			Search: func() {
 				ui.SearchField(a.settingsSearch).Key("st-search").Placeholder(L.SettingsSearchPlaceholder()).Label(L.SettingsSearchPlaceholder()).Style(s.Width(s.Fill), s.Height(34))

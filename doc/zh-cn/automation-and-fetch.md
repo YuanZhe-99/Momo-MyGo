@@ -2,9 +2,9 @@
 
 Momo MyGo 提供多来源元数据引擎（`MyGo-MediaCore/fetchcore` + `internal/momo/providers`）、并排对比的冲突待审核队列、带日志保护的预演（Dry Run）/ 撤销整理器、去抖动文件系统稳定性监听器与统一任务中心——始终保持 `catalog.db` 轻量纯净，并确保各类凭据绝不进入 SQLite、日志、导出包或节点同步。
 
-## 兼容 Peach 的 Fetch 与来源矩阵
+## Fetch 来源与 Peach 对照
 
-`internal/momo/providers` 在 `media.db`（`fetch_providers`）中注册了与 Peach（`945ae9b` / amane `0.30.0`）能力矩阵对齐的八大类内置来源分组，以及用户可配置的 `custom` JSON 目录接口：
+`internal/momo/providers` 在 `media.db`（`fetch_providers`）中注册八类内置来源和可配置的 JSON 接口。[与 Peach 对照](upstream.md)时，需要核对实际查询了哪些站点、何时停止、采信哪些字段，以及受阻的查询如何继续。即使两款应用列出的站点相同，结果也可能不同。
 
 1. **本地 NFO 与伴随文件（`local`）**：离线解析伴随 `<movie>` `.nfo` 文件与本地海报。
 2. **官方厂家目录（`official`）**：直接对接 29 个 amane 官方厂家站点以及 Prestige、FALENO 和 DAHLIA（含内嵌数字前缀映射与 5 位 CID 零填充）。
@@ -16,11 +16,16 @@ Momo MyGo 提供多来源元数据引擎（`MyGo-MediaCore/fetchcore` + `interna
 8. **人物与头像（`people`）**：Seesaa Wiki（EUC-JP 解码）、av_neme、minnano-av、AVWikiDB、Instagram 与 Gfriends（支持最高 32 MiB 的 `Filetree.json` 索引与路径转义查询）。
 9. **自定义 JSON 目录接口（`custom`）**：用户自定义的 HTTP(S) `JSONCatalogProvider` 接口与可选 API Key（含默认 `custom` 行与用户新增的 `custom_*` 条目）。
 
+综合分组会从后续适用站点补齐缺少的标题、发行日期、厂商或人物字段。FC2 分组检查标签而非厂商，并核对 FC2CMADB 文章的数字编号。JavDB 仍需单独启用综合分组。JavDB 和 AVSOX 的搜索结果须在详情页核实番号。人物搜索须核对姓名后才能采用头像。仅凭 MGStage 的演出名义无法认定人物身份。同一分组优先保留较早取得的值。跨分组时，Fetch 依照用户的字段优先级取值，并将冲突送交审核。
+
+官方分组根据已识别的番号前缀或唯一的本地厂商线索选择一家厂商。日期形式的番号无法单独确定发行方，因此查询 1pondo 还需本地路径中有对应线索。路径只在本机用于判断。DMM 根据推算的 CID 读取商品页，并核对页面返回的商品标识。需要另行检索目录才能确定 CID 的条目仍可能漏掉。
+
 Fetch 严格执行以下合规、稳定与隐私边界：
 
 - **默认关闭与站点级独立凭据**：所有在线来源初始均为关闭状态（`unverified` 或 `disabled`），绝不搜索或下载视频资源，且各站点凭据严格隔离在独立的系统钥匙串键名下（`stashdb`、`theporndb`、`dmm`、`javbus`、`javdb`、`mgstage`、`instagram` 与 `custom*` 互不共用 API Key 或 Cookie）。`CheckProviders`（`POST /api/v1/sources/check`）仅并发探测已启用且已配置凭据的来源，记录单站点延迟与分组健康度。在 `ChainProvider` 链式查询中，单个站点因地区限制（HTTP `403`/`451` → `ErrAccessBlocked`）、未配可选凭据（`ErrMissingCredential`）或单次请求超时失败时，只要调用方 `context.Context` 仍有效，其余健康来源仍会继续执行。
 - **三用途隔离的来源页**：**来源**页将元数据补全、在线浏览与下载资源检索严格分开。在线浏览与资源检索开关保存在本机，切换开关不会触发搜索；元数据页顶部按站点分组置顶显示待处理验证请求与受影响作品数，将最近一次检索结果与连接探测状态分开展示，并将按库覆盖、速率档位、字段优先级与自定义 JSON 接口收纳在可展开配置区。
-- **人工辅助验证（零自动绕过）**：当站点返回人机验证挑战时，该请求保持挂起而其余健康来源继续执行。用户可在**来源**、**任务中心**或**作品详情**中亲自完成验证——具备[隔离网页内核](platform-notes.md)时，支持 Cookie 授权的站点可在独立隔离窗口中打开，完成后关闭桌面窗口或在 Android 上点击**复查**，系统即仅携带该站点作用域内允许用于重试的临时 Cookie 重新发起原请求。Momo MyGo 绝不读取系统浏览器配置档，也绝不自动解题绕过；外部浏览器会话保持独立，仅访问网页不会自动视为通过，复查失败后仍可继续重试、跳过站点或取消任务；无界面节点可调用 `POST /api/v1/sources/challenges/{siteID}/resolve` 或 `.../skip`。
+- **人工验证**：一个站点要求验证时，其他站点可以继续查询。引擎在内存中保留原始查询、任务、批次、指定字段和已有候选。单独检查连通性时没有待续接的作品。支持[隔离网页视图](platform-notes.md)时，可从**来源**、**任务中心**或**作品详情**进入并亲自完成验证。关闭桌面验证窗口或在 Android 上点击**复查**，即可授权继续该站点的待处理请求。支持在浏览器内读取时，Fetch 在同一隔离会话内读取指定资料，限于已登记的 HTTPS 同源地址。其他情况下，HTTP 客户端可使用主机名完全匹配、作用于根路径且有效的临时 Cookie 复查。取消、锁定应用或将 Android 应用切到后台时，隔离会话随即销毁。
+- **复查结果**。匹配成功或来源明确报告查无结果，都会结束这次查询的等待。遇到登录表单、页面结构变化或再次要求验证时，原查询继续等待。若详情页要求二次验证，请在原隔离窗口内完成并再次确认。支持浏览器内读取时，JavDB 和 JAVten 会在离开该页前核对作品身份。即使站点已匹配，也可能还需要人工审核，锁定的字段会保持原值。最终结果请查看任务和作品。Momo MyGo 不读取外部浏览器配置，也不会自动解题。无界面节点可调用 `POST /api/v1/sources/challenges/{siteID}/resolve` 或 `.../skip`。
 - **后台自动获取与限速档位**：本机 `node.json` 保存设备级开关与速率设置（`FetchBackgroundEnabled` 默认 `true`；`FetchSpeed` 支持 `gentle` `1500 ms`/主机 × 1 并发、`balanced` `750 ms`/主机 × 2 并发、`fast` `350 ms`/主机 × 4 并发，可通过 `GET`/`PUT /api/v1/sources/device-settings` 实时更新共享限速器与工作池）。开启 `AutoFetch` 的在线媒体库会在启动后、扫描或监听器发现新作品及开启开关时自动对缺失元数据的未缓存作品执行有界批次获取（每批最多 100 部，15 分钟巡检周期与 10 分钟单库冷却时间）；若无已启用的健康在线来源，则不会创建空任务或发出请求。
 - **按库覆盖、图片持久化与可撤销合并**：将 `FetchSourceScope` 设为 `"custom"` 的媒体库可在不改动全局来源开关的前提下叠加 `library_fetch_providers` 与 `library_fetch_field_priorities`。Fetch 支持 `ModeFillMissing`、`ModeFields`、`ModeFullRefresh` 与 `OnlyProviderID`，以 SHA-256 内容哈希文件名原子保存封面、人物头像与 JSON-LD 厂家标志（上限 `10 MiB`），无条件尊重 `field_locks` 与已审核（`reviewed`）作品，将未锁定字段的多源分歧（标题、译名、系列、厂家、发行日、人物、标签）送入 `review_items`，并在 `fetch_provenance` 中保存更新前快照以支持 `UndoBatch` 一键回退（包括通过 `ClearFields` 清空原本为空的未锁定字段）。
 

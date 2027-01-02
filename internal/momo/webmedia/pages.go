@@ -44,7 +44,7 @@ func (q *Query) prepare(day string) (online.BrowseQuery, error) {
 	} else if !slices.Contains(cap.Channels, q.Channel) {
 		return window, online.ErrUnsupported
 	}
-	channel := online.Channel{Ref: online.Ref{AdapterID: q.Source, ItemID: q.Channel}, Sorts: cap.Sorts, Categories: q.Channel == "categories"}
+	channel := online.Channel{Ref: online.Ref{AdapterID: q.Source, ItemID: q.Channel}, Sorts: q.Sorts(), Categories: q.Channel == "categories"}
 	switch q.Channel {
 	case "released":
 		channel.Date = online.ReleaseDate
@@ -63,6 +63,12 @@ func (q *Query) prepare(day string) (online.BrowseQuery, error) {
 		}
 	}
 	if q.Range != "" {
+		if q.Channel == "popular" && q.Source == MissAV {
+			if !slices.Contains([]string{"day", "7d", "30d"}, q.Range) {
+				return window, online.ErrUnsupported
+			}
+			return window, window.Validate(channel)
+		}
 		if !slices.Contains(cap.Ranges, q.Range) {
 			return window, online.ErrUnsupported
 		}
@@ -95,7 +101,7 @@ func readPage[T any](ctx context.Context, c *Client, q Query, parse func(listing
 		// Continuing a rolling date range after midnight must keep the window
 		// of the first page. A fresh request always uses today's calendar date.
 		day := ""
-		if q.Range != "" && q.Range != "month" {
+		if q.Channel != "popular" && q.Range != "" && q.Range != "month" {
 			day = c.Now().Format(time.DateOnly)
 			if cursor != "" {
 				day, _, _ = strings.Cut(cursor, "/")
@@ -120,9 +126,15 @@ func readPage[T any](ctx context.Context, c *Client, q Query, parse func(listing
 		if err != nil {
 			return result, err
 		}
+		if q.Channel == "categories" && q.Term.Ref.ItemID == "" {
+			ctx = web.WithReadySelector(ctx, `main a[href*="/`+directory(q.Source, q.Term.Kind)+`/"], [role="main"] a[href*="/`+directory(q.Source, q.Term.Kind)+`/"]`)
+		}
 		root, base, err := c.Document(ctx, q.Source, c.PageAddress(q.Source, u))
 		if err != nil {
 			return result, err
+		}
+		if q.Source != Mag18 && (logicalPath(q.Source, u.Path) != logicalPath(q.Source, base.Path) || u.Query().Get("sort") != "" && !slices.Equal(base.Query()["sort"], u.Query()["sort"]) || n > 1 && !slices.Equal(base.Query()["page"], u.Query()["page"])) {
+			return result, ErrLayout
 		}
 		result.Items, err = parse(listing{q, root, base, window})
 		if err != nil {
@@ -219,6 +231,22 @@ func route(q Query, n int) (*url.URL, error) {
 		if q.Source == Jable && u.Path != "/" {
 			u.Path += "/"
 		}
+		if q.Source == MissAV {
+			if q.Channel == "popular" {
+				switch q.Range {
+				case "7d":
+					u.Path = missAVPrefix(q.Locale) + "weekly-hot"
+				case "30d":
+					u.Path = missAVPrefix(q.Locale) + "monthly-hot"
+				}
+			}
+			switch q.Sort {
+			case "popular":
+				params.Set("sort", "views")
+			case "today_views", "weekly_views", "monthly_views", "saved", "published_at", "released_at":
+				params.Set("sort", q.Sort)
+			}
+		}
 	}
 	if n > 1 {
 		if q.Source == Jable {
@@ -236,22 +264,66 @@ var missAVRoutePrefix = regexp.MustCompile(`^/dm[0-9]+/`)
 // logicalPath removes routing prefixes before a site's own language or item
 // namespace. The prefix can vary from link to link within one response.
 func logicalPath(source, raw string) string {
-	if source == MissAV {
-		// The Traditional Chinese site can have a routing prefix but no language segment.
-		raw = missAVRoutePrefix.ReplaceAllString(raw, "/")
+	if source != MissAV {
+		return strings.TrimRight(raw, "/")
 	}
+	raw = missAVRoutePrefix.ReplaceAllString(raw, "/")
 	parts := strings.Split(strings.Trim(raw, "/"), "/")
 	for i, part := range parts {
-		if source == MissAV {
-			switch part {
-			case "en", "cn", "ja", "search", "genres", "actresses", "makers", "series":
-				return "/" + strings.Join(parts[i:], "/")
-			}
-		} else if source == Jable && (part == "videos" || part == "categories" || part == "tags" || part == "models" || part == "search" || part == "latest-updates" || part == "hot") {
+		switch strings.ToLower(part) {
+		case "en", "cn", "ja", "ko", "kr", "zh", "tw", "zh-cn", "zh-tw", "ko-kr", "vi", "th", "id", "ms", "de", "fr", "es", "pt", "ru", "it", "search", "genres", "actresses", "makers", "series":
 			return "/" + strings.Join(parts[i:], "/")
 		}
 	}
 	return strings.TrimRight(raw, "/")
+}
+
+// routeLanguage reads only routing segments, so a search term or item slug cannot switch languages.
+func routeLanguage(source, raw string) string {
+	first, _, _ := strings.Cut(strings.Trim(logicalPath(source, raw), "/"), "/")
+	switch strings.ToLower(first) {
+	case "en", "ja":
+		return first
+	case "cn", "zh-cn":
+		return "zh-Hans"
+	case "tw", "zh-tw":
+		return "zh-Hant"
+	case "ko", "kr", "ko-kr", "vi", "th", "id", "ms", "de", "fr", "es", "pt", "ru", "it":
+		return "other"
+	}
+	if source == MissAV {
+		return "zh-Hant"
+	}
+	return "zh"
+}
+
+// checkLanguage rejects a change in route language or an incompatible document declaration.
+// Both Chinese scripts can use a generic zh declaration. The second site uses its default Chinese root.
+func checkLanguage(source string, requested, actual *url.URL, language string) error {
+	if source != MissAV && source != Jable {
+		return nil
+	}
+	want := routeLanguage(source, requested.Path)
+	if want == "other" || routeLanguage(source, actual.Path) != want {
+		return ErrLanguage
+	}
+	for _, tag := range []string{language, actual.Query().Get("lang"), actual.Query().Get("language"), actual.Query().Get("locale")} {
+		tag = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(tag), "_", "-"))
+		if tag == "" {
+			continue
+		}
+		primary, _, _ := strings.Cut(tag, "-")
+		if primary == "cn" || primary == "tw" {
+			primary = "zh"
+		}
+		if primary != strings.ToLower(strings.SplitN(want, "-", 2)[0]) {
+			return ErrLanguage
+		}
+		if want == "zh-Hans" && (strings.HasPrefix(tag, "zh-hant") || tag == "zh-tw" || tag == "zh-hk" || tag == "tw") || want == "zh-Hant" && (strings.HasPrefix(tag, "zh-hans") || tag == "zh-cn" || tag == "cn") {
+			return ErrLanguage
+		}
+	}
+	return nil
 }
 
 // catalogPath drops only a recognized MissAV language segment for identity comparisons.
@@ -274,12 +346,31 @@ func nextPage(root *html.Node, base *url.URL, q Query, n int) bool {
 	if err != nil {
 		return false
 	}
+links:
 	for node := range root.Descendants() {
-		if node.Data != "a" && node.Data != "link" {
+		if node.Data != "a" && node.Data != "link" || web.Attr(node, "hreflang") != "" || strings.EqualFold(web.Attr(node, "rel"), "alternate") || node.Data == "link" && !strings.EqualFold(web.Attr(node, "rel"), "next") {
 			continue
 		}
+		for parent := node; parent != nil; parent = parent.Parent {
+			if inactiveLink(parent) {
+				continue links
+			}
+		}
 		u := web.Resolve(base, web.Attr(node, "href"))
-		if sites[q.Source].Allows(base.Host, u, web.Page) && logicalPath(q.Source, u.Path) == logicalPath(q.Source, expected.Path) && u.Query().Encode() == expected.RawQuery {
+		if !sites[q.Source].Allows(base.Host, u, web.Page) || logicalPath(q.Source, u.Path) != logicalPath(q.Source, expected.Path) {
+			continue
+		}
+		values, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			continue
+		}
+		if q.Source == MissAV && q.Channel == "popular" && expected.Query().Get("sort") == "" && len(values["sort"]) == 1 {
+			chart := map[string]string{"": "today_views", "day": "today_views", "7d": "weekly_views", "30d": "monthly_views"}[q.Range]
+			if values.Get("sort") == chart {
+				values.Del("sort")
+			}
+		}
+		if values.Encode() == expected.RawQuery {
 			return true
 		}
 	}

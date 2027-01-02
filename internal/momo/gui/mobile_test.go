@@ -107,6 +107,7 @@ func TestMobileLibraryDetailPlayerAndRemoteActions(t *testing.T) {
 
 	// Launch full-screen Mobile Player and verify clean localized icon HUD.
 	ms.decoders = []androidhost.DecoderCap{{Codec: "av1", Hardware: true}}
+	ms.activeCand = &resolver.Candidate{SourceCanTranscode: true, Mode: resolver.ModeDirectPlay}
 	ms.playing = true
 	a.changed()
 	tt.Frame()

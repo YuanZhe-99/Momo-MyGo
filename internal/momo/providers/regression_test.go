@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	. "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -228,10 +229,112 @@ func TestStructuredHTMLSoft404QueryEscapeMultiPerformerAndCodeVerify(t *testing.
 	if _, err := pJDB.Lookup(ctx, LookupQuery{Code: "MISS-001"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("JavDB all-mismatch err = %v, want ErrNotFound", err)
 	}
-	// When detail page has no parseable code, VerifyCodeMatch accepts it.
+	// A search result without any item identity must never become a positive hit.
 	pc, err := pJDB.Lookup(ctx, LookupQuery{Code: "NOPARSE-001"})
-	if err != nil || pc.Title != "Untitled Catalog Entry" {
+	if !errors.Is(err, ErrLayoutChanged) || pc.Title != "" {
 		t.Fatalf("JavDB unparseable detail = %+v err=%v", pc, err)
+	}
+}
+
+// TestPartialGeneralMetadata continues for missing fields and stops before contacting unnecessary members.
+func TestPartialGeneralMetadata(t *testing.T) {
+	first := &countingProvider{id: "r18dev", cand: Candidate{Title: "Fixture", Studio: "Studio A", ReleaseDate: "2025-03-04"}}
+	second := &countingProvider{id: "avbase", cand: Candidate{Title: "Other", Studio: "Other", StudioLogoURL: "https://example.invalid/logo.png", Performers: []string{"Fixture B"}}}
+	last := &countingProvider{id: "javdb"}
+	chain := ChainProvider{ProviderID: "general", MergeMember: mergeGeneralMember, Members: []Provider{first, second, last}}
+	c, err := chain.Lookup(t.Context(), LookupQuery{Code: "TEST-104"})
+	if err != nil || c.Title != "Fixture" || c.Studio != "Studio A" || c.StudioLogoURL != "" || !reflect.DeepEqual(c.Performers, []string{"Fixture B"}) || last.calls != 0 {
+		t.Fatal("lost source precedence or kept querying", err)
+	}
+	c.Performers = nil
+	if !needsMoreMetadata(FetchOptions{}, nil, nil, []Candidate{c}) || needsMoreMetadata(FetchOptions{}, nil, map[string]bool{"performers": true}, []Candidate{c}) {
+		t.Fatal("ignored missing or locked credit")
+	}
+}
+
+// TestCatalogRouting requires local evidence before contacting a manufacturer or date-based catalog.
+func TestCatalogRouting(t *testing.T) {
+	for _, tc := range []struct {
+		site, code, path string
+		want             bool
+	}{
+		{"onepondo", "010126-001", "010126-001.mp4", false},
+		{"onepondo", "010126-001", "1pondo/010126-001.mp4", true},
+		{"prestige", "ABP-123", "", true}, {"dahlia", "ABP-123", "", false},
+		{"faleno", "FSDSS-123", "", true}, {"prestige", "FSDSS-123", "", false},
+		{"faleno", "SSIS-123", "", false}, {"dahlia", "TST-123", "", false},
+		{"mgstage", "SIRO-123", "", true}, {"mgstage", "300TEST-123", "", true}, {"mgstage", "SSIS-123", "", false},
+	} {
+		called := false
+		cli := &http.Client{Transport: fc2Transport(func(r *http.Request) (*http.Response, error) { called = true; return nil, ErrNotFound })}
+		var p Provider = &StructuredHTMLProvider{ProviderID: tc.site, Client: cli, URLTemplate: "https://example.invalid/%s"}
+		if tc.site == "onepondo" {
+			p = &OnePondoProvider{Client: cli}
+		}
+		_, _ = p.Lookup(t.Context(), LookupQuery{Code: tc.code, FilePath: tc.path})
+		if called != tc.want {
+			t.Errorf("%s/%s sent=%v", tc.site, tc.code, called)
+		}
+	}
+}
+
+// TestSourceIdentity guards explicit article, catalog and performer evidence before merging fields.
+func TestSourceIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		site, body string
+		want       error
+	}{
+		{"r18dev", `{"dvd_id":"TEST-902","title_ja":"Unrelated"}`, ErrNotFound},
+		{"dmm", `<script type="application/ld+json">{"name":"Unrelated","sku":"test00902"}</script>`, ErrNotFound},
+		{"dmm", `<script type="application/ld+json">{"name":"Fixture","sku":"test00901"}</script>`, nil},
+		{"javbus", `<h1>TEST-902 Unrelated</h1>`, ErrNotFound},
+		{"minnano_av", `<a href="/actress1.html">Unrelated</a><h1>Another Person</h1><meta property="og:image" content="https://example.invalid/a.jpg">`, ErrNotFound},
+	} {
+		t.Run(tc.site, func(t *testing.T) {
+			cli := &http.Client{Transport: fc2Transport(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{Request: r, StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}
+			p := &StructuredHTMLProvider{ProviderID: tc.site, Client: cli, URLTemplate: "https://example.invalid/%s"}
+			if tc.site == "dmm" {
+				p.CodeTransform = func(c string) string { return formatDMMCID(c, "") }
+			}
+			if tc.site == "minnano_av" {
+				p.QueryPerformer = true
+				p.SearchLinkPattern = regexp.MustCompile(`href="(/actress\d+\.html)"`)
+			}
+			var provider Provider = p
+			if tc.site == "r18dev" {
+				provider = &R18DevProvider{Client: cli}
+			}
+			_, err := provider.Lookup(t.Context(), LookupQuery{Code: "TEST-901", Performers: []string{"Fixture Person"}})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("unexpected identity decision: %v", err)
+			}
+		})
+	}
+}
+
+// TestMetadataResponseClassification keeps a challenge, a login and an unknown template out of the work title.
+func TestMetadataResponseClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       error
+	}{
+		{"login", `<h1>Sign in</h1><form action="/login"><input type="password"></form>`, ErrUnauthorized},
+		{"unknown", `<main><div id="content"></div></main>`, ErrLayoutChanged},
+		{"miss", `<main><h1>No results found</h1></main>`, ErrNotFound},
+		{"passive", `<script src="/challenge-platform/fixture.js"></script><h1>TEST-901 Fixture</h1>`, nil},
+		{"gate", `<title>Just a moment...</title><h1>TEST-901 Fixture</h1><form id="challenge-form"></form>`, ErrAccessBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(tc.body)) }))
+			defer s.Close()
+			p := StructuredHTMLProvider{ProviderID: "javbus", URLTemplate: s.URL + "/%s", Client: s.Client()}
+			c, err := p.Lookup(t.Context(), LookupQuery{Code: "TEST-901"})
+			if !errors.Is(err, tc.want) || tc.want == nil && c.Title != "TEST-901 Fixture" {
+				t.Fatalf("unexpected result: %v", err)
+			}
+		})
 	}
 }
 

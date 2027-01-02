@@ -4,7 +4,7 @@ Momo MyGo builds and runs natively on **Windows**, **macOS**, and **Linux** (`x6
 
 ## Requirements
 
-- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.19`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
+- **Go 1.27.5+** (`go.mod`). The MyGo CLI (`v1.0.0-beta.20`) is declared as a Go tool dependency and invoked via `go tool mygo …` with no separate global installation.
 - **Desktop GUI prerequisites**:
   - **Windows** (`x64` / `ARM64`): No C compiler required for `CGO_ENABLED=0` builds and unit tests; install NSIS (`makensis`) only when packaging the standalone `.exe` setup installer.
   - **macOS** (Apple silicon / Intel, macOS 14+): Xcode Command Line Tools (`xcode-select --install`).
@@ -66,9 +66,13 @@ go list -m -f '{{.Path}} {{.Version}} {{.Dir}} {{.Replace}}' \
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 ```
 
-All shared module replacements must print `<nil>` before committing `go.mod` and `go.sum`:
+All shared module replacements must print `<nil>` before committing `go.mod` and `go.sum`.
 
-- **Online browsing & website playback division**: Shared origin checks, isolated cookie/profile sessions, and playback relay belong in `MyGo-MediaCore/online/web`, while native browser and website player lifetimes belong in `MyGo-MediaCore/mediagui` (see the upstream [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.6.0/doc/en-us/online-adapters.md) contract). `internal/momo/webmedia` owns concrete site domains, routes, selectors, preferences, and localized views, keeping item references scoped to their source and temporary stream URLs strictly in memory.
+Check the resolved `MyGo-MediaCore` with `go version -m` on the executable. The player uses `Manager.PlaybackProgress` to detect transport interruptions. Fetch uses `Node.RecheckFetchInBrowser` to read metadata in the approved session. `Client.SetPageGuard` applies the site's language rules during navigation. Direct playback timeouts, output quality scoring and transcode fragment limits live in the shared module. Run `TestVerifiedBrowserContinuation` to check a search and a second verification on the detail page.
+
+Android builds use the resolved module's `androidhost/kotlin/build.gradle.kts`, which declares Media3 `1.11.2`, WebKit `1.18.0` and Window `1.5.1`. Check native bindings and compile the Kotlin library with Gradle before testing `PlaybackUpdate.WaitingForMedia` and `SiteView.ReadVerification` on a device.
+
+- **Online browsing and playback**. Shared origin checks, isolated cookie and profile sessions, and playback relay belong in `MyGo-MediaCore/online/web`. Native browser and website player lifetimes belong in `MyGo-MediaCore/mediagui` (see the upstream [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.7.0/doc/en-us/online-adapters.md) contract). `internal/momo/webmedia` owns site domains, routes and selectors. `internal/momo/gui` owns preferences and localized views. Item references stay scoped to their source and temporary stream URLs stay in memory.
 - **Metadata vs. online & resource boundaries**: Keep online browsing and resource search separate from metadata enrichment in `internal/momo/providers`. Browse channels work without keywords, whereas keyword search requires non-empty input; changing sources or closing a view cancels obsolete requests. Validate authorization, expiry, redirects, and player support before playback; require independent user review and destination library confirmation for magnet candidates before running normal download permission checks; and never persist search queries, full temporary URLs, or credentials in `catalog.db`, sync records, or diagnostic bundles.
 
 ## Running and packaging

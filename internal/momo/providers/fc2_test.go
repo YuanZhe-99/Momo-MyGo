@@ -55,6 +55,74 @@ func TestFC2General(t *testing.T) {
 	}
 }
 
+// TestVerifiedDetailLookup checks identity on the approved document before any new search.
+func TestVerifiedDetailLookup(t *testing.T) {
+	for _, tc := range []struct {
+		site, target, title string
+		wrong               bool
+	}{
+		{"javdb", "https://javdb.com/v/item", "FC2-PPV-7654321 Sample", false},
+		{"javdb", "https://javdb.com/v/item", "FC2-PPV-7654322 Other", true},
+		{"javten", "https://javten.com/video/76/id7654321/sample", "[FC2-PPV-7654321] Sample", false},
+		{"javten", "https://javten.com/video/76/id7654321/sample", "[FC2-PPV-7654322] Other", true},
+	} {
+		t.Run(tc.site, func(t *testing.T) {
+			reads := 0
+			cli := &http.Client{Transport: fc2Transport(func(r *http.Request) (*http.Response, error) {
+				reads++
+				if reads == 1 && r.URL.String() != tc.target {
+					t.Fatal("verified detail was discarded")
+				}
+				body := `<h1>` + tc.title + `</h1>`
+				if tc.site == "javten" {
+					body = `<meta property="og:title" content="` + tc.title + `"><h1 class="fc2-id">FC2-PPV-7654321</h1>`
+				}
+				if reads > 1 {
+					body = `<a href="/v/item">Only result</a>`
+				}
+				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			})}
+			var p VerifiedProvider = fc2Source("javten", cli, nil, nil)
+			if tc.site == "javdb" {
+				p = &StructuredHTMLProvider{ProviderID: "javdb", URLTemplate: "https://javdb.com/search?q=%s", SearchLinkPattern: javDBLink, VerifyCodeMatch: true, Client: cli}
+			}
+			cand, err := p.LookupVerified(t.Context(), LookupQuery{Code: "FC2-PPV-7654321", Namespace: avidentity.NamespaceFC2}, tc.target)
+			if tc.wrong {
+				if !errors.Is(err, ErrNotFound) {
+					t.Fatal("mismatched detail accepted", err)
+				}
+				return
+			}
+			if err != nil || reads != 1 || !strings.HasSuffix(cand.Title, "Sample") {
+				t.Fatal("lost approved detail", err, reads)
+			}
+		})
+	}
+}
+
+// TestFC2Article reads only the requested article and its explicit cast, ignoring sellers and comments.
+func TestFC2Article(t *testing.T) {
+	for _, id := range []string{"7654321", "7654322"} {
+		cli := &http.Client{Transport: fc2Transport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != "https://fc2cmadb.com/articles/7654321" {
+				t.Errorf("wrong article route")
+			}
+			body := `<script type="application/json">{"component":"Articles/Show","props":{"article":{"video_id":"` + id + `","title":"Fixture","release_date":"2025-07-01","tags":[{"name":"Topic"}],"writer":{"name":"Seller"}},"actresses":[{"name":"Fixture A","alias_name":"Alias"}]}}</script>`
+			return &http.Response{StatusCode: 200, Request: r, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		c, err := fc2Source("fc2cmadb", cli, nil, nil).Lookup(t.Context(), LookupQuery{Code: "FC2-PPV-7654321"})
+		if id == "7654322" {
+			if !errors.Is(err, ErrNotFound) {
+				t.Fatal("accepted different ID")
+			}
+			continue
+		}
+		if err != nil || c.Title != "Fixture" || c.ReleaseDate != "2025-07-01" || c.Studio != "" || !slices.Equal(c.Tags, []string{"Topic"}) || !slices.Equal(c.Performers, []string{"Fixture A"}) {
+			t.Fatalf("wrong fields %+v %v", c, err)
+		}
+	}
+}
+
 // TestFC2WorkRoutes rejects unrelated listings, redirects embedded in results and soft misses.
 func TestFC2WorkRoutes(t *testing.T) {
 	const direct = "https://fc2ppv-db.com/ja/videos/7654321"

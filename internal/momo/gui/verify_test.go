@@ -3,10 +3,15 @@ package gui
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/providers"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
@@ -17,6 +22,82 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+// blockedCatalog simulates a cookie-bound search without contacting any external website.
+type blockedCatalog struct{ calls int }
+
+// RoundTrip blocks the separate HTTP client even after the user has verified in the browser.
+func (b *blockedCatalog) RoundTrip(r *http.Request) (*http.Response, error) {
+	b.calls++
+	return &http.Response{StatusCode: 403, Header: http.Header{"Cf-Mitigated": {"challenge"}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+}
+
+// TestVerifiedBrowserContinuation exercises the host, site adapter and original task with a second gate on detail.
+func TestVerifiedBrowserContinuation(t *testing.T) {
+	a, n := newTestApp(t, true)
+	transport := &blockedCatalog{}
+	p := &providers.StructuredHTMLProvider{ProviderID: "javdb", URLTemplate: "https://javdb.com/search?q=%s", Client: &http.Client{Transport: transport}, SearchLinkPattern: regexp.MustCompile(`href="(/v/[a-z]+)"`), VerifyCodeMatch: true}
+	engine := n.FetchEngine()
+	engine.Register(&fetch.ChainProvider{ProviderID: "general", Ver: "fixture", Members: []fetch.Provider{p}})
+	work, err := n.Store().UpsertWork(t.Context(), storage.WorkMetadataUpdate{MediaID: identity.NewLocalMediaID(), Namespace: identity.NamespaceStandard, Code: "TEST-901"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan *fetch.Continuation, 1)
+	result, err := engine.StartWork(t.Context(), work.MediaID, fetch.FetchOptions{OnlyProviderID: "general", BatchID: "batch"}, "fixture", ready)
+	if err != nil || result.Waiting == nil {
+		t.Fatal("expected initial gate", err)
+	}
+	defer result.Waiting.Cancel()
+	v := &verificationWindow{generation: n.ListFetchChallenges()[0].Generation}
+	a.getManageState().verification = v
+	attempt := 0
+	read := func(ctx context.Context, target string, limit int64) (string, int, error) {
+		switch target {
+		case "https://javdb.com/search?q=TEST-901":
+			if attempt > 0 {
+				t.Fatal("navigated away from the verified detail before reading it")
+			}
+			return `<a href="/v/item">Fixture</a>`, 200, nil
+		case "https://javdb.com/v/item":
+			if attempt == 0 {
+				return `<form id="challenge-form"></form>`, 200, nil
+			}
+			return `<h1>TEST-901 Fixture</h1><script src="/challenge-platform/test.js"></script>`, 200, nil
+		}
+		t.Fatal("unexpected target")
+		return "", 0, nil
+	}
+	for attempt = range 2 {
+		ch := n.ListFetchChallenges()[0]
+		if attempt == 1 && ch.URL != "https://javdb.com/v/item" {
+			t.Fatal("stale search verification target")
+		}
+		if attempt == 0 {
+			a.recheckInWindow(v, ch, read)
+		} else {
+			if a.getManageState().verification != v || v.recheck == nil {
+				t.Fatal("second verification lost the approved browser profile")
+			}
+			v.recheck()
+		}
+		if transport.calls != 1 || len(ready) != attempt {
+			t.Fatal("new client contacted or wrong task state")
+		}
+	}
+	if len(n.ListFetchChallenges()) != 0 {
+		t.Fatal("verified search still pending")
+	}
+	if done, err := (<-ready).Resume(); err != nil || !done.Updated {
+		t.Fatal("missing update", err)
+	}
+	if err := n.UndoFetchBatch(t.Context(), "batch"); err != nil {
+		t.Fatal(err)
+	}
+	if item, err := n.Store().GetWork(t.Context(), work.MediaID); err != nil || item.Title != "" {
+		t.Fatal("lost original batch", err)
+	}
+}
 
 // TestMobileSiteCheck closes the private surface first and never retries on Back, background or lock.
 func TestMobileSiteCheck(t *testing.T) {

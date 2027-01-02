@@ -2821,28 +2821,148 @@ func (msgs Messages) WebDefault() string {
 	return Catalog.Format(msgs.locale, "WebDefault", nil)
 }
 
-// WebLongest says "Longest first"
+// WebLongest says "Longest on this page"
 // in the language the app shows.
 func WebLongest() string {
 	return Catalog.Say("WebLongest", nil)
 }
 
-// WebLongest says "Longest first"
+// WebLongest says "Longest on this page"
 // in the language of msgs.
 func (msgs Messages) WebLongest() string {
 	return Catalog.Format(msgs.locale, "WebLongest", nil)
 }
 
-// WebByTitle says "Title"
+// WebByTitle says "Title on this page"
 // in the language the app shows.
 func WebByTitle() string {
 	return Catalog.Say("WebByTitle", nil)
 }
 
-// WebByTitle says "Title"
+// WebByTitle says "Title on this page"
 // in the language of msgs.
 func (msgs Messages) WebByTitle() string {
 	return Catalog.Format(msgs.locale, "WebByTitle", nil)
+}
+
+// WebDailyRank says "Daily"
+// in the language the app shows.
+func WebDailyRank() string {
+	return Catalog.Say("WebDailyRank", nil)
+}
+
+// WebDailyRank says "Daily"
+// in the language of msgs.
+func (msgs Messages) WebDailyRank() string {
+	return Catalog.Format(msgs.locale, "WebDailyRank", nil)
+}
+
+// WebWeeklyRank says "Weekly"
+// in the language the app shows.
+func WebWeeklyRank() string {
+	return Catalog.Say("WebWeeklyRank", nil)
+}
+
+// WebWeeklyRank says "Weekly"
+// in the language of msgs.
+func (msgs Messages) WebWeeklyRank() string {
+	return Catalog.Format(msgs.locale, "WebWeeklyRank", nil)
+}
+
+// WebMonthlyRank says "Monthly"
+// in the language the app shows.
+func WebMonthlyRank() string {
+	return Catalog.Say("WebMonthlyRank", nil)
+}
+
+// WebMonthlyRank says "Monthly"
+// in the language of msgs.
+func (msgs Messages) WebMonthlyRank() string {
+	return Catalog.Format(msgs.locale, "WebMonthlyRank", nil)
+}
+
+// WebDailyViews says "Views today"
+// in the language the app shows.
+func WebDailyViews() string {
+	return Catalog.Say("WebDailyViews", nil)
+}
+
+// WebDailyViews says "Views today"
+// in the language of msgs.
+func (msgs Messages) WebDailyViews() string {
+	return Catalog.Format(msgs.locale, "WebDailyViews", nil)
+}
+
+// WebWeeklyViews says "Weekly views"
+// in the language the app shows.
+func WebWeeklyViews() string {
+	return Catalog.Say("WebWeeklyViews", nil)
+}
+
+// WebWeeklyViews says "Weekly views"
+// in the language of msgs.
+func (msgs Messages) WebWeeklyViews() string {
+	return Catalog.Format(msgs.locale, "WebWeeklyViews", nil)
+}
+
+// WebMonthlyViews says "Monthly views"
+// in the language the app shows.
+func WebMonthlyViews() string {
+	return Catalog.Say("WebMonthlyViews", nil)
+}
+
+// WebMonthlyViews says "Monthly views"
+// in the language of msgs.
+func (msgs Messages) WebMonthlyViews() string {
+	return Catalog.Format(msgs.locale, "WebMonthlyViews", nil)
+}
+
+// WebTotalViews says "All-time views"
+// in the language the app shows.
+func WebTotalViews() string {
+	return Catalog.Say("WebTotalViews", nil)
+}
+
+// WebTotalViews says "All-time views"
+// in the language of msgs.
+func (msgs Messages) WebTotalViews() string {
+	return Catalog.Format(msgs.locale, "WebTotalViews", nil)
+}
+
+// WebMostSaved says "Most saved"
+// in the language the app shows.
+func WebMostSaved() string {
+	return Catalog.Say("WebMostSaved", nil)
+}
+
+// WebMostSaved says "Most saved"
+// in the language of msgs.
+func (msgs Messages) WebMostSaved() string {
+	return Catalog.Format(msgs.locale, "WebMostSaved", nil)
+}
+
+// WebLanguageMismatch says "The site returned a different language. Retry or choose another source."
+// in the language the app shows.
+func WebLanguageMismatch() string {
+	return Catalog.Say("WebLanguageMismatch", nil)
+}
+
+// WebLanguageMismatch says "The site returned a different language. Retry or choose another source."
+// in the language of msgs.
+func (msgs Messages) WebLanguageMismatch() string {
+	return Catalog.Format(msgs.locale, "WebLanguageMismatch", nil)
+}
+
+// WebDefaultChinese says "This site uses its default Chinese pages."
+// in the language the app shows.
+func WebDefaultChinese() string {
+	return Catalog.Say("WebDefaultChinese", nil)
+}
+
+// WebDefaultChinese says "This site uses its default Chinese pages."
+// in the language of msgs.
+func (msgs Messages) WebDefaultChinese() string {
+	return Catalog.Format(msgs.locale, "WebDefaultChinese", nil)
 }
 
 // WebShort says "Under 60 min"
@@ -16739,6 +16859,18 @@ func VerifyFlowChecking() string {
 // in the language of msgs.
 func (msgs Messages) VerifyFlowChecking() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowChecking", nil)
+}
+
+// VerifyFlowCounts says "{site}: {matched} matched, {missed} without a match. See Tasks for changes."
+// in the language the app shows.
+func VerifyFlowCounts(site string, matched int, missed int) string {
+	return Catalog.Say("VerifyFlowCounts", map[string]any{"site": site, "matched": matched, "missed": missed})
+}
+
+// VerifyFlowCounts says "{site}: {matched} matched, {missed} without a match. See Tasks for changes."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowCounts(site string, matched int, missed int) string {
+	return Catalog.Format(msgs.locale, "VerifyFlowCounts", map[string]any{"site": site, "matched": matched, "missed": missed})
 }
 
 // VerifyFlowNoMatch says "No match"

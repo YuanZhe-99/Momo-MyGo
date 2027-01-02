@@ -47,6 +47,151 @@ func fixture(t *testing.T, h http.HandlerFunc) *Client {
 	return c
 }
 
+// TestOnlineLanguageBoundary checks alternate links, mixed cards, redirects and mislabeled pages.
+func TestOnlineLanguageBoundary(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest-updates/":
+			io.WriteString(w, `<html lang="zh-CN"><link rel="alternate" hreflang="ko" href="/ko/videos/test-201/"><article><a href="/ko/videos/test-201/">Foreign</a></article><article><a href="/videos/test-201/">Selected</a></article>`)
+		case "/videos/test-201/":
+			io.WriteString(w, `<html lang="zh-CN"><h1>Selected</h1><section class="related"><article><a href="/ko/videos/test-202/">Foreign</a></article><article><a href="/videos/test-203/">Related</a></article></section><video src="/main.mp4"></video>`)
+		case "/cn/new", "/cn/test-202":
+			http.Redirect(w, r, "/ko/"+strings.TrimPrefix(r.URL.Path, "/cn/"), 302)
+		case "/cn/test-203":
+			io.WriteString(w, `<html lang="ko-KR"><h1>Wrong</h1><video src="/other.mp4"></video>`)
+		default:
+			io.WriteString(w, `<html lang="ko"><article><a href="/ko/test-202">Wrong</a></article><video src="/other.mp4"></video>`)
+		}
+	})
+	ctx := t.Context()
+	c.SetEnabled(Jable, true)
+	c.SetEnabled(MissAV, true)
+	q := Query{Source: Jable, Channel: "added", Locale: "zh-Hans"}
+	p, err := c.Browse(ctx, q)
+	if err != nil || len(p.Items) != 1 || p.Items[0].Title != "Selected" {
+		t.Errorf("wrong listing: %+v %v", p, err)
+	}
+	ref := online.Ref{AdapterID: Jable, ItemID: "test-201"}
+	if c.PageURL(ref, q.Locale) != "https://jable.tv/videos/test-201/" {
+		t.Error("alternate changed language")
+	}
+	d, err := c.Detail(ctx, ref, q.Locale)
+	if err != nil || len(d.Related) != 1 || d.Related[0].Ref.ItemID != "test-203" {
+		t.Error("wrong recommendation", err)
+	}
+	q.Source = MissAV
+	if got, err := c.Browse(ctx, q); err == nil || len(got.Items) != 0 {
+		t.Error("accepted foreign redirect")
+	}
+	for _, id := range []string{"test-202", "test-203"} {
+		ref = online.Ref{AdapterID: MissAV, ItemID: id}
+		if _, err := c.Detail(ctx, ref, q.Locale); err == nil {
+			t.Error("wrong detail language")
+		}
+		if _, err := c.ResolvePlayback(ctx, online.PlaybackRequest{Item: ref, Locale: q.Locale}); err == nil {
+			t.Error("wrong playback language")
+		}
+	}
+}
+
+// TestDirectoryContent preserves localized names in source order and ignores duplicate count links.
+func TestDirectoryContent(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<nav><a href="/ko/genres/a">Menu</a></nav><template><a href="/cn/genres/b">Hidden</a></template><a href="/cn/genres/side">Side</a>
+		<main><div hidden><a href="/cn/genres/hidden">Hidden</a></div><div class="advertisement"><a href="/cn/genres/ad">Ad</a></div>
+		<a href="/cn/genres/a">2,130</a><a class="text-nord13" href="/dm42/cn/genres/a">Group A</a><a href="/cn/genres/a">Again</a>
+		<a href="/dm43/cn/genres/b"><span>Group B</span><span class="count">(20)</span></a><a href="/cn/genres/b?sort=views">20 videos</a>
+		<article class="thumbnail"><a href="/cn/genres/card">Card</a></article><a href="/cn/genres?page=2">Next</a></main>`)
+	})
+	c.SetEnabled(MissAV, true)
+	p, err := c.Categories(t.Context(), Query{Source: MissAV, Locale: "zh-Hans", Term: Term{Kind: "genre"}})
+	if err != nil || len(p.Items) != 2 || p.Items[0].Name != "Group A" || p.Items[1].Name != "Group B" || p.NextCursor == "" {
+		t.Fatalf("unexpected directory: %+v %v", p, err)
+	}
+}
+
+// TestSitePopularity follows only the advertised sort, preserving site order across filters and pages.
+func TestSitePopularity(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cn/genres/a" || r.URL.Query().Get("sort") != "weekly_views" {
+			t.Errorf("wrong category sort %s", r.URL.RequestURI())
+		}
+		if r.URL.Query().Get("page") == "2" {
+			io.WriteString(w, `<article><a href="/cn/test-103">Second page</a></article>`)
+			return
+		}
+		io.WriteString(w, `<article data-rank="1"><a href="/cn/test-101">First</a><span>00:15</span></article>
+		<article data-rank="2"><a href="/cn/test-102">Zulu</a><span>01:50</span></article>
+		<article><a href="/cn/test-104">Alpha</a><span>01:30</span></article>
+		<a href="?sort=weekly_views&amp;page=2">Next</a>`)
+	})
+	c.SetEnabled(MissAV, true)
+	q := Query{Source: MissAV, Locale: "zh-Hans", Channel: "categories", Term: Term{Kind: "genre", Ref: online.Ref{AdapterID: MissAV, ItemID: "a"}}, Sort: "weekly_views", MinDuration: time.Minute}
+	first, err := c.Browse(t.Context(), q)
+	if err != nil || len(first.Items) != 2 || first.Items[0].Title != "Zulu" || first.NextCursor == "" {
+		t.Fatal("no ordered continuation", err)
+	}
+	if first.Items[0].Rank != 2 || first.Items[1].Rank != 0 {
+		t.Fatal("invented or renumbered a site rank")
+	}
+	q.Cursor = first.NextCursor
+	if _, err := c.Browse(t.Context(), q); err != nil {
+		t.Fatal("invalid continuation", err)
+	}
+	q.Sort = "monthly_views"
+	if _, err := c.Browse(t.Context(), q); !errors.Is(err, online.ErrInvalid) {
+		t.Fatal("reused another order's cursor")
+	}
+	q.Source = Jable
+	q.Term.Ref.AdapterID = Jable
+	q.Cursor = ""
+	c.SetEnabled(Jable, true)
+	if _, err := c.Browse(t.Context(), q); !errors.Is(err, online.ErrUnsupported) {
+		t.Fatal("unconfirmed site sort sent")
+	}
+}
+
+// TestChartPagination checks the site's equivalent period parameter and rejects hidden or unsafe continuations.
+func TestChartPagination(t *testing.T) {
+	for _, tc := range []struct {
+		name, link string
+		next       bool
+	}{
+		{"advertised period", `<a href="?sort=monthly_views&amp;page=2">Next</a>`, true},
+		{"different period", `<a href="?sort=weekly_views&amp;page=2">Other</a>`, false},
+		{"hidden", `<template><a href="?page=2">Next</a></template>`, false},
+		{"hidden by style", `<div style="display: none"><a href="?page=2">Next</a></div>`, false},
+		{"pagination nav", `<nav><a href="?page=2">Next</a></nav>`, true},
+		{"extra query", `<a href="?page=2&amp;redirect=other">Next</a>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/ja/monthly-hot" {
+					t.Error("wrong monthly route")
+				}
+				io.WriteString(w, `<article><a href="/ja/test-111">Fixture</a></article>`+tc.link)
+			})
+			c.SetEnabled(MissAV, true)
+			p, err := c.Browse(t.Context(), Query{Source: MissAV, Locale: "ja", Channel: "popular", Range: "30d"})
+			if err != nil || (p.NextCursor != "") != tc.next || len(p.Items) != 1 {
+				t.Fatalf("chart continuation %q: %v", p.NextCursor, err)
+			}
+		})
+	}
+}
+
+// TestChartOrder prevents applying a different period's ordering to a named chart.
+func TestChartOrder(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<article><a href="/ja/test-101">First</a></article>`)
+	})
+	c.SetEnabled(MissAV, true)
+	_, err := c.Browse(t.Context(), Query{Source: MissAV, Locale: "ja", Channel: "popular", Range: "30d", Sort: "weekly_views"})
+	if !errors.Is(err, online.ErrUnsupported) {
+		t.Fatal("sent a conflicting chart order", err)
+	}
+}
+
 // TestFilmCardIdentity separates numbered channels and navigation from actual film cards.
 func TestFilmCardIdentity(t *testing.T) {
 	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {

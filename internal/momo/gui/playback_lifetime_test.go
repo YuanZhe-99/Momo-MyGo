@@ -1,6 +1,9 @@
 package gui
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +14,209 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/YuanZhe-99/MyGo-MediaCore/streaming"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
 )
+
+// frozenEngine holds one decoded picture indefinitely without reporting a playback failure.
+type frozenEngine struct{ position time.Duration }
+
+// SetWake ignores callbacks because a frozen engine never produces new frames.
+func (*frozenEngine) SetWake(func()) {}
+
+// Frame returns a synthetic opaque pixel.
+func (*frozenEngine) Frame(time.Time) (ui.VideoPicture, bool, bool) {
+	return video.PictureBGRA([]byte{0, 0, 0, 255}, 4, 1, 1), true, true
+}
+
+// Interval leaves the application clock responsible for waking the view.
+func (*frozenEngine) Interval() time.Duration { return 0 }
+
+// State simulates a backend that remains ready through a stalled response.
+func (*frozenEngine) State() (ui.VideoState, error) { return ui.VideoReady, nil }
+
+// Size reports the synthetic frame size.
+func (*frozenEngine) Size() (int, int) { return 1, 1 }
+
+// Duration supplies an end point beyond the stalled position.
+func (*frozenEngine) Duration() time.Duration { return time.Minute }
+
+// Position returns the last decoded time.
+func (p *frozenEngine) Position() time.Duration { return p.position }
+
+// Seek lands at an explicit target.
+func (p *frozenEngine) Seek(d time.Duration) { p.position = d }
+
+// Play leaves the simulated decoder stalled.
+func (*frozenEngine) Play() {}
+
+// Pause leaves the current picture available.
+func (*frozenEngine) Pause() {}
+
+// SetLoop ignores repeat requests.
+func (*frozenEngine) SetLoop(bool) {}
+
+// SetRate ignores rate changes.
+func (*frozenEngine) SetRate(float64) {}
+
+// SetVolume ignores gain for the silent fixture.
+func (*frozenEngine) SetVolume(float64) {}
+
+// SetMuted ignores mute for the silent fixture.
+func (*frozenEngine) SetMuted(bool) {}
+
+// Close releases the synthetic engine.
+func (*frozenEngine) Close() error { return nil }
+
+// TestSilentDesktopStall checks that an active remote player can recover without a decoder error or buffering flag.
+func TestSilentDesktopStall(t *testing.T) {
+	a, n := newTestApp(t, false)
+	a.prefs.SkippedSetup = true
+	a.page = pagePlayer
+	a.playerMediaID, a.playerEdID = identity.NewLocalMediaID(), identity.NewEditionID()
+	peer := seedPairedPeerForUI(t, n, "Fixture", "127.0.0.1:41321", "test", storage.DeviceKindDesktop)
+	a.playerActive = &resolver.Candidate{MediaID: a.playerMediaID, EditionID: a.playerEdID, FileID: identity.NewFileID(), NodeID: peer.NodeID, Mode: resolver.ModeDirectPlay, AuthorizedPlay: true, Online: true, DurationMs: 60000}
+	a.playerStream = "http://127.0.0.1:41234/stream/fixture"
+	engine := &frozenEngine{position: 7 * time.Second}
+	player := ui.NewEngineVideoPlayer(engine)
+	a.videoPlayer = player
+	var jobs []func()
+	a.async = func(f func()) { jobs = append(jobs, f) }
+	w := ui.NewTester(a.view, 1050, 720)
+	defer w.Close()
+	w.Frame()
+	player.Pause()
+	w.Advance(6 * time.Second)
+	w.SetWindowHidden(true)
+	player.Play()
+	w.Advance(6 * time.Second)
+	w.SetWindowHidden(false)
+	w.Frame()
+	if len(jobs) != 0 {
+		t.Fatal("paused or hidden player tried to reconnect")
+	}
+	for i := range 4 {
+		engine.position += time.Second
+		w.Advance(time.Second)
+		if len(jobs) != 0 {
+			t.Fatalf("healthy player reconnected on tick %d", i)
+		}
+	}
+	w.Advance(3 * time.Second)
+	w.Frame()
+	if len(jobs) != 1 {
+		t.Fatalf("silent stall queued %d loads, want one", len(jobs))
+	}
+	w.Advance(6 * time.Second)
+	if len(jobs) != 1 {
+		t.Fatal("overlapping retries")
+	}
+	a.closeVideoPlayer()
+	jobs[0]()
+	if a.videoPlayer != nil || n.StreamManager().TicketCount() != 0 {
+		t.Fatal("cancelled retry revived a closed player")
+	}
+}
+
+// TestSilentMobileStall checks bounded retries, explicit pauses, reverse seeks and recovery from the selected part.
+func TestSilentMobileStall(t *testing.T) {
+	a, n := newTestApp(t, false)
+	peer := seedPairedPeerForUI(t, n, "Fixture", "127.0.0.1:41321", "test", storage.DeviceKindDesktop)
+	ms := a.ensureMobile()
+	now := time.Unix(100, 0)
+	ms.nowFn = func() time.Time { return now }
+	exo := &recoveryExoMock{}
+	ms.exo = exo
+	cand := resolver.Candidate{MediaID: identity.NewLocalMediaID(), EditionID: identity.NewEditionID(), FileID: identity.NewFileID(), NodeID: peer.NodeID, PartNumber: 2, Mode: resolver.ModeDirectPlay, AuthorizedPlay: true, Online: true, DurationMs: 60000}
+	a.startMobilePlaybackAt(cand, 0)
+	tick := func(playing bool, pos int64) {
+		a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: playing, PositionMs: pos, DurationMs: 60000})
+	}
+	tick(true, 20000)
+	tick(false, 20000)
+	now = now.Add(10 * time.Second)
+	tick(false, 20000)
+	a.mobileSeekTo(7000)
+	tick(true, 7000)
+	if len(exo.loadURLs) != 1 {
+		t.Fatal("retried a pause or seek")
+	}
+	for range 12 {
+		now = now.Add(250 * time.Millisecond)
+		tick(true, 7000)
+	}
+	if !slices.Equal(exo.loadPosMs, []int64{0, 7000}) {
+		t.Fatalf("stalled player reopened at %v", exo.loadPosMs)
+	}
+	for range 40 {
+		now = now.Add(250 * time.Millisecond)
+		tick(true, 7000)
+	}
+	if len(exo.loadURLs) != 2 || ms.playErr == "" && ms.playState.Error == "" {
+		t.Fatal("a second stall must offer Retry without looping")
+	}
+}
+
+// TestRecoveryAfterSustainedPlayback allows a separate interruption after a healthy interval.
+func TestRecoveryAfterSustainedPlayback(t *testing.T) {
+	a, n := newTestApp(t, false)
+	peer := seedPairedPeerForUI(t, n, "Source", "127.0.0.1:41321", "test", storage.DeviceKindDesktop)
+	ms := a.ensureMobile()
+	now := time.Unix(100, 0)
+	ms.nowFn = func() time.Time { return now }
+	exo := &recoveryExoMock{}
+	ms.exo = exo
+	cand := resolver.Candidate{MediaID: identity.NewLocalMediaID(), EditionID: identity.NewEditionID(), FileID: identity.NewFileID(), NodeID: peer.NodeID, Mode: resolver.ModeDirectPlay, Online: true, AuthorizedPlay: true, DurationMs: 120000}
+	a.startMobilePlaybackAt(cand, 0)
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Error: "first", PositionMs: 2000})
+	for i := range 42 {
+		now = now.Add(time.Second)
+		a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Playing: true, PositionMs: int64(i+2) * 1000})
+	}
+	a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Error: "later"})
+	if !slices.Equal(exo.loadPosMs, []int64{0, 2000, 43000}) {
+		t.Fatalf("independent interruption not recovered: %v", exo.loadPosMs)
+	}
+}
+
+// TestStaleRecoveryDelivery rejects a replacement arriving after lock, suspension or unpairing.
+func TestStaleRecoveryDelivery(t *testing.T) {
+	for _, event := range []string{"lock", "background", "unpair"} {
+		t.Run(event, func(t *testing.T) {
+			a, n := newTestApp(t, false)
+			peer := seedPairedPeerForUI(t, n, "Source", "127.0.0.1:41321", "test", storage.DeviceKindDesktop)
+			ms := a.ensureMobile()
+			exo := &recoveryExoMock{}
+			ms.exo = exo
+			cand := resolver.Candidate{MediaID: identity.NewLocalMediaID(), EditionID: identity.NewEditionID(), FileID: identity.NewFileID(), NodeID: peer.NodeID, Mode: resolver.ModeDirectPlay, Online: true, AuthorizedPlay: true, DurationMs: 60000}
+			a.startMobilePlaybackAt(cand, 0)
+			var callbacks []func()
+			a.later = func(f func()) { callbacks = append(callbacks, f) }
+			a.handleMobilePlaybackUpdate(androidhost.PlaybackUpdate{Error: "test"})
+			if len(callbacks) == 0 {
+				t.Fatal("expected a pending retry")
+			}
+			switch event {
+			case "lock":
+				a.enterLock()
+				a.locked = false
+			case "background":
+				a.onMobileBackground()
+				ms.background = false
+			case "unpair":
+				a.stopPeerPlayback(peer.NodeID)
+			}
+			for _, deliver := range callbacks {
+				deliver()
+			}
+			if len(exo.loadURLs) != 1 || n.StreamManager().TicketCount() != 0 {
+				t.Fatalf("late playback delivery after %s", event)
+			}
+		})
+	}
+}
 
 // TestBackDuringPlaybackLoad checks that closing a player before delivery also
 // releases the undelivered ticket without affecting another session on the node.
@@ -67,6 +271,42 @@ func TestBackDuringPlaybackLoad(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPausedPipeSeek checks that reopening a time-offset stream preserves the user's pause.
+func TestPausedPipeSeek(t *testing.T) {
+	cand := &resolver.Candidate{Mode: resolver.ModeLiveTranscode, DurationMs: 60000}
+	t.Run("mobile", func(t *testing.T) {
+		a, _ := newTestApp(t, false)
+		ms := a.ensureMobile()
+		exo := &recoveryExoMock{}
+		ms.exo, ms.playing, ms.activeCand = exo, true, cand
+		ms.baseStreamURL = "http://127.0.0.1:41234/stream/fixture"
+		a.mobileSeekTo(7000)
+		if exo.pauses != 1 || !slices.Equal(exo.loadURLs, []string{ms.baseStreamURL + "?startMs=7000"}) {
+			t.Fatal("seeking resumed a paused mobile stream")
+		}
+	})
+	t.Run("desktop", func(t *testing.T) {
+		a, _ := newTestApp(t, false)
+		srv := httptest.NewServer(http.NotFoundHandler())
+		defer srv.Close()
+		vp, err := video.OpenURL(srv.URL)
+		if errors.Is(err, video.ErrUnsupported) {
+			t.Skip("native media framework unavailable")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.playerActive, a.videoPlayer = cand, vp
+		defer a.closeVideoPlayer()
+		a.getPlayerState().baseStreamURL = srv.URL
+		vp.Pause()
+		a.seekDesktopPlayer(vp, 7*time.Second, false)
+		if a.videoPlayer == vp || a.videoPlayer.Playing() || a.playerStream != srv.URL+"?startMs=7000" {
+			t.Fatal("seeking resumed a paused desktop stream")
+		}
+	})
 }
 
 // TestMobileSeekDelivery protects the last explicit target against delayed

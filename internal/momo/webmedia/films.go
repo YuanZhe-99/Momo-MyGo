@@ -17,9 +17,10 @@ import (
 )
 
 var (
-	slug     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{1,159}$`)
-	clock    = regexp.MustCompile(`^([0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9]$`)
-	calendar = regexp.MustCompile(`\b\d{4}[-/]\d{2}[-/]\d{2}`)
+	slug      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{1,159}$`)
+	clock     = regexp.MustCompile(`^([0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9]$`)
+	calendar  = regexp.MustCompile(`\b\d{4}[-/]\d{2}[-/]\d{2}`)
+	termCount = regexp.MustCompile(`(?i)^\s*[(（]?[0-9][0-9,. ]*[)）]?\s*(?:videos?|items?|部|本|作品|影片)?\s*$`)
 )
 
 // ValidFilmRef validates a source-scoped identifier independently of the display language.
@@ -64,7 +65,7 @@ func filmRef(source, origin string, u *url.URL) online.Ref {
 // cardLink drops in-page placement markers from recommendations before checking the origin.
 func cardLink(base *url.URL, el *html.Node) *url.URL {
 	href := web.Attr(el, "href")
-	if href == "" || strings.HasPrefix(href, "#") {
+	if href == "" || strings.HasPrefix(href, "#") || web.Attr(el, "hreflang") != "" || strings.EqualFold(web.Attr(el, "rel"), "alternate") {
 		return nil
 	}
 	u := web.Resolve(base, href)
@@ -74,40 +75,99 @@ func cardLink(base *url.URL, el *html.Node) *url.URL {
 	return u
 }
 
+// catalogLink checks language before an anchor can claim an item ID, including on recommendation cards.
+func catalogLink(source string, base *url.URL, el *html.Node) *url.URL {
+	u := cardLink(base, el)
+	if u == nil || checkLanguage(source, base, u, web.Attr(el, "lang")) != nil {
+		return nil
+	}
+	return u
+}
+
+// termLabel separates names from counters, icon captions and visually hidden controls.
+func termLabel(el *html.Node) string {
+	var b strings.Builder
+	var label func(*html.Node)
+	label = func(n *html.Node) {
+		if n.Type == html.TextNode {
+			b.WriteString(n.Data)
+			return
+		}
+		if outsideCatalog(n) || class(n, "count") || class(n, "badge-count") || n.Data == "svg" || n.Data == "script" || n.Data == "style" {
+			return
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			label(child)
+		}
+	}
+	label(el)
+	name := strings.Join(strings.Fields(b.String()), " ")
+	if termCount.MatchString(name) {
+		return ""
+	}
+	if name == "" {
+		name = web.Attr(el, "title")
+	}
+	if name == "" {
+		for child := range el.Descendants() {
+			if child.Data == "img" {
+				name = web.Attr(child, "alt", "title")
+				break
+			}
+		}
+	}
+	if termCount.MatchString(name) || len(name) > 512 {
+		return ""
+	}
+	return name
+}
+
 // terms reads only same-site taxonomy links and preserves distinct kinds.
 func terms(root *html.Node, base *url.URL, source, kind string) []Term {
 	var result []Term
-	seen := map[string]bool{}
+	seen := map[string]int{}
+	if kind != "" {
+		for el := range root.Descendants() {
+			if (el.Data == "main" || web.Attr(el, "role") == "main") && !outsideCatalog(el) {
+				root = el
+				break
+			}
+		}
+	}
 	kinds := CapabilitiesFor(source).Kinds
+links:
 	for el := range root.Descendants() {
-		if el.Data != "a" {
+		if el.Data != "a" || outsideCatalog(el) {
 			continue
 		}
-		u := web.Resolve(base, web.Attr(el, "href"))
+		for parent := el.Parent; parent != nil && parent != root; parent = parent.Parent {
+			if outsideCatalog(parent) || parent.Data == "aside" || kind != "" && (class(parent, "thumbnail") || class(parent, "video-card") || class(parent, "video-img-box") || class(parent, "related")) {
+				continue links
+			}
+		}
+		u := catalogLink(source, base, el)
 		if !sites[source].Allows(base.Host, u, web.Page) {
 			continue
 		}
 		p := catalogPath(source, u.Path)
 		dir, id, _ := strings.Cut(p, "/")
-		if !segment(id) || seen[p] {
+		if !segment(id) {
 			continue
 		}
 		for _, k := range kinds {
 			if kind != "" && k != kind || directory(source, k) != dir {
 				continue
 			}
-			label := cmp.Or(web.Attr(el, "title"), text(el))
-			if label == "" {
-				for child := range el.Descendants() {
-					if child.Data == "img" {
-						label = web.Attr(child, "alt", "title")
-						break
+			label := termLabel(el)
+			if label != "" {
+				if index, ok := seen[p]; ok {
+					if source == MissAV && class(el, "text-nord13") {
+						result[index].Name = label
 					}
+					continue
 				}
-			}
-			if label != "" && len(label) <= 512 {
+				seen[p] = len(result)
 				result = append(result, Term{Ref: online.Ref{AdapterID: source, ItemID: id}, Kind: k, Name: label})
-				seen[p] = true
 			}
 		}
 		if len(result) >= 500 {
@@ -189,7 +249,7 @@ func metadata(f *Film, root *html.Node, base *url.URL, detail bool) {
 		}
 		switch el.Data {
 		case "a":
-			if filmRef(source, base.Host, cardLink(base, el)) == f.Ref {
+			if filmRef(source, base.Host, catalogLink(source, base, el)) == f.Ref {
 				if label := text(el); label != "" && duration(label) == 0 && (linked == "" || !strings.EqualFold(label, f.Ref.ItemID)) {
 					linked = label
 				}
@@ -304,13 +364,30 @@ func cardRoot(anchor *html.Node) *html.Node {
 	return card
 }
 
-// outsideCatalog excludes navigation, inert templates and non-catalog widgets.
-func outsideCatalog(el *html.Node) bool {
+// inactiveLink excludes hidden content without rejecting visible pagination inside navigation.
+func inactiveLink(el *html.Node) bool {
 	switch el.Data {
-	case "nav", "header", "footer", "template", "noscript":
+	case "template", "noscript", "style", "script":
 		return true
 	}
-	return class(el, "comments") || class(el, "advertisement")
+	for _, a := range el.Attr {
+		if a.Key == "hidden" || a.Key == "inert" || a.Key == "aria-hidden" && a.Val == "true" {
+			return true
+		}
+		if a.Key == "style" {
+			style := strings.ReplaceAll(strings.ToLower(a.Val), " ", "")
+			if strings.Contains(style, "display:none") || strings.Contains(style, "visibility:hidden") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// outsideCatalog excludes navigation, inert templates and non-catalog widgets.
+func outsideCatalog(el *html.Node) bool {
+	return el.Data == "nav" || el.Data == "header" || el.Data == "footer" || web.Attr(el, "role") == "navigation" || inactiveLink(el) ||
+		class(el, "comments") || class(el, "advertisement") || class(el, "ads") || class(el, "ad-banner") || class(el, "sr-only")
 }
 
 // filmPage extracts display metadata only. Video source URLs are resolved later.
@@ -318,10 +395,10 @@ func filmPage(p listing) ([]Film, error) {
 	var items []Film
 	seen := map[online.Ref]bool{}
 	for el := range p.root.Descendants() {
-		if el.Data != "a" {
+		if el.Data != "a" || outsideCatalog(el) {
 			continue
 		}
-		u := cardLink(p.base, el)
+		u := catalogLink(p.Source, p.base, el)
 		ref := filmRef(p.Source, p.base.Host, u)
 		if ref.ItemID == "" || seen[ref] {
 			continue
@@ -335,6 +412,11 @@ func filmPage(p listing) ([]Film, error) {
 		u.RawQuery = ""
 		u.ForceQuery = false
 		f := Film{Item: online.Item{Ref: ref}, PageURL: online.NewLink(u.String())}
+		if p.Sort != "duration" && p.Sort != "title" && (p.Channel == "popular" || p.Sort == "popular" || strings.HasSuffix(p.Sort, "_views") || p.Sort == "saved") {
+			if rank, err := strconv.Atoi(web.Attr(card, "data-rank")); err == nil && rank > 0 && rank <= 1000000 {
+				f.Rank = rank
+			}
+		}
 		metadata(&f, card, p.base, false)
 		if card == el {
 			f.setTitle(web.Attr(el, "title"), f.Title, text(el))

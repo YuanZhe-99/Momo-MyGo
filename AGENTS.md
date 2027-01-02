@@ -79,7 +79,7 @@ about to change, verify against the code, then fix the docs in the same commit.
 | Package-by-package directory of roles and primary entry declarations | [doc/en-us/functions/INDEX.md](doc/en-us/functions/INDEX.md) |
 | Three-tier identity, catalog code & timeline matching, and three-database storage | [doc/en-us/identity-and-storage.md](doc/en-us/identity-and-storage.md) |
 | Local library scanning, root guards, container probing, NFO sidecars, duplicates, and playback | [doc/en-us/library-and-playback.md](doc/en-us/library-and-playback.md) |
-| Peach-compatible Fetch, Review queue, Dry Run / Undo organizer, watcher, and Task Center | [doc/en-us/automation-and-fetch.md](doc/en-us/automation-and-fetch.md) |
+| Metadata Fetch, comparison with Peach, Review queue, Dry Run / Undo organizer, watcher, and Task Center | [doc/en-us/automation-and-fetch.md](doc/en-us/automation-and-fetch.md) |
 | Local and paired-device downloads, grants, managed/external `aria2`, and Android archiving | [doc/en-us/downloads.md](doc/en-us/downloads.md) |
 | Online source opt-in, channel browsing, isolated website playback, verification, and resource review | [doc/en-us/webmedia.md](doc/en-us/webmedia.md) |
 | Read-only `Peach Data`, Jellyfin REST, and local unified migration | [doc/en-us/migration.md](doc/en-us/migration.md) |
@@ -383,9 +383,12 @@ and the latest MyGo tag (`go list -m -versions github.com/egoist/mygo`), migrati
 `.agents/skills/mygo-maintenance`, and checks published tags of
 `github.com/YuanZhe-99/MyGo-UI`, `github.com/YuanZhe-99/MyGo-Network`, and
 `github.com/YuanZhe-99/MyGo-MediaCore`. Players, FFmpeg, encoders, `aria2`, EasyTier, and SQLite
-drivers are documented in `doc/en-us/upstream.md`. Peach is compared against a fixed reference
-commit recorded there, which moves only by user decision. At release time, record all checked
-upstream versions in `doc/en-us/version-history.md` (including `"checked, unchanged"`).
+drivers are documented in `doc/en-us/upstream.md`. For each Peach comparison, resolve the newest
+public [Peach release](https://github.com/peach-mitao/peach/releases) (include prereleases) and
+the current default branch tip. Check the amane version used by each. Compare released behavior
+against the release and report any unreleased differences separately. Record the versions inspected
+with the results and resolve them afresh next time. At release time, record all checked upstream
+versions in `doc/en-us/version-history.md` (including `"checked, unchanged"`).
 
 ---
 

@@ -1346,6 +1346,7 @@ func (a *App) onMobileBackground() {
 			return
 		}
 		ms.background = true
+		a.suspendPlayerLoads()
 		ms.permGen++
 		ms.syncGen++
 		ms.mobSyncBusy = false

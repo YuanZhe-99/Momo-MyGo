@@ -40,8 +40,62 @@ var playerHUDHideDelay = 2500 * time.Millisecond
 // playbackLoad owns one native surface's pending lookup and active loopback ticket.
 // Only the UI thread changes ownership. Workers receive the individual load context.
 type playbackLoad struct {
-	cancel context.CancelFunc
-	ticket string
+	cancel      context.CancelFunc
+	ticket      string
+	pendingPeer identity.NodeID
+	stall       playbackStall
+}
+
+// playbackStall times a stationary playback clock separately from upstream read progress.
+// The owning UI resets it on a new load, seek, pause or visibility change.
+type playbackStall struct {
+	since, lastRead              time.Time
+	advancingSince               time.Time
+	position, received, buffered int64
+	starting                     bool
+}
+
+// observe shortens the grace period on a known interruption and gives a slowly filling
+// buffer more time. A moving download cannot keep a frozen decoder alive indefinitely.
+func (s *playbackStall) observe(now time.Time, position, received, buffered int64, starting, pipe, interrupted bool) bool {
+	if s.since.IsZero() || s.position != position || s.starting != starting {
+		advancing := now
+		if !starting && !interrupted && !s.starting && !s.advancingSince.IsZero() && position > s.position && position-s.position <= 5000 && now.Sub(s.since) < 2*time.Second {
+			advancing = s.advancingSince
+		}
+		*s = playbackStall{since: now, advancingSince: advancing, position: position, received: received, buffered: buffered, starting: starting}
+		return false
+	}
+	if received > s.received || buffered > s.buffered {
+		s.lastRead, s.received, s.buffered = now, received, buffered
+	}
+	limit := 2 * time.Second
+	if starting {
+		limit = 4500 * time.Millisecond
+	}
+	if pipe {
+		limit *= 2
+	}
+	if interrupted {
+		limit = 750 * time.Millisecond
+	} else if !s.lastRead.IsZero() && now.Sub(s.lastRead) < time.Second {
+		limit *= 2
+	}
+	return now.Sub(s.since) >= limit
+}
+
+// sustained allows another recovery only after thirty seconds of advancing playback.
+// A long pause, stationary decoder or a single large seek cannot restore the retry budget.
+func (s *playbackStall) sustained() bool {
+	return !s.advancingSince.IsZero() && s.since.Sub(s.advancingSince) >= 30*time.Second
+}
+
+// playbackProgress returns the transport state for this player's current ticket.
+func (l *playbackLoad) playbackProgress(n *core.Node) (received int64, interrupted, denied bool) {
+	if l.ticket != "" && n != nil {
+		return n.StreamManager().PlaybackProgress(l.ticket)
+	}
+	return 0, false, false
 }
 
 // begin supersedes a pending lookup while the current stream remains playable.
@@ -56,6 +110,8 @@ func (l *playbackLoad) begin(parent context.Context) context.Context {
 
 // release stops the pending lookup and withdraws only this player's ticket.
 func (l *playbackLoad) release(n *core.Node) {
+	l.stall = playbackStall{}
+	l.pendingPeer = ""
 	if l.cancel != nil {
 		l.cancel()
 		l.cancel = nil
@@ -91,7 +147,7 @@ type playerSaveState struct {
 	lastGoodPosMs       int64
 	sessionGen          uint64
 	mobileWatch         uint64 // UI-owned subscription generation, including seeks within a load
-	autoRetriedGen      uint64
+	retriedCurrent      bool
 	fullscreen          bool
 	fullscreenDetached  bool
 	prevWindowFS        bool
@@ -272,7 +328,7 @@ func (a *App) openPlayerWithPreferred(mid identity.MediaID, edID identity.Editio
 	st.lastGoodPosMs = 0
 	st.sessionGen++
 	openGen := st.sessionGen
-	st.autoRetriedGen = 0
+	st.retriedCurrent = false
 	st.mu.Unlock()
 	st.srcMenuOpen.Set(false)
 	st.detachedSrcMenuOpen.Set(false)
@@ -342,6 +398,7 @@ func (a *App) openPlaybackSession(ctx context.Context, cand resolver.Candidate, 
 func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs int64) {
 	st := a.getPlayerState()
 	ctx := st.desktop.begin(a.ctx)
+	st.desktop.pendingPeer = cand.NodeID
 	st.mu.Lock()
 	st.sessionGen++
 	gen := st.sessionGen
@@ -360,6 +417,9 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				if stale || ctx.Err() != nil || a.locked {
 					return
 				}
+				cur.desktop.cancel()
+				cur.desktop.cancel = nil
+				cur.desktop.pendingPeer = ""
 				if !a.tryDesktopFailover(cand, resumeMs) {
 					a.playerErr = L.PlayerLoadError()
 				}
@@ -424,6 +484,7 @@ func (a *App) startCandidateSessionAt(cand resolver.Candidate, overrideResumeMs 
 				vp, openErr = video.Open(sess.LocalPath)
 			}
 			if openErr != nil {
+				cur.desktop.release(a.node)
 				if !a.tryDesktopFailover(cand, resumeMs) {
 					a.playerErr = L.PlayerLoadError()
 				}
@@ -745,7 +806,12 @@ func (a *App) desktopEffectivePosition(vp *ui.VideoPlayer) time.Duration {
 func (a *App) desktopRecoveryResumeMs() int64 {
 	st := a.getPlayerState()
 	st.mu.Lock()
-	best := max(st.lastGoodPosMs, st.pendingSeekMs)
+	if st.pendingSeekTarget != nil {
+		target := st.pendingSeekMs
+		st.mu.Unlock()
+		return target
+	}
+	best := st.lastGoodPosMs
 	offset := st.streamOffsetMs
 	st.mu.Unlock()
 	if a.videoPlayer != nil {
@@ -768,6 +834,7 @@ func (a *App) seekDesktopPlayer(vp *ui.VideoPlayer, target time.Duration, forceS
 	}
 	targetMs := target.Milliseconds()
 	st := a.getPlayerState()
+	st.desktop.stall = playbackStall{}
 	st.mu.Lock()
 	baseURL := st.baseStreamURL
 	if st.pendingSeekTarget == vp {
@@ -785,6 +852,7 @@ func (a *App) seekDesktopPlayer(vp *ui.VideoPlayer, target time.Duration, forceS
 		openURL := withStreamStartMs(baseURL, targetMs)
 		newVP, openErr := video.OpenURL(openURL)
 		if openErr == nil {
+			playing := vp.Playing()
 			vp.Close()
 			a.videoPlayer = newVP
 			a.playerStream = openURL
@@ -799,10 +867,14 @@ func (a *App) seekDesktopPlayer(vp *ui.VideoPlayer, target time.Duration, forceS
 					newVP.SetRate(rate)
 				}
 			}
-			newVP.Play()
+			if playing {
+				newVP.Play()
+			} else {
+				newVP.Pause()
+			}
 			a.scheduleDesktopAutoSave(newVP, gen)
 			if a.node != nil {
-				a.node.SetPlaybackActive(true)
+				a.node.SetPlaybackActive(playing)
 			}
 			a.savePlayerProgressAt(targetMs, forceSave)
 			a.changed()
@@ -813,9 +885,7 @@ func (a *App) seekDesktopPlayer(vp *ui.VideoPlayer, target time.Duration, forceS
 	a.savePlayerProgressAt(targetMs, forceSave)
 }
 
-// retryDesktopPlayback refreshes remote peer connectivity (when streaming from
-// a paired device), clears failed-node exclusions, and re-opens the active
-// playback session in place at the last known playback position.
+// retryDesktopPlayback reopens the selected source without a separate network probe.
 func (a *App) retryDesktopPlayback() {
 	if a.node == nil || a.playerMediaID == "" {
 		return
@@ -836,28 +906,28 @@ func (a *App) retryDesktopPlayback() {
 	}
 	cand := *a.playerActive
 	a.closeVideoPlayer()
-	st := a.getPlayerState()
-	ctx := st.desktop.begin(a.ctx)
-	st.mu.Lock()
-	st.sessionGen++
-	gen := st.sessionGen
-	st.mu.Unlock()
+	a.getPlayerState().retriedCurrent = true
+	a.startCandidateSessionAt(cand, resumeAt)
 	a.changed()
-	a.async(func() {
-		if !cand.IsLocal && cand.NodeID != "" {
-			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			_, _ = a.node.ProbePeer(pctx, cand.NodeID)
-			cancel()
-		}
-		a.later(func() {
-			st.mu.Lock()
-			current := st.sessionGen == gen
-			st.mu.Unlock()
-			if current && a.playerMediaID == cand.MediaID && ctx.Err() == nil && !a.locked {
-				a.startCandidateSessionAt(cand, resumeAt)
-			}
-		})
-	})
+}
+
+// recoverDesktopPlayback retires the stalled decoder before opening a replacement.
+// A new ticket can use a healthier path to the selected file without changing quality.
+func (a *App) recoverDesktopPlayback(denied bool) {
+	st := a.getPlayerState()
+	cand, pos := *a.playerActive, a.desktopRecoveryResumeMs()
+	st.mu.Lock()
+	st.lastGoodPosMs = pos
+	st.mu.Unlock()
+	a.closeVideoPlayer()
+	a.playerStream = ""
+	if !denied && !cand.IsLocal && !st.retriedCurrent {
+		st.retriedCurrent = true
+		a.startCandidateSessionAt(cand, pos)
+	} else if denied || !a.tryDesktopFailover(cand, pos) {
+		a.playerErr = L.PlayerLoadError()
+	}
+	a.changed()
 }
 
 // canContinuePlayback compares both the segment and the cut. An edition may
@@ -891,8 +961,48 @@ func (a *App) tryDesktopFailover(failed resolver.Candidate, posMs int64) bool {
 	if len(ranked) == 0 {
 		return false
 	}
+	a.getPlayerState().retriedCurrent = false
 	a.startCandidateSessionAt(ranked[0], posMs)
 	return true
+}
+
+// suspendPlayerLoads prevents even a quick unlock or foreground return from accepting a queued load.
+func (a *App) suspendPlayerLoads() {
+	st := a.getPlayerState()
+	st.desktop.stall, st.mobile.stall = playbackStall{}, playbackStall{}
+	if st.desktop.cancel != nil {
+		a.closeVideoPlayer()
+		a.playerErr = L.PlayerLoadError()
+	}
+	if ms := a.mobile; ms != nil && st.mobile.cancel != nil {
+		ms.loadGen++
+		st.mobile.release(a.node)
+		ms.playErr = L.PlayerLoadError()
+		ms.hudHidden = false
+	}
+}
+
+// stopPeerPlayback invalidates pending loads and buffered playback on either side of an unpairing.
+func (a *App) stopPeerPlayback(id identity.NodeID) {
+	if id == "" {
+		return
+	}
+	st := a.getPlayerState()
+	removed := func(c resolver.Candidate) bool { return !c.IsLocal && c.NodeID == id }
+	a.playerSources = slices.DeleteFunc(a.playerSources, removed)
+	if st.desktop.pendingPeer == id || a.playerActive != nil && removed(*a.playerActive) {
+		a.savePlayerProgressSync()
+		a.closeVideoPlayer()
+		a.playerActive, a.playerStream, a.playerErr = nil, "", L.PlayerLoadError()
+	}
+	if ms := a.mobile; ms != nil {
+		ms.sources = slices.DeleteFunc(ms.sources, removed)
+		if ms.playing && (st.mobile.pendingPeer == id || ms.activeCand != nil && removed(*ms.activeCand)) {
+			a.closeMobileExo()
+			ms.activeCand = nil
+			a.setPlaybackAwake(false)
+		}
+	}
 }
 
 // closeVideoPlayer rejects queued retries and releases the desktop player on exit.
@@ -1731,12 +1841,21 @@ func (a *App) playerShortQuality() (label string, dotTone string) {
 		dotTone = "sync"
 	}
 	var parts []string
-	if a.playerActive.Mode == resolver.ModeLiveTranscode && a.playerActive.MaxHeight > 0 {
-		parts = append(parts, fmt.Sprintf("%dp", a.playerActive.MaxHeight))
+	codec := a.playerActive.VideoCodec
+	if a.playerActive.Mode == resolver.ModeLiveTranscode {
+		height := a.playerActive.MaxHeight
+		if height <= 0 {
+			height = 720
+		}
+		if a.playerActive.Height > 0 {
+			height = min(height, a.playerActive.Height)
+		}
+		parts = append(parts, fmt.Sprintf("%dp", height))
+		codec = "h264"
 	} else if res := formatResolutionTag(a.playerActive.Width, a.playerActive.Height); res != "" {
 		parts = append(parts, res)
 	}
-	if vc := m3CodecLabel(a.playerActive.VideoCodec); vc != "" {
+	if vc := m3CodecLabel(codec); vc != "" {
 		parts = append(parts, vc)
 	}
 	if len(parts) == 0 {
@@ -1850,6 +1969,8 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 				})
 			}).OnClick(func() {
 				openSig.Set(false)
+				a.getPlayerState().retriedCurrent = false
+				a.playerFailedNodes = nil
 				a.savePlayerProgress()
 				if active := a.playerActive; active != nil {
 					if cand.PartNumber != active.PartNumber {
@@ -1886,6 +2007,9 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 			)
 			for _, mo := range opts {
 				opt := mo
+				if opt.mode != resolver.ModeDirectPlay && !a.playerActive.SourceCanTranscode {
+					continue
+				}
 				isCur := a.playerActive.Mode == opt.mode && (opt.height == 0 || a.playerActive.MaxHeight == opt.height)
 				rowBg := s.Transparent
 				if isCur {
@@ -1913,6 +2037,8 @@ func (a *App) playerQualityMenu(prefix string, openSig *ui.Signal[bool]) {
 					next.Mode = opt.mode
 					next.MaxHeight = opt.height
 					next.MaxBitrateKbps = 0
+					a.getPlayerState().retriedCurrent = false
+					a.playerFailedNodes = nil
 					a.startCandidateSessionAt(next, curPos)
 				})
 			}
@@ -2004,7 +2130,7 @@ func (a *App) playerSurface(detached bool) {
 		})
 		stage.Children(func() {
 			type stageKey struct {
-				hasVP  bool
+				player *ui.VideoPlayer
 				hasErr bool
 				errMsg string
 			}
@@ -2012,57 +2138,19 @@ func (a *App) playerSurface(detached bool) {
 				a.rev.Get()
 				hasVP := a.videoPlayer != nil
 				hasErr := hasVP && a.videoPlayer.Err() != nil
-				return stageKey{hasVP: hasVP, hasErr: hasErr, errMsg: a.playerErr}
+				return stageKey{player: a.videoPlayer, hasErr: hasErr, errMsg: a.playerErr}
 			}, func(k stageKey) {
-				if k.hasVP && !k.hasErr && a.videoPlayer != nil {
-					ui.Video(a.videoPlayer).Fit(ui.Contain).Style(
+				if k.player != nil && !k.hasErr {
+					ui.Video(k.player).Fit(ui.Contain).Style(
 						s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
 					)
 					return
-				}
-				if k.hasErr && a.playerActive != nil {
-					st.mu.Lock()
-					gen := st.sessionGen
-					canAutoRetry := st.autoRetriedGen != gen && !a.playerFailedNodes[a.playerActive.NodeID]
-					if canAutoRetry {
-						st.autoRetriedGen = gen
-					}
-					st.mu.Unlock()
-					if canAutoRetry {
-						failedCand := *a.playerActive
-						resumeAt := a.desktopRecoveryResumeMs()
-						a.laterQuiet(func() {
-							cur := a.getPlayerState()
-							cur.mu.Lock()
-							if cur.sessionGen != gen {
-								cur.mu.Unlock()
-								return
-							}
-							cur.mu.Unlock()
-							if a.tryDesktopFailover(failedCand, resumeAt) {
-								return
-							}
-							ctx := cur.desktop.begin(a.ctx)
-							a.async(func() {
-								if !failedCand.IsLocal && failedCand.NodeID != "" && a.node != nil {
-									pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-									_, _ = a.node.ProbePeer(pctx, failedCand.NodeID)
-									cancel()
-								}
-								a.laterQuiet(func() {
-									if ctx.Err() == nil && !a.locked {
-										a.startCandidateSessionAt(failedCand, resumeAt)
-									}
-								})
-							})
-						})
-					}
 				}
 				ui.Column().Style(
 					s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(cinemaBg),
 					s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(24),
 				).Children(func() {
-					if !k.hasVP && k.errMsg == "" {
+					if k.player == nil && k.errMsg == "" {
 						ui.Spinner().Style(s.Width(24), s.Height(24), s.TextColor(p.accent))
 						return
 					}
@@ -2408,7 +2496,50 @@ func (a *App) playerSurface(detached bool) {
 // watchPlaybackDisplay follows the desktop player from its window root, independent
 // of HUD visibility. Only the window currently hosting playback controls the request.
 func (a *App) watchPlaybackDisplay(detached bool) {
-	hidden := ui.Current().WindowHidden()
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	// Bind the clock to the owning window and player, independently of HUD rebuilds.
+	ui.DynamicOn(func() *ui.VideoPlayer {
+		a.rev.Get()
+		vp := a.videoPlayer
+		if vp == nil || a.playerActive == nil || a.playerPopped != detached || hidden.Get() || a.locked || a.nav.playerPaused || !detached && (a.page != pagePlayer || a.showSetup() || a.webPlayerActive()) {
+			return nil
+		}
+		if vp.Err() == nil && (!vp.IsPlaying() || vp.Ended() || a.playerActive.IsLocal || vp.Muted() && c.Preferences().ReduceMotion) {
+			return nil
+		}
+		return vp
+	}, func(vp *ui.VideoPlayer) {
+		if vp == nil {
+			return
+		}
+		load := &a.getPlayerState().desktop
+		load.stall = playbackStall{}
+		var cancel func()
+		var tick func()
+		tick = func() {
+			if a.videoPlayer != vp || a.playerActive == nil || a.playerPopped != detached || a.quitting || a.ctx.Err() != nil {
+				return
+			}
+			if a.locked || a.screenLocked || a.suspended || hidden.Get() || a.nav.playerPaused || load.cancel != nil || vp.Err() == nil && !vp.IsPlaying() {
+				load.stall = playbackStall{}
+			} else {
+				bytes, interrupted, denied := load.playbackProgress(a.node)
+				pos := a.desktopEffectivePosition(vp).Milliseconds()
+				if denied || vp.Err() != nil || load.stall.observe(c.Now(), pos, bytes, 0, !vp.Ready(), isPipeTranscodeCandidate(a.playerActive, a.playerStream), interrupted) {
+					a.recoverDesktopPlayback(denied)
+					return
+				}
+				if load.stall.sustained() {
+					a.getPlayerState().retriedCurrent = false
+					a.playerFailedNodes = nil
+				}
+			}
+			cancel = c.After(250*time.Millisecond, tick)
+		}
+		cancel = c.After(250*time.Millisecond, tick)
+		ui.OnCleanup(func() { cancel() })
+	})
 	ui.Effect(func() {
 		a.rev.Get()
 		if a.playerPopped != detached || !detached && a.webPlayerActive() {

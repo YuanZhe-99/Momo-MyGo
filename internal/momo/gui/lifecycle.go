@@ -74,6 +74,7 @@ func (a *App) Start() {
 	})
 	a.node.SetPeerRevokedNotifier(func(nodeID identity.NodeID, displayName string) {
 		handle := func() {
+			a.stopPeerPlayback(nodeID)
 			name := strings.TrimSpace(displayName)
 			if name == "" {
 				name = L.ScopeAnotherDevice()

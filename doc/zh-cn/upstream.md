@@ -10,7 +10,7 @@
 | **MyGo-MediaCore** (`YuanZhe-99/MyGo-MediaCore`) | 共享节点核心、三库 SQLite 存储、双向 TLS 节点网络、双向同步、下载引擎、网站会话与播放中继、串流、AV1 优化器与 Android 桥接层 | 直接模块依赖（`AGPL-3.0-only`，使用 `go.mod` 已发布标签） |
 | **MyGo-Network** (`YuanZhe-99/MyGo-Network`) | 共享 `4×4` `NodeID` 共识、生命周期感知 `bridge.Manager`、三通道 `peerdisc` 与 `_mygo._tcp.local.` `landisc` 发现、持久化动态 TCP 端口、防重复组网仲裁、`netaddr` 过滤与按需 `easytier-core` 下载器 | 直接模块依赖（`MIT`，使用 `go.mod` 已发布标签） |
 | **MyGo-UI** (`YuanZhe-99/MyGo-UI`) | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 直接模块依赖（`MIT`，使用 `go.mod` 已发布标签） |
-| **Peach** (`peach-mitao/peach`) 与 **amane** | 元数据来源能力矩阵、`<movie>` NFO 字段约定及只读 `Peach Data` 导入表结构参考 | 固定参考基线 `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0` `b8cd4ff27a7a56c6c2ac88358a091d57b2f684d3`）；仅作数据格式与路由参考，未复制源码 |
+| **[Peach](https://github.com/peach-mitao/peach)** 与 **amane** | 元数据来源路由、字段取舍、人工验证续接、`<movie>` NFO 字段及只读 `Peach Data` 导入 | 每次对照最新公开发行版和默认分支最新代码。仅参考行为与数据格式，未复制源码。 |
 | **Jellyfin** (`jellyfin/jellyfin`) | 只读 REST 用户观看状态与主封面导入契约 | 对照 Jellyfin `12.4.0` 实测 REST 接口；仅作协议参考，未复制源码 |
 | **Kyokai** 与 **Nextcloud MyGo** (`YuanZhe-99/Kyokai`) | 桌面窗口外观、3D 首次引导投影辅助函数（`tourart.go`）、Retina 托盘模板与发布签名约定 | 同作者 `AGPL-3.0-only` Go/UI 代码与设计模式（不含 Rust 组网核心与系统特权助手） |
 | **MyAnime** (`YuanZhe-99/MyAnime`) | 多来源字段合并优先级、播放进度水位合并与折叠屏双栏断点参考 | 仅作行为参考（`GPL-3.0`，Dart；未复制源码） |
@@ -18,20 +18,22 @@
 
 ## Peach 表结构与元数据来源矩阵
 
+每次对比时，按发布时间从 [Peach 发行列表](https://github.com/peach-mitao/peach/releases)选取最新公开版本（含预发布版）。GitHub 的 `/releases/latest` 接口会忽略预发布版。另行核对默认分支最新代码，分别读取两份源码的 `tools/amane-bridge/uv.lock`，随对比结果记录实际版本，单列尚未发布的差异。导入兼容范围以下方已核验的表结构为准。
+
 ### `Peach Data` 存储契约（`0000`–`0060`）
 - **SQLite 账本库（`database/ledger.db`）**：跨越 `0000_legacy_schema.sql` 至 `0060_asset_content_translation.sql` 共 61 个迁移（58 张表），活跃本地视频满足 `medium = 'video' AND disposal IS NULL AND location != 'online'`。同一番号的不同剪辑版本在 `asset` 表中可作为时长（`duration`）不同的独立行并存（含 `catalog_title`、`original_title`、`name`、`play_count`、`watch_ratio`、`leave_ratio`、`0–100` 制 `rating`、`field_owners`、`mutation_revision`）。配置档收藏保存在 `asset_preference`（默认配置档 `local-default`），带时间戳的播放进度事件保存在 `activity_event`（`position_seconds`、`duration_seconds`、`occurred_at`）。
 - **配置文件与生成资源**：`config.toml` 在 `[directories]`、`[media.library_catalog.*]`、`[media.storage_roots.*]` 及旧版 `[media.locations]` / `[media.mounts]` / `[media.libraries]` 中声明存储根路径（而 `[tunnel].token` 与 `secrets/` 存放敏感凭据，Momo MyGo 一律跳过不读）。生成图片位于 `generated/covers/`、`generated/covers/front/`、`generated/cover-thumbs/`、`generated/posters/`、`generated/snapshots/`（3×3 九宫格截图）、`generated/avatars/performer-<id>.img`（按文件魔数识别真实位图格式）与 `generated/logos/`。
 
 ### 元数据路由矩阵
-`internal/momo/providers` 实现了与 Peach 及 amane `0.30.0` 对齐的八大类内置来源分组（外加用户可配置的 `custom` JSON 目录接口）：
+Peach 分别定义查询顺序和停止条件（`src/peach/metadata_routes.py`）以及字段优先级（`metadata_policy.py`）。对部分来源，`scraping_access.py` 和 `browser_transport.py` 可让浏览器在用户完成验证后继续读取文档。逐站对比时还需检查字段不全和重试时的行为。下表列出 Momo MyGo 在 `internal/momo/providers` 中实现的八类内置来源，此外还支持用户定义的 `custom` JSON 目录。候选选择和重试规则见 [Fetch](automation-and-fetch.md)。
 
 | 路由分组 | 覆盖来源 | 契约说明 |
 |---|---|---|
 | **本地（`local`）** | 伴随 `<movie>` `.nfo` 与本地海报 | 离线 XML 解析及媒体库根目录边界内的海报识别 |
 | **官方（`official`）** | 29 个 amane 官方厂家站点、Prestige、FALENO、DAHLIA | 番号前缀路由、内嵌数字前缀映射、5 位 CID 零填充 |
-| **综合（`general`）** | r18.dev、DMM/FANZA、AVBase、JavBus、JavDB | JSON / `__NEXT_DATA__` / JSON-LD / HTML 提取；可选独立站点 Cookie；JavDB 强制校验候选番号 |
-| **分类（`category`）** | MGStage、1pondo、AVSOX | 按规范命名空间路由的分类与无码目录 |
-| **FC2（`fc2`）** | FC2 商品页、FC2CMADB、FC2PPV-DB、JAVten、JavArchive | 纯数字 `FC2-PPV-*` 路由（其中 FC2PPV-DB 仅提供文本元数据，无封面） |
+| **综合（`general`）** | r18.dev、DMM/FANZA、AVBase、JavBus、JavDB | 从 JSON、`__NEXT_DATA__`、JSON-LD 和 HTML 提取字段，核对商品 ID，JavDB 详情必须明确匹配番号 |
+| **分类（`category`）** | MGStage、1pondo、AVSOX | 核对 MGStage 发行编号格式、1pondo 厂商线索与 AVSOX 详情身份 |
+| **FC2（`fc2`）** | FC2 商品页、FC2CMADB、FC2PPV-DB、JAVten、JavArchive | 核对数字编号，读取 FC2CMADB `/articles/{id}` 页面资料及明确列出的出演者。FC2PPV-DB 仅提供文本元数据，无封面。 |
 | **附加（`amane_opt`）** | FC2Club、FreeJavBT、AIRAV | 默认关闭 |
 | **海外（`western`）** | Vixen Media Group、StashDB、ThePornDB | 默认关闭；StashDB 与 ThePornDB 需配置各站点独立 API Key |
 | **人物（`people`）** | Seesaa Wiki、av_neme、minnano-av、AVWikiDB、Instagram、Gfriends | 人物别名解析（Seesaa Wiki 为 EUC-JP 编码）及 Gfriends `Filetree.json` 头像索引 |
@@ -47,8 +49,8 @@ amane 的 29 个官方厂家标识依次为：`ATTACKERS`、`BEFREE`、`BI`、`B
 
 - **纯 Go SQLite（`modernc.org/sqlite v1.64.0`）**：在 `CGO_ENABLED=0` 下启用 WAL 日志、`NORMAL` 同步级别、`foreign_keys = ON`、`busy_timeout = 5000`、`_txlock = immediate` 及 FTS5 全文索引，分别承载 `catalog.db`、`media.db` 与 `userdata.db`。所有在线快照与定向单库导出均使用 `VACUUM INTO` 并紧接 `PRAGMA integrity_check`，确保并发写入期间导出的快照始终完整一致。
 - **FFmpeg 与 AV1 编码器实时探测**：`MyGo-MediaCore/ffmpegbin` 统一解析自定义路径、私有托管（`<dataDir>/bin`，桌面端按用户明确请求从 Windows/Linux 的 `BtbN/FFmpeg-Builds` 与 macOS 的 Martin Riedl 下载经 SHA-256 校验的 GPL-3.0 FFmpeg `9.1`）、随包目录、`PATH` 及系统包管理器目录中的 `ffmpeg`/`ffprobe`。`ffmpeg -encoders` 静态列出的硬件编码器（`av1_nvenc`、`av1_qsv`、`av1_amf`）在缺少驱动动态库或显卡硬件单元时会在运行期失败，不同 FFmpeg 发行版对 `libvmaf`（缺失时需回退 `ssim`）及 10-bit 像素格式的支持也各不相同。因此 `MyGo-MediaCore/optimizer` 必须通过一次真实合成编码与滤镜实跑确认可用性，并将用于播放实时转码的 H.264/HEVC 硬件编码（如 macOS VideoToolbox）与永久 AV1 编码器严格隔离。
-- **桌面 `ui/video` 与 Android Media3**：MyGo `ui/video`（`v1.0.0-beta.19`）提供各桌面系统的原生硬解播放（`Media Foundation`、`AVFoundation`、`GStreamer`）与窗口级防息屏联动，当前未暴露桌面多音轨 / 字幕轨切换接口，且 Windows `IMFSourceReader` 对带编辑列表的 H.264 MP4 不作零帧精确定位保证。Android 端由 `MyGo-MediaCore/androidhost` 嵌入 AndroidX Media3 / ExoPlayer（`1.5.1`），提供完整的应用内音轨与字幕轨选择、`MediaCodec` 能力探测、窗口级亮度与播放器独立音量调节，以及 `FLAG_KEEP_SCREEN_ON` 屏幕常亮控制。
-- **下载与覆盖组网引擎（`aria2` 与 `EasyTier`）**：`aria2` 全程仅通过带单次启动随机密钥的本地回环 JSON-RPC 控制，在隔离的 `.momo-staging/downloads` 目录中暂存数据并通过硬链接或 SHA-256 校验复制入库。Android 统一发行包同时内置 `aria2 1.37.0`（`libaria2c.so`）与 `EasyTier v2.7.2`（`libeasytier_ffi.so`，通过进程内 `dlopen` 以 `no_tun` 用户态运行而不占用 Android VPN 槽位），桌面端支持按需一键安装 Motrix `1.37.0-motrix.28` `aria2`、接入外部 RPC 服务或按需下载 `easytier-core v2.7.2`。
+- **桌面 `ui/video` 与 Android Media3**。MyGo `ui/video`（`v1.0.0-beta.20`）提供各桌面系统的原生硬解播放（`Media Foundation`、`AVFoundation`、`GStreamer`）与窗口级防息屏联动，当前未提供桌面多音轨和字幕轨切换接口，Windows `IMFSourceReader` 对带编辑列表的 H.264 MP4 不保证能精确定位首帧。Android 端由 `MyGo-MediaCore/androidhost` 嵌入 AndroidX Media3 / ExoPlayer（`1.11.2`），提供播放与缓冲状态、应用内轨道选择、`MediaCodec` 能力探测、窗口亮度与播放器音量调节，以及 `FLAG_KEEP_SCREEN_ON` 屏幕常亮控制。
+- **下载与覆盖组网引擎**。托管 `aria2` 通过带单次启动随机密钥的本地回环 JSON-RPC 控制，在隔离的 `.momo-staging/downloads` 目录中暂存数据并通过硬链接或 SHA-256 校验复制入库。Android 统一发行包同时内置 `aria2 1.37.0`（`libaria2c.so`）与 `EasyTier v2.7.2`（`libeasytier_ffi.so`，通过进程内 `dlopen` 以 `no_tun` 用户态运行，不占用 Android VPN 槽位）。桌面端支持按需安装 Motrix `1.37.0-motrix.30` `aria2`、接入外部 RPC 服务或下载 `easytier-core v2.7.2`。
 
 ## 界面家族规范
 

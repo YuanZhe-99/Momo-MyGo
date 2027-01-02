@@ -5,6 +5,7 @@ package webmedia
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"time"
 
@@ -28,6 +29,7 @@ var (
 	ErrWebsite      = web.ErrWebsite
 	ErrLayout       = web.ErrLayout
 	ErrNetwork      = web.ErrNetwork
+	ErrLanguage     = errors.New("webmedia: different page language")
 )
 
 // Term retains the owning source when a category is reused as a filter.
@@ -37,6 +39,7 @@ type Term = online.Category
 type Film struct {
 	online.Item
 	Code           string
+	Rank           int // positive only when explicitly shown by the source
 	Cover, PageURL online.Link
 	Terms          []Term
 	Related        []Film // one level of same-source cards included on the detail page
@@ -70,7 +73,7 @@ func CapabilitiesFor(source string) Capabilities {
 		return Capabilities{
 			Channels: []string{"discover", "released", "added", "categories", "popular", "subtitles"},
 			Kinds:    []string{"genre", "actor", "studio", "series"},
-			Sorts:    []string{"default", "duration", "title"}, Ranges: []string{"day", "7d", "30d", "month"},
+			Sorts:    []string{"default", "today_views", "weekly_views", "monthly_views", "popular", "saved", "published_at", "released_at", "duration", "title"}, Ranges: []string{"day", "7d", "30d", "month"},
 		}
 	case Jable:
 		return Capabilities{
@@ -84,12 +87,29 @@ func CapabilitiesFor(source string) Capabilities {
 	return Capabilities{}
 }
 
+// Sorts returns only the orders supported by the current channel. Local sorts apply per page.
+func (q Query) Sorts() []string {
+	if q.Source == MissAV {
+		switch q.Channel {
+		case "added":
+		case "categories":
+			if q.Term.Ref.ItemID == "" {
+				return []string{"default"}
+			}
+		default:
+			return []string{"default", "duration", "title"}
+		}
+	}
+	return CapabilitiesFor(q.Source).Sorts
+}
+
 // Client adds the host's catalog and resource decoders to a shared web session.
 type Client struct{ *web.Client }
 
 // New creates a disabled, network-idle client for one local profile.
 func New() *Client {
 	c := web.New(sites)
+	c.SetPageGuard(checkLanguage)
 	c.UserAgent = "Momo-MyGo/" + version.Version + " (" + runtime.GOOS + ")"
 	return &Client{Client: c}
 }

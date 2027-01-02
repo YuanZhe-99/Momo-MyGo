@@ -15,6 +15,13 @@ import (
 // screen replaces the current view. Callers notify the window after the transition.
 func (a *App) enterLock() {
 	a.locked = true
+	a.suspendPlayerLoads()
+	if a.videoPlayer != nil {
+		a.videoPlayer.Pause()
+	}
+	if ms := a.mobile; ms != nil && ms.playing && !ms.background && ms.exo != nil {
+		ms.exo.Pause()
+	}
 	a.closeVerification()
 	a.cancelRefresh()
 	a.leaveWebRoutes(true)

@@ -5,22 +5,22 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 
 | Component | License | Use |
 |---|---|---|
-| [MyGo-MediaCore v0.6.0](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.6.0) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking (including Android in-process `libeasytier_ffi.so` driver), website sessions, playback relay, FFmpeg manager, Android bridge and workflow views |
+| [MyGo-MediaCore v0.7.0](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.7.0) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking (including Android in-process `libeasytier_ffi.so` driver), website sessions, playback relay, FFmpeg manager, Android bridge and workflow views |
 | [MyGo-Network v0.4.0](https://github.com/YuanZhe-99/MyGo-Network/tree/v0.4.0) | MIT | Shared 4×4 `NodeID` consensus, lifecycle-aware `bridge.Manager`, unified Channel 1/2/3 `peerdisc` & `_mygo._tcp.local.` `landisc` discovery, dynamic TCP port allocation, duplicate-mesh arbitration, `netaddr` filtering, and on-demand `easytier-core` downloader |
 | [MyGo-UI v0.3.1](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.3.1) | MIT | Window, mobile, reactive and theme components |
 | [EasyTier v2.7.2](https://github.com/EasyTier/EasyTier/tree/v2.7.2) | LGPL-3.0-only | Bundled `libeasytier_ffi.so` in Android releases (with matching source archive in `-sources.tar`); optional on-demand desktop standalone `--no-tun` `easytier-core` binary downloaded on user join |
-| [aria2 1.37.0](https://github.com/aria2/aria2/releases/tag/release-1.37.0) | GPL-2.0-or-later with source-specific OpenSSL exceptions | Bundled `libaria2c.so` in Android releases (with matching source archive in `-sources.tar`); optional desktop [Motrix build](https://github.com/motrixapp/aria2/releases/tag/v1.37.0-motrix.28) installed on request |
+| [aria2 1.37.0](https://github.com/aria2/aria2/releases/tag/release-1.37.0) | GPL-2.0-or-later with source-specific OpenSSL exceptions | Bundled `libaria2c.so` in Android releases (with matching source archive in `-sources.tar`) and optional desktop [Motrix build](https://github.com/motrixapp/aria2/releases/tag/v1.37.0-motrix.30) installed on request |
 | [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) | Apache-2.0 | TLS in the bundled Android `libaria2c.so` executable |
 | [zlib 1.3.1](https://github.com/madler/zlib/releases/tag/v1.3.1) | zlib | Compression in the bundled Android `libaria2c.so` executable |
 | [MyGo](https://github.com/egoist/mygo) | MIT | Application framework, UI, i18n, and build tool (`go tool mygo`) |
 | [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) v0.65.0 | [BSD-3-Clause](https://github.com/golang/net/blob/v0.65.0/LICENSE) | HTML parsing and public suffix checks for online source sessions. Copyright 2009 The Go Authors. Retain the license, conditions and disclaimer. |
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) v1.64.0 | BSD-3-Clause | Pure-Go SQLite + FTS5 storage (`CGO_ENABLED=0`) |
 | [Lucide](https://lucide.dev) icons | ISC | Line icons drawn in `internal/momo/gui` |
-| [AndroidX Media3](https://developer.android.com/media/media3) 1.5.1 | Apache-2.0 | Android ExoPlayer video playback and track selection (`MyGo-MediaCore/androidhost`) |
-| [AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window) 1.4.0 / 1.5.1 | Apache-2.0 | Android foldable hinge posture and window metrics (`1.4.0` in `MyGo-MediaCore/androidhost`; `1.5.1` via `MyGo-UI/mobile/androidstyle`) |
-| [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.14.0 | Apache-2.0 | Android isolated website profiles and playback (`MyGo-MediaCore/androidhost`) |
+| [AndroidX Media3](https://developer.android.com/media/media3) 1.11.2 | Apache-2.0 | Android ExoPlayer video playback and track selection (`MyGo-MediaCore/androidhost`) |
+| [AndroidX Window](https://developer.android.com/jetpack/androidx/releases/window) 1.5.1 / 1.4.0 | Apache-2.0 | Android foldable hinge posture and window metrics (`1.5.1` in `MyGo-MediaCore/androidhost` and `1.4.0` via `MyGo-UI/mobile/androidstyle`) |
+| [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.18.0 | Apache-2.0 | Android isolated website profiles and playback (`MyGo-MediaCore/androidhost`) |
 | [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded) 4.3.0 | Apache-2.0 | Android camera QR-code pairing without Google Play Services |
-| [ZXing Core](https://github.com/zxing/zxing) 3.5.3 | Apache-2.0 | QR-code decoding engine |
+| [ZXing Core](https://github.com/zxing/zxing) 3.6.0 | Apache-2.0 | QR-code decoding engine |
 | [github.com/ulikunitz/xz](https://github.com/ulikunitz/xz) v0.5.18 | BSD-3-Clause | Pure-Go `.tar.xz` decompression for optional Linux managed FFmpeg installation |
 
 Optional external tools (`ffmpeg` and `ffprobe`) are discovered from custom paths, private

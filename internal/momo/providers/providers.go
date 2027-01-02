@@ -18,8 +18,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
 
-// AmaneOfficialMakers lists the 29 official manufacturer keys verified in
-// Peach commit 945ae9b (amane 0.30.0).
+// AmaneOfficialMakers lists the manufacturer keys served by AmaneOfficialProvider.
 var AmaneOfficialMakers = []string{
 	"ATTACKERS", "BEFREE", "BI", "BIBIAN", "DAS", "EBODY", "FITCH",
 	"HAJIME_KIKAKU", "HONNAKA", "HUNTER", "IDEA_POCKET", "KAWAII", "KIRAKIRA",
@@ -28,8 +27,8 @@ var AmaneOfficialMakers = []string{
 	"TOSATSU", "V", "WANZ_FACTORY",
 }
 
-// DefaultProviders returns the 8-category Peach-compatible capability matrix
-// documented in doc/en-us/upstream.md.
+// defaultProviders returns initial settings for the eight built-in source groups
+// and the custom catalog described in doc/en-us/upstream.md.
 // Notes: Optional amane sources and API-key-gated regional catalogs start
 // disabled by default; credentials are never stored in media.db.
 func defaultProviders() []storage.FetchProviderRecord {

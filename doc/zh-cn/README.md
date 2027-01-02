@@ -55,15 +55,15 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 | 组件 | 当前版本 / 基线 | 权威定义位置 |
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
-| MyGo | `v1.0.0-beta.19` | `go.mod` |
-| MyGo-MediaCore | `v0.6.0` | `go.mod` |
+| MyGo | `v1.0.0-beta.20` | `go.mod` |
+| MyGo-MediaCore | `v0.7.0` | `go.mod` |
 | MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | `golang.org/x/net` / `image` / `sys` / `text` | `v0.65.0` / `v0.49.0` / `v0.51.0` / `v0.45.0` | `go.mod` |
-| 内置视频播放器 | MyGo `ui/video`（`Media Foundation` / `AVFoundation` / `GStreamer`）与 AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
-| Android 原生扩展库 | AndroidX WebKit `1.14.0`、AndroidX Window `1.4.0` / `1.5.1`、`zxing-android-embedded` `4.3.0`、ZXing Core `3.5.3` | `MyGo-MediaCore/androidhost` 与 `MyGo-UI/mobile/androidstyle` |
+| 内置视频播放器 | MyGo `ui/video`（`Media Foundation` / `AVFoundation` / `GStreamer`）与 AndroidX Media3 `1.11.2` | `go.mod` / `MyGo-MediaCore/androidhost` |
+| Android 原生扩展库 | AndroidX WebKit `1.18.0`、AndroidX Window `1.5.1` / `1.4.0`、`zxing-android-embedded` `4.3.0`、ZXing Core `3.6.0` | `MyGo-MediaCore/androidhost` 与 `MyGo-UI/mobile/androidstyle` |
 | 覆盖组网引擎（`EasyTier`） | `v2.7.2`（Android 内置 `libeasytier_ffi.so` / 桌面按需 `easytier-core`） | `MyGo-MediaCore/peer` 与 `MyGo-Network/etcores` |
-| 传输引擎（`aria2`） | `1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`（Android `libaria2c.so`）/ `1.37.0-motrix.28`（桌面按需托管安装） | `MyGo-MediaCore/download` |
+| 传输引擎（`aria2`） | `1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`（Android `libaria2c.so`）/ `1.37.0-motrix.30`（桌面按需托管安装） | `MyGo-MediaCore/download` |
 | FFmpeg 与 AV1 编码器 | 外部 / 自定义 / `PATH` 自动发现或桌面端可选一键托管安装 FFmpeg `9.1` + 实时合成编码探针 | [optimizer.md](optimizer.md)、[upstream.md](upstream.md) |
-| Peach 参考基线 | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041`（amane `0.30.0`） | [upstream.md](upstream.md) |
+| Peach 对照版本 | 最新公开发行版（含预发布版）、默认分支最新代码及两者各自使用的 amane 版本 | [upstream.md](upstream.md) |

@@ -80,7 +80,7 @@ type mobileState struct {
 	orientLocked        bool
 	lastOrient          string
 	immersive           bool
-	streamMode          string // "direct", "720p", "480p"
+	streamMode          string // "direct", "remux", "720p", "480p"
 	modeOpen            bool
 	lockControl         bool
 	tracksOpen          bool
@@ -124,7 +124,6 @@ type mobileState struct {
 	lastGoodPosMs      int64
 	autoRetriedCurrent bool
 	playErr            string
-	lastFailErr        string
 	failedNodes        map[identity.NodeID]bool
 	lastSaveAt         time.Time
 	lastPushAt         time.Time
@@ -1862,6 +1861,7 @@ func (a *App) mobileNodesTab(mc mobileColors, split bool) {
 																return
 															}
 															ms.confirmRemovePeerID = ""
+															a.stopPeerPlayback(peerNode.NodeID)
 															delete(ms.peerPerms, peerNode.NodeID)
 															if sst := a.getSettingsState(); sst.editPeerAddrID == peerNode.NodeID {
 																sst.editPeerAddrID = ""

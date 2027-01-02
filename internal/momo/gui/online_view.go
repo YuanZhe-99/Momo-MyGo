@@ -11,6 +11,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -28,6 +29,8 @@ const (
 	onlineSheetW      = 480
 	onlineSheetH      = 500
 	onlineSheetBodyH  = 390
+	onlinePhoneSheetH = 628
+	onlinePhoneBodyH  = onlinePhoneSheetH - 2*onlinePad - onlineGap - onlineTouchH
 	onlineSearchMax   = 360
 	onlineSearchMin   = 120
 	onlineSearchTools = 550
@@ -120,15 +123,22 @@ func (a *App) onlineBody(mobile, split, favorites bool) {
 
 // pane keeps the controls above a tracked list and the mobile dock clear of its tail.
 func (v onlineView) pane(r *onlineRoute) {
-	if r.query.Source == webmedia.MissAV && r.query.Channel != "favorites" {
+	if slices.Contains(filmSources, r.query.Source) && r.query.Channel != "favorites" {
 		lang := v.effectiveLanguage()
 		if r.query.Locale != "" && r.query.Locale != lang {
 			// A cached list or pending delivery must never continue in another language.
 			r.restart()
 			r.options = nil
+			r.query.Term.Name, r.scope.Name = "", ""
+			r.directory = ui.NewScrollState()
+			if d := r.parentDirectory; d != nil && d.query.Locale != lang {
+				d.restart()
+				d.directory = ui.NewScrollState()
+				d.query.Locale = lang
+			}
 			if r.query.Channel == "detail" {
 				r.sections = nil
-				r.film.Related = nil
+				r.film = webmedia.Film{Item: online.Item{Ref: r.film.Ref}, Code: r.film.Code}
 			}
 		}
 		r.query.Locale = lang
@@ -136,6 +146,9 @@ func (v onlineView) pane(r *onlineRoute) {
 	q := r.query
 	if r == v.o.top() && q.Channel != "favorites" && r.pages == 0 && r.err == nil && v.o.menu == "" {
 		v.requestOnline(r, false)
+	}
+	if d := r.parentDirectory; d != nil && r == v.o.top() && d.pages == 0 && d.err == nil && (v.o.menu == "" || v.o.menu == "directory") {
+		v.requestOnline(d, false)
 	}
 	ui.Column().Key("web-pane-"+q.Channel).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Align(s.Center)).Children(func() {
 		if (v.mobile || v.favorites) && q.Channel != "favorites" {
@@ -301,6 +314,18 @@ func onlineLabel(id string) string {
 		return L.WebByMonth()
 	case "default":
 		return L.WebDefault()
+	case "today_views":
+		return L.WebDailyViews()
+	case "weekly_views":
+		return L.WebWeeklyViews()
+	case "monthly_views":
+		return L.WebMonthlyViews()
+	case "saved":
+		return L.WebMostSaved()
+	case "published_at":
+		return L.WebAdded()
+	case "released_at":
+		return L.WebReleased()
 	case "duration":
 		return L.WebLongest()
 	case "title":
@@ -367,7 +392,10 @@ func (v onlineView) content(r *onlineRoute) {
 		}
 		return
 	}
-	if q.Channel == "detail" {
+	if q.Source == webmedia.Jable && (q.Locale == "en" || q.Locale == "ja") {
+		v.note(L.WebDefaultChinese())
+	}
+	if q.Channel == "detail" && r.film.Title != "" {
 		v.detailView(r)
 	}
 	if v.mobile && q.Channel == "search" {
@@ -654,6 +682,9 @@ func (v onlineView) suggestions(r *onlineRoute) {
 			return
 		}
 		parent := v.o.stack[len(v.o.stack)-2]
+		if parent.query.Locale != r.query.Locale {
+			return
+		}
 		n := 0
 		for i, f := range parent.films {
 			if f.Ref.AdapterID == src && strings.Contains(strings.ToLower(f.Code+" "+f.Title), strings.ToLower(text)) {
@@ -678,12 +709,7 @@ func (v onlineView) directory(r *onlineRoute) *onlineRoute {
 	if r.query.Term.Ref.ItemID == "" {
 		return r
 	}
-	if i := slices.Index(v.o.stack, r); i > 0 {
-		if d := v.o.stack[i-1]; d.query.Channel == "categories" && d.query.Term.Ref.ItemID == "" {
-			return d
-		}
-	}
-	return nil
+	return r.parentDirectory
 }
 
 // directoryLinks keeps category selection next to results on wide windows.
@@ -738,7 +764,11 @@ func (v onlineView) tools(r *onlineRoute) {
 	q := &r.query
 	cap := webmedia.CapabilitiesFor(q.Source)
 	if q.Term.Ref.ItemID != "" {
-		v.heading(onlineLabel(q.Term.Kind) + " · " + v.private(q.Term.Name))
+		label := onlineLabel(q.Term.Kind)
+		if name := r.termName(q.Term); name != "" {
+			label += " · " + v.private(name)
+		}
+		v.heading(label)
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap), s.Align(s.Center)).Children(func() {
 		if q.Channel == "categories" && q.Term.Ref.ItemID == "" {
@@ -749,6 +779,19 @@ func (v onlineView) tools(r *onlineRoute) {
 		}
 		if d := v.directory(r); d != nil && v.width < onlineWide {
 			v.chip("open-directory", L.WebDirectory(), false, func() { v.o.activate(r); v.o.menu = "directory" })
+		}
+		if q.Channel == "popular" && q.Source == webmedia.MissAV {
+			for _, period := range []struct{ key, label string }{{"day", L.WebDailyRank()}, {"7d", L.WebWeeklyRank()}, {"30d", L.WebMonthlyRank()}} {
+				selected := q.Range == period.key || q.Range == "" && period.key == "day"
+				v.chip("chart-"+period.key, period.label, selected, func() {
+					if !selected {
+						v.o.activate(r)
+						q.Range = period.key
+						q.Sort = ""
+						r.restart()
+					}
+				})
+			}
 		}
 		if q.Channel == "released" || q.Channel == "added" {
 			for _, ch := range cap.Channels {
@@ -788,9 +831,13 @@ func (v onlineView) tools(r *onlineRoute) {
 			}
 		}
 		if r.scope.Ref.ItemID != "" {
-			scoped := slices.Contains(q.Filters, r.scope)
+			scoped := onlineTermIndex(q.Filters, r.scope) >= 0
+			name := r.termName(r.scope)
+			if name == "" {
+				name = onlineLabel(r.scope.Kind)
+			}
 			v.chip("whole-site", L.WebSite(), !scoped, func() { v.o.activate(r); q.Filters = nil; r.restart() })
-			v.chip("scope", L.WebOnly()+" · "+v.private(r.scope.Name), scoped, func() {
+			v.chip("scope", L.WebOnly()+" · "+v.private(name), scoped, func() {
 				v.o.activate(r)
 				if scoped {
 					q.Filters = nil
@@ -826,14 +873,18 @@ func (v onlineView) tools(r *onlineRoute) {
 // sheet opens a keyboard-dismissible source picker, directory or mobile filter sheet.
 func (v onlineView) sheet(r *onlineRoute) {
 	closeSheet := func() { v.onlineBack() }
+	maxH, bodyH := float32(onlineSheetH), float32(onlineSheetBodyH)
+	if v.mobile && v.o.menu == "filters" {
+		maxH, bodyH = onlinePhoneSheetH, onlinePhoneBodyH
+	}
 	ui.Overlay(func() {
 		panel := ui.Box().Key("web-sheet").Modal().OverlayShortcut(0, ui.KeyEscape, closeSheet).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.Background(v.p.scrim), s.Padding(onlinePad), s.Align(s.Center), s.Justify(s.Center))
 		if v.mobile {
 			panel.Style(s.Justify(s.End))
 		}
 		panel.Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(onlineSheetW), s.MaxHeight(onlineSheetH), s.MinHeight(0), s.Background(v.p.pane), s.Padding(onlinePad), s.Radius(radiusDlg), s.Gap(onlineGap)).Children(func() {
-				v.scrollViewScoped("web-sheet-scroll", v.o.menu).Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(onlineSheetBodyH), s.Gap(onlineGap)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(onlineSheetW), s.MaxHeight(maxH), s.MinHeight(0), s.Background(v.p.pane), s.Padding(onlinePad), s.Radius(radiusDlg), s.Gap(onlineGap)).Children(func() {
+				v.scrollViewScoped("web-sheet-scroll", v.o.menu).Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(bodyH), s.Gap(onlineGap)).Children(func() {
 					switch v.o.menu {
 					case "sources":
 						for _, id := range filmSources {
@@ -871,7 +922,7 @@ func (v onlineView) sheet(r *onlineRoute) {
 						v.filterOptions(r)
 					}
 				})
-				btn(v.p, btnOpts{key: "web-done", label: L.PairDone(), variant: btnPrimary, wide: true, onClick: closeSheet}).Style(s.Height(v.controlH()))
+				btn(v.p, btnOpts{key: "web-done", label: L.PairDone(), variant: btnPrimary, wide: true, onClick: closeSheet}).Style(s.Height(v.controlH()), s.NoShrink(true))
 			})
 		})
 	})
@@ -882,8 +933,18 @@ func (v onlineView) filterOptions(r *onlineRoute) {
 	q := &r.query
 	v.heading(L.LibOrder())
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap)).Children(func() {
-		for _, sort := range webmedia.CapabilitiesFor(q.Source).Sorts {
-			v.chip("sort-"+sort, onlineLabel(sort), sort == q.Sort || sort == "default" && q.Sort == "", func() { q.Sort = sort; r.restart() })
+		for _, order := range q.Sorts() {
+			label := onlineLabel(order)
+			if order == "popular" {
+				label = L.WebTotalViews()
+			}
+			selected := order == q.Sort || order == "default" && q.Sort == ""
+			v.chip("sort-"+order, label, selected, func() {
+				if !selected {
+					q.Sort = order
+					r.restart()
+				}
+			})
 		}
 	})
 	v.heading(L.ReviewFieldDuration())
@@ -899,10 +960,10 @@ func (v onlineView) filterOptions(r *onlineRoute) {
 		v.heading(L.WebTags())
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap)).Children(func() {
 			for i, t := range r.options {
-				if t == q.Term {
+				if t.Ref == q.Term.Ref && t.Kind == q.Term.Kind {
 					continue
 				}
-				idx := slices.Index(q.Filters, t)
+				idx := onlineTermIndex(q.Filters, t)
 				v.chip(fmt.Sprint("tag-", i), v.private(t.Name), idx >= 0, func() {
 					if idx >= 0 {
 						q.Filters = slices.Delete(slices.Clone(q.Filters), idx, idx+1)

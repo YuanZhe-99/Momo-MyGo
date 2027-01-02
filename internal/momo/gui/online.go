@@ -64,6 +64,7 @@ type onlineRoute struct {
 	scroll, horizontal, directory *ui.ScrollState
 	preview                       *ui.ScrollState
 	sections                      map[string]*onlineRoute
+	parentDirectory               *onlineRoute
 	selectedSection               string
 	draft                         *ui.Signal[string]
 	scope                         webmedia.Term
@@ -230,6 +231,7 @@ func (r *onlineRoute) stop() {
 	for _, section := range r.sections {
 		section.stop()
 	}
+	r.parentDirectory.stop()
 	if r.cancel != nil {
 		r.cancel()
 		r.cancel = nil
@@ -298,6 +300,7 @@ func (o *onlineState) detail(parent *onlineRoute, film webmedia.Film) {
 	parent.preview = ui.NewScrollState()
 	parent.restore = true
 	r := newOnlineRoute(film.Ref.AdapterID, "detail")
+	r.query.Locale = parent.query.Locale
 	r.film = film
 	r.local = parent.local
 	if section := parent.sections[parent.selectedSection]; section != nil {
@@ -310,6 +313,12 @@ func (o *onlineState) detail(parent *onlineRoute, film webmedia.Film) {
 func (o *onlineState) term(source string, term webmedia.Term) {
 	r := newOnlineRoute(source, "categories")
 	r.query.Term = term
+	if parent := o.top(); parent != nil && parent.query.Source == source {
+		r.query.Locale = parent.query.Locale
+		if parent.query.Channel == "categories" && parent.query.Term.Ref.ItemID == "" && parent.query.Term.Kind == term.Kind {
+			r.parentDirectory = parent
+		}
+	}
 	o.push(r)
 }
 
@@ -379,8 +388,10 @@ func (a *App) openOnlineSearch() bool {
 	}
 	if r.query.Channel != "search" {
 		q := newOnlineRoute(r.query.Source, "search")
+		q.query.Locale = r.query.Locale
 		if r.query.Term.Ref.ItemID != "" {
 			q.scope = r.query.Term
+			q.scope.Name = r.termName(q.scope)
 			q.query.Filters = []webmedia.Term{q.scope}
 		}
 		o.push(q)
@@ -426,10 +437,33 @@ func (r *onlineRoute) restart() {
 	r.restore = false
 }
 
+// onlineTermIndex identifies a filter independently of its localized label.
+func onlineTermIndex(terms []webmedia.Term, term webmedia.Term) int {
+	return slices.IndexFunc(terms, func(t webmedia.Term) bool { return t.Kind == term.Kind && t.Ref == term.Ref })
+}
+
+// termName recovers a translated label without mutating the query bound to a page cursor.
+func (r *onlineRoute) termName(term webmedia.Term) string {
+	if term.Name != "" {
+		return term.Name
+	}
+	if d := r.parentDirectory; d != nil && d.query.Locale == r.query.Locale {
+		if i := onlineTermIndex(d.terms, term); i >= 0 {
+			return d.terms[i].Name
+		}
+	}
+	for _, film := range r.films {
+		if i := onlineTermIndex(film.Terms, term); i >= 0 && film.Terms[i].Name != "" {
+			return film.Terms[i].Name
+		}
+	}
+	return ""
+}
+
 // appendOnlineTerms deduplicates taxonomy entries by kind and opaque identifier.
 func appendOnlineTerms(dst []webmedia.Term, input ...webmedia.Term) []webmedia.Term {
 	for _, term := range input {
-		if term.Ref.ItemID != "" && term.Name != "" && !slices.ContainsFunc(dst, func(t webmedia.Term) bool { return t.Kind == term.Kind && t.Ref == term.Ref }) {
+		if term.Ref.ItemID != "" && term.Name != "" && onlineTermIndex(dst, term) < 0 {
 			dst = append(dst, term)
 		}
 	}
@@ -504,10 +538,10 @@ func (r *onlineRoute) accept(data onlineResponse, refresh bool) {
 	}
 }
 
-// owns accepts only the active list or a visible section owned by that list.
+// owns accepts the active list, its category directory and its visible sections.
 func (o *onlineState) owns(r *onlineRoute) bool {
 	parent := o.top()
-	return parent != nil && (parent == r || parent.sections[r.query.Channel] == r)
+	return parent != nil && r != nil && (parent == r || parent.parentDirectory == r || parent.sections[r.query.Channel] == r)
 }
 
 // localWebMatches checks one result page in a single read of the local media
@@ -551,6 +585,7 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 	q := r.query
 	// Discovery sections and the fallback category directory use their parent page's language.
 	q.Locale = o.top().query.Locale
+	r.query.Locale = q.Locale
 	discovery := q.Channel == "discover"
 	if discovery {
 		q.Channel = "added"
@@ -610,7 +645,7 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 		data.local = localWebMatches(ctx, store, codes)
 		post(func() {
 			defer cancel()
-			if a.online != o || !o.owns(r) || r.request != ctx || ctx.Err() != nil || a.locked || !c.Enabled(q.Source) || !a.canReadPage() {
+			if a.online != o || !o.owns(r) || r.request != ctx || ctx.Err() != nil || a.locked || !c.Enabled(q.Source) || !a.canReadPage() || o.top().query.Locale != q.Locale {
 				return
 			}
 			r.request, r.cancel = nil, nil
@@ -623,6 +658,8 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 // onlineError exposes only actionable, translated status categories.
 func onlineError(err error) string {
 	switch {
+	case errors.Is(err, webmedia.ErrLanguage):
+		return L.WebLanguageMismatch()
 	case errors.Is(err, webmedia.ErrVerification):
 		return L.WebVerify()
 	case errors.Is(err, webmedia.ErrRestricted):

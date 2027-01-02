@@ -115,6 +115,92 @@ func TestOnlineLanguageSwitch(t *testing.T) {
 	}
 }
 
+// TestOnlineLocalizedCategory keeps the selected category and filter when their display names change.
+func TestOnlineLocalizedCategory(t *testing.T) {
+	a, _ := newTestApp(t, false)
+	a.prefs.Language = "zh-Hans"
+	c := a.siteClient()
+	c.RenderPage = nil
+	c.Transport = onlinePages{
+		"/cn/genres":          `<main><a href="/cn/genres/a">旧分类</a></main>`,
+		"/cn/genres/a":        `<article><a href="/cn/test-101">First</a><a href="/cn/genres/b">旧筛选</a></article>`,
+		"/ja/genres":          `<main><a href="/ja/genres/a">分類甲</a><a href="/ja/genres/c">分類丙</a></main>`,
+		"/ja/genres/a":        `<article><a href="/ja/test-102">Second</a><a href="/ja/genres/b">条件乙</a></article><article><a href="/ja/test-103">Excluded</a></article><a href="?page=2">Next</a>`,
+		"/ja/genres/a?page=2": `<article><a href="/ja/test-104">Third</a><a href="/ja/genres/b">条件乙</a></article>`,
+	}
+	a.onlineModel().channel(webmedia.MissAV, "categories", false)
+	w := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(a.rev.Get, func(uint64) { a.onlinePage(false, false) }) })
+	}, 1440, 900)
+	defer w.Close()
+	frame := func() { w.Frame(); w.Frame(); w.Frame() }
+	click := func(label string) { t.Helper(); mustClick(t, w, label); frame() }
+	frame()
+	click("旧分类")
+	click(L.LibFilters() + " · " + L.LibOrder())
+	click("旧筛选")
+	click(L.PairDone())
+	a.prefs.Language = "ja"
+	a.changed()
+	frame()
+	if w.HasText("旧分类") || !w.HasText("分類甲") || !w.HasText("分類丙") || !w.HasText("Second") || w.HasText("Excluded") {
+		t.Errorf("wrong category or selection after changing language: %v", w.Texts())
+	}
+	click(L.MobLoadMore())
+	if !w.HasText("Third") {
+		t.Fatal("category continuation lost")
+	}
+	click(L.LibFilters() + " · " + L.LibOrder())
+	click("条件乙")
+	click(L.PairDone())
+	if !w.HasText("Excluded") {
+		t.Fatal("the translated filter did not clear its previous selection")
+	}
+}
+
+// TestOnlineChartSelection follows the selected chart and invalidates the previous page on a language change.
+func TestOnlineChartSelection(t *testing.T) {
+	for _, width := range []float32{390, 1100} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a, _ := newTestApp(t, false)
+			a.prefs.Language = "zh-Hans"
+			c := a.siteClient()
+			c.RenderPage = nil
+			c.Transport = onlinePages{
+				"/cn/today-hot":         `<article><a href="/cn/test-101">Daily</a></article><a href="?page=2">Next</a>`,
+				"/cn/weekly-hot":        `<article data-rank="27"><a href="/cn/test-102">Weekly</a></article><a href="?page=2">Next</a>`,
+				"/cn/weekly-hot?page=2": `<article><a href="/cn/test-102">Repeated</a></article><article><a href="/cn/test-103">Third</a></article>`,
+				"/ja/weekly-hot":        `<article><a href="/ja/test-104">Japanese</a></article>`,
+			}
+			o := a.onlineModel()
+			o.channel(webmedia.MissAV, "popular", false)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(a.rev.Get, func(uint64) { a.onlinePage(width < 500, false) }) })
+			}, width, 844)
+			defer tt.Close()
+			frame := func() { tt.Frame(); tt.Frame(); tt.Frame() }
+			frame()
+			mustClick(t, tt, L.WebWeeklyRank())
+			frame()
+			if !tt.HasExactText("27") || tt.HasText("TEST-101") || !tt.HasText("TEST-102") {
+				t.Fatal("selected chart or original rank missing", tt.Texts())
+			}
+			mustClick(t, tt, L.MobLoadMore())
+			frame()
+			if tt.HasText("Repeated") || !tt.HasText("Third") {
+				t.Fatal("bad second chart page")
+			}
+			shoot(t, tt, fmt.Sprint("online-chart-", width))
+			a.prefs.Language = "ja"
+			a.changed()
+			frame()
+			if !tt.HasText("TEST-104") || tt.HasText("TEST-102") || tt.HasText("TEST-103") {
+				t.Fatal("stale chart survived language switch", tt.Texts())
+			}
+		})
+	}
+}
+
 // TestOnlineRevocation queues a real read, revokes before dispatch, and rejects the late result.
 func TestOnlineRevocation(t *testing.T) {
 	a, _ := newTestApp(t, false)

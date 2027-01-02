@@ -55,6 +55,7 @@ func (a *App) confirmRemovePeer(peerID identity.NodeID, peerName string) {
 			}
 			sst.removePeerID = ""
 			sst.removePeerConfirmed = false
+			a.stopPeerPlayback(peerID)
 			if sst.editPeerAddrID == peerID {
 				sst.editPeerAddrID = ""
 				sst.editPeerAddrName = ""

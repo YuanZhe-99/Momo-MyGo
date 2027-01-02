@@ -1,5 +1,13 @@
 # Version history
 
+## 0.4.4 — 2027-01-01
+
+- The built-in player detects stalled remote playback even when the decoder reports no error. It retries the selected source and can continue on another source for the same part and cut. Seeking while paused keeps playback paused.
+- Direct Play switches away from unresponsive paths sooner. Live transcoding delivers shorter fragments for faster startup. Automatic source selection considers the quality sent to the player and the capabilities of the source computer.
+- After you complete a site check, [Fetch](automation-and-fetch.md) can continue the original task in the same private window. A second check on a detail page keeps the session open. Matching respects field locks, reviewed data and batch undo. Improved publisher, work and performer matching and filling missing fields from additional sources.
+- [Online](webmedia.md) rejects unexpected language changes, refreshes category names when you change language and preserves selected filters. MissAV offers daily, weekly and monthly charts and site ordering on additions and category results. Cards show a rank only when the site provides one.
+- Updated MyGo-MediaCore to `v0.7.0` and MyGo to `v1.0.0-beta.20`. Go `1.27.5`, MyGo-UI `v0.3.1`, MyGo-Network `v0.4.0` and MyGo-Helper `v0.1.2` checked, unchanged. Compared Peach `v0.65.0` (prerelease) and its default branch, both using amane `0.30.0`.
+
 ## 0.4.3 — 2026-12-29
 
 - MissAV follows the app language for browsing, search, film details and playback. Cards show the available title with the catalog code in uppercase, without opening each film.

@@ -40,7 +40,7 @@ var builtinSiteSpecs = []SiteSpec{
 	{ID: "avsox", Label: "AVSOX", GroupID: "category", AuthMode: SiteAuthNone, ProbeURL: "https://avsox.click/"},
 
 	{ID: "fc2_product", Label: "FC2", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://adult.contents.fc2.com/"},
-	{ID: "fc2cmadb", Label: "FC2CMADB", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://fc2cmadb.com/"},
+	{ID: "fc2cmadb", Label: "FC2CMADB", GroupID: "fc2", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://fc2cmadb.com/"},
 	{ID: "fc2ppvdb", Label: "FC2PPV-DB", GroupID: "fc2", AuthMode: SiteAuthOptionalCookie, ProbeURL: fc2DBOrigin + "/"},
 	{ID: "javten", Label: "JAVten", GroupID: "fc2", AuthMode: SiteAuthOptionalCookie, ProbeURL: javtenOrigin + "/"},
 	{ID: "javarchive", Label: "JavArchive", GroupID: "fc2", AuthMode: SiteAuthNone, ProbeURL: "https://javarchive.com/"},
@@ -61,7 +61,10 @@ var builtinSiteSpecs = []SiteSpec{
 	{ID: "instagram", Label: "Instagram", GroupID: "people", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.instagram.com/"},
 }
 
-var javDBLink = regexp.MustCompile(`href=["'](/v/[A-Za-z0-9]+)["']`)
+const javDBItemPath = `/v/[A-Za-z0-9]+`
+
+var javDBLink = regexp.MustCompile(`href=["'](` + javDBItemPath + `)["']`)
+var javDBDetail = regexp.MustCompile(`^https://javdb\.com` + javDBItemPath + `$`)
 
 // init supplies source-specific policies before opening the first node.
 func init() {
@@ -82,7 +85,7 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 	}
 
 	e.Register(&ChainProvider{
-		ProviderID: "official", Ver: "1",
+		ProviderID: "official", Ver: "2",
 		Namespaces: map[string]bool{identity.NamespaceStandard: true},
 		OnMember:   e.RecordSiteOutcome,
 		ShouldSkip: e.ShouldSkipSite,
@@ -96,10 +99,11 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 	// FC2 may use JavDB only through the separately authorized general group.
 	ordinary := map[string]bool{identity.NamespaceStandard: true, "amateur": true, avidentity.NamespaceUncensored: true}
 	e.Register(&ChainProvider{
-		ProviderID: "general", Ver: "1",
-		Namespaces: map[string]bool{identity.NamespaceStandard: true, "amateur": true, avidentity.NamespaceUncensored: true, avidentity.NamespaceFC2: true},
-		OnMember:   e.RecordSiteOutcome,
-		ShouldSkip: e.ShouldSkipSite,
+		ProviderID: "general", Ver: "2",
+		MergeMember: mergeGeneralMember,
+		Namespaces:  map[string]bool{identity.NamespaceStandard: true, "amateur": true, avidentity.NamespaceUncensored: true, avidentity.NamespaceFC2: true},
+		OnMember:    e.RecordSiteOutcome,
+		ShouldSkip:  e.ShouldSkipSite,
 		Members: []Provider{
 			&R18DevProvider{Client: cli, Limiter: lim, HeaderFn: cookieHeader("r18dev")},
 			&StructuredHTMLProvider{ProviderID: "dmm", Namespaces: ordinary, Ver: "1", URLTemplate: "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=%s/", CodeTransform: func(s string) string { return formatDMMCID(s, "") }, Confidence: 0.93, Client: cli, Limiter: lim, HeaderFn: cookieHeader("dmm")},
@@ -109,25 +113,25 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 		},
 	})
 	e.Register(&ChainProvider{
-		ProviderID: "category", Ver: "1",
+		ProviderID: "category", Ver: "2",
 		Namespaces: map[string]bool{avidentity.NamespaceUncensored: true, "amateur": true, identity.NamespaceStandard: true},
 		OnMember:   e.RecordSiteOutcome,
 		ShouldSkip: e.ShouldSkipSite,
 		Members: []Provider{
 			&OnePondoProvider{Client: cli, Limiter: lim, HeaderFn: cookieHeader("onepondo")},
 			&StructuredHTMLProvider{ProviderID: "mgstage", Ver: "1", URLTemplate: "https://www.mgstage.com/product/product_detail/%s/", Confidence: 0.91, Client: cli, Limiter: lim, HeaderFn: cookieHeader("mgstage")},
-			&StructuredHTMLProvider{ProviderID: "avsox", Ver: "1", URLTemplate: "https://avsox.click/cn/search/%s", SearchLinkPattern: regexp.MustCompile(`href=["']((?:https?://[^"']+)?/[a-z]+/movie/[A-Za-z0-9]+)["']`), Namespaces: map[string]bool{avidentity.NamespaceUncensored: true}, Confidence: 0.84, Client: cli, Limiter: lim, HeaderFn: cookieHeader("avsox")},
+			&StructuredHTMLProvider{ProviderID: "avsox", Ver: "1", URLTemplate: "https://avsox.click/cn/search/%s", SearchLinkPattern: regexp.MustCompile(`href=["']((?:https?://[^"']+)?/[a-z]+/movie/[A-Za-z0-9]+)["']`), VerifyCodeMatch: true, Namespaces: map[string]bool{avidentity.NamespaceUncensored: true}, Confidence: 0.84, Client: cli, Limiter: lim, HeaderFn: cookieHeader("avsox")},
 		},
 	})
 	e.Register(&ChainProvider{
-		ProviderID: "fc2", Ver: "2",
+		ProviderID: "fc2", Ver: "3",
 		MergeMember: mergeFC2Member,
 		Namespaces:  map[string]bool{avidentity.NamespaceFC2: true},
 		OnMember:    e.RecordSiteOutcome,
 		ShouldSkip:  e.ShouldSkipSite,
 		Members: []Provider{
 			&StructuredHTMLProvider{ProviderID: "fc2_product", Ver: "1", URLTemplate: "https://adult.contents.fc2.com/article/%s/", CodeTransform: FC2NumericID, Confidence: 0.88, Client: cli, Limiter: lim},
-			&StructuredHTMLProvider{ProviderID: "fc2cmadb", Ver: "1", URLTemplate: "https://fc2cmadb.com/video/%s", CodeTransform: FC2NumericID, Confidence: 0.85, Client: cli, Limiter: lim},
+			fc2Source("fc2cmadb", cli, lim, cookieHeader("fc2cmadb")),
 			fc2Source("fc2ppvdb", cli, lim, nil),
 			fc2Source("javten", cli, lim, cookieHeader("javten")),
 			&StructuredHTMLProvider{ProviderID: "javarchive", Ver: "1", URLTemplate: "https://javarchive.com/fc2-ppv-%s/", CodeTransform: FC2NumericID, Confidence: 0.82, Client: cli, Limiter: lim},
@@ -166,7 +170,7 @@ func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
 		},
 	})
 	e.Register(&ChainProvider{
-		ProviderID: "people", Ver: "1",
+		ProviderID: "people", Ver: "2",
 		OnMember:   e.RecordSiteOutcome,
 		ShouldSkip: e.ShouldSkipSite,
 		Members: []Provider{

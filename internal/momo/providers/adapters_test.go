@@ -88,7 +88,7 @@ func TestFetchAdaptersContractsHonestStatusAndChallengeRefusal(t *testing.T) {
 	if _, err := op.Lookup(ctx, LookupQuery{Namespace: avidentity.NamespaceUncensored, Code: "NOT-VALID"}); !errors.Is(err, ErrNamespaceSkip) {
 		t.Fatalf("expected ErrNamespaceSkip for invalid 1pondo code, got %v", err)
 	}
-	c2, err := op.Lookup(ctx, LookupQuery{Namespace: avidentity.NamespaceUncensored, Code: "010126-001"})
+	c2, err := op.Lookup(ctx, LookupQuery{Namespace: avidentity.NamespaceUncensored, Code: "010126-001", FilePath: "1pondo/010126-001.mp4"})
 	if err != nil || c2.Studio != "1pondo" || c2.Title != "Synthetic Uncensored" {
 		t.Fatalf("OnePondoProvider = %+v err=%v", c2, err)
 	}

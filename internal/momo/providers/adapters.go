@@ -15,10 +15,12 @@ import (
 
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	xhtml "golang.org/x/net/html"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/transform"
 
@@ -44,8 +46,7 @@ func normFetchNS(ns string) string {
 	}
 }
 
-// R18DevProvider parses the public structured JSON schema served by r18.dev
-// (matching Peach sources/r18dev.py at commit 945ae9b).
+// R18DevProvider reads structured metadata from the r18.dev JSON catalog.
 type R18DevProvider struct {
 	BaseURL  string
 	Client   *http.Client
@@ -101,6 +102,9 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return Candidate{}, fmt.Errorf("%w: r18dev json", ErrLayoutChanged)
 	}
+	if wire.DVDID != "" && !sameCatalogCode(wire.DVDID, code) {
+		return Candidate{}, ErrNotFound
+	}
 	title := firstNonEmpty(wire.TitleEN, wire.TitleJA)
 	if title == "" {
 		return Candidate{}, ErrNotFound
@@ -132,8 +136,7 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 	}, nil
 }
 
-// OnePondoProvider parses the 1pondo movie_details JSON contract (matching
-// Peach sources/onepondo.py at commit 945ae9b) strictly for uncensored codes.
+// OnePondoProvider reads 1pondo movie_details JSON for uncensored codes.
 type OnePondoProvider struct {
 	BaseURL  string
 	Client   *http.Client
@@ -141,7 +144,8 @@ type OnePondoProvider struct {
 	HeaderFn func() map[string]string
 }
 
-var reOnePondo = regexp.MustCompile(`^\d{6}[_-]\d{3}$`)
+var reOnePondo = regexp.MustCompile(`^\d{6}[_-]\d{2,4}$`)
+var onePondoEvidence = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])1pon(?:do)?(?:[^a-z0-9]|$)|一本道`)
 
 func (p *OnePondoProvider) ID() string      { return "onepondo" }
 func (p *OnePondoProvider) Version() string { return "1" }
@@ -149,11 +153,17 @@ func (p *OnePondoProvider) SupportsNamespace(ns string) bool {
 	return normFetchNS(ns) == avidentity.NamespaceUncensored
 }
 
+// SupportsQuery requires a local publisher hint because several catalogs share the same date identifiers.
+func (p *OnePondoProvider) SupportsQuery(q LookupQuery) bool {
+	return reOnePondo.MatchString(strings.TrimSpace(q.Code)) && onePondoEvidence.MatchString(q.FilePath)
+}
+
+// Lookup reads the matching article without sending local path hints to the site.
 func (p *OnePondoProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
-	code := strings.ReplaceAll(strings.TrimSpace(q.Code), "-", "_")
-	if !reOnePondo.MatchString(code) {
+	if !p.SupportsQuery(q) {
 		return Candidate{}, ErrNamespaceSkip
 	}
+	code := strings.ReplaceAll(strings.TrimSpace(q.Code), "-", "_")
 	base := strings.TrimRight(p.BaseURL, "/")
 	if base == "" {
 		base = "https://www.1pondo.tv"
@@ -180,6 +190,9 @@ func (p *OnePondoProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return Candidate{}, fmt.Errorf("%w: onepondo json", ErrLayoutChanged)
+	}
+	if strings.ReplaceAll(wire.MovieID, "-", "_") != code {
+		return Candidate{}, ErrNotFound
 	}
 	title := firstNonEmpty(wire.TitleEN, wire.Title)
 	if title == "" {
@@ -306,7 +319,7 @@ type StructuredHTMLProvider struct {
 	SearchLinkPattern *regexp.Regexp // optional submatch[1] to follow from a search results page to a detail page
 	DecodeEUCJP       bool
 	QueryPerformer    bool // when true, iterate all q.Performers instead of q.Code
-	VerifyCodeMatch   bool // when true, reject search-to-detail hits whose parseable code mismatches q.Code
+	VerifyCodeMatch   bool // require positive item identity on search-to-detail lookups
 	RequireHeader     bool // when true, return ErrUnauthorized unless HeaderFn supplies credentials
 	Namespaces        map[string]bool
 	StudioHint        string
@@ -346,10 +359,76 @@ func (p *StructuredHTMLProvider) SupportsNamespace(ns string) bool {
 	return p.Namespaces[normFetchNS(ns)]
 }
 
+var makerPrefix = regexp.MustCompile(`^([A-Z]+)[-_]?\d+$`)
+var mgStageCode = regexp.MustCompile(`(?i)^(?:[0-9]{3}[a-z]{2,8}|SIRO|STP|STN)[-_]?\d+$`)
+
+// officialSite chooses at most one publisher. Known codes take precedence over directory names.
+func officialSite(q LookupQuery) string {
+	if _, _, domain := resolveAmanePrefix(q.Code); domain != "" {
+		return "amane_official"
+	}
+	code := strings.ToUpper(strings.TrimSpace(q.Code))
+	if m := makerPrefix.FindStringSubmatch(code); len(m) == 2 {
+		switch m[1] {
+		case "ABP", "ABF", "ABW", "ABS", "AKA", "DOCP", "DIC", "FIR", "FIV", "HRV", "JBS", "KBI", "LXVS", "ONEZ", "PPT", "PXH", "SGA", "TRE", "YRH", "YRZ":
+			return "prestige"
+		case "FSDSS", "FCDSS", "FNS", "MGOLD", "JIMMY":
+			return "faleno"
+		case "DLDSS":
+			return "dahlia"
+		}
+	}
+	if mgStageCode.MatchString(code) {
+		return ""
+	}
+	var name string
+	for _, word := range strings.FieldsFunc(strings.ToLower(q.FilePath), func(r rune) bool { return strings.ContainsRune(`/\-_ .[]()`, r) }) {
+		if word == "プレステージ" {
+			word = "prestige"
+		}
+		switch word {
+		case "prestige", "faleno", "dahlia":
+			if name != "" && word != name {
+				return ""
+			}
+			name = word
+		}
+	}
+	return name
+}
+
+// SupportsQuery applies a site's narrower routing rules before any lookup or verification wait.
+func (p *StructuredHTMLProvider) SupportsQuery(q LookupQuery) bool {
+	if p.QueryPerformer {
+		return len(q.Performers) > 0
+	}
+	if strings.TrimSpace(q.Code) == "" {
+		return false
+	}
+	switch p.ProviderID {
+	case "prestige", "faleno", "dahlia":
+		return officialSite(q) == p.ProviderID
+	case "mgstage":
+		return mgStageCode.MatchString(q.Code) || normFetchNS(q.Namespace) == "amateur"
+	case "dmm":
+		return normFetchNS(q.Namespace) == identity.NamespaceStandard && !mgStageCode.MatchString(q.Code)
+	}
+	return true
+}
+
 // Lookup fetches and parses structured HTML metadata for q.Code, or iterates
 // every distinct performer in q.Performers when QueryPerformer is true.
 // Returns: normalized Candidate or a classified fetch error.
 func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
+	return p.LookupVerified(ctx, q, "")
+}
+
+// LookupVerified checks a user-approved detail page before navigating back to a search.
+// The site, route and requested code must still agree. Other queries use the regular entry point.
+func (p *StructuredHTMLProvider) LookupVerified(ctx context.Context, q LookupQuery, target string) (Candidate, error) {
+	if !p.SupportsQuery(q) {
+		return Candidate{}, ErrNamespaceSkip
+	}
 	if p.URLTemplate == "" {
 		return Candidate{}, ErrNotFound
 	}
@@ -383,7 +462,7 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 				continue
 			}
 			seen[key] = true
-			cand, err := p.lookupSingle(ctx, perf, hdrs, true)
+			cand, err := p.lookupSingle(ctx, perf, hdrs, true, "")
 			if err != nil {
 				if ctx.Err() != nil {
 					return Candidate{}, ctx.Err()
@@ -419,7 +498,10 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 			PerformerAvatars: avatars,
 		}, nil
 	}
-	cand, err := p.lookupSingle(ctx, strings.TrimSpace(q.Code), hdrs, false)
+	if p.ProviderID != "javdb" || !p.VerifyCodeMatch || p.SearchLinkPattern == nil || !javDBDetail.MatchString(target) {
+		target = ""
+	}
+	cand, err := p.lookupSingle(ctx, strings.TrimSpace(q.Code), hdrs, false, target)
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -428,11 +510,14 @@ func (p *StructuredHTMLProvider) Lookup(ctx context.Context, q LookupQuery) (Can
 	}
 	cand.ProviderID = p.ProviderID
 	cand.Confidence = conf
-	if p.ProviderID == "javdb" && normFetchNS(q.Namespace) == avidentity.NamespaceFC2 {
+	if normFetchNS(q.Namespace) == avidentity.NamespaceFC2 {
 		// A credit alone cannot establish a canonical performer or studio.
 		cand.Performers = nil
 		cand.Studio = ""
 		cand.StudioLogoURL = ""
+	}
+	if p.ProviderID == "mgstage" {
+		cand.Performers = nil
 	}
 	return cand, nil
 }
@@ -445,10 +530,98 @@ func formatTemplateURL(tmpl, value string) string {
 	return fmt.Sprintf(tmpl, escaped)
 }
 
-func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode string, hdrs map[string]string, isPerformer bool) (Candidate, error) {
+// catalogDocument removes unrelated controls before reading item fields and identifies explicit soft misses.
+func catalogDocument(page string, site, target string) (*xhtml.Node, error) {
+	root, err := xhtml.Parse(strings.NewReader(page))
+	if err != nil {
+		return nil, ErrLayoutChanged
+	}
+	var remove []*xhtml.Node
+	var password, hasHeading bool
+	for n := range root.Descendants() {
+		if n.Type != xhtml.ElementNode {
+			continue
+		}
+		switch n.Data {
+		case "nav", "template", "footer", "aside", "style", "noscript":
+			remove = append(remove, n)
+		case "script":
+			if typ := fc2Attr(n, "type"); typ != "application/ld+json" && typ != "application/json" {
+				remove = append(remove, n)
+			}
+		}
+		for _, a := range n.Attr {
+			if a.Key == "hidden" || a.Key == "aria-hidden" && a.Val == "true" {
+				remove = append(remove, n)
+				break
+			}
+		}
+	}
+	for _, n := range remove {
+		if n.Parent != nil {
+			n.Parent.RemoveChild(n)
+		}
+	}
+	var visible strings.Builder
+	for n := range root.Descendants() {
+		if n.Type == xhtml.TextNode && n.Parent != nil && n.Parent.Data != "script" {
+			visible.WriteString(n.Data)
+			visible.WriteByte(' ')
+			continue
+		}
+		if n.Type != xhtml.ElementNode {
+			continue
+		}
+		switch n.Data {
+		case "input":
+			if strings.EqualFold(fc2Attr(n, "type"), "password") {
+				password = true
+			}
+		case "h1", "title", "p", "h2":
+			text := strings.ToLower(strings.Join(strings.Fields(fc2Text(n)), " "))
+			switch strings.TrimRight(text, ".。!！") {
+			case "no results found", "no results", "item no longer available", "404", "404 not found", "page not found", "找不到結果", "没有找到结果", "查無結果", "該当する作品はありません":
+				return nil, ErrNotFound
+			case "login", "sign in", "log in", "ログイン", "登录", "登入":
+				if n.Data == "h1" || n.Data == "title" {
+					return nil, ErrUnauthorized
+				}
+			default:
+				hasHeading = hasHeading || n.Data == "h1" && text != ""
+			}
+		}
+		if fc2Attr(n, "id") == "challenge-form" || fc2Attr(n, "id") == "cf-browser-verification" {
+			return nil, &ChallengeError{SiteID: site, URL: target, Status: 200, IsChallenge: true}
+		}
+	}
+	if password && !hasHeading {
+		return nil, ErrUnauthorized
+	}
+	if IsChallengePage(visible.String()) {
+		return nil, &ChallengeError{SiteID: site, URL: target, Status: 200, IsChallenge: true}
+	}
+	return root, nil
+}
+
+// catalogHTML keeps only item-bearing markup for the structured-data and search-link parsers.
+func catalogHTML(body []byte, euc bool, site, target string) (string, error) {
+	root, err := catalogDocument(decodeHTMLBytes(body, euc), site, target)
+	if err != nil {
+		return "", err
+	}
+	var cleaned strings.Builder
+	if xhtml.Render(&cleaned, root) != nil {
+		return "", ErrLayoutChanged
+	}
+	return cleaned.String(), nil
+}
+
+// lookupSingle follows a bounded list of same-origin detail links and checks the selected identity.
+func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode string, hdrs map[string]string, isPerformer bool, verified string) (Candidate, error) {
 	if lookupCode == "" {
 		return Candidate{}, ErrNotFound
 	}
+	requested := lookupCode
 	if p.CodeTransform != nil {
 		lookupCode = strings.TrimSpace(p.CodeTransform(lookupCode))
 		if lookupCode == "" {
@@ -456,49 +629,89 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 		}
 	}
 	rawURL := formatTemplateURL(p.URLTemplate, lookupCode)
-	body, err := DoMetadataGET(ctx, p.Client, p.Limiter, rawURL, hdrs)
-	if err != nil {
-		var ce *ChallengeError
-		if errors.As(err, &ce) && ce.SiteID == "" {
-			cp := *ce
-			cp.SiteID = p.ProviderID
-			if cp.URL == "" {
-				cp.URL = rawURL
+	read := func(target string) (string, error) {
+		body, err := DoMetadataGET(ctx, p.Client, p.Limiter, target, hdrs)
+		if err != nil {
+			var ce *ChallengeError
+			if errors.As(err, &ce) && ce.SiteID == "" {
+				cp := *ce
+				cp.SiteID = p.ProviderID
+				if cp.URL == "" {
+					cp.URL = target
+				}
+				return "", &cp
 			}
-			return Candidate{}, &cp
+			return "", err
 		}
-		return Candidate{}, err
-	}
-	page := decodeHTMLBytes(body, p.DecodeEUCJP)
-	if IsChallengePage(page) {
-		return Candidate{}, &ChallengeError{SiteID: p.ProviderID, URL: rawURL, Status: http.StatusOK, IsChallenge: true}
+		return catalogHTML(body, p.DecodeEUCJP, p.ProviderID, target)
 	}
 	parsePage := func(doc string) (Candidate, error) {
 		cand, hadParseErr := parseStructuredHTMLWithStatus(doc)
-		if !isPerformer && cand.Title == "" {
+		if cand.Title == "" && (!isPerformer || cand.CoverURL == "") {
 			if hadParseErr {
 				return Candidate{}, fmt.Errorf("%w: malformed structured metadata", ErrLayoutChanged)
 			}
-			return Candidate{}, ErrNotFound
+			return Candidate{}, ErrLayoutChanged
 		}
-		if isPerformer && cand.Title == "" && cand.CoverURL == "" {
-			if hadParseErr {
-				return Candidate{}, fmt.Errorf("%w: malformed structured metadata", ErrLayoutChanged)
+		if isPerformer && p.SearchLinkPattern != nil {
+			if cand.Title == "" || !strings.EqualFold(strings.Join(strings.Fields(cand.Title), " "), strings.Join(strings.Fields(requested), " ")) {
+				return Candidate{}, ErrNotFound
 			}
-			return Candidate{}, ErrNotFound
+			if cand.CoverURL == "" {
+				return Candidate{}, ErrLayoutChanged
+			}
+		} else if !isPerformer {
+			if p.ProviderID == "dmm" {
+				for _, m := range reJSONLD.FindAllStringSubmatch(doc, 4) {
+					var item struct {
+						SKU     string `json:"sku"`
+						Product string `json:"productID"`
+					}
+					if json.Unmarshal([]byte(m[1]), &item) == nil {
+						if id := firstNonEmpty(item.SKU, item.Product); id != "" && !strings.EqualFold(id, lookupCode) && !sameCatalogCode(id, requested) {
+							return Candidate{}, ErrNotFound
+						}
+					}
+				}
+			}
+			if p.VerifyCodeMatch || slices.Contains([]string{"dmm", "javbus", "mgstage", "avbase", "avsox", "fc2_product", "javarchive", "amane_official", "prestige", "faleno", "dahlia"}, p.ProviderID) {
+				match, known := detailMatchesRequestedCode(doc, cand.Title, requested)
+				if known && !match {
+					return Candidate{}, ErrNotFound
+				}
+				if p.VerifyCodeMatch && !known {
+					return Candidate{}, ErrLayoutChanged
+				}
+			}
 		}
 		cand.ExternalID = lookupCode
 		return cand, nil
+	}
+	var lastErr error = ErrNotFound
+	if verified != "" {
+		page, err := read(verified)
+		var cand Candidate
+		if err == nil {
+			cand, err = parsePage(page)
+		}
+		if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrLayoutChanged) {
+			return cand, err
+		}
+		lastErr = err
+	}
+	page, err := read(rawURL)
+	if err != nil {
+		return Candidate{}, err
 	}
 	// Multi-step search-to-detail resolution for catalogs whose entry point is
 	// a search listing page (e.g. JavDB, AVSOX, minnano-av).
 	if p.SearchLinkPattern != nil {
 		matches := p.SearchLinkPattern.FindAllStringSubmatch(page, 20)
 		if len(matches) == 0 {
-			return Candidate{}, ErrNotFound
+			return Candidate{}, ErrLayoutChanged
 		}
 		maxCandidates := 1
-		if p.VerifyCodeMatch && !isPerformer {
+		if p.VerifyCodeMatch || isPerformer {
 			maxCandidates = 5
 		}
 		baseU, berr := url.Parse(rawURL)
@@ -506,8 +719,11 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 			return Candidate{}, ErrNotFound
 		}
 		seenLinks := map[string]bool{}
-		var lastErr error = ErrNotFound
 		tried := 0
+		if verified != "" {
+			seenLinks[verified] = true
+			tried++
+		}
 		for _, m := range matches {
 			if len(m) < 2 || strings.TrimSpace(m[1]) == "" {
 				continue
@@ -529,17 +745,8 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 			if tried > maxCandidates {
 				break
 			}
-			dBody, derr := DoMetadataGET(ctx, p.Client, p.Limiter, target, hdrs)
+			dPage, derr := read(target)
 			if derr != nil {
-				var ce *ChallengeError
-				if errors.As(derr, &ce) && ce.SiteID == "" {
-					cp := *ce
-					cp.SiteID = p.ProviderID
-					if cp.URL == "" {
-						cp.URL = target
-					}
-					derr = &cp
-				}
 				if !errors.Is(derr, ErrNotFound) {
 					lastErr = derr
 				}
@@ -548,10 +755,6 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 				}
 				continue
 			}
-			dPage := decodeHTMLBytes(dBody, p.DecodeEUCJP)
-			if IsChallengePage(dPage) {
-				return Candidate{}, &ChallengeError{SiteID: p.ProviderID, URL: target, Status: http.StatusOK, IsChallenge: true}
-			}
 			cand, perr := parsePage(dPage)
 			if perr != nil {
 				if !errors.Is(perr, ErrNotFound) {
@@ -559,20 +762,27 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 				}
 				continue
 			}
-			if p.VerifyCodeMatch && !isPerformer && !detailMatchesRequestedCode(dPage, cand.Title, lookupCode) {
-				continue
-			}
 			return cand, nil
+		}
+		if tried == 0 {
+			return Candidate{}, ErrLayoutChanged
 		}
 		return Candidate{}, lastErr
 	}
 	return parsePage(page)
 }
 
-func detailMatchesRequestedCode(page, title, requestedCode string) bool {
+// sameCatalogCode compares canonical codes while retaining namespace boundaries.
+func sameCatalogCode(a, b string) bool {
+	left, right := identity.ParseCode(a), identity.ParseCode(b)
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b)) || left.Matched && right.Matched && left.Namespace == right.Namespace && left.Code == right.Code
+}
+
+// detailMatchesRequestedCode distinguishes missing identity from an explicit different code.
+func detailMatchesRequestedCode(page, title, requestedCode string) (bool, bool) {
 	want := identity.ParseCode(strings.ReplaceAll(requestedCode, "/", " "))
 	if !want.Matched {
-		return true
+		return false, false
 	}
 	checkKV := func(re *regexp.Regexp, limit int) (matched bool, ok bool) {
 		for _, m := range re.FindAllStringSubmatch(page, limit) {
@@ -595,18 +805,18 @@ func detailMatchesRequestedCode(page, title, requestedCode string) bool {
 		return false, false
 	}
 	if m, ok := checkKV(rePanelBlockKV, 48); ok {
-		return m
+		return m, true
 	}
 	if m, ok := checkKV(reTableKV, 64); ok {
-		return m
+		return m, true
 	}
 	if m, ok := checkKV(reSpanHeaderKV, 48); ok {
-		return m
+		return m, true
 	}
 	if got := identity.ParseCode(strings.ReplaceAll(title, "/", " ")); got.Matched {
-		return strings.EqualFold(got.Code, want.Code)
+		return strings.EqualFold(got.Code, want.Code), true
 	}
-	return want.Namespace != avidentity.NamespaceFC2
+	return false, false
 }
 
 func decodeHTMLBytes(raw []byte, forceEUCJP bool) string {
@@ -916,16 +1126,14 @@ func mergeNextDataCandidate(cand *Candidate, rawJSON string) bool {
 	return true
 }
 
-// AmaneOfficialProvider routes standard catalog codes to their matching
-// official studio catalog domain from the 29 verified amane 0.30.0 makers.
+// AmaneOfficialProvider routes standard catalog codes to the matching studio domain.
 type AmaneOfficialProvider struct {
 	BaseURLOverride string
 	Client          *http.Client
 	Limiter         *HostRateLimiter
 }
 
-// AmanePrefixToMaker maps common studio release prefixes to their verified
-// amane 0.30.0 manufacturer key in AmaneMakerDomains.
+// AmanePrefixToMaker maps studio release prefixes to keys in AmaneMakerDomains.
 var AmanePrefixToMaker = map[string]string{
 	"ATID": "ATTACKERS", "RBD": "ATTACKERS", "SHKD": "ATTACKERS", "SSPD": "ATTACKERS",
 	"BF": "BEFREE", "CJOD": "BI", "BBAN": "BIBIAN", "DASD": "DAS", "DASS": "DAS",
@@ -1175,8 +1383,7 @@ func (p *GfriendsProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	}, nil
 }
 
-// AmaneMakerDomains maps the 29 verified amane 0.30.0 official manufacturer
-// keys plus Prestige/FALENO/DAHLIA to their canonical studio catalog labels.
+// AmaneMakerDomains maps the supported amane manufacturer keys to studio catalog hosts.
 var AmaneMakerDomains = map[string]string{
 	"ATTACKERS":      "attackers.net",
 	"BEFREE":         "befreebe.com",

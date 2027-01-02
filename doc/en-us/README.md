@@ -55,15 +55,15 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 | Component | Version / Baseline | Source of Truth |
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
-| MyGo | `v1.0.0-beta.19` | `go.mod` |
-| MyGo-MediaCore | `v0.6.0` | `go.mod` |
+| MyGo | `v1.0.0-beta.20` | `go.mod` |
+| MyGo-MediaCore | `v0.7.0` | `go.mod` |
 | MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
 | `golang.org/x/net` / `image` / `sys` / `text` | `v0.65.0` / `v0.49.0` / `v0.51.0` / `v0.45.0` | `go.mod` |
-| Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.5.1` | `go.mod` / `MyGo-MediaCore/androidhost` |
-| Android native libraries | AndroidX WebKit `1.14.0`, AndroidX Window `1.4.0` / `1.5.1`, `zxing-android-embedded` `4.3.0`, ZXing Core `3.5.3` | `MyGo-MediaCore/androidhost` & `MyGo-UI/mobile/androidstyle` |
+| Built-in video players | MyGo `ui/video` (`Media Foundation` / `AVFoundation` / `GStreamer`) & AndroidX Media3 `1.11.2` | `go.mod` / `MyGo-MediaCore/androidhost` |
+| Android native libraries | AndroidX WebKit `1.18.0`, AndroidX Window `1.5.1` / `1.4.0`, `zxing-android-embedded` `4.3.0`, ZXing Core `3.6.0` | `MyGo-MediaCore/androidhost` & `MyGo-UI/mobile/androidstyle` |
 | Overlay mesh engine (`EasyTier`) | `v2.7.2` (Android bundled `libeasytier_ffi.so` / desktop on-demand `easytier-core`) | `MyGo-MediaCore/peer` & `MyGo-Network/etcores` |
-| Transfer engine (`aria2`) | `1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1` (Android `libaria2c.so`) / `1.37.0-motrix.28` (optional desktop managed install) | `MyGo-MediaCore/download` |
+| Transfer engine (`aria2`) | `1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1` (Android `libaria2c.so`) / `1.37.0-motrix.30` (optional desktop managed install) | `MyGo-MediaCore/download` |
 | FFmpeg & AV1 encoders | External/custom/`PATH` discovery or optional desktop managed FFmpeg `9.1` install + live synthetic probes | [optimizer.md](optimizer.md), [upstream.md](upstream.md) |
-| Peach reference baseline | `945ae9bbcc3f6fb3a98271d8ac22a6a347497041` (amane `0.30.0`) | [upstream.md](upstream.md) |
+| Peach reference | Latest public release (including prereleases), default branch and their respective amane versions | [upstream.md](upstream.md) |

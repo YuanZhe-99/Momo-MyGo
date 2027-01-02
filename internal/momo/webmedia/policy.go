@@ -13,7 +13,6 @@ var sites = map[string]web.Site{
 			return host == "surrit.com"
 		}},
 	Jable: {Domain: "jable.tv", Editable: true, Render: true, AllowRedirects: true, Media: true,
-		PathKey: func(p string) string { return logicalPath(Jable, p) },
 		AllowAsset: func(origin, host string, role web.Purpose) bool {
 			return host == "cdn."+origin || role == web.Cover && host == "assets-cdn."+origin
 		}},

@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -168,6 +170,8 @@ type verificationWindow struct {
 	done       func([]mygo.Cookie, error)
 	cancel     func()
 	generation string
+	recheck    func()
+	checking   bool
 }
 
 // verificationURL accepts only a built-in site's declared HTTPS origin.
@@ -214,7 +218,7 @@ func (a *App) closeVerification() {
 		}
 		if v.mobile != nil {
 			v.mobile.Close()
-		} else {
+		} else if v.window != nil {
 			v.window.Destroy()
 		}
 	}
@@ -260,11 +264,79 @@ func (a *App) openVerification(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 			a.submitVerification(ch, retryCookies(cookies, u.Hostname(), time.Now()), false)
 		})
 	}) {
-		st.verification.generation = ch.Generation
+		v := st.verification
+		v.generation = ch.Generation
+		// Capture the approved surface before scheduling reads outside the UI thread.
+		surface := v.mobile
+		var page *mygo.Page
+		if v.window != nil {
+			surface = &mediagui.SiteVerification{}
+			page = v.window.Page()
+		}
+		if read := surface.MetadataReader(page, ch.URL); read != nil {
+			v.recheck = func() { a.recheckInWindow(v, ch, read) }
+		}
 	} else {
 		st.verifyFailure[ch.SiteID] = L.VerifyFlowFallback()
 		a.changed()
 	}
+}
+
+// recheckInWindow keeps a single verified view alive until the pending reads finish or the user cancels.
+// Matching a page and committing a field are separate operations owned by the original Fetch task.
+func (a *App) recheckInWindow(v *verificationWindow, ch fetch.PendingChallenge, read func(context.Context, string, int64) (string, int, error)) {
+	st := a.getManageState()
+	if st.verification != v || a.locked || a.ctx.Err() != nil || v.checking || st.verifyBusy[ch.SiteID] || a.mobile != nil && a.mobile.background {
+		return
+	}
+	node := a.node
+	ctx, cancel := context.WithCancel(a.ctx)
+	v.cancel, v.checking = cancel, true
+	st.verifyBusy[ch.SiteID] = true
+	st.srcNotice = ""
+	delete(st.verifyFailure, ch.SiteID)
+	a.changed()
+	a.async(func() {
+		matched, missed, err := node.RecheckFetchInBrowser(ctx, ch.SiteID, ch.Generation, read)
+		a.later(func() {
+			delete(st.verifyBusy, ch.SiteID)
+			if st.verification != v || ctx.Err() != nil || a.locked {
+				cancel()
+				return
+			}
+			if matched+missed > 0 {
+				st.srcNotice, st.srcNoticeTone = L.VerifyFlowCounts(ch.Label, matched, missed), "ok"
+			}
+			if err != nil {
+				st.verifyFailure[ch.SiteID] = L.VerifyFlowFailed()
+				st.srcNoticeTone = "warn"
+				// A second gate may depend on the first page's private session. Give it back
+				// to the user only for the same site, and never submit another check automatically.
+				if errors.Is(err, fetch.ErrAccessBlocked) || errors.Is(err, fetch.ErrUnauthorized) {
+					for _, next := range a.node.ListFetchChallenges() {
+						if next.SiteID != ch.SiteID || next.Generation == ch.Generation || next.Rechecking || next.AffectedWorks == 0 || next.LastError != "verification_required" && next.LastError != "waiting_auth" {
+							continue
+						}
+						spec, known := fetch.SiteSpecByID(next.SiteID)
+						if !known || verificationURL(spec, next.URL) == "" {
+							break
+						}
+						cancel()
+						v.generation, v.checking, v.cancel = next.Generation, false, nil
+						v.recheck = func() { a.recheckInWindow(v, next, read) }
+						if v.window != nil {
+							v.window.Show()
+							v.window.Focus()
+						}
+						a.changed()
+						return
+					}
+				}
+			}
+			a.closeVerification()
+			a.Refresh()
+		})
+	})
 }
 
 // privateSiteAvailable checks desktop runtime availability. Android checks profile support when opening.
@@ -281,7 +353,7 @@ func (a *App) verificationHint() string {
 }
 
 // openPrivateSite opens a caller-approved HTTPS origin in a visible, isolated, untrusted view.
-// The caller owns generation and site checks. A completed check returns only cookies for target.
+// A metadata reader can keep this view open. Cookie handoff is restricted to the original target.
 func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, error)) bool {
 	if a.locked || !privateSiteAvailable() || a.ctx.Err() != nil {
 		return false
@@ -318,9 +390,21 @@ func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, err
 	}
 	v := &verificationWindow{window: w}
 	st.verification = v
+	w.Page().OnWillNavigate(func(event *mygo.NavigateEvent) {
+		to, err := url.Parse(event.URL)
+		if err != nil || to.Scheme != "https" || to.User != nil || !strings.EqualFold(to.Host, u.Host) {
+			event.PreventDefault()
+		}
+	})
 	w.Page().OnPageTitleUpdated(func(event *mygo.TitleEvent) { event.PreventDefault() })
 	w.OnClose(func(e *mygo.CloseEvent) {
 		if st.verification != v || a.locked || e.Quitting || a.ctx.Err() != nil {
+			return
+		}
+		if v.recheck != nil {
+			e.PreventDefault()
+			w.Hide()
+			v.recheck()
 			return
 		}
 		// Read before the last page closes, which destroys the in-memory store.
@@ -333,6 +417,9 @@ func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, err
 	})
 	w.OnClosed(func() {
 		if st.verification == v {
+			if v.cancel != nil {
+				v.cancel()
+			}
 			st.verification = nil
 		}
 	})
@@ -343,6 +430,16 @@ func (a *App) openPrivateSite(label, target string, done func([]mygo.Cookie, err
 func (a *App) finishMobileCheck(v *verificationWindow, err error) {
 	st := a.getManageState()
 	if st.verification != v || a.locked || a.mobile == nil || a.mobile.background || a.ctx.Err() != nil {
+		return
+	}
+	if v.recheck != nil {
+		if err == nil {
+			v.recheck()
+		} else {
+			a.closeVerification()
+			a.changed()
+			v.done(nil, err)
+		}
 		return
 	}
 	st.verification = nil
@@ -361,7 +458,13 @@ func (a *App) mobileSiteCheck(v *verificationWindow) {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(onlineGap), s.Gap(onlineSmallGap), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			btn(a.pal(), btnOpts{key: "verify-cancel", label: L.ActionCancel(), onClick: a.mobileBack}).Style(s.Height(onlineTouchH))
 			ui.Text(v.label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
-			btn(a.pal(), btnOpts{key: "verify-recheck", label: L.SourcesVerifyResume(), variant: btnPrimary, onClick: func() { a.finishMobileCheck(v, nil) }}).Style(s.Height(onlineTouchH))
+			show(a, func() bool { return v.checking }, func(checking bool) {
+				if checking {
+					ui.Spinner().Style(s.Size(onlineChipH))
+					return
+				}
+				btn(a.pal(), btnOpts{key: "verify-recheck", label: L.SourcesVerifyResume(), variant: btnPrimary, onClick: func() { a.finishMobileCheck(v, nil) }}).Style(s.Height(onlineTouchH))
+			})
 		})
 		ui.NativeView(v.mobile.View()).Key("verify-webview").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	})
@@ -397,6 +500,9 @@ func (a *App) submitVerification(ch fetch.PendingChallenge, cookie string, skip 
 				st.srcNotice, st.srcNoticeTone = L.SourcesVerifySkipped(ch.Label), "warn"
 			} else {
 				st.srcNotice, st.srcNoticeTone = L.SourcesVerifyResumed(ch.Label), "ok"
+				if result := a.node.ListFetchSiteStatuses()[ch.SiteID].LastLookup; result == "matched" || result == "no_match" {
+					st.srcNotice += " · " + lookupLabel(result)
+				}
 			}
 			a.Refresh()
 		})

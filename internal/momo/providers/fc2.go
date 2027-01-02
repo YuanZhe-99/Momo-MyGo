@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -24,8 +25,8 @@ var (
 	fc2Heading = regexp.MustCompile(`(?i)^\[?FC2-PPV-([0-9]+)\]?\s*`)
 )
 
-// mergeFC2Member fills missing fields while preserving the first credible value in source order.
-func mergeFC2Member(dst *Candidate, src Candidate) bool {
+// supplement fills gaps in source order. Higher-priority evidence stays attached to the work.
+func supplement(dst *Candidate, src Candidate) {
 	if dst.ExternalID == "" {
 		dst.ExternalID = src.ExternalID
 	}
@@ -51,29 +52,50 @@ func mergeFC2Member(dst *Candidate, src Candidate) bool {
 	if len(dst.Performers) == 0 {
 		dst.Performers = src.Performers
 	}
+}
+
+// mergeGeneralMember looks for missing identifying fields and keeps a logo with its own studio.
+func mergeGeneralMember(dst *Candidate, src Candidate) bool {
+	supplement(dst, src)
+	if dst.Studio == "" {
+		dst.Studio = src.Studio
+	}
+	if dst.StudioLogoURL == "" && dst.Studio != "" && strings.EqualFold(dst.Studio, src.Studio) {
+		dst.StudioLogoURL = src.StudioLogoURL
+	}
+	return dst.Title == "" || dst.ReleaseDate == "" || dst.Studio == "" || len(dst.Performers) == 0
+}
+
+// mergeFC2Member excludes seller identities while filling gaps from specialized sites.
+func mergeFC2Member(dst *Candidate, src Candidate) bool {
+	supplement(dst, src)
 	return dst.Title == "" || dst.ReleaseDate == "" || len(dst.Tags) == 0 || len(dst.Performers) == 0
 }
 
-// needsMoreMetadata keeps interrupted FC2 lookups pending only for missing, unlocked fields.
-// Other namespaces retain the shared engine's first-match policy.
-func needsMoreMetadata(_ FetchOptions, current map[string]string, locked map[string]bool, candidates []Candidate) bool {
+// needsMoreMetadata keeps interrupted lookups pending for missing, unlocked identifying fields.
+func needsMoreMetadata(opts FetchOptions, current map[string]string, locked map[string]bool, candidates []Candidate) bool {
 	if len(candidates) == 0 {
 		return true
 	}
-	if !slices.ContainsFunc(candidates, func(c Candidate) bool {
+	fields := []string{"title", "release_date", "performers"}
+	if slices.ContainsFunc(candidates, func(c Candidate) bool {
 		return c.ProviderID == "fc2" || c.ProviderID == "general" && strings.HasPrefix(c.ExternalID, "FC2-PPV-")
 	}) {
-		return false
+		fields = append(fields, "tags")
+	} else {
+		fields = append(fields, "studio")
 	}
-	for _, field := range []string{"title", "release_date", "tags", "performers"} {
-		if !locked[field] && current[field] == "" && !slices.ContainsFunc(candidates, func(c Candidate) bool { return c.FieldMap()[field] != "" }) {
+	for _, field := range fields {
+		if !locked[field] && (current[field] == "" || opts.Mode == ModeFullRefresh) && !slices.ContainsFunc(candidates, func(c Candidate) bool {
+			return (field != "performers" || c.ProviderID != "people") && c.FieldMap()[field] != ""
+		}) {
 			return true
 		}
 	}
 	return false
 }
 
-// fc2Metadata handles the two catalogs requiring positive evidence of an article number.
+// fc2Metadata handles catalogs requiring positive evidence of an article number.
 type fc2Metadata struct {
 	*StructuredHTMLProvider
 }
@@ -85,6 +107,11 @@ func fc2Source(id string, cli *http.Client, lim *HostRateLimiter, headers func()
 
 // Lookup follows at most one same-origin JAVten result and verifies the work itself.
 func (p *fc2Metadata) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
+	return p.LookupVerified(ctx, q, "")
+}
+
+// LookupVerified reuses a checked JAVten detail only for the same numeric article ID.
+func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verified string) (Candidate, error) {
 	id := FC2NumericID(q.Code)
 	if id == "" {
 		return Candidate{}, ErrNamespaceSkip
@@ -98,38 +125,50 @@ func (p *fc2Metadata) Lookup(ctx context.Context, q LookupQuery) (Candidate, err
 		if err != nil {
 			return nil, err
 		}
-		body := string(raw)
-		if IsChallengePage(body) {
-			return nil, &ChallengeError{SiteID: p.ID(), URL: target, Status: http.StatusOK, IsChallenge: true}
-		}
-		return html.Parse(strings.NewReader(body))
+		return catalogDocument(string(raw), p.ID(), target)
 	}
 	var doc *html.Node
 	var err error
-	if p.ID() == "javten" {
-		doc, err = get(javtenOrigin + "/search?kw=" + id)
+	if p.ID() == "fc2cmadb" {
+		doc, err = get("https://fc2cmadb.com/articles/" + id)
+		if err != nil {
+			return Candidate{}, err
+		}
+		return articleCandidate(doc, id)
+	} else if p.ID() == "javten" {
+		detail := func(raw string) string {
+			u, e := url.Parse(raw)
+			if e != nil || u.User != nil || u.Opaque != "" || u.RawPath != "" || u.Scheme != "" && u.Scheme != "https" || u.Host != "" && u.Host != "javten.com" {
+				return ""
+			}
+			m := javtenWork.FindStringSubmatch(u.Path)
+			if len(m) != 2 || m[1] != id || strings.HasSuffix(u.Path, "/..") || strings.HasSuffix(u.Path, "/.") {
+				return ""
+			}
+			return javtenOrigin + u.EscapedPath()
+		}
+		target := detail(verified)
+		search := target == "" || target != verified
+		if search {
+			target = javtenOrigin + "/search?kw=" + id
+		}
+		doc, err = get(target)
 		if err != nil {
 			return Candidate{}, err
 		}
 		// A single result can redirect directly to the detail page.
-		if fc2WorkTitle(doc, true) == "" {
-			var target string
+		if search && fc2WorkTitle(doc, true) == "" {
+			target = ""
 			for a := range doc.Descendants() {
 				if a.Data != "a" {
 					continue
 				}
-				u, e := url.Parse(fc2Attr(a, "href"))
-				if e != nil || u.User != nil || u.Opaque != "" || u.RawPath != "" || u.Scheme != "" && u.Scheme != "https" || u.Host != "" && u.Host != "javten.com" {
-					continue
-				}
-				m := javtenWork.FindStringSubmatch(u.Path)
-				if len(m) == 2 && m[1] == id && !strings.HasSuffix(u.Path, "/..") && !strings.HasSuffix(u.Path, "/.") {
-					target = javtenOrigin + u.EscapedPath()
+				if target = detail(fc2Attr(a, "href")); target != "" {
 					break
 				}
 			}
 			if target == "" {
-				return Candidate{}, ErrNotFound
+				return Candidate{}, ErrLayoutChanged
 			}
 			doc, err = get(target)
 		}
@@ -140,6 +179,9 @@ func (p *fc2Metadata) Lookup(ctx context.Context, q LookupQuery) (Candidate, err
 		return Candidate{}, err
 	}
 	title := fc2WorkTitle(doc, p.ID() == "javten")
+	if title == "" {
+		return Candidate{}, ErrLayoutChanged
+	}
 	m := fc2Heading.FindStringSubmatch(title)
 	if len(m) != 2 || m[1] != id {
 		return Candidate{}, ErrNotFound
@@ -231,6 +273,62 @@ func (p *fc2Metadata) Lookup(ctx context.Context, q LookupQuery) (Candidate, err
 		}
 	}
 	return c, nil
+}
+
+// articleCandidate accepts only the numbered article and its explicit cast from the returned page.
+// Writer, comments, aliases and delayed data unavailable in the page cannot supply a person.
+func articleCandidate(doc *html.Node, id string) (Candidate, error) {
+	for n := range doc.Descendants() {
+		if n.Data != "script" || fc2Attr(n, "type") != "application/json" || n.FirstChild == nil {
+			continue
+		}
+		var page struct {
+			Component string `json:"component"`
+			Props     struct {
+				Article struct {
+					ID    json.Number `json:"video_id"`
+					Title string      `json:"title"`
+					Date  string      `json:"release_date"`
+					Image string      `json:"image_url"`
+					Tags  []struct {
+						Name string `json:"name"`
+					} `json:"tags"`
+				} `json:"article"`
+				Cast []struct {
+					Name string `json:"name"`
+				} `json:"actresses"`
+			} `json:"props"`
+		}
+		if json.Unmarshal([]byte(n.FirstChild.Data), &page) != nil || page.Component != "Articles/Show" {
+			continue
+		}
+		item := page.Props.Article
+		if item.ID == "" || strings.TrimSpace(item.Title) == "" {
+			return Candidate{}, ErrLayoutChanged
+		}
+		if item.ID.String() != id {
+			return Candidate{}, ErrNotFound
+		}
+		c := Candidate{ProviderID: "fc2cmadb", ExternalID: id, Title: strings.TrimSpace(item.Title), Confidence: 0.85}
+		if _, err := time.Parse(time.DateOnly, item.Date); err == nil {
+			c.ReleaseDate = item.Date
+		}
+		if u, err := url.Parse(item.Image); err == nil && u.Scheme == "https" && u.User == nil && u.Hostname() == u.Host && strings.HasSuffix(u.Host, ".fc2.com") && u.RawQuery == "" && u.Fragment == "" {
+			c.CoverURL = u.String()
+		}
+		for _, tag := range item.Tags {
+			if name := strings.TrimSpace(tag.Name); name != "" && !slices.Contains(c.Tags, name) {
+				c.Tags = append(c.Tags, name)
+			}
+		}
+		for _, person := range page.Props.Cast {
+			if name := strings.TrimSpace(person.Name); name != "" && !slices.Contains(c.Performers, name) {
+				c.Performers = append(c.Performers, name)
+			}
+		}
+		return c, nil
+	}
+	return Candidate{}, ErrLayoutChanged
 }
 
 // fc2WorkTitle reads only a site-owned work heading, never a related card.

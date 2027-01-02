@@ -68,7 +68,11 @@ Write clear, natural, idiomatic prose aimed at users and external developers rat
 | series | 系列 | 系列 |
 | Fetch | Fetch（信息获取） | Fetch（資訊取得） |
 | source (metadata provider) | 来源 | 來源 |
+| user-assisted verification | 人工验证 | 人工驗證 |
+| recheck | 复查 | 重新檢查 |
 | online favorites | 在线收藏 | 線上收藏 |
+| site order | 来源排序 | 來源排序 |
+| popular | 热门 | 熱門 |
 | release date | 发行日期 | 發行日期 |
 | date added (website) | 上架日期 | 上架日期 |
 | isolated WebView profile | 独立 WebView 配置 | 獨立 WebView 設定檔 |
@@ -83,6 +87,8 @@ Write clear, natural, idiomatic prose aimed at users and external developers rat
 | Alternate encode | 替代编码 | 替代編碼 |
 | task center | 任务中心 | 工作中心 |
 | source (playback) | 播放来源 | 播放來源 |
+| time to first frame | 首帧耗时 | 首幀耗時 |
+| rebuffering | 再缓冲 | 重新緩衝 |
 | direct play / direct stream / transcode | 直接播放 / 直接串流 / 转码 | 直接播放 / 直接串流 / 轉碼 |
 | backup | 备份 | 備份 |
 | restore drill | 恢复演练 | 復原演練 |

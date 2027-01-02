@@ -180,7 +180,7 @@ func (v onlineView) grid(r *onlineRoute, films []webmedia.Film) {
 	}
 	for start := 0; start < len(films); {
 		end := len(films)
-		if channel == "released" || channel == "added" {
+		if (channel == "released" || channel == "added") && (r.query.Sort == "" || r.query.Sort == "default") {
 			date := day(films[start])
 			end = start + 1
 			for end < len(films) && day(films[end]) == date {
@@ -238,11 +238,7 @@ func (v onlineView) card(r, section *onlineRoute, f webmedia.Film, index int) {
 	}
 	el.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(onlineSmallGap)).Children(func() {
-			rank := 0
-			if section.query.Channel == "popular" && index >= 0 && (section.query.Sort == "" || section.query.Sort == "default") {
-				rank = index + 1
-			}
-			v.cover(f, rank)
+			v.cover(f, f.Rank)
 			ui.Text(label).Style(s.Width(s.Fill), s.FontSize(fontBody), s.FontWeight(600), s.TextColor(v.p.text), s.MaxLines(2), s.Ellipsis("…"))
 			meta := filmDate(f, section.query.Channel == "added" || section.query.Channel == "discover")
 			if section.local[f.Ref] && !v.prefs.PrivacyBlur {

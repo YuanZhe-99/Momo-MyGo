@@ -467,7 +467,7 @@ func TestHomeLibraryFavoritesHistoryExploreAndPlayerRender(t *testing.T) {
 	a.playerMediaID = mDone
 	a.playerEdID = edDone
 	a.playerSources = []resolver.Candidate{
-		{SourceID: "loc-1", NodeID: identity.NewNodeID(), NodeName: "This PC", EditionID: edDone, IsLocal: true, Mode: resolver.ModeDirectPlay, VideoCodec: "av1", Width: 3840, Height: 2160},
+		{SourceID: "loc-1", NodeID: identity.NewNodeID(), NodeName: "This PC", EditionID: edDone, IsLocal: true, SourceCanTranscode: true, Mode: resolver.ModeDirectPlay, VideoCodec: "av1", Width: 3840, Height: 2160},
 	}
 	cp := a.playerSources[0]
 	a.playerActive = &cp

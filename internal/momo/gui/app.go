@@ -927,6 +927,7 @@ func show[K comparable](a *App, model func() K, view func(K)) {
 // active players and auxiliary windows cleanly.
 func (a *App) BeforeQuit() {
 	a.quitting = true
+	a.clearVerifications()
 	a.leaveWebRoutes(true)
 	a.savePlayerProgressSync()
 	a.closeVideoPlayer()
@@ -1276,7 +1277,7 @@ func (a *App) Focus() {
 		}
 		a.observeWindow(a.window, true)
 		a.window.OnClose(func(e *mygo.CloseEvent) {
-			a.closeVerification()
+			a.clearVerifications()
 			a.flushDockedPlayer()
 			if a.quitting {
 				a.window = nil
@@ -1307,6 +1308,7 @@ func (a *App) handleClose() {
 	if a.window == nil {
 		return
 	}
+	a.clearVerifications()
 	a.flushDockedPlayer()
 	if a.quitting || a.tray == nil || a.prefs.CloseQuits {
 		a.window.Close()
@@ -1332,6 +1334,7 @@ func (a *App) flushDockedPlayer() {
 // onMobileBackground stops foreground-only requests, notifies the network
 // manager to enter Android BackgroundSuspend idle policy, and saves playback.
 func (a *App) onMobileBackground() {
+	a.getManageState().verified.Clear()
 	if a.getManageState().verification != nil {
 		a.closeVerification()
 		a.changed()

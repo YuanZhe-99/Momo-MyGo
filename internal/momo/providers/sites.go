@@ -30,7 +30,7 @@ var builtinSiteSpecs = []SiteSpec{
 	{ID: "dahlia", Label: "DAHLIA", GroupID: "official", AuthMode: SiteAuthNone, ProbeURL: "https://dahlia-av.jp/"},
 
 	{ID: "r18dev", Label: "r18.dev", GroupID: "general", AuthMode: SiteAuthNone, ProbeURL: "https://r18.dev/"},
-	{ID: "dmm", Label: "DMM / FANZA", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.dmm.co.jp/"},
+	{ID: "dmm", Label: "DMM / FANZA", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.dmm.co.jp/top/"},
 	{ID: "avbase", Label: "AVBase", GroupID: "general", AuthMode: SiteAuthNone, ProbeURL: "https://www.avbase.net/"},
 	{ID: "javbus", Label: "JavBus", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://www.javbus.com/"},
 	{ID: "javdb", Label: "JavDB", GroupID: "general", AuthMode: SiteAuthOptionalCookie, ProbeURL: "https://javdb.com/"},
@@ -65,6 +65,15 @@ const javDBItemPath = `/v/[A-Za-z0-9]+`
 
 var javDBLink = regexp.MustCompile(`href=["'](` + javDBItemPath + `)["']`)
 var javDBDetail = regexp.MustCompile(`^https://javdb\.com` + javDBItemPath + `$`)
+
+// dmmConfirmation recognizes the site's localized interstitial without accepting it as item metadata.
+var dmmConfirmation = regexp.MustCompile(`(?i)<title\b[^>]*>\s*(?:年齢認証|年齢確認|age verification)\s*[-|]\s*(?:fanza|dmm(?:\.com)?)\s*</title>`)
+
+// RequiresConfirmation recognizes provider-specific gates on both the initial
+// page and a browser recheck, even if the server keeps the original URL.
+func RequiresConfirmation(site, page string) bool {
+	return site == "dmm" && dmmConfirmation.MatchString(page)
+}
 
 // init supplies source-specific policies before opening the first node.
 func init() {
@@ -231,7 +240,7 @@ func probeSite(e *Engine, ctx context.Context, cli *http.Client, spec SiteSpec) 
 		defer resp.Body.Close()
 		var peek []byte
 		if method != http.MethodHead {
-			peek, _ = io.ReadAll(io.LimitReader(resp.Body, 8192))
+			peek, _ = io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		}
 		return resp.StatusCode, resp.Header, peek, nil
 	}
@@ -249,16 +258,24 @@ func probeSite(e *Engine, ctx context.Context, cli *http.Client, spec SiteSpec) 
 	case "theporndb":
 		code, hdr, peek, err = doReq(http.MethodGet, nil, "")
 	default:
-		code, hdr, peek, err = doReq(http.MethodHead, nil, "")
-		if err == nil && (code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented) {
+		// A HEAD response omits the form or script that distinguishes a human
+		// check from a normal page. Keep large indexes and custom APIs lightweight.
+		if _, known := SiteSpecByID(spec.ID); known && spec.ID != "gfriends" && spec.AuthMode != SiteAuthAPIKey {
 			code, hdr, peek, err = doReq(http.MethodGet, nil, "")
+		} else {
+			code, hdr, peek, err = doReq(http.MethodHead, nil, "")
+			if err == nil && (code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented) {
+				code, hdr, peek, err = doReq(http.MethodGet, nil, "")
+			}
 		}
 	}
 	latMs := int(time.Since(start).Milliseconds())
 	if err != nil {
 		return SiteStatus{SiteID: spec.ID, Status: "error", LatencyMs: latMs}
 	}
-	if strings.EqualFold(hdr.Get("Cf-Mitigated"), "challenge") {
+	checkBody := code == http.StatusForbidden || code == http.StatusServiceUnavailable || code >= 200 && code < 300
+	if spec.AuthMode != SiteAuthAPIKey && (strings.EqualFold(hdr.Get("Cf-Mitigated"), "challenge") ||
+		checkBody && len(peek) > 0 && (IsChallengePage(string(peek)) || RequiresConfirmation(spec.ID, string(peek)))) {
 		e.RecordChallenge(spec.ID, spec.ProbeURL)
 		return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs, NeedsVerify: true, ChallengeURL: spec.ProbeURL}
 	}
@@ -272,18 +289,10 @@ func probeSite(e *Engine, ctx context.Context, cli *http.Client, spec SiteSpec) 
 		if spec.AuthMode == SiteAuthAPIKey {
 			return SiteStatus{SiteID: spec.ID, Status: "waiting_auth", LatencyMs: latMs}
 		}
-		if code == http.StatusForbidden && len(peek) > 0 && IsChallengePage(string(peek)) {
-			e.RecordChallenge(spec.ID, spec.ProbeURL)
-			return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs, NeedsVerify: true, ChallengeURL: spec.ProbeURL}
-		}
 		return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs}
 	case code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable:
 		return SiteStatus{SiteID: spec.ID, Status: "rate_limited", LatencyMs: latMs}
 	case code >= 200 && code < 400 || code == http.StatusNotFound:
-		if len(peek) > 0 && IsChallengePage(string(peek)) {
-			e.RecordChallenge(spec.ID, spec.ProbeURL)
-			return SiteStatus{SiteID: spec.ID, Status: "blocked", LatencyMs: latMs, NeedsVerify: true, ChallengeURL: spec.ProbeURL}
-		}
 		return SiteStatus{SiteID: spec.ID, Status: "ready", LatencyMs: latMs}
 	default:
 		return SiteStatus{SiteID: spec.ID, Status: "error", LatencyMs: latMs}

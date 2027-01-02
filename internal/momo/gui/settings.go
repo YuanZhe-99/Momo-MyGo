@@ -243,6 +243,10 @@ func (a *App) settingsGeneralBody() {
 		})
 	})
 
+	a.settingsGroup(L.WebLanguage(), func() {
+		a.websiteLanguageSettings(false)
+	})
+
 	a.settingsGroup(L.SettingsSecBackground(), func() {
 		autoDesc := L.SettingsAutostartDescPC()
 		startTrayTitle := L.SettingsStartTrayPC()

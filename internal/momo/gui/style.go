@@ -165,10 +165,11 @@ func syncedSignal[T comparable](read func() T) *ui.Signal[T] {
 
 // Layout tokens shared across desktop views.
 const (
-	fontSmall   = 12
-	fontBody    = 14
-	fontSection = 16
-	fontTitle   = 22
+	fontSmall          = 12
+	verifyWindowHeight = 760
+	fontBody           = 14
+	fontSection        = 16
+	fontTitle          = 22
 
 	radiusCtl  = 8
 	radiusCard = 12

@@ -532,6 +532,9 @@ func formatTemplateURL(tmpl, value string) string {
 
 // catalogDocument removes unrelated controls before reading item fields and identifies explicit soft misses.
 func catalogDocument(page string, site, target string) (*xhtml.Node, error) {
+	if RequiresConfirmation(site, page) {
+		return nil, &ChallengeError{SiteID: site, URL: target, Status: http.StatusOK, IsChallenge: true}
+	}
 	root, err := xhtml.Parse(strings.NewReader(page))
 	if err != nil {
 		return nil, ErrLayoutChanged

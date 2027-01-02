@@ -1,5 +1,13 @@
 # Version history
 
+## 0.4.5 — 2027-01-02
+
+- [Fetch](automation-and-fetch.md) can reuse a verified session for other works on the same site. Each work has its own request. Sessions expire after 15 idle minutes and the window reopens if the site requires another check.
+- Manual lookups open a private verification view on supported devices. DMM can visit its account pages. Choose **Return and recheck** on desktop or **Recheck** on Android to retry the original request. You can skip the source or put the request aside. The window distinguishes a connection check from works waiting for metadata.
+- Identical field proposals no longer create repeated review requests. Automatic Fetch skips works under review and works already reviewed. Manual lookups can still fill gaps.
+- [Online browsing](webmedia.md) allows same-site language fallback by default. Website language settings are available in Online, Sources and General settings. Improved category detection, paging and loading of dynamic pages.
+- Updated MyGo-MediaCore to `v0.7.1`. Go `1.27.5`, MyGo `v1.0.0-beta.20`, MyGo-UI `v0.3.1`, MyGo-Network `v0.4.0` and MyGo-Helper `v0.1.2` checked, unchanged. Compared Peach `v0.65.0` (prerelease) and its default branch, both using amane `0.30.0`.
+
 ## 0.4.4 — 2027-01-01
 
 - The built-in player detects stalled remote playback even when the decoder reports no error. It retries the selected source and can continue on another source for the same part and cut. Seeking while paused keeps playback paused.

@@ -5,7 +5,7 @@ obligations: [doc/en-us/third-party.md](doc/en-us/third-party.md).
 
 | Component | License | Use |
 |---|---|---|
-| [MyGo-MediaCore v0.7.0](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.7.0) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking (including Android in-process `libeasytier_ffi.so` driver), website sessions, playback relay, FFmpeg manager, Android bridge and workflow views |
+| [MyGo-MediaCore v0.7.1](https://github.com/YuanZhe-99/MyGo-MediaCore/tree/v0.7.1) | AGPL-3.0-only | Media services, storage, unified 3-way peer networking (including Android in-process `libeasytier_ffi.so` driver), website sessions, playback relay, FFmpeg manager, Android bridge and workflow views |
 | [MyGo-Network v0.4.0](https://github.com/YuanZhe-99/MyGo-Network/tree/v0.4.0) | MIT | Shared 4×4 `NodeID` consensus, lifecycle-aware `bridge.Manager`, unified Channel 1/2/3 `peerdisc` & `_mygo._tcp.local.` `landisc` discovery, dynamic TCP port allocation, duplicate-mesh arbitration, `netaddr` filtering, and on-demand `easytier-core` downloader |
 | [MyGo-UI v0.3.1](https://github.com/YuanZhe-99/MyGo-UI/tree/v0.3.1) | MIT | Window, mobile, reactive and theme components |
 | [EasyTier v2.7.2](https://github.com/EasyTier/EasyTier/tree/v2.7.2) | LGPL-3.0-only | Bundled `libeasytier_ffi.so` in Android releases (with matching source archive in `-sources.tar`); optional on-demand desktop standalone `--no-tun` `easytier-core` binary downloaded on user join |

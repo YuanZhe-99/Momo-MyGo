@@ -25,6 +25,45 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 )
 
+// TestReviewDecisionRefresh checks the live, unfiltered queue after an individual decision.
+func TestReviewDecisionRefresh(t *testing.T) {
+	for _, accept := range []bool{false, true} {
+		t.Run(fmt.Sprint(accept), func(t *testing.T) {
+			a, node := newTestApp(t, true)
+			mid := a.catalogPage.Items[0].MediaID
+			item, err := node.Store().UpsertReviewItem(t.Context(), storage.ReviewItem{MediaID: mid, LibraryID: a.libraries[0].LibraryID, Kind: "fetch_conflict", Summary: "Providers disagree on studio", Candidates: []storage.ReviewCandidate{
+				{Source: "Current", Fields: map[string]string{}},
+				{Source: "official", Confidence: 0.9, Fields: map[string]string{"studio": "Fixture A"}},
+				{Source: "general", Confidence: 0.8, Fields: map[string]string{"studio": "Fixture B"}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.page = pageReview
+			a.Refresh()
+			w := ui.NewTester(a.view, 1300, 900)
+			defer w.Close()
+			w.Frame()
+			w.Frame()
+			if accept {
+				mustClick(t, w, L.ReviewUseSource())
+				w.Frame()
+				mustClick(t, w, L.ReviewApplyNext())
+			} else {
+				mustClick(t, w, L.ReviewKeepCurrent())
+			}
+			w.Frame()
+			w.Frame()
+			if saved, err := node.Store().GetReviewItem(t.Context(), item.ReviewID); err != nil || saved.Status == "pending" {
+				t.Fatal("decision missing", err)
+			}
+			if _, ok := w.AccessNamed(L.ReviewApplyNext()); ok {
+				t.Fatal("completed item is still actionable without a page change")
+			}
+		})
+	}
+}
+
 func TestOrganizeModeIndexOnlyVsOrganizeAndLibraryScoping(t *testing.T) {
 	i18n.SetLocaleFunc(func() string { return "en" })
 	defer i18n.SetLocaleFunc(nil)

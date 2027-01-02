@@ -2941,16 +2941,64 @@ func (msgs Messages) WebMostSaved() string {
 	return Catalog.Format(msgs.locale, "WebMostSaved", nil)
 }
 
-// WebLanguageMismatch says "The site returned a different language. Retry or choose another source."
+// WebLanguageMismatch says "The site returned another language. Turn off strict matching in Website language to continue."
 // in the language the app shows.
 func WebLanguageMismatch() string {
 	return Catalog.Say("WebLanguageMismatch", nil)
 }
 
-// WebLanguageMismatch says "The site returned a different language. Retry or choose another source."
+// WebLanguageMismatch says "The site returned another language. Turn off strict matching in Website language to continue."
 // in the language of msgs.
 func (msgs Messages) WebLanguageMismatch() string {
 	return Catalog.Format(msgs.locale, "WebLanguageMismatch", nil)
+}
+
+// WebLanguage says "Website language"
+// in the language the app shows.
+func WebLanguage() string {
+	return Catalog.Say("WebLanguage", nil)
+}
+
+// WebLanguage says "Website language"
+// in the language of msgs.
+func (msgs Messages) WebLanguage() string {
+	return Catalog.Format(msgs.locale, "WebLanguage", nil)
+}
+
+// WebLanguageFollow says "Follow app language"
+// in the language the app shows.
+func WebLanguageFollow() string {
+	return Catalog.Say("WebLanguageFollow", nil)
+}
+
+// WebLanguageFollow says "Follow app language"
+// in the language of msgs.
+func (msgs Messages) WebLanguageFollow() string {
+	return Catalog.Format(msgs.locale, "WebLanguageFollow", nil)
+}
+
+// WebLanguageStrict says "Strict language matching"
+// in the language the app shows.
+func WebLanguageStrict() string {
+	return Catalog.Say("WebLanguageStrict", nil)
+}
+
+// WebLanguageStrict says "Strict language matching"
+// in the language of msgs.
+func (msgs Messages) WebLanguageStrict() string {
+	return Catalog.Format(msgs.locale, "WebLanguageStrict", nil)
+}
+
+// WebLanguageHint says "Leave this off to browse and play even when the website uses another language."
+// in the language the app shows.
+func WebLanguageHint() string {
+	return Catalog.Say("WebLanguageHint", nil)
+}
+
+// WebLanguageHint says "Leave this off to browse and play even when the website uses another language."
+// in the language of msgs.
+func (msgs Messages) WebLanguageHint() string {
+	return Catalog.Format(msgs.locale, "WebLanguageHint", nil)
 }
 
 // WebDefaultChinese says "This site uses its default Chinese pages."
@@ -16945,13 +16993,13 @@ func (msgs Messages) VerifyFlowPrivate() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowPrivate", nil)
 }
 
-// VerifyFlowPrivateHint says "Finish the check and close the window. Momo will use this temporary session to retry only this site."
+// VerifyFlowPrivateHint says "Complete the site's check yourself, then choose Return and recheck."
 // in the language the app shows.
 func VerifyFlowPrivateHint() string {
 	return Catalog.Say("VerifyFlowPrivateHint", nil)
 }
 
-// VerifyFlowPrivateHint says "Finish the check and close the window. Momo will use this temporary session to retry only this site."
+// VerifyFlowPrivateHint says "Complete the site's check yourself, then choose Return and recheck."
 // in the language of msgs.
 func (msgs Messages) VerifyFlowPrivateHint() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowPrivateHint", nil)
@@ -16993,6 +17041,30 @@ func (msgs Messages) VerifyFlowFallback() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowFallback", nil)
 }
 
+// VerifyFlowProbe says "This check only tests the connection. No works are waiting."
+// in the language the app shows.
+func VerifyFlowProbe() string {
+	return Catalog.Say("VerifyFlowProbe", nil)
+}
+
+// VerifyFlowProbe says "This check only tests the connection. No works are waiting."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowProbe() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowProbe", nil)
+}
+
+// VerifyFlowUnavailable says "The private window could not open. Check your system web viewer, retry here or skip this site."
+// in the language the app shows.
+func VerifyFlowUnavailable() string {
+	return Catalog.Say("VerifyFlowUnavailable", nil)
+}
+
+// VerifyFlowUnavailable says "The private window could not open. Check your system web viewer, retry here or skip this site."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowUnavailable() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowUnavailable", nil)
+}
+
 // VerifyFlowFailed says "Access is still unconfirmed. Retry or skip this site."
 // in the language the app shows.
 func VerifyFlowFailed() string {
@@ -17003,6 +17075,114 @@ func VerifyFlowFailed() string {
 // in the language of msgs.
 func (msgs Messages) VerifyFlowFailed() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowFailed", nil)
+}
+
+// VerifyFlowRedirectBlocked says "Blocked a redirect to an unapproved site"
+// in the language the app shows.
+func VerifyFlowRedirectBlocked() string {
+	return Catalog.Say("VerifyFlowRedirectBlocked", nil)
+}
+
+// VerifyFlowRedirectBlocked says "Blocked a redirect to an unapproved site"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowRedirectBlocked() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowRedirectBlocked", nil)
+}
+
+// VerifyFlowAccount says "You’re on the site’s account page. When done, return and recheck or skip this source."
+// in the language the app shows.
+func VerifyFlowAccount() string {
+	return Catalog.Say("VerifyFlowAccount", nil)
+}
+
+// VerifyFlowAccount says "You’re on the site’s account page. When done, return and recheck or skip this source."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowAccount() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowAccount", nil)
+}
+
+// VerifyFlowReturned says "The original page is open. Recheck after completing the site’s verification."
+// in the language the app shows.
+func VerifyFlowReturned() string {
+	return Catalog.Say("VerifyFlowReturned", nil)
+}
+
+// VerifyFlowReturned says "The original page is open. Recheck after completing the site’s verification."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowReturned() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowReturned", nil)
+}
+
+// VerifyFlowReturn says "Return and recheck"
+// in the language the app shows.
+func VerifyFlowReturn() string {
+	return Catalog.Say("VerifyFlowReturn", nil)
+}
+
+// VerifyFlowReturn says "Return and recheck"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowReturn() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowReturn", nil)
+}
+
+// VerifyFlowSkipContinue says "Skip source and continue"
+// in the language the app shows.
+func VerifyFlowSkipContinue() string {
+	return Catalog.Say("VerifyFlowSkipContinue", nil)
+}
+
+// VerifyFlowSkipContinue says "Skip source and continue"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowSkipContinue() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowSkipContinue", nil)
+}
+
+// VerifyFlowDismiss says "Do this later"
+// in the language the app shows.
+func VerifyFlowDismiss() string {
+	return Catalog.Say("VerifyFlowDismiss", nil)
+}
+
+// VerifyFlowDismiss says "Do this later"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowDismiss() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowDismiss", nil)
+}
+
+// VerifyFlowCheckOnly says "This only checks the connection. No metadata will be fetched."
+// in the language the app shows.
+func VerifyFlowCheckOnly() string {
+	return Catalog.Say("VerifyFlowCheckOnly", nil)
+}
+
+// VerifyFlowCheckOnly says "This only checks the connection. No metadata will be fetched."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowCheckOnly() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowCheckOnly", nil)
+}
+
+// VerifyFlowReuse says "Other works on this site can use this session. It closes after 15 minutes of inactivity."
+// in the language the app shows.
+func VerifyFlowReuse() string {
+	return Catalog.Say("VerifyFlowReuse", nil)
+}
+
+// VerifyFlowReuse says "Other works on this site can use this session. It closes after 15 minutes of inactivity."
+// in the language of msgs.
+func (msgs Messages) VerifyFlowReuse() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowReuse", nil)
+}
+
+// VerifyFlowAgain says "The site still needs verification. Finish it before rechecking"
+// in the language the app shows.
+func VerifyFlowAgain() string {
+	return Catalog.Say("VerifyFlowAgain", nil)
+}
+
+// VerifyFlowAgain says "The site still needs verification. Finish it before rechecking"
+// in the language of msgs.
+func (msgs Messages) VerifyFlowAgain() string {
+	return Catalog.Format(msgs.locale, "VerifyFlowAgain", nil)
 }
 
 // VerifyFlowExpired says "The verification session expired. Start a new lookup to continue."

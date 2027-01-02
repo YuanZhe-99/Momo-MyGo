@@ -48,7 +48,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 - **在线来源**：Windows 使用 WebView2，macOS 使用 WKWebView，Linux 使用 WebKitGTK 6.0，Android 使用系统 WebView，各自保留原生用户代理。隔离视图支持渲染文档、人工验证和[网站播放](webmedia.md)。没有可用的隔离内核时，应用直接读取 HTML，标明应用和操作系统，网站播放交给系统浏览器：
   - Linux 按需加载 `libwebkitgtk-6.0.so.4`（Debian 与 Ubuntu 的包名为 `libwebkitgtk-6.0-4`）。请按媒体格式安装相应的 GStreamer 解码器。ARM64 已验证有无 WebKitGTK 两种环境下的启动、独立存储、实网列表和详情，以及合成 WebM 的播放。
   - Android 需要 AndroidX WebKit 的 `MULTI_PROFILE` 和 `DELETE_BROWSING_DATA` 能力，移交 Cookie 还需要 `GET_COOKIE_INFO`。桥接支持在验证视图内读取元数据时，Fetch 可以沿用原会话，无需导出 Cookie。每个视图使用全新的配置。关闭、锁定和切到后台时销毁视图，异步清除 Cookie、缓存和站点存储。Chromium 可能将配置保留在磁盘上，直到下次进程初始化浏览器。Android 16 ARM64 模拟器验证覆盖 Cookie 与存储隔离、动态文档、控件布局和清理。设备解码能力、厂商 WebView 及折叠屏切换仍需真机验证。
-  - ARM64 上的 WebView2、WebKitGTK 和 Android 桥接均已读取两个站点的列表并播放合成 WebM 短片。网站脚本、登录要求和媒体格式仍可能影响具体影片的播放。第三方网站实际音视频和 WKWebView 运行情况需要另行验证。
+  - ARM64 上的 WebView2、WebKitGTK 和 Android 桥接均已读取两个站点的列表并播放合成 WebM 短片。桌面端由宿主计时，限制隐藏网页等待动态元素的时间。Windows ARM64 验证覆盖两站实网分类目录、跳转到来源账号页，以及合成 Fetch 任务通过原生操作栏从另一主机返回并将结果写回原作品。真实登录和条目匹配仍取决于站点。第三方网站实际音视频和 WKWebView 运行情况需要另行验证。
 - **桌面内置播放器的音轨与字幕**。MyGo `ui/video`（`v1.0.0-beta.20`）在桌面端尚未提供音轨与字幕轨切换接口。桌面端可在应用内切换版本与转码画质，也可将多轨道影片交给 MPV、VLC 等外部播放器播放。Android 端通过 Media3 支持应用内音轨与字幕轨切换。
 - **Windows ARM64 播放停顿**。对端在 MP4 传输中停止发送数据时，Media Foundation 可能仍报告正在播放，位置却不再推进，也没有报错。可见播放器会独立于缓冲信号检查播放进度。使用合成视频和绑定证书的回环端点时，原生播放器在首帧前断流和播放中途断流后均能恢复。实体局域网表现还取决于实际路径和源设备。
 - **Windows ARM64 串流结束状态**：在 Media Foundation 上，MyGo 的 `ui/video.TestStreamEnds` 使用分片 MP4 的 HLS 短片，定位或重播后可能因收不到播放结束状态而超时。[在线中继](webmedia.md)支持 MPEG-TS 格式的 HLS 分段。在传输不中断的本机测试中，合成 MP4 和经中继播放的 MPEG-TS 短片均能正常结束。

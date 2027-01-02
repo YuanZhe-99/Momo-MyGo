@@ -47,6 +47,45 @@ func fixture(t *testing.T, h http.HandlerFunc) *Client {
 	return c
 }
 
+// TestOnlineLanguageFallback exercises mislabeled pages, canonical redirects, unprefixed links and pagination.
+func TestOnlineLanguageFallback(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cn/new":
+			http.Redirect(w, r, "/new", 302)
+		case "/new":
+			io.WriteString(w, `<html lang="zh-TW"><article><a href="/cn/test-502">Example</a></article><a href="/cn/new?page=2">More</a>`)
+		case "/cn/genres":
+			io.WriteString(w, `<html lang="en"><main><a lang="ja" href="/genres/valley">Valley</a></main>`)
+		case "/latest-updates/":
+			io.WriteString(w, `<html lang="en-US"><article><a href="/videos/test-502/">Example</a></article><a href="/latest-updates/2/">More</a>`)
+		case "/videos/test-502/", "/cn/test-502":
+			io.WriteString(w, `<html lang="en"><h1>Example</h1><video src="/main.mp4"></video>`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	for _, id := range []string{Jable, MissAV} {
+		c.SetEnabled(id, true)
+		q := Query{Source: id, Locale: "zh-Hans", Channel: "added"}
+		p, err := c.Browse(t.Context(), q)
+		if err != nil || len(p.Items) != 1 || p.NextCursor == "" {
+			t.Errorf("%s unusable listing: %+v %v", id, p, err)
+			continue
+		}
+		if _, err := c.Detail(t.Context(), p.Items[0].Ref, q.Locale); err != nil {
+			t.Error(id, err)
+		}
+		if _, err := c.ResolvePlayback(t.Context(), online.PlaybackRequest{Item: p.Items[0].Ref, Locale: q.Locale}); err != nil {
+			t.Error(id, err)
+		}
+	}
+	terms, err := c.Categories(t.Context(), Query{Source: MissAV, Locale: "zh-Hans", Term: Term{Kind: "genre"}})
+	if err != nil || len(terms.Items) != 1 {
+		t.Error("lost unprefixed category", err)
+	}
+}
+
 // TestOnlineLanguageBoundary checks alternate links, mixed cards, redirects and mislabeled pages.
 func TestOnlineLanguageBoundary(t *testing.T) {
 	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +119,16 @@ func TestOnlineLanguageBoundary(t *testing.T) {
 		t.Error("wrong recommendation", err)
 	}
 	q.Source = MissAV
+	if got, err := c.Browse(ctx, q); err != nil || len(got.Items) != 1 || got.Items[0].Ref.ItemID != "test-202" {
+		t.Error("default rejected a redirected listing", err)
+	}
+	if target := c.PageURL(online.Ref{AdapterID: MissAV, ItemID: "test-202"}, q.Locale); target != Website(MissAV)+"cn/test-202" {
+		t.Error("redirect changed the preferred language")
+	}
+	if _, err := c.Detail(ctx, online.Ref{AdapterID: MissAV, ItemID: "test-203"}, q.Locale); err != nil {
+		t.Error("a declaration blocked the default mode", err)
+	}
+	c.SetStrictLanguage(MissAV, true)
 	if got, err := c.Browse(ctx, q); err == nil || len(got.Items) != 0 {
 		t.Error("accepted foreign redirect")
 	}
@@ -107,6 +156,35 @@ func TestDirectoryContent(t *testing.T) {
 	p, err := c.Categories(t.Context(), Query{Source: MissAV, Locale: "zh-Hans", Term: Term{Kind: "genre"}})
 	if err != nil || len(p.Items) != 2 || p.Items[0].Name != "Group A" || p.Items[1].Name != "Group B" || p.NextCursor == "" {
 		t.Fatalf("unexpected directory: %+v %v", p, err)
+	}
+}
+
+// TestJableDirectoryCards accepts the site's illustrated category tiles and ignores badges and unrelated film cards.
+func TestJableDirectoryCards(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<html lang="en"><nav><a href="/categories/menu/">Navigation</a></nav><div class="site-content"><section>
+		<div class="video-img-box mb-e-20"><div class="img-box"><a href="/categories/test-a/"><div class="overlay"></div><img><div class="absolute-center"><h4>海边</h4><span class="label">123 videos</span></div></a></div></div>
+		<div class="video-img-box"><a href="/videos/test-101/">Film</a><a href="/categories/card/">Card metadata</a></div>
+		<div class="video-img-box"><div class="img-box"><a href="/categories/test-b/"><div class="absolute-center"><h4>Mountain</h4><span class="label">615</span></div></a></div></div>
+		</section></div></html>`)
+	})
+	c.SetEnabled(Jable, true)
+	p, err := c.Categories(t.Context(), Query{Source: Jable, Locale: "zh-Hans", Term: Term{Kind: "genre"}})
+	if err != nil || len(p.Items) != 2 || p.Items[0].Name != "海边" || p.Items[1].Name != "Mountain" || p.Items[0].Ref.ItemID != "test-a" {
+		t.Fatalf("lost directory cards: %+v %v", p, err)
+	}
+}
+
+// TestJableModelDirectory excludes the pagination controls from the list of people.
+func TestJableModelDirectory(t *testing.T) {
+	c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<div class="site-content"><a href="/models/abc/"><div class="media"><div class="text-avatar">A</div><div class="detail"><h6 class="title">Sample</h6><span>10 videos</span></div></div></a>
+		<ul class="pagination"><li class="page-item"><a class="page-link" href="/models/2/">Next</a></li></ul></div>`)
+	})
+	c.SetEnabled(Jable, true)
+	p, err := c.Categories(t.Context(), Query{Source: Jable, Term: Term{Kind: "actor"}})
+	if err != nil || len(p.Items) != 1 || p.Items[0].Name != "Sample" || p.NextCursor == "" {
+		t.Fatalf("model directory: %+v %v", p, err)
 	}
 }
 
@@ -432,6 +510,9 @@ func TestBrowseContracts(t *testing.T) {
 		t.Fatal("opt-in bypass")
 	}
 	c.SetEnabled(MissAV, true)
+	if _, err := c.Categories(ctx, Query{Source: MissAV, Term: Term{Kind: "series"}}); !errors.Is(err, online.ErrUnsupported) || calls.Load() != 0 {
+		t.Fatal("requested a standalone series directory")
+	}
 	dir, err := c.Categories(ctx, Query{Source: MissAV, Term: Term{Kind: "genre"}})
 	if err != nil || len(dir.Items) != 1 || dir.Items[0].Ref != (online.Ref{AdapterID: MissAV, ItemID: "a"}) {
 		t.Fatal("directory", err)

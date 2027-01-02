@@ -193,7 +193,7 @@ func (a *App) back() bool {
 		return false
 	}
 	switch {
-	case a.mobile != nil && a.getManageState().verification != nil:
+	case a.mobile != nil && a.getManageState().verification != nil && !a.getManageState().verification.reusing:
 		a.closeVerification()
 	case a.paletteOpen:
 		a.paletteOpen = false

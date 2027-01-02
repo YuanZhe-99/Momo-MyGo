@@ -166,6 +166,7 @@ func (a *App) settingsResults(q string, pages []settingsPage, done func()) {
 		switch p.tab {
 		case settingsTabGeneral:
 			add(L.SettingsLanguage(), L.PrefSystemLanguage(), "English 简体中文 繁體中文 日本語 language 通用")
+			add(L.WebLanguage(), L.WebLanguageStrict(), L.WebLanguageFollow(), L.WebMissAV(), L.WebJable(), L.VerifyFlowOnline())
 			add(L.SettingsTheme(), L.SettingsThemeSystem(), L.SettingsThemeLight(), L.SettingsThemeDark(), "appearance dark light 深色 浅色 淺色 ダーク ライト")
 			add(L.SettingsNavLayout(), L.SettingsNavSidebar(), L.SettingsNavTabs(), L.SettingsNavRail())
 			add(L.SettingsAccent(), L.SettingsAccentSystem(), L.SettingsAccentPeach())

@@ -71,6 +71,7 @@ type manageOpsState struct {
 	srcOverrideFailed bool
 	srcChecking       bool
 	srcFetchBusy      bool
+	srcFetchLibrary   identity.LibraryID
 	srcExpanded       map[string]bool
 	srcSiteStatuses   map[string]fetch.SiteStatus
 	srcNotice         string
@@ -78,6 +79,10 @@ type manageOpsState struct {
 
 	// User-assisted verification & single-work fetch transient state.
 	verification   *verificationWindow
+	verified       mediagui.VerificationSessions[*verificationWindow]
+	openCheck      func(fetch.PendingChallenge, fetch.SiteSpec)
+	verifyOffered  map[string]bool
+	verifyPending  []fetch.PendingChallenge
 	verifyManual   string
 	verifyCookie   *ui.Signal[string]
 	siteInputs     map[string]*ui.Signal[string]
@@ -739,6 +744,26 @@ func (a *App) reviewPage() {
 		nextReviewID = filtered[activeIdx-1].ReviewID
 	}
 
+	// The normal data notification does not reload the review queue. Invalidate
+	// the detail as well because a second decision can refer to the same work.
+	finishDecision := func(rid, next string, err error) {
+		if err != nil {
+			st.reviewErr = uiErr(err)
+			return
+		}
+		st.reviewErr = ""
+		delete(st.reviewChecked, rid)
+		if a.selectedReview == rid || a.selectedReview == "" {
+			a.reviewPicks = map[string]string{}
+			a.selectedReview = next
+		}
+		st.reviewDetailID, st.reviewDetail = "", nil
+		st.reviewDetailSeq++
+		if st.reviewLibID != "" {
+			a.loadReviewItemsByLibrary(st.reviewLibID)
+		}
+		a.refreshNow(loadReview | loadStatus)
+	}
 	resolveActive := func(lock bool) {
 		if a.node == nil || active == nil || len(a.reviewPicks) == 0 {
 			return
@@ -751,18 +776,7 @@ func (a *App) reviewPage() {
 		}
 		a.async(func() {
 			err := a.node.ResolveReviewItem(a.ctx, rid, picks, lock)
-			a.later(func() {
-				if err != nil {
-					st.reviewErr = uiErr(err)
-					return
-				}
-				st.reviewErr = ""
-				a.reviewPicks = map[string]string{}
-				a.selectedReview = nxt
-				if st.reviewLibID != "" {
-					a.loadReviewItemsByLibrary(st.reviewLibID)
-				}
-			})
+			a.later(func() { finishDecision(rid, nxt, err) })
 		})
 	}
 
@@ -774,18 +788,7 @@ func (a *App) reviewPage() {
 		nxt := nextReviewID
 		a.async(func() {
 			err := a.node.DismissReviewItem(a.ctx, rid)
-			a.later(func() {
-				if err != nil {
-					st.reviewErr = uiErr(err)
-					return
-				}
-				st.reviewErr = ""
-				a.reviewPicks = map[string]string{}
-				a.selectedReview = nxt
-				if st.reviewLibID != "" {
-					a.loadReviewItemsByLibrary(st.reviewLibID)
-				}
-			})
+			a.later(func() { finishDecision(rid, nxt, err) })
 		})
 	}
 
@@ -3347,6 +3350,9 @@ func (a *App) sourceContent(p *palette, mobile, split bool) {
 									expBtn.Label(L.SourcesChooseSites()).Tooltip(L.SourcesChooseSites())
 								}
 								toggleSwitch("src-tog-"+pr.ProviderID, pr.Enabled, false, func(nextVal bool) {
+									if !nextVal {
+										a.forgetVerification(pr.ProviderID)
+									}
 									if isCustomScope {
 										next := make([]storage.FetchProviderRecord, len(effective))
 										copy(next, effective)
@@ -3687,6 +3693,7 @@ func (a *App) renderCredentialEditor(p *palette, st *manageOpsState, credID, dis
 				}
 				secret := strings.TrimSpace(a.fetchCredKey.Peek())
 				pid := credID
+				a.forgetVerification(pid)
 				pname := displayName
 				a.fetchCredKey.Set("")
 				a.fetchCredProv = ""
@@ -3720,6 +3727,7 @@ func (a *App) renderCredentialEditor(p *palette, st *manageOpsState, credID, dis
 					return
 				}
 				pid := credID
+				a.forgetVerification(pid)
 				a.fetchCredKey.Set("")
 				a.fetchCredProv = ""
 				a.async(func() {
@@ -3796,6 +3804,7 @@ func (a *App) runSourcesFetch(libID identity.LibraryID, mode string) {
 	}
 	st := a.getManageState()
 	st.srcFetchBusy = true
+	st.srcFetchLibrary = libID
 	st.srcNotice = ""
 	st.srcNoticeTone = ""
 	a.fetchCredNotice = ""
@@ -4300,7 +4309,7 @@ func (a *App) tasksPage() {
 										ui.Textf("%d%%", t.ProgressPct).Style(s.FontSize(fontSmall), s.FontFeatures("tnum"), s.TextColor(p.muted))
 										statusPill(p, tone, stLbl)
 										if t.Kind == "fetch" && t.Detail == "verification_required" {
-											btn(p, btnOpts{key: "task-verify-" + tid, label: L.SourcesVerifyBtn(), variant: btnPrimary, small: true, onClick: func() { st.srcTab = ""; a.followPage(pageSources) }})
+											btn(p, btnOpts{key: "task-verify-" + tid, label: L.SourcesVerifyBtn(), variant: btnPrimary, small: true, onClick: func() { a.showFetchVerification(tid) }})
 										} else {
 											btn(p, btnOpts{
 												key:      "task-resume-" + tid,

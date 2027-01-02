@@ -18,6 +18,7 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/YuanZhe-99/MyGo-UI/uitest"
+	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -60,6 +61,76 @@ func (pages onlinePages) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("unexpected fixture route")
 	}
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}}, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+// TestWebsiteLanguageControls changes a site from the visible toolbar, retries a strict failure and reopens the profile.
+func TestWebsiteLanguageControls(t *testing.T) {
+	for _, width := range []float32{1200, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a, _ := newTestApp(t, false)
+			a.prefs.SkippedSetup = true
+			a.prefs.Language = "en"
+			a.page = pageOnline
+			view := a.view
+			if width == 390 {
+				a.ensureMobile().tab = mobTabOnline
+				view = a.MobileView
+			}
+			c := a.siteClient()
+			c.RenderPage = nil
+			c.Transport = onlinePages{
+				"/en/new":          `<article><a href="/en/test-521">Harbor</a></article><a href="?page=2">Next</a>`,
+				"/ja/new":          `<html lang="en"><article><a href="/ja/test-521">港</a></article>`,
+				"/latest-updates/": `<html lang="en"><article><a href="/videos/test-522/">Garden</a></article>`,
+			}
+			o := a.onlineModel()
+			o.channel(webmedia.MissAV, "added", false)
+			w := ui.NewTester(view, width, 844)
+			defer w.Close()
+			frame := func() { w.Frame(); w.Frame(); w.Frame() }
+			click := func(label string) { t.Helper(); mustClick(t, w, label); frame() }
+			frame()
+			if !w.HasText("Harbor") {
+				t.Fatalf("missing initial results %v", w.Texts())
+			}
+			click(L.WebLanguage())
+			click(i18n.Autonym("ja"))
+			shoot(t, w, fmt.Sprint("site-language-", width))
+			click(L.PairDone())
+			if !w.HasText("港") || w.HasText("Harbor") || w.HasText(L.MobLoadMore()) {
+				t.Fatalf("language change failed %v", w.Texts())
+			}
+			for _, source := range filmSources {
+				if source == webmedia.Jable {
+					o.channel(source, "added", false)
+					a.changed()
+					frame()
+					if !w.HasText("Garden") {
+						t.Fatal("lost default fallback")
+					}
+				}
+				click(L.WebLanguage())
+				click(siteLabel(source) + " · " + L.WebLanguageStrict())
+				click(L.PairDone())
+				if !w.HasText(L.WebLanguageMismatch()) {
+					t.Fatalf("did not recheck %s: %v", source, w.Texts())
+				}
+				if source == webmedia.MissAV {
+					click(L.WebLanguage())
+					click(siteLabel(source) + " · " + L.WebLanguageStrict())
+					click(L.PairDone())
+					if !w.HasText("港") {
+						t.Fatal("relaxing language did not retry the failed listing")
+					}
+				}
+			}
+			a.setSiteEnabled(webmedia.MissAV, false)
+			p := loadPrefs(a.dir)
+			if p.Language != "en" || p.Sites[webmedia.MissAV].Language != "ja" || p.Sites[webmedia.MissAV].StrictLanguage || !p.Sites[webmedia.Jable].StrictLanguage {
+				t.Fatal("site preferences crossed scopes or were lost")
+			}
+		})
+	}
 }
 
 // TestOnlineLanguageSwitch checks the system language, a saved override, and player handoff.

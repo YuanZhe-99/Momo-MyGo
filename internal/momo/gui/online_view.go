@@ -2,6 +2,7 @@ package gui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -124,17 +126,22 @@ func (a *App) onlineBody(mobile, split, favorites bool) {
 // pane keeps the controls above a tracked list and the mobile dock clear of its tail.
 func (v onlineView) pane(r *onlineRoute) {
 	if slices.Contains(filmSources, r.query.Source) && r.query.Channel != "favorites" {
+		pref := v.prefs.Sites[r.query.Source]
 		lang := v.effectiveLanguage()
-		if r.query.Locale != "" && r.query.Locale != lang {
+		if r.query.Source == webmedia.MissAV && slices.Contains(supportedLanguages, pref.Language) {
+			lang = pref.Language
+		}
+		if r.query.Locale != "" && (r.query.Locale != lang || r.strictLanguage != pref.StrictLanguage) {
 			// A cached list or pending delivery must never continue in another language.
 			r.restart()
 			r.options = nil
 			r.query.Term.Name, r.scope.Name = "", ""
 			r.directory = ui.NewScrollState()
-			if d := r.parentDirectory; d != nil && d.query.Locale != lang {
+			if d := r.parentDirectory; d != nil && (d.query.Locale != lang || d.strictLanguage != pref.StrictLanguage) {
 				d.restart()
 				d.directory = ui.NewScrollState()
 				d.query.Locale = lang
+				d.strictLanguage = pref.StrictLanguage
 			}
 			if r.query.Channel == "detail" {
 				r.sections = nil
@@ -142,6 +149,7 @@ func (v onlineView) pane(r *onlineRoute) {
 			}
 		}
 		r.query.Locale = lang
+		r.strictLanguage = pref.StrictLanguage
 	}
 	q := r.query
 	if r == v.o.top() && q.Channel != "favorites" && r.pages == 0 && r.err == nil && v.o.menu == "" {
@@ -186,6 +194,14 @@ func (v onlineView) pane(r *onlineRoute) {
 // header exposes source selection and explicit search, and the same Back as the host.
 func (v onlineView) header(r *onlineRoute) {
 	q := r.query
+	language := func() {
+		open := v.act(func() { v.o.menu = "language" })
+		if !v.mobile && v.width >= onlineWide {
+			btn(v.p, btnOpts{key: "web-language", label: L.WebLanguage(), icon: icLanguage, variant: btnGhost, onClick: open})
+		} else {
+			v.icon("web-language", icLanguage, L.WebLanguage(), open)
+		}
+	}
 	if (v.mobile || v.favorites) && len(v.o.stack) > 1 && r == v.o.top() {
 		v.icon("web-back", icArrowLeft, L.ActionBack(), func() { v.onlineBack() })
 	}
@@ -194,6 +210,7 @@ func (v onlineView) header(r *onlineRoute) {
 		if v.mobile || v.favorites {
 			ui.Box().Style(s.Grow(1))
 		}
+		language()
 		if webmedia.ValidFilmRef(r.film.Ref) {
 			v.icon("web-open-site", icExternal, L.SourcesVerifyOpenBrowser(), func() {
 				v.openExternalHTTP(v.siteClient().PageURL(r.film.Ref, r.query.Locale))
@@ -222,6 +239,9 @@ func (v onlineView) header(r *onlineRoute) {
 	}
 	if v.mobile || v.favorites {
 		ui.Box().Style(s.Grow(1))
+	}
+	if r == v.o.top() {
+		language()
 	}
 	search := func() {
 		if r != v.o.top() {
@@ -392,9 +412,6 @@ func (v onlineView) content(r *onlineRoute) {
 		}
 		return
 	}
-	if q.Source == webmedia.Jable && (q.Locale == "en" || q.Locale == "ja") {
-		v.note(L.WebDefaultChinese())
-	}
 	if q.Channel == "detail" && r.film.Title != "" {
 		v.detailView(r)
 	}
@@ -465,6 +482,9 @@ func (v onlineView) pageFailure(parent, r *onlineRoute) {
 	v.note(onlineError(r.err))
 	retry := v.act(func() { v.o.activate(parent); v.requestOnline(r, r.refresh) })
 	ui.Row().Key("web-error-"+r.query.Channel).Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineGap)).Children(func() {
+		if errors.Is(r.err, webmedia.ErrLanguage) {
+			btn(v.p, btnOpts{key: "web-change-language", label: L.WebLanguage(), icon: icLanguage, onClick: v.act(func() { v.o.menu = "language" })}).Style(s.Height(v.controlH()))
+		}
 		if v.o.top() == parent {
 			v.siteVerification(r.query.Source, r.err, &r.cancel, retry)
 		}
@@ -499,7 +519,7 @@ func (a *App) siteVerification(source string, problem error, slot *context.Cance
 			return
 		}
 		if other := a.getManageState().verification; other != nil {
-			if other.window != nil {
+			if other.window != nil && !other.reusing {
 				other.window.Focus()
 			}
 			return
@@ -510,8 +530,8 @@ func (a *App) siteVerification(source string, problem error, slot *context.Cance
 			return
 		}
 		post := ui.Current().Post
-		if !a.openPrivateSite(siteLabel(source), target.Raw(), func(values []mygo.Cookie, err error) {
-			// Close runs in the private window. Retry in the original UI context.
+		if !a.openPrivateSite(siteLabel(source), target.Raw(), nil, func(values []mygo.Cookie, err error) {
+			// Confirmation runs in the private window. Retry in the original UI context.
 			post(func() {
 				defer cancel()
 				if ctx.Err() != nil || a.locked || !a.canReadPage() || a.webClient != client {
@@ -773,6 +793,9 @@ func (v onlineView) tools(r *onlineRoute) {
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap), s.Align(s.Center)).Children(func() {
 		if q.Channel == "categories" && q.Term.Ref.ItemID == "" {
 			for _, kind := range cap.Kinds {
+				if !webmedia.HasDirectory(q.Source, kind) {
+					continue
+				}
 				v.chip("kind-"+kind, onlineLabel(kind), q.Term.Kind == kind, func() { q.Term.Kind = kind; r.draft.Set(""); r.restart(); r.directory = ui.NewScrollState() })
 			}
 			return
@@ -886,6 +909,10 @@ func (v onlineView) sheet(r *onlineRoute) {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(onlineSheetW), s.MaxHeight(maxH), s.MinHeight(0), s.Background(v.p.pane), s.Padding(onlinePad), s.Radius(radiusDlg), s.Gap(onlineGap)).Children(func() {
 				v.scrollViewScoped("web-sheet-scroll", v.o.menu).Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(bodyH), s.Gap(onlineGap)).Children(func() {
 					switch v.o.menu {
+					case "language":
+						v.heading(L.WebLanguage() + " · " + siteLabel(r.query.Source))
+						v.websiteLanguageOptions(v.p, "online", r.query.Source, v.mobile)
+						v.note(L.WebLanguageHint())
 					case "sources":
 						for _, id := range filmSources {
 							v.chip("site-"+id, siteLabel(id), id == r.query.Source, func() {
@@ -907,6 +934,7 @@ func (v onlineView) sheet(r *onlineRoute) {
 								v.note(onlineError(st.Err))
 							}
 						}
+						btn(v.p, btnOpts{key: "web-site-language", label: L.WebLanguage() + " · " + siteLabel(r.query.Source), icon: icLanguage, onClick: v.act(func() { v.o.menu = "language" })}).Style(s.Height(v.controlH()))
 					case "directory":
 						if d := v.directory(r); d != nil {
 							v.directoryLinks(r, d)
@@ -925,6 +953,52 @@ func (v onlineView) sheet(r *onlineRoute) {
 				btn(v.p, btnOpts{key: "web-done", label: L.PairDone(), variant: btnPrimary, wide: true, onClick: closeSheet}).Style(s.Height(v.controlH()), s.NoShrink(true))
 			})
 		})
+	})
+}
+
+// websiteLanguageSettings exposes both sites in General without starting a browsing session.
+func (a *App) websiteLanguageSettings(mobile bool) {
+	p := a.pal()
+	ui.Column().Key("site-language-settings").Style(s.Width(s.Fill), s.Gap(onlineGap), s.Padding(onlineGap)).Children(func() {
+		ui.Text(L.WebLanguageHint()).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
+		for i, source := range filmSources {
+			if i > 0 {
+				ui.Divider()
+			}
+			ui.Text(siteLabel(source)).Style(s.TextColor(p.text), s.FontWeight(600))
+			a.websiteLanguageOptions(p, "settings", source, mobile)
+		}
+	})
+}
+
+// websiteLanguageOptions shares the same per-site choices across both shells and source settings.
+func (a *App) websiteLanguageOptions(p *palette, key, source string, mobile bool) {
+	pref := a.prefs.Sites[source]
+	key += "-" + source
+	if source == webmedia.MissAV {
+		ui.Row().Key(key+"-locales").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap)).Children(func() {
+			for _, tag := range append([]string{""}, supportedLanguages...) {
+				label := L.WebLanguageFollow()
+				if tag != "" {
+					label = i18n.Autonym(tag)
+				}
+				selected := pref.Language == tag
+				variant := btnDefault
+				if selected {
+					variant = btnPrimary
+				}
+				button := btn(p, btnOpts{key: key + "-lang-" + tag, label: label, variant: variant, small: !mobile, onClick: func() { a.saveWebsiteLanguage(source, tag, a.prefs.Sites[source].StrictLanguage) }}).AccessSelected(selected)
+				if mobile {
+					button.Style(s.MinHeight(onlineTouchH))
+				}
+			}
+		})
+	} else {
+		ui.Text(L.WebDefaultChinese()).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
+	}
+	ui.Row().Key(key+"-strict-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineSmallGap), s.MinHeight(onlineTouchH)).Children(func() {
+		ui.Text(L.WebLanguageStrict()).Style(s.Grow(1), s.MinWidth(0), s.TextColor(p.text))
+		toggleSwitch(key+"-strict", pref.StrictLanguage, a.locked, func(on bool) { a.saveWebsiteLanguage(source, a.prefs.Sites[source].Language, on) }).Label(siteLabel(source) + " · " + L.WebLanguageStrict())
 	})
 }
 

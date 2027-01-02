@@ -75,10 +75,15 @@ func cardLink(base *url.URL, el *html.Node) *url.URL {
 	return u
 }
 
-// catalogLink checks language before an anchor can claim an item ID, including on recommendation cards.
+// catalogLink ignores language switchers while accepting canonical unprefixed
+// links and content labels independent of the interface language.
 func catalogLink(source string, base *url.URL, el *html.Node) *url.URL {
 	u := cardLink(base, el)
-	if u == nil || checkLanguage(source, base, u, web.Attr(el, "lang")) != nil {
+	if u == nil {
+		return nil
+	}
+	first, _, _ := strings.Cut(strings.Trim(logicalPath(source, u.Path), "/"), "/")
+	if languageSegment(first) == "other" && routeLanguage(source, base.Path) != "other" {
 		return nil
 	}
 	return u
@@ -128,7 +133,9 @@ func terms(root *html.Node, base *url.URL, source, kind string) []Term {
 	seen := map[string]int{}
 	if kind != "" {
 		for el := range root.Descendants() {
-			if (el.Data == "main" || web.Attr(el, "role") == "main") && !outsideCatalog(el) {
+			main := el.Data == "main" || web.Attr(el, "role") == "main"
+			directoryBody := source == Jable && (class(el, "site-content") || class(el, "list-tags")) || source == MissAV && class(el, "content-without-search")
+			if (main || directoryBody) && !outsideCatalog(el) {
 				root = el
 				break
 			}
@@ -137,11 +144,25 @@ func terms(root *html.Node, base *url.URL, source, kind string) []Term {
 	kinds := CapabilitiesFor(source).Kinds
 links:
 	for el := range root.Descendants() {
-		if el.Data != "a" || outsideCatalog(el) {
+		if el.Data != "a" || outsideCatalog(el) || class(el, "page-link") {
 			continue
 		}
+		// This site's illustrated directory tiles share their outer class with
+		// film cards. Only the tile heading names the category or performer.
+		labelNode := el
+		if source == Jable && kind != "" {
+			for child := range el.Descendants() {
+				if kind == "genre" && child.Data == "h4" && class(child.Parent, "absolute-center") || kind == "actor" && child.Data == "h6" && class(child, "title") {
+					labelNode = child
+					break
+				}
+			}
+		}
 		for parent := el.Parent; parent != nil && parent != root; parent = parent.Parent {
-			if outsideCatalog(parent) || parent.Data == "aside" || kind != "" && (class(parent, "thumbnail") || class(parent, "video-card") || class(parent, "video-img-box") || class(parent, "related")) {
+			if outsideCatalog(parent) || parent.Data == "aside" || class(parent, "pagination") {
+				continue links
+			}
+			if kind != "" && (class(parent, "thumbnail") || class(parent, "video-card") || class(parent, "video-img-box") && labelNode == el || class(parent, "related")) {
 				continue links
 			}
 		}
@@ -158,7 +179,7 @@ links:
 			if kind != "" && k != kind || directory(source, k) != dir {
 				continue
 			}
-			label := termLabel(el)
+			label := termLabel(labelNode)
 			if label != "" {
 				if index, ok := seen[p]; ok {
 					if source == MissAV && class(el, "text-nord13") {

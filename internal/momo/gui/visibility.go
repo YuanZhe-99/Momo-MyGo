@@ -57,6 +57,9 @@ func (a *App) syncForeground() {
 	on := a.foreground && !a.suspended && !a.screenLocked && !a.quitting
 	a.syncKeepRunning()
 	if !on {
+		if a.suspended || a.screenLocked {
+			a.clearVerifications()
+		}
 		a.cancelRefresh()
 		a.setPlaybackAwake(false)
 	}

@@ -59,6 +59,10 @@ func (a *App) requestNodeChange(kind core.ChangeKind) {
 		}
 	}
 	if kind&core.DataChanged != 0 {
+		a.syncFetchVerification()
+		if st := a.getManageState(); st.srcFetchBusy && len(st.verifyPending) > 0 {
+			d |= loadTasks
+		}
 		d |= loadChanges
 	}
 	if kind&core.NetworkChanged != 0 && (a.page == pageNodes || a.pairOpen || a.mobile != nil && (a.mobile.tab == mobTabNodes || a.mobile.pairOpen)) {
@@ -259,7 +263,12 @@ func (a *App) runRefresh() {
 		}
 		if d&loadTasks != 0 {
 			if v, err := a.node.ListTasks(ctx, 50); err == nil {
-				add(func() { a.tasks = v })
+				add(func() {
+					a.tasks = v
+					if a.getManageState().srcFetchBusy {
+						a.syncFetchVerification()
+					}
+				})
 			}
 		}
 		if d&loadSync != 0 && ctx.Err() == nil {

@@ -68,11 +68,11 @@ GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 
 提交 `go.mod` 与 `go.sum` 前，所有共享模块的 `Replace` 字段输出均必须为 `<nil>`。
 
-可用 `go version -m` 检查可执行文件实际使用的 `MyGo-MediaCore`。播放器通过 `Manager.PlaybackProgress` 识别传输中断，Fetch 通过 `Node.RecheckFetchInBrowser` 在用户授权的原会话内读取元数据，`Client.SetPageGuard` 在导航时执行站点语言规则。直放超时、输出画质评分和转码分片时长限制由共享模块实现。运行 `TestVerifiedBrowserContinuation` 可核对搜索页和详情页先后要求验证时的续接行为。
+可用 `go version -m` 检查可执行文件实际使用的 `MyGo-MediaCore`。播放器通过 `Manager.PlaybackProgress` 识别传输中断，Fetch 通过 `Node.RecheckFetchInBrowser` 在用户授权的原会话内读取元数据，使用 `mediagui.VerificationSessions` 清理过期的闲置会话。`Client.SetPageGuard` 在导航时执行站点语言规则。直放超时、输出画质评分和转码分片时长限制由共享模块实现。运行 `TestVerifiedBrowserContinuation` 可核对搜索页和详情页先后要求验证时的续接行为，`TestVerifiedSiteAcrossWorks` 覆盖跨作品独立请求、再次验证和应用锁。
 
 Android 构建以实际解析到的 `androidhost/kotlin/build.gradle.kts` 为准，该文件声明 Media3 `1.11.2`、WebKit `1.18.0` 和 Window `1.5.1`。在设备上测试 `PlaybackUpdate.WaitingForMedia` 和 `SiteView.ReadVerification` 前，请核对原生绑定并用 Gradle 编译 Kotlin 库。
 
-- **在线浏览与网站播放**。通用的源站策略校验、隔离会话管理与播放流中继位于 `MyGo-MediaCore/online/web`，原生浏览器视图与内嵌网站播放器的生命周期位于 `MyGo-MediaCore/mediagui`（详见上游 [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.7.0/doc/zh-cn/online-adapters.md) 契约）。`internal/momo/webmedia` 负责站点域名、路由与选择器，`internal/momo/gui` 负责偏好设置与本地化视图。条目标识仅用于原站点，临时串流地址仅保存在内存中。
+- **在线浏览与网站播放**。通用的源站策略校验、隔离会话管理与播放流中继位于 `MyGo-MediaCore/online/web`，原生浏览器视图与内嵌网站播放器的生命周期位于 `MyGo-MediaCore/mediagui`（详见上游 [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.7.1/doc/zh-cn/online-adapters.md) 契约）。`internal/momo/webmedia` 负责站点域名、路由与选择器，`internal/momo/gui` 负责偏好设置与本地化视图。条目标识仅用于原站点，临时串流地址仅保存在内存中。
 - **元数据补全与在线浏览 / 资源检索隔离**：在线功能与 `internal/momo/providers` 元数据补全严格分开。浏览栏目无需输入关键词，提交搜索则要求输入非空；切换来源或关闭页面时立即取消过时请求。播放前须核验来源授权、有效期、重定向与播放器支持能力；磁力候选需经独立复核并由用户确认目标媒体库后，再进入常规下载权限与来源校验；检索词、完整临时地址与凭据绝不写入 `catalog.db`、同步记录或诊断包。
 
 ## 本地运行与打包

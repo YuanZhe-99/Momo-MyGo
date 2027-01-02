@@ -127,13 +127,13 @@ func readPage[T any](ctx context.Context, c *Client, q Query, parse func(listing
 			return result, err
 		}
 		if q.Channel == "categories" && q.Term.Ref.ItemID == "" {
-			ctx = web.WithReadySelector(ctx, `main a[href*="/`+directory(q.Source, q.Term.Kind)+`/"], [role="main"] a[href*="/`+directory(q.Source, q.Term.Kind)+`/"]`)
+			ctx = web.WithReadySelector(ctx, `:is(main, [role="main"], .site-content, .list-tags, .content-without-search) a[href*="/`+directory(q.Source, q.Term.Kind)+`/"]`)
 		}
 		root, base, err := c.Document(ctx, q.Source, c.PageAddress(q.Source, u))
 		if err != nil {
 			return result, err
 		}
-		if q.Source != Mag18 && (logicalPath(q.Source, u.Path) != logicalPath(q.Source, base.Path) || u.Query().Get("sort") != "" && !slices.Equal(base.Query()["sort"], u.Query()["sort"]) || n > 1 && !slices.Equal(base.Query()["page"], u.Query()["page"])) {
+		if q.Source != Mag18 && (catalogPath(q.Source, u.Path) != catalogPath(q.Source, base.Path) || u.Query().Get("sort") != "" && !slices.Equal(base.Query()["sort"], u.Query()["sort"]) || n > 1 && !slices.Equal(base.Query()["page"], u.Query()["page"])) {
 			return result, ErrLayout
 		}
 		result.Items, err = parse(listing{q, root, base, window})
@@ -259,7 +259,24 @@ func route(q Query, n int) (*url.URL, error) {
 	return u, nil
 }
 
-var missAVRoutePrefix = regexp.MustCompile(`^/dm[0-9]+/`)
+var missAVRoutePrefix = regexp.MustCompile(`^/dm[0-9]+(/|$)`)
+
+// languageSegment recognizes only supported site prefixes, never a search term or a path suffix.
+func languageSegment(part string) string {
+	switch strings.ToLower(part) {
+	case "en", "ja":
+		return strings.ToLower(part)
+	case "cn", "zh-cn", "zh-hans":
+		return "zh-Hans"
+	case "tw", "zh-tw", "zh-hant":
+		return "zh-Hant"
+	case "zh":
+		return "zh"
+	case "ko", "kr", "ko-kr", "vi", "th", "id", "ms", "de", "fr", "es", "pt", "ru", "it", "fil":
+		return "other"
+	}
+	return ""
+}
 
 // logicalPath removes routing prefixes before a site's own language or item
 // namespace. The prefix can vary from link to link within one response.
@@ -270,8 +287,7 @@ func logicalPath(source, raw string) string {
 	raw = missAVRoutePrefix.ReplaceAllString(raw, "/")
 	parts := strings.Split(strings.Trim(raw, "/"), "/")
 	for i, part := range parts {
-		switch strings.ToLower(part) {
-		case "en", "cn", "ja", "ko", "kr", "zh", "tw", "zh-cn", "zh-tw", "ko-kr", "vi", "th", "id", "ms", "de", "fr", "es", "pt", "ru", "it", "search", "genres", "actresses", "makers", "series":
+		if languageSegment(part) != "" || part == "search" || part == "genres" || part == "actresses" || part == "makers" || part == "series" {
 			return "/" + strings.Join(parts[i:], "/")
 		}
 	}
@@ -281,15 +297,8 @@ func logicalPath(source, raw string) string {
 // routeLanguage reads only routing segments, so a search term or item slug cannot switch languages.
 func routeLanguage(source, raw string) string {
 	first, _, _ := strings.Cut(strings.Trim(logicalPath(source, raw), "/"), "/")
-	switch strings.ToLower(first) {
-	case "en", "ja":
-		return first
-	case "cn", "zh-cn":
-		return "zh-Hans"
-	case "tw", "zh-tw":
-		return "zh-Hant"
-	case "ko", "kr", "ko-kr", "vi", "th", "id", "ms", "de", "fr", "es", "pt", "ru", "it":
-		return "other"
+	if lang := languageSegment(first); lang != "" {
+		return lang
 	}
 	if source == MissAV {
 		return "zh-Hant"
@@ -326,14 +335,13 @@ func checkLanguage(source string, requested, actual *url.URL, language string) e
 	return nil
 }
 
-// catalogPath drops only a recognized MissAV language segment for identity comparisons.
-// Pagination and the shared path cache keep the language in logicalPath.
+// catalogPath compares content identity across localized routes. The route cache
+// keeps each language separate, so a redirect cannot change future requests.
 func catalogPath(source, raw string) string {
 	p := strings.Trim(logicalPath(source, raw), "/")
-	if source == MissAV {
+	if source == MissAV || source == Jable {
 		lang, rest, _ := strings.Cut(p, "/")
-		switch lang {
-		case "en", "cn", "ja":
+		if languageSegment(lang) != "" {
 			return rest
 		}
 	}
@@ -357,7 +365,7 @@ links:
 			}
 		}
 		u := web.Resolve(base, web.Attr(node, "href"))
-		if !sites[q.Source].Allows(base.Host, u, web.Page) || logicalPath(q.Source, u.Path) != logicalPath(q.Source, expected.Path) {
+		if !sites[q.Source].Allows(base.Host, u, web.Page) || catalogPath(q.Source, u.Path) != catalogPath(q.Source, expected.Path) {
 			continue
 		}
 		values, err := url.ParseQuery(u.RawQuery)

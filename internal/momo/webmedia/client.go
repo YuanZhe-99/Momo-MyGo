@@ -6,7 +6,9 @@ package webmedia
 import (
 	"context"
 	"errors"
+	"net/url"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/version"
@@ -52,7 +54,7 @@ type Resource struct {
 }
 
 // Query selects a single channel page. Cursors belong to one session and query.
-// Locale is the active app language, independent of category and film identifiers.
+// Locale is the preferred site language, independent of category and film identifiers.
 // Month uses YYYY-MM. Duration limits are inclusive and zero means unrestricted.
 type Query struct {
 	Source, Channel, Locale, Text, Cursor, Sort, Range, Month string
@@ -104,14 +106,29 @@ func (q Query) Sorts() []string {
 }
 
 // Client adds the host's catalog and resource decoders to a shared web session.
-type Client struct{ *web.Client }
+type Client struct {
+	*web.Client
+	strict map[string]*atomic.Bool
+}
 
 // New creates a disabled, network-idle client for one local profile.
 func New() *Client {
-	c := web.New(sites)
-	c.SetPageGuard(checkLanguage)
+	c := &Client{Client: web.New(sites), strict: map[string]*atomic.Bool{MissAV: {}, Jable: {}}}
+	c.SetPageGuard(func(source string, from, to *url.URL, language string) error {
+		if strict := c.strict[source]; strict != nil && strict.Load() {
+			return checkLanguage(source, from, to, language)
+		}
+		return nil
+	})
 	c.UserAgent = "Momo-MyGo/" + version.Version + " (" + runtime.GOOS + ")"
-	return &Client{Client: c}
+	return c
+}
+
+// SetStrictLanguage controls only locale checks. The shared client always checks the origin.
+func (c *Client) SetStrictLanguage(source string, enabled bool) {
+	if strict := c.strict[source]; strict != nil {
+		strict.Store(enabled)
+	}
 }
 
 // Browse reads one film page. Search requires a nonempty Text.
@@ -125,9 +142,14 @@ func (c *Client) Browse(ctx context.Context, q Query) (online.Page[Film], error)
 	return readPage(ctx, c, q, filmPage)
 }
 
+// HasDirectory distinguishes standalone directories from links found only on an item.
+func HasDirectory(source, kind string) bool {
+	return directory(source, kind) != "" && !(source == MissAV && kind == "series")
+}
+
 // Categories lists the requested taxonomy kind (Term.Kind) for one site.
 func (c *Client) Categories(ctx context.Context, q Query) (online.Page[Term], error) {
-	if directory(q.Source, q.Term.Kind) == "" {
+	if !HasDirectory(q.Source, q.Term.Kind) {
 		return online.Page[Term]{}, online.ErrUnsupported
 	}
 	if q.Text != "" || q.Term.Ref != (online.Ref{}) {

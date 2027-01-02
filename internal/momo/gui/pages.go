@@ -1050,7 +1050,7 @@ func (a *App) libraryPage() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineGap)).Children(func() {
 					ui.Text(a.libraryBulkNotice).Style(s.FontSize(fontSmall), s.TextColor(p.accentText), s.Grow(1))
 					if a.node != nil && len(a.node.ListFetchChallenges()) > 0 {
-						btn(p, btnOpts{key: "lib-verify", label: L.SourcesVerifyBtn(), icon: icShieldAlert, variant: btnDefault, onClick: func() { a.getManageState().srcTab = ""; a.followPage(pageSources) }})
+						btn(p, btnOpts{key: "lib-verify", label: L.SourcesVerifyBtn(), icon: icShieldAlert, variant: btnDefault, onClick: func() { a.showFetchVerification("") }})
 					}
 				})
 			}
@@ -2209,8 +2209,16 @@ func (a *App) runBulkFetch() {
 		return
 	}
 	ids := make([]identity.MediaID, 0, len(a.librarySelected))
+	st := a.getManageState()
 	for id := range a.librarySelected {
+		if st.workFetchBusy[id] {
+			continue
+		}
+		st.workFetchBusy[id] = true
 		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return
 	}
 	preferred := a.libraryFilterID
 	if preferred == "" {
@@ -2256,6 +2264,9 @@ func (a *App) runBulkFetch() {
 			}
 		}
 		a.later(func() {
+			for _, id := range ids {
+				delete(st.workFetchBusy, id)
+			}
 			a.libraryBulkNotice = L.LibFetchedCount(strconv.Itoa(len(ids)), strconv.Itoa(updated))
 			if failure != nil {
 				a.libraryBulkNotice = uiErr(failure)

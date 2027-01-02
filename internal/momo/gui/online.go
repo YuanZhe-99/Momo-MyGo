@@ -70,6 +70,7 @@ type onlineRoute struct {
 	scope                         webmedia.Term
 	local                         map[online.Ref]bool
 	focus, restore                bool
+	strictLanguage                bool
 	err                           error
 	request                       context.Context
 	cancel                        context.CancelFunc
@@ -87,8 +88,10 @@ type onlineResponse struct {
 
 // sitePreference persists only explicit overrides, never site sessions or queries.
 type sitePreference struct {
-	Domain   string `json:"domain,omitempty"`
-	Disabled bool   `json:"disabled,omitempty"`
+	Domain         string `json:"domain,omitempty"`
+	Disabled       bool   `json:"disabled,omitempty"`
+	Language       string `json:"language,omitempty"`
+	StrictLanguage bool   `json:"strictLanguage,omitempty"`
 }
 
 // siteClient restores local switches without making any network requests.
@@ -98,6 +101,7 @@ func (a *App) siteClient() *webmedia.Client {
 		a.webClient.RenderPage = mediagui.NewPageRenderer(a.window)
 		for _, id := range []string{webmedia.MissAV, webmedia.Jable, webmedia.Mag18} {
 			pref := a.prefs.Sites[id]
+			a.webClient.SetStrictLanguage(id, pref.StrictLanguage)
 			if id != webmedia.Mag18 && !a.webClient.SetDomain(id, pref.Domain) {
 				continue
 			}
@@ -131,7 +135,9 @@ func (a *App) saveSite(source, host string, enabled bool) {
 	if host == webmedia.Name(source) {
 		host = ""
 	}
-	p.Sites[source] = sitePreference{Domain: host, Disabled: !enabled}
+	pref := p.Sites[source]
+	pref.Domain, pref.Disabled = host, !enabled
+	p.Sites[source] = pref
 	a.savePrefs(p)
 	if (changed || !enabled) && a.webPlayerActive() && a.webPlayer.ref.AdapterID == source {
 		a.closeWebPlayer()
@@ -172,6 +178,35 @@ func (a *App) saveSite(source, host string, enabled bool) {
 		o.clearCovers()
 	}
 	a.changed()
+}
+
+// saveWebsiteLanguage keeps language choices independent of domain edits and browsing permission.
+func (a *App) saveWebsiteLanguage(source, language string, strict bool) {
+	if a.locked || !slices.Contains(filmSources, source) || language != "" && (source != webmedia.MissAV || !slices.Contains(supportedLanguages, language)) {
+		return
+	}
+	p := a.prefs
+	pref := p.Sites[source]
+	if pref.Language == language && pref.StrictLanguage == strict {
+		return
+	}
+	pref.Language, pref.StrictLanguage = language, strict
+	p.Sites = maps.Clone(p.Sites)
+	if p.Sites == nil {
+		p.Sites = make(map[string]sitePreference)
+	}
+	p.Sites[source] = pref
+	if a.webClient != nil {
+		a.webClient.SetStrictLanguage(source, strict)
+	}
+	if a.online != nil {
+		for _, r := range a.online.stack {
+			if r.query.Source == source {
+				r.stop()
+			}
+		}
+	}
+	a.savePrefs(p)
 }
 
 // onlineModel creates the in-memory session without scheduling network activity.
@@ -301,6 +336,7 @@ func (o *onlineState) detail(parent *onlineRoute, film webmedia.Film) {
 	parent.restore = true
 	r := newOnlineRoute(film.Ref.AdapterID, "detail")
 	r.query.Locale = parent.query.Locale
+	r.strictLanguage = parent.strictLanguage
 	r.film = film
 	r.local = parent.local
 	if section := parent.sections[parent.selectedSection]; section != nil {
@@ -315,6 +351,7 @@ func (o *onlineState) term(source string, term webmedia.Term) {
 	r.query.Term = term
 	if parent := o.top(); parent != nil && parent.query.Source == source {
 		r.query.Locale = parent.query.Locale
+		r.strictLanguage = parent.strictLanguage
 		if parent.query.Channel == "categories" && parent.query.Term.Ref.ItemID == "" && parent.query.Term.Kind == term.Kind {
 			r.parentDirectory = parent
 		}
@@ -389,6 +426,7 @@ func (a *App) openOnlineSearch() bool {
 	if r.query.Channel != "search" {
 		q := newOnlineRoute(r.query.Source, "search")
 		q.query.Locale = r.query.Locale
+		q.strictLanguage = r.strictLanguage
 		if r.query.Term.Ref.ItemID != "" {
 			q.scope = r.query.Term
 			q.scope.Name = r.termName(q.scope)

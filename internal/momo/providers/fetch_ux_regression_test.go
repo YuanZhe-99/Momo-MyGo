@@ -187,6 +187,55 @@ func TestCheckProvidersSkipsDisabledAndProbesEnabled(t *testing.T) {
 	}
 }
 
+// TestWebsiteProbeGate distinguishes a blocked HEAD request from an interactive HTML response.
+func TestWebsiteProbeGate(t *testing.T) {
+	ctx := t.Context()
+	store, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	eng, err := NewEngine(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusForbidden, http.StatusServiceUnavailable, http.StatusOK} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(status)
+			if r.Method == http.MethodGet {
+				_, _ = w.Write([]byte(`<form id="challenge-form"></form>`))
+			}
+		}))
+		sp := SiteSpec{ID: "avbase", AuthMode: SiteAuthNone, ProbeURL: srv.URL}
+		st := probeSite(eng, ctx, srv.Client(), sp)
+		srv.Close()
+		if !st.NeedsVerify || st.Status != "blocked" {
+			t.Errorf("%d failed to detect HTML verification: %#v", status, st)
+		}
+	}
+	// A successful HTTP response can still be a confirmation page. It must
+	// never be accepted as a product title or cached as a missing item.
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/en/age_check/=/" {
+			http.Redirect(w, r, "/en/age_check/=/", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte(`<html><title>年齢認証 - FANZA</title><body><div>Age verification</div></body></html>`))
+	}))
+	defer gate.Close()
+	sp := SiteSpec{ID: "dmm", AuthMode: SiteAuthOptionalCookie, ProbeURL: gate.URL + "/top/"}
+	if st := probeSite(eng, ctx, gate.Client(), sp); !st.NeedsVerify || st.ChallengeURL != sp.ProbeURL {
+		t.Error("confirmation page looked healthy")
+	}
+	p := StructuredHTMLProvider{ProviderID: "dmm", URLTemplate: gate.URL + "/items/%s", Client: gate.Client()}
+	_, err = p.Lookup(ctx, LookupQuery{Namespace: identity.NamespaceStandard, Code: "TEST-811"})
+	var challenge *ChallengeError
+	if !errors.As(err, &challenge) || !challenge.IsChallenge || challenge.URL != gate.URL+"/items/TEST-811" {
+		t.Fatal("confirmation lost original detail target", err)
+	}
+}
+
 func TestFetchSpeedProfilesAndChallengeLifecycle(t *testing.T) {
 	ctx := context.Background()
 	st, err := storage.Open(ctx, t.TempDir(), identity.NewNodeID(), func() time.Time { return time.Unix(1700000000, 0).UTC() })

@@ -385,7 +385,7 @@ func (a *App) MobileView() {
 	manage := a.getManageState()
 	ui.Show(func() bool {
 		a.rev.Get()
-		if manage.verification != nil {
+		if manage.verification != nil && !manage.verification.reusing {
 			return !a.locked
 		}
 		if ms.tab == mobTabSettings && ms.settingsSection != 0 && !ms.playing && !ms.detailOpen && !a.webPlayerActive() && !a.resourceActive() {
@@ -425,8 +425,12 @@ func (a *App) MobileView() {
 	}
 	show(a, func() mobShellMode {
 		sz := c.Size().Get()
+		check := manage.verification
+		if check != nil && check.reusing {
+			check = nil
+		}
 		return mobShellMode{
-			check:   manage.verification,
+			check:   check,
 			locked:  a.locked,
 			playing: ms.playing,
 			web:     a.webPlayerActive(), resource: !a.nav.resourceCovered && a.resourceActive(),
@@ -2395,6 +2399,14 @@ func (a *App) mobileSettingsList(mc mobileColors, split bool, section int) {
 					})
 
 					a.mobileDeviceNameCard(mc, "mob-set-dev", false)
+					show(a, func() [2]sitePreference {
+						return [2]sitePreference{a.prefs.Sites[filmSources[0]], a.prefs.Sites[filmSources[1]]}
+					}, func(_ [2]sitePreference) {
+						m3Card(mc, "mob-set-site-language").Children(func() {
+							ui.Text(L.WebLanguage()).Style(s.FontSize(fontBody), s.FontWeight(600), s.TextColor(mc.OnSurface))
+							a.websiteLanguageSettings(true)
+						})
+					})
 				case mobGesture:
 					a.mobileGestureSettings(mc)
 				case mobPrivacy:

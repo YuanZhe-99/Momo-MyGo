@@ -22,7 +22,7 @@ func (a *App) enterLock() {
 	if ms := a.mobile; ms != nil && ms.playing && !ms.background && ms.exo != nil {
 		ms.exo.Pause()
 	}
-	a.closeVerification()
+	a.clearVerifications()
 	a.cancelRefresh()
 	a.leaveWebRoutes(true)
 	a.nav.clearSearch()

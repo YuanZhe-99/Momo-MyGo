@@ -5,7 +5,7 @@
 | 包 | 职责 | 入口声明 |
 |---|---|---|
 | `cmd/momo` | 桌面手动启动与登录自启、Android 与无界面节点启动、实例锁、网站登录状态保护、只读导入在线收藏、凭据、网络桥接、通过 `core.OpenWithForeground` 设置初始可见性、延后自动配对及退出清理 | `main` |
-| `internal/momo` | 宿主初始化及挂载在共享本地 Bearer 鉴权下的 Peach 发现、Jellyfin 连通性测试与联合导入 HTTP 路由 | `NewServer`, `ApplyMigration` |
+| `internal/momo` | 宿主初始化、macOS 无界面进程的钥匙串访问，以及挂载在共享本地 Bearer 鉴权下的 Peach 发现、Jellyfin 连通性测试与联合导入 HTTP 路由 | `PrepareHeadlessSecrets`, `NewServer`, `ApplyMigration` |
 | `internal/momo/avidentity` | 进程域策略注册（`domain.Install`）、番号标准化、多分段解析、剪辑特征提取与无番号主干名归一化 | `ParseCode`, `ParseCodeFromRelPath`, `ExtractCutProfile`, `ExtractReleaseTraits`, `CutKindForProfile`, `NormalizeLocalStem` |
 | `internal/momo/avidentity/testnfo` | 安装宿主解析规则后对 `MyGo-MediaCore/nfo` 伴随 `<movie>` NFO 读写与冲突保护的契约测试 | `TestParseKodiAndPeachNFO`, `TestWriteFileAtomicNoOverwriteAndCompanionDiscovery` |
 | `internal/momo/avidentity/testorganize` | 安装宿主解析规则后对路径模板整理、预演（Dry Run）、伴随文件绑定、恢复区排除与撤销的契约测试 | `TestDryRunApplyCrossVolumeConflictAndUndo`, `TestRenderTemplateSanitizationAndFallbacks`, `TestMultiPartVariantsAndPerPartSidecars`, `TestApplyPlanWithProgressReportsIncrementalUpdates`, `TestPlanAndApplyExcludeRecoveryAreaAndRemovedFiles` |

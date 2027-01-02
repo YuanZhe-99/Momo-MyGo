@@ -34,6 +34,8 @@ Momo MyGo is private by default: zero telemetry, local App Lock, instant Privacy
 
 ### CI pipeline and change classification (`.github/workflows/ci.yml`)
 
+The race detector has a per-package time limit of 15 minutes on Linux and 30 minutes on macOS to allow for instrumented GUI rendering. Both jobs run the entire suite.
+
 `CI` runs on pull requests, pushes to `main`, and manual `workflow_dispatch` with `GOWORK=off` isolating the module:
 
 - **`Changes`**: Runs `python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'`, validates workflow syntax with a SHA-256-verified `actionlint 1.7.12` binary, selects runner labels, and classifies changed paths (`.github/scripts/ci.py`). Ordinary edits touching only `README.md` or `doc/*.md` (excluding `doc/*/version-history.md`) omit native platform build jobs while still running static checks; an unavailable diff base, `version-history.md` changes, tags, or `workflow_dispatch` run the full matrix (and pure `internal/gui/` or `locales/` PR edits skip Rust rebuilds while keeping Go/ABI tests active).

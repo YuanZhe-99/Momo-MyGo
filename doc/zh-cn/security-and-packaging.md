@@ -34,6 +34,8 @@ Momo MyGo 默认坚持隐私优先：零遥测上报、本机应用锁、一键�
 
 ### CI 流水线与变更分类（`.github/workflows/ci.yml`）
 
+竞态检测运行完整测试套件。每个包在 Linux 上限时 15 分钟，在 macOS 上限时 30 分钟，以容纳竞态检测下的界面绘制开销。
+
 `CI` 在拉取请求、`main` 分支推送与手动 `workflow_dispatch` 时运行，全程设置 `GOWORK=off` 隔离当前模块：
 
 - **`Changes`**：执行 `python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'`，使用经 SHA-256 校验的 `actionlint 1.7.12` 检查工作流语法，解析运行器路由标签，并对变更路径做精准分类（`.github/scripts/ci.py`）。仅修改 `README.md` 或 `doc/*.md`（不含 `doc/*/version-history.md`）的纯文档提交在完成静态与文档检查后跳过原生平台构建任务；对比基线未知、涉及 `version-history.md`、标签事件或手动触发均执行完整矩阵（仅涉及 `internal/gui/` 或 `locales/` 的拉取请求跳过 Rust 重编，仍完整运行 Go 与 ABI 测试）。

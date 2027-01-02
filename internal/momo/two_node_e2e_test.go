@@ -1070,7 +1070,7 @@ func isolatedConfigDir(t *testing.T, home, profile string) string {
 			return
 		}
 		store := platform.NewSecretStore(platform.SecretServiceName() + "." + filepath.Base(dir))
-		if store.IsAvailable() && store.Delete("website-key:"+string(cfg.NodeID)) != nil {
+		if PrepareHeadlessSecrets() && store.IsAvailable() && store.Delete("website-key:"+string(cfg.NodeID)) != nil {
 			t.Error("could not remove the temporary profile's website key")
 		}
 	})
@@ -1144,10 +1144,13 @@ func startHeadlessMomo(t *testing.T, bin, home, profile string) *headlessProc {
 		t.Fatalf("momo --headless exited prematurely: %v\nstderr:\n%s", err, stderr.String())
 	case <-time.After(15 * time.Second):
 		_ = cmd.Process.Kill()
+		// Wait joins the stderr copier before the failure report reads the buffer.
+		<-waitCh
 		t.Fatalf("timed out waiting for momo --headless ready\nstderr:\n%s", stderr.String())
 	}
 	if apiAddr == "" {
 		_ = cmd.Process.Kill()
+		<-waitCh
 		t.Fatalf("momo --headless did not report listen addr")
 	}
 	return &headlessProc{cmd: cmd, apiAddr: apiAddr, waitCh: waitCh}

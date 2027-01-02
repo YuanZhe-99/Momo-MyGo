@@ -21,6 +21,11 @@ func TestPairedOnlineFavorites(t *testing.T) {
 			ctx, clock := t.Context(), newSyncTestClock()
 			pc := openSyncNode(t, t.TempDir(), clock, true)
 			other := openSyncNode(t, t.TempDir(), clock, false)
+			// Pair with routine recovery paused. An automatic pull can otherwise
+			// commit before the explicit push, then notify only after its own reply.
+			// Keep both real listeners active to test the inbound push in isolation.
+			pc.SetForeground(false)
+			other.SetForeground(false)
 			other.PeerServer().SetDeviceKind(kind)
 			if err := other.SetRemoteAccess(ctx, true, "127.0.0.1:0"); err != nil {
 				t.Fatal(err)
@@ -66,8 +71,8 @@ func TestPairedOnlineFavorites(t *testing.T) {
 			if local.Load() == 0 {
 				t.Fatal("missing local change notification")
 			}
-			if _, err := backup.PushUserdataToPeer(ctx, pc.Store(), pc.PeerIdentity(), remote); err != nil {
-				t.Fatal(err)
+			if sent, err := backup.PushUserdataToPeer(ctx, pc.Store(), pc.PeerIdentity(), remote); err != nil || sent != 2 {
+				t.Fatalf("explicit push applied %d of 2 favorites: %v", sent, err)
 			}
 			check(other, f, g)
 			if pending, err := pc.Store().OnlineFavoritesPending(ctx, remote.NodeID); err != nil || pending {
@@ -92,6 +97,7 @@ func TestPairedOnlineFavorites(t *testing.T) {
 			if err := pc.SetRemoteAccess(ctx, true, ""); err != nil {
 				t.Fatal(err)
 			}
+			pc.SetForeground(true)
 			if _, err := pc.SyncAllPeers(ctx); err != nil {
 				t.Fatal(err)
 			}

@@ -155,14 +155,14 @@ func main() {
 		}
 	}
 
-	// Wire OS credential storage (scoped by profile or custom data dir) only for
-	// real app launches so unit tests never touch host keychains.
+	// The daemon cannot answer a Keychain prompt. Set its process policy before
+	// even probing the store, leaving graphical launches interactive.
 	svc := platform.SecretServiceName()
 	if *profile != "" || strings.TrimSpace(*dataDir) != "" {
 		svc += "." + filepath.Base(dir)
 	}
 	ss := platform.NewSecretStore(svc)
-	if ss.IsAvailable() {
+	if (!*headless || momo.PrepareHeadlessSecrets()) && ss.IsAvailable() {
 		node.SetSecretStore(&ss)
 		node.LoadSavedFetchCredentials(ctx)
 	}

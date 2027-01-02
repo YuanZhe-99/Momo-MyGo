@@ -228,7 +228,7 @@ Momo MyGo stores node configuration, certificates, SQLite databases (`db/{catalo
 | Platform | Default `<dataDir>` Path | Credentials & Autostart Entry |
 |---|---|---|
 | **Windows** | `%AppData%\Momo-MyGo` | Windows Credential Manager; `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
-| **macOS** | `~/Library/Application Support/Momo-MyGo` | macOS Keychain; `~/Library/LaunchAgents/io.momomygo.momo.plist` |
+| **macOS** | `~/Library/Application Support/Momo-MyGo` | macOS Keychain and `~/Library/LaunchAgents/io.momomygo.momo.plist`. A [headless launch](platform-notes.md#macos) cannot prompt you. If a saved sign-in needs approval, unlock the Keychain and grant access from the desktop app first. |
 | **Linux** | `$XDG_CONFIG_HOME/Momo-MyGo` (`~/.config/Momo-MyGo`) | Secret Service keychain (or memory only); `~/.config/autostart/momo-mygo.desktop` |
 | **Android** | `<filesDir>/Momo-MyGo` (`com.yuanzhe.momomygo`) | Android Keystore (`AES/GCM/NoPadding`) |
 

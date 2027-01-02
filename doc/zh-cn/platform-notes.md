@@ -20,6 +20,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## macOS
 
+- **无人值守启动**。`--headless` 节点访问钥匙串前，`momo.PrepareHeadlessSecrets` 通过 `SecKeychainSetUserInteractionAllowed` 关闭当前进程的钥匙串提示。如果系统不再提供这一旧版 Security 框架接口或调用失败，进程不会连接系统凭据库。需要人工确认的条目须先在交互会话中授权才能使用。图形界面启动时仍可正常显示钥匙串提示。
 - **窗口集成与系统体验**：支持运行 macOS 14.0+ 的 Apple silicon（`arm64`）与 Intel（`x64`）机型，具备原生侧边栏毛玻璃（`VibrancySidebar`）、与红绿灯按钮中线对齐的顶栏及对称 `8 pt` 浮动面板边距、Retina 纯黑模板菜单栏图标（`36×36`）、关闭窗口留驻菜单栏时可选隐藏程序坞图标（`ActivationPolicyAccessory`），以及经 `plutil` 校验的 `LaunchAgents` 登录自启动。
 - **APFS 与符号链接边界保护**：使用 `renameatx_np(..., RENAME_EXCL)` 实现内核级零覆盖原子重命名，无抖动对齐 APFS 的 Unicode NFC/NFD 编码与大小写不敏感路径，并在根目录与目标路径两侧同步解析已存在的父级符号链接前缀（如 `/var` → `/private/var` 与 `/Volumes/*`）。
 - **代码签名与媒体硬件**：发行版 `.app` 与 `.dmg` 使用 Apple Development 证书签名（通过 `codesign --verify --deep --strict`），确保升级后保留钥匙串与局域网访问授权；由于未提交 Apple 公证，通过浏览器下载首次打开时需执行一次 `xattr -dr com.apple.quarantine "/Applications/Momo MyGo.app"`。FFmpeg 硬件探测将用于实时转码的 VideoToolbox H.264/HEVC 编码与用于永久压缩的 AV1 编码器（`libsvtav1`）严格区分，并按芯片代际如实报告 AV1 硬解能力。

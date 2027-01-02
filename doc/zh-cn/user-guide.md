@@ -228,7 +228,7 @@ Momo MyGo 将节点配置、证书、三个 SQLite 数据库（`db/{catalog.db,m
 | 平台 | 默认 `<dataDir>` 路径 | 凭据存储与登录自启动位置 |
 |---|---|---|
 | **Windows** | `%AppData%\Momo-MyGo` | Windows 凭据管理器；`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
-| **macOS** | `~/Library/Application Support/Momo-MyGo` | macOS 钥匙串；`~/Library/LaunchAgents/io.momomygo.momo.plist` |
+| **macOS** | `~/Library/Application Support/Momo-MyGo` | macOS 钥匙串和 `~/Library/LaunchAgents/io.momomygo.momo.plist`。[无界面启动](platform-notes.md#macos)时不会弹出授权提示。如果已保存的登录状态需要授权，请先解锁钥匙串并在桌面应用中允许访问。 |
 | **Linux** | `$XDG_CONFIG_HOME/Momo-MyGo`（默认 `~/.config/Momo-MyGo`） | Secret Service 钥匙串（无钥匙串时仅驻留内存）；`~/.config/autostart/momo-mygo.desktop` |
 | **Android** | `<filesDir>/Momo-MyGo`（`com.yuanzhe.momomygo`） | Android Keystore（`AES/GCM/NoPadding`） |
 

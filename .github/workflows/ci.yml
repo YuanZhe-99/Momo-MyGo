@@ -306,7 +306,7 @@ jobs:
           fi
       - name: Go tests with race detector
         shell: bash
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -B .github/scripts/ci.py test -race -count=1 -timeout 15m ./...
+        run: python3 -B .github/scripts/ci.py test -race -count=1 -timeout ${{ runner.os == 'macOS' && '30m' || '15m' }} ./...
 
   result:
     name: Result

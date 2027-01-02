@@ -12,20 +12,18 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
+	"github.com/YuanZhe-99/MyGo-MediaCore/core"
+	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const onlineFavoriteFile = "online-favorites.json"
 
-// onlineFavorite is the local display snapshot. Never persist links, cookies or queries.
-type onlineFavorite struct {
-	Ref             online.Ref
-	Code, Title     string
-	Duration        time.Duration
-	Released, Added time.Time
-}
+// onlineFavorite retains the old display-only shape for importing saved rows.
+type onlineFavorite = storage.OnlineFavorite
 
 // favoriteRecord copies only the display fields permitted in a saved row.
 func favoriteRecord(f webmedia.Film) onlineFavorite {
@@ -66,41 +64,41 @@ func readOnlineFavorites(dir string) ([]onlineFavorite, error) {
 	return rows, nil
 }
 
-// saveOnlineFavorites replaces only this profile's private list after a complete write.
-func saveOnlineFavorites(dir string, rows []onlineFavorite) error {
-	if dir == "" {
-		return os.ErrInvalid
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+// ImportOnlineFavorites imports this profile's legacy list before normal sync
+// starts. The source stays read-only. A later import respects every deletion.
+func ImportOnlineFavorites(ctx context.Context, n *core.Node) error {
+	rows, err := readOnlineFavorites(n.DataDir())
+	if err != nil || len(rows) == 0 {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".online-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err := errors.Join(json.NewEncoder(f).Encode(rows), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(dir, onlineFavoriteFile))
+	return n.ImportOnlineFavorites(ctx, rows)
 }
 
-// loadOnlineFavorites reads once per unlocked profile. Failed reads require explicit retry.
+// loadOnlineFavorites reads a single committed snapshot for this unlocked view.
+// A write in progress will load the latest revision after it commits.
 func (a *App) loadOnlineFavorites() {
-	o := a.online
-	if a.locked || o.loaded || o.reading || o.readErr != nil {
+	o, n := a.online, a.node
+	if a.locked || n == nil || o.reading || o.writing || o.readErr != nil {
+		return
+	}
+	rev := n.Store().OnlineFavoritesRevision()
+	if o.loaded && o.favoriteRevision == rev {
 		return
 	}
 	o.reading = true
-	dir, post := a.dir, ui.Current().Post
-	a.async(func() {
-		rows, err := readOnlineFavorites(dir)
+	post := ui.Current().Post
+	a.runRead(func() {
+		rows, err := n.Store().ListOnlineFavorites(a.ctx)
 		post(func() {
-			if a.online != o || a.locked || a.ctx.Err() != nil {
+			if a.online != o || a.node != n || a.locked || a.ctx.Err() != nil {
 				return
 			}
-			o.reading, o.loaded, o.saved, o.readErr = false, err == nil, rows, err
-			o.filterFavorites(o.favorites.query.Source)
+			o.reading, o.readErr = false, err
+			if err == nil && !o.writing && n.Store().OnlineFavoritesRevision() == rev {
+				o.loaded, o.saved, o.favoriteRevision = true, rows, rev
+				o.delivery = nil
+				o.filterFavorites(o.favorites.query.Source)
+			}
 			a.changed()
 		})
 	})
@@ -115,18 +113,30 @@ func (o *onlineState) filterFavorites(source string) {
 		old = -1
 	}
 	r.query.Source = source
+	// Retain only links learned in this unlocked profile. A paired reference
+	// alone never enables a site or authorizes fetching its film page.
+	covers := make(map[online.Ref]online.Link)
+	for _, route := range o.channels {
+		for _, page := range route.visited {
+			for _, film := range page.films {
+				if film.Cover.Raw() != "" {
+					covers[film.Ref] = film.Cover
+				}
+			}
+		}
+	}
+	for _, p := range o.stack {
+		if p.film.Cover.Raw() != "" {
+			covers[p.film.Ref] = p.film.Cover
+		}
+	}
 	r.films = nil
 	for _, f := range o.saved {
 		if source != "" && source != f.Ref.AdapterID {
 			continue
 		}
 		film := webmedia.Film{Item: online.Item{Ref: f.Ref, Title: f.Title, Duration: f.Duration, Released: f.Released, Added: f.Added}, Code: f.Code}
-		// Reuse only a cover already received in this unlocked browsing session.
-		for _, p := range o.stack {
-			if p.film.Ref == f.Ref {
-				film.Cover = p.film.Cover
-			}
-		}
+		film.Cover = covers[f.Ref]
 		r.films = append(r.films, film)
 	}
 	if len(r.films) == 0 {
@@ -137,38 +147,179 @@ func (o *onlineState) filterFavorites(source string) {
 	}
 }
 
-// toggleOnlineFavorite publishes changes only after durable replacement, one writer at a time.
+// toggleOnlineFavorite commits just this selection. The shared operation log
+// keeps it available to offline peers and merges independent incoming changes.
 func (a *App) toggleOnlineFavorite(f webmedia.Film) {
-	o := a.online
-	if o == nil || a.locked || !o.loaded || o.writing || !webmedia.ValidFilmRef(f.Ref) {
+	o, n := a.online, a.node
+	if o == nil || n == nil || a.locked || !o.loaded || o.writing || !webmedia.ValidFilmRef(f.Ref) {
 		return
 	}
-	rows := slices.DeleteFunc(slices.Clone(o.saved), func(v onlineFavorite) bool { return v.Ref == f.Ref })
-	if len(rows) == len(o.saved) {
-		rows = append([]onlineFavorite{favoriteRecord(f)}, rows...)
-	}
+	favored := !slices.ContainsFunc(o.saved, func(row onlineFavorite) bool { return row.Ref == f.Ref })
 	o.writing, o.writeErr = true, nil
-	dir, post := a.dir, ui.Current().Post
-	work := func() {
-		err := saveOnlineFavorites(dir, rows)
+	post := ui.Current().Post
+	a.runRead(func() {
+		err := n.SetOnlineFavorite(a.ctx, favoriteRecord(f), favored)
+		var rows []onlineFavorite
+		var readErr error
+		rev := n.Store().OnlineFavoritesRevision()
+		if err == nil {
+			rows, readErr = n.Store().ListOnlineFavorites(a.ctx)
+		}
 		post(func() {
-			if a.online != o || a.locked || a.ctx.Err() != nil {
+			if a.online != o || a.node != n || a.locked || a.ctx.Err() != nil {
 				return
 			}
 			o.writing, o.writeErr = false, err
 			if err == nil {
-				o.saved = rows
-				o.filterFavorites(o.favorites.query.Source)
+				o.readErr = readErr
+				o.delivery = nil
+				if readErr == nil && rev == n.Store().OnlineFavoritesRevision() {
+					o.saved, o.favoriteRevision = rows, rev
+					o.filterFavorites(o.favorites.query.Source)
+				}
 			}
 			a.changed()
 		})
-	}
-	if a.node != nil {
-		a.node.RunNodeTask(func(context.Context) { work() })
-	} else {
-		a.async(work)
-	}
+		if err == nil {
+			a.pushForeground(a.ctx, 10*time.Second)
+			post(func() {
+				if a.online == o && !a.locked && a.ctx.Err() == nil && o.delivery != nil {
+					o.delivery = nil
+					a.changed()
+				}
+			})
+		}
+	})
 	a.changed()
+}
+
+// favoriteDelivery is a local view of acknowledgements for the current peer set.
+// Pending includes removals, even if there are no saved films left to display.
+type favoriteDelivery struct {
+	pending map[identity.NodeID]bool
+	failed  bool
+}
+
+// favoriteSummary reads push cursors only while the online favorites list is
+// visible. Opening the sheet does not send a network request.
+func (v onlineView) favoriteSummary() {
+	o, n := v.o, v.node
+	if o.delivery == nil && n != nil && !o.syncingFavorites && !v.locked {
+		delivery := new(favoriteDelivery)
+		o.delivery = delivery
+		var targets []identity.NodeID
+		for _, peer := range v.peerOverview.Paired {
+			if peer.CanSyncUserdata {
+				targets = append(targets, peer.NodeID)
+			}
+		}
+		if len(targets) > 0 {
+			post := ui.Current().Post
+			v.runRead(func() {
+				pending := make(map[identity.NodeID]bool, len(targets))
+				var err error
+				for _, id := range targets {
+					pending[id], err = n.Store().OnlineFavoritesPending(v.ctx, id)
+					if err != nil {
+						break
+					}
+				}
+				post(func() {
+					if v.online == o && !v.locked && v.ctx.Err() == nil && o.delivery == delivery {
+						delivery.pending, delivery.failed = pending, err != nil
+						v.changed()
+					}
+				})
+			})
+		} else {
+			delivery.pending = map[identity.NodeID]bool{}
+		}
+	}
+	label := L.StatusLocalOnly()
+	switch d := o.delivery; {
+	case o.syncingFavorites || o.writing:
+		label = L.SyncStateSyncing()
+	case v.peerReadError != "" || d != nil && d.failed:
+		label = L.SyncStateError()
+	case d == nil || d.pending == nil:
+		label = L.WebLoading()
+	case len(d.pending) > 0:
+		label = L.StatusSynced()
+		for _, pending := range d.pending {
+			if pending {
+				label = L.WebSavedPending()
+				break
+			}
+		}
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(onlineSmallGap)).Children(func() {
+		v.heading(L.WebSaved())
+		ui.Box().Style(s.Grow(1))
+		btn(v.p, btnOpts{key: "web-sync-state", variant: btnGhost, label: label, icon: icRefresh, onClick: v.act(func() { o.menu = "favorite-sync"; o.delivery = nil })}).Style(s.Height(v.controlH()))
+	})
+}
+
+// favoriteDevices shows only current paired-device names and verified delivery states.
+func (v onlineView) favoriteDevices() {
+	v.heading(L.WebSaved())
+	v.note(L.WebSavedSync())
+	for _, p := range v.peerOverview.Paired {
+		if !p.CanSyncUserdata {
+			continue
+		}
+		label := L.WebLoading()
+		if d := v.o.delivery; d != nil && !v.o.syncingFavorites {
+			if pending, ok := d.pending[p.NodeID]; ok {
+				label = L.StatusSynced()
+				if pending {
+					label = L.WebSavedPending()
+				}
+			}
+			if d.failed || v.peerReadError != "" {
+				label = L.SyncStateError()
+			}
+		}
+		if !p.Online {
+			label += " · " + L.StatusOffline()
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Gap(onlineGap), s.Align(s.Center)).Children(func() {
+			ui.Text(v.private(p.DisplayName)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(v.p.text))
+			v.note(label)
+		})
+	}
+	if len(v.peerOverview.Paired) > 0 {
+		btn(v.p, btnOpts{key: "web-sync-now", label: L.NodesSyncNow(), icon: icRefresh, busy: v.o.syncingFavorites, wide: true, onClick: v.syncSaved}).Style(s.Height(v.controlH()))
+	}
+}
+
+// syncSaved exchanges personal data only. A network error leaves operations queued.
+func (v onlineView) syncSaved() {
+	o, n := v.o, v.node
+	if n == nil || v.locked || v.online != o || o.syncingFavorites {
+		return
+	}
+	ctx, cancel, ok := n.BackgroundWorkContext(v.ctx)
+	if !ok {
+		cancel()
+		return
+	}
+	o.syncingFavorites = true
+	post := ui.Current().Post
+	v.runRead(func() {
+		defer cancel()
+		syncCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		_, _ = n.SyncUserdataAllPeers(syncCtx)
+		_, _ = n.PushUserdataAllPeers(syncCtx)
+		post(func() {
+			if v.online == o && !v.locked && v.ctx.Err() == nil {
+				o.syncingFavorites = false
+				o.delivery = nil
+				v.changed()
+			}
+		})
+	})
+	v.changed()
 }
 
 // onlineFavoriteSelected lets the host choose the full-width favorites layout.
@@ -195,6 +346,7 @@ func (a *App) onlineFavorites(mobile, split bool) bool {
 					}
 					o.reset()
 					o.selectedFavorites = true
+					o.filterFavorites(o.favorites.query.Source)
 					o.push(o.favorites)
 				})},
 			})
@@ -205,6 +357,7 @@ func (a *App) onlineFavorites(mobile, split bool) bool {
 	}
 	if o.top() == nil || o.stack[0] != o.favorites {
 		o.reset()
+		o.filterFavorites(o.favorites.query.Source)
 		o.push(o.favorites)
 	}
 	a.loadOnlineFavorites()

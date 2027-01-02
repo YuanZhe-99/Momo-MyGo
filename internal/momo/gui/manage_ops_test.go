@@ -1195,7 +1195,6 @@ func TestSourcesDeviceSettingsVerifyBannerAndSingleWorkFetch(t *testing.T) {
 		zh.SourcesSpeedBalanced(),
 		zh.SourcesSpeedFast(),
 		zh.SourcesVerifyBannerTitle(),
-		zh.SourcesVerifyOpenBrowser(),
 		zh.SourcesVerifySkip(),
 	} {
 		if !tt.HasText(want) {
@@ -1213,12 +1212,8 @@ func TestSourcesDeviceSettingsVerifyBannerAndSingleWorkFetch(t *testing.T) {
 		t.Fatalf("expected Fast speed persisted, got %q", node.Config().EffectiveFetchSpeed())
 	}
 
-	// Clicking Open in browser invokes openExternalFn with validated URL.
-	if err := tt.Click(zh.SourcesVerifyOpenBrowser()); err != nil {
-		t.Fatalf("click Open in browser: %v", err)
-	}
-	if len(opened) != 1 || opened[0] != "https://www.javbus.com/check" || len(node.ListFetchChallenges()) != 1 {
-		t.Fatalf("unexpected opened URLs: %v", opened)
+	if len(opened) != 0 || len(node.ListFetchChallenges()) != 1 {
+		t.Fatal("editing source settings must leave the pending check inside the app")
 	}
 
 	// Challenge banner also appears on Tasks page with localized paused detail.

@@ -56,7 +56,7 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.20` | `go.mod` |
-| MyGo-MediaCore | `v0.7.1` | `go.mod` |
+| MyGo-MediaCore | `v0.7.2` | `go.mod` |
 | MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
@@ -67,3 +67,4 @@ Go and MyGo follow their latest stable release and latest tag rather than fixed 
 | Transfer engine (`aria2`) | `1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1` (Android `libaria2c.so`) / `1.37.0-motrix.30` (optional desktop managed install) | `MyGo-MediaCore/download` |
 | FFmpeg & AV1 encoders | External/custom/`PATH` discovery or optional desktop managed FFmpeg `9.1` install + live synthetic probes | [optimizer.md](optimizer.md), [upstream.md](upstream.md) |
 | Peach reference | Latest public release (including prereleases), default branch and their respective amane versions | [upstream.md](upstream.md) |
+| amane service reference | Latest service release and default branch, checked independently of Peach and Android client tags | [upstream.md](upstream.md) |

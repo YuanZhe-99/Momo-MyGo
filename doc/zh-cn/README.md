@@ -56,7 +56,7 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 |---|---|---|
 | Go | `1.27.5` | `go.mod` |
 | MyGo | `v1.0.0-beta.20` | `go.mod` |
-| MyGo-MediaCore | `v0.7.1` | `go.mod` |
+| MyGo-MediaCore | `v0.7.2` | `go.mod` |
 | MyGo-Network | `v0.4.0` | `go.mod` |
 | MyGo-UI | `v0.3.1` | `go.mod` |
 | SQLite (`modernc.org/sqlite`) | `v1.64.0` | `go.mod` |
@@ -67,3 +67,4 @@ Go 与 MyGo 始终跟随最新稳定版本与最新标签，不做历史锁死�
 | 传输引擎（`aria2`） | `1.37.0` + OpenSSL `3.5.10` + zlib `1.3.1`（Android `libaria2c.so`）/ `1.37.0-motrix.30`（桌面按需托管安装） | `MyGo-MediaCore/download` |
 | FFmpeg 与 AV1 编码器 | 外部 / 自定义 / `PATH` 自动发现或桌面端可选一键托管安装 FFmpeg `9.1` + 实时合成编码探针 | [optimizer.md](optimizer.md)、[upstream.md](upstream.md) |
 | Peach 对照版本 | 最新公开发行版（含预发布版）、默认分支最新代码及两者各自使用的 amane 版本 | [upstream.md](upstream.md) |
+| amane 服务对照版本 | 独立核对服务最新发行版与默认分支，和 Peach 所用版本、Android 客户端标签分开记录 | [upstream.md](upstream.md) |

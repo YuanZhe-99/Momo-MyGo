@@ -3,6 +3,7 @@ package providers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/avidentity"
 	. "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
 
@@ -82,6 +83,9 @@ func init() {
 
 // register binds each authorized source to the node's shared transport and limiter.
 func register(e *Engine, cli *http.Client, lim *HostRateLimiter) {
+	for _, host := range []string{"javdb.com", "www.javdb.com", "jdbstatic.com"} {
+		lim.SetHostMinimum(host, 3*time.Second)
+	}
 	// Every site reads strictly its own credential key so cookies/API keys are
 	// never forwarded to a different website inside the same group.
 	cookieHeader := func(siteKey string) func() map[string]string {
@@ -203,11 +207,34 @@ func probeSite(e *Engine, ctx context.Context, cli *http.Client, spec SiteSpec) 
 	if spec.AuthMode == SiteAuthAPIKey && cred == "" {
 		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
 	}
-	if spec.ID == "instagram" && cred == "" {
+	if spec.ID == "instagram" && cred == "" && !HasMetadataLogin(ctx, spec.ProbeURL) {
 		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
 	}
 	if strings.TrimSpace(spec.ProbeURL) == "" {
 		return SiteStatus{SiteID: spec.ID, Status: "not_configured"}
+	}
+	if _, known := SiteSpecByID(spec.ID); known && spec.AuthMode != SiteAuthAPIKey && spec.ID != "gfriends" {
+		start := time.Now()
+		// The engine already holds the host's pacing slot for this probe.
+		page, err := DoMetadataPage(ctx, cli, nil, spec.ProbeURL, map[string]string{"Cookie": cred})
+		st := SiteStatus{SiteID: spec.ID, LatencyMs: int(time.Since(start).Milliseconds())}
+		var challenge *ChallengeError
+		switch {
+		case errors.As(err, &challenge) && challenge.IsChallenge || err == nil && RequiresConfirmation(spec.ID, string(page)):
+			e.RecordChallenge(spec.ID, spec.ProbeURL)
+			st.Status, st.NeedsVerify, st.ChallengeURL = "blocked", true, spec.ProbeURL
+		case errors.Is(err, ErrUnauthorized):
+			st.Status = "waiting_auth"
+		case errors.Is(err, ErrAccessBlocked):
+			st.Status = "blocked"
+		case errors.Is(err, ErrRateLimited):
+			st.Status = "rate_limited"
+		case err != nil:
+			st.Status = "error"
+		default:
+			st.Status = "ready"
+		}
+		return st
 	}
 
 	doReq := func(method string, body []byte, contentType string) (int, http.Header, []byte, error) {
@@ -258,15 +285,10 @@ func probeSite(e *Engine, ctx context.Context, cli *http.Client, spec SiteSpec) 
 	case "theporndb":
 		code, hdr, peek, err = doReq(http.MethodGet, nil, "")
 	default:
-		// A HEAD response omits the form or script that distinguishes a human
-		// check from a normal page. Keep large indexes and custom APIs lightweight.
-		if _, known := SiteSpecByID(spec.ID); known && spec.ID != "gfriends" && spec.AuthMode != SiteAuthAPIKey {
+		// Only the data index and custom APIs use lightweight HEAD probes.
+		code, hdr, peek, err = doReq(http.MethodHead, nil, "")
+		if err == nil && (code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented) {
 			code, hdr, peek, err = doReq(http.MethodGet, nil, "")
-		} else {
-			code, hdr, peek, err = doReq(http.MethodHead, nil, "")
-			if err == nil && (code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented) {
-				code, hdr, peek, err = doReq(http.MethodGet, nil, "")
-			}
 		}
 	}
 	latMs := int(time.Since(start).Milliseconds())

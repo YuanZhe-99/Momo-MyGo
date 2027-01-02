@@ -2,6 +2,8 @@ package gui
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -17,6 +19,8 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/YuanZhe-99/MyGo-UI/uitest"
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
@@ -28,25 +32,29 @@ func sampleOnlineFilm(source string, n int) webmedia.Film {
 	return webmedia.Film{Item: online.Item{Ref: online.Ref{AdapterID: source, ItemID: fmt.Sprintf("sample-%d", n)}, Title: fmt.Sprintf("Fixture %d", n), Duration: 88 * time.Minute, Released: time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)}}
 }
 
-// TestOnlinePaging covers cursor loops, a failed append, and the new-arrivals prompt.
+// TestOnlinePaging covers cursor loops, a failed continuation and the new-arrivals prompt.
 func TestOnlinePaging(t *testing.T) {
 	r := newOnlineRoute(webmedia.MissAV, "released")
 	one, two := sampleOnlineFilm(webmedia.MissAV, 1), sampleOnlineFilm(webmedia.MissAV, 2)
 	r.accept(onlineResponse{films: []webmedia.Film{one, one}, next: "page2"}, false)
 	r.accept(onlineResponse{err: webmedia.ErrNetwork}, false)
 	if r.next != "page2" || len(r.films) != 1 || r.err == nil {
-		t.Fatal("failed append dropped existing results")
+		t.Fatal("failed continuation dropped existing results")
 	}
 	r.accept(onlineResponse{films: []webmedia.Film{one, two}, next: "page2"}, false)
-	if len(r.films) != 2 || r.next != "" {
+	if len(r.films) != 1 || r.films[0].Ref != two.Ref || r.next != "" || r.knownPages() != 2 {
 		t.Fatal("duplicate page or cursor")
 	}
+	r.accept(onlineResponse{films: []webmedia.Film{one, two}}, true)
+	if r.pending != nil || r.pages != 2 || r.films[0].Ref != two.Ref {
+		t.Fatal("refresh compared the first result to the wrong page")
+	}
 	r.accept(onlineResponse{films: []webmedia.Film{two, one}}, true)
-	if r.pending == nil || r.films[0].Ref != one.Ref {
+	if r.pending == nil || r.pages != 2 || r.films[0].Ref != two.Ref {
 		t.Fatal("refresh interrupted reading")
 	}
 	r.applyPending()
-	if r.films[0].Ref != two.Ref || len(r.films) != 2 {
+	if r.films[0].Ref != two.Ref || len(r.films) != 2 || r.pages != 1 || r.knownPages() != 1 {
 		t.Fatal("new results were not applied")
 	}
 }
@@ -63,6 +71,47 @@ func (pages onlinePages) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}}, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
+// useFixtures confines direct transport to local UI fixtures with no DNS or sockets.
+func useFixtures(c *webmedia.Client, pages onlinePages) {
+	c.Transport = pages
+	c.RenderPage = nil
+	c.BrowserOnly = false
+}
+
+// TestOnlineBeforeWindow makes sure a client created before the first window
+// fails closed and can use the renderer once the window becomes available.
+func TestOnlineBeforeWindow(t *testing.T) {
+	a := New(nil, "", t.TempDir())
+	defer a.Stop()
+	c := a.siteClient()
+	transport := &blockedCatalog{}
+	c.Transport = transport
+	ctx := t.Context()
+	cover := online.NewLink("https://cdn.jable.tv/fixture.png")
+	if _, err := c.Cover(ctx, webmedia.Jable, cover); !errors.Is(err, web.ErrNoRenderer) || transport.calls != 0 {
+		t.Fatal("cover fell back to direct HTTP before Show", err)
+	}
+	if c.RenderPage == nil {
+		t.Fatal("early client cannot acquire the window renderer")
+	}
+	a.bindPageRenderer(func(ctx context.Context, raw string, cookies []*http.Cookie) (string, string, int, error) {
+		if web.BrowserImageLimit(ctx) == 0 || len(cookies) != 0 {
+			t.Fatal("unexpected artwork context")
+		}
+		return "", raw, 0, web.ErrVerification
+	})
+	if _, err := c.Cover(ctx, webmedia.Jable, cover); !errors.Is(err, web.ErrVerification) {
+		t.Fatal("existing client ignored new renderer", err)
+	}
+	// An absent native engine must reject document requests before DNS or HTTP.
+	c.RenderPage = nil
+	_, browseErr := c.Browse(ctx, webmedia.Query{Source: webmedia.MissAV, Channel: "added", Locale: "en"})
+	_, searchErr := c.Magnets(ctx, webmedia.Query{Source: webmedia.Mag18, Text: "TEST-001"})
+	if !errors.Is(browseErr, web.ErrNoRenderer) || !errors.Is(searchErr, web.ErrNoRenderer) || transport.calls != 0 {
+		t.Fatal("missing renderer allowed direct website traffic", browseErr, searchErr, transport.calls)
+	}
+}
+
 // TestWebsiteLanguageControls changes a site from the visible toolbar, retries a strict failure and reopens the profile.
 func TestWebsiteLanguageControls(t *testing.T) {
 	for _, width := range []float32{1200, 390} {
@@ -77,12 +126,11 @@ func TestWebsiteLanguageControls(t *testing.T) {
 				view = a.MobileView
 			}
 			c := a.siteClient()
-			c.RenderPage = nil
-			c.Transport = onlinePages{
+			useFixtures(c, onlinePages{
 				"/en/new":          `<article><a href="/en/test-521">Harbor</a></article><a href="?page=2">Next</a>`,
 				"/ja/new":          `<html lang="en"><article><a href="/ja/test-521">港</a></article>`,
 				"/latest-updates/": `<html lang="en"><article><a href="/videos/test-522/">Garden</a></article>`,
-			}
+			})
 			o := a.onlineModel()
 			o.channel(webmedia.MissAV, "added", false)
 			w := ui.NewTester(view, width, 844)
@@ -97,7 +145,7 @@ func TestWebsiteLanguageControls(t *testing.T) {
 			click(i18n.Autonym("ja"))
 			shoot(t, w, fmt.Sprint("site-language-", width))
 			click(L.PairDone())
-			if !w.HasText("港") || w.HasText("Harbor") || w.HasText(L.MobLoadMore()) {
+			if !w.HasText("港") || w.HasText("Harbor") || o.top().knownPages() != 1 {
 				t.Fatalf("language change failed %v", w.Texts())
 			}
 			for _, source := range filmSources {
@@ -137,14 +185,13 @@ func TestWebsiteLanguageControls(t *testing.T) {
 func TestOnlineLanguageSwitch(t *testing.T) {
 	a, _ := newTestApp(t, false)
 	c := a.siteClient()
-	c.RenderPage = nil
-	c.Transport = onlinePages{
+	useFixtures(c, onlinePages{
 		"/cn/new": `<article><a href="/cn/test-123" alt="test-123">test-123 雨后的山谷与河畔小镇</a></article>
 		<article><a href="/cn/fixturehouse-123456_101">fixturehouse-123456_101 日落时分的海边小路</a></article><a href="?page=2">Next</a>`,
 		"/new":         `<article><a href="/test-123" alt="test-123">test-123 雨後的山谷與河畔小鎮</a></article>`,
 		"/ja/new":      `<article><a href="/ja/test-123" alt="test-123">test-123 雨上がりの谷</a></article>`,
 		"/ja/test-123": `<h1>TEST-123 雨上がりの谷</h1>`,
-	}
+	})
 	a.onlineModel().channel(webmedia.MissAV, "added", false)
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(a.rev.Get, func(uint64) { a.onlinePage(false, false) }) })
@@ -173,10 +220,6 @@ func TestOnlineLanguageSwitch(t *testing.T) {
 	frame()
 	var opened string
 	a.getManageState().openExternalFn = func(raw string) error { opened = raw; return nil }
-	if err := tt.Click(L.SourcesVerifyOpenBrowser()); err != nil || opened != webmedia.Website(webmedia.MissAV)+"ja/test-123" {
-		t.Fatal("detail handoff lost the selected language", err)
-	}
-	opened = ""
 	if err := tt.Click(L.ActionPlay()); err != nil {
 		t.Fatal(err)
 	}
@@ -191,14 +234,13 @@ func TestOnlineLocalizedCategory(t *testing.T) {
 	a, _ := newTestApp(t, false)
 	a.prefs.Language = "zh-Hans"
 	c := a.siteClient()
-	c.RenderPage = nil
-	c.Transport = onlinePages{
+	useFixtures(c, onlinePages{
 		"/cn/genres":          `<main><a href="/cn/genres/a">旧分类</a></main>`,
 		"/cn/genres/a":        `<article><a href="/cn/test-101">First</a><a href="/cn/genres/b">旧筛选</a></article>`,
 		"/ja/genres":          `<main><a href="/ja/genres/a">分類甲</a><a href="/ja/genres/c">分類丙</a></main>`,
 		"/ja/genres/a":        `<article><a href="/ja/test-102">Second</a><a href="/ja/genres/b">条件乙</a></article><article><a href="/ja/test-103">Excluded</a></article><a href="?page=2">Next</a>`,
 		"/ja/genres/a?page=2": `<article><a href="/ja/test-104">Third</a><a href="/ja/genres/b">条件乙</a></article>`,
-	}
+	})
 	a.onlineModel().channel(webmedia.MissAV, "categories", false)
 	w := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(a.rev.Get, func(uint64) { a.onlinePage(false, false) }) })
@@ -208,7 +250,7 @@ func TestOnlineLocalizedCategory(t *testing.T) {
 	click := func(label string) { t.Helper(); mustClick(t, w, label); frame() }
 	frame()
 	click("旧分类")
-	click(L.LibFilters() + " · " + L.LibOrder())
+	click(L.LibFilters())
 	click("旧筛选")
 	click(L.PairDone())
 	a.prefs.Language = "ja"
@@ -217,11 +259,11 @@ func TestOnlineLocalizedCategory(t *testing.T) {
 	if w.HasText("旧分类") || !w.HasText("分類甲") || !w.HasText("分類丙") || !w.HasText("Second") || w.HasText("Excluded") {
 		t.Errorf("wrong category or selection after changing language: %v", w.Texts())
 	}
-	click(L.MobLoadMore())
-	if !w.HasText("Third") {
+	click(L.ActionNextPage())
+	if !w.HasText("Third") || w.HasText("Second") {
 		t.Fatal("category continuation lost")
 	}
-	click(L.LibFilters() + " · " + L.LibOrder())
+	click(L.LibFilters())
 	click("条件乙")
 	click(L.PairDone())
 	if !w.HasText("Excluded") {
@@ -236,13 +278,12 @@ func TestOnlineChartSelection(t *testing.T) {
 			a, _ := newTestApp(t, false)
 			a.prefs.Language = "zh-Hans"
 			c := a.siteClient()
-			c.RenderPage = nil
-			c.Transport = onlinePages{
+			useFixtures(c, onlinePages{
 				"/cn/today-hot":         `<article><a href="/cn/test-101">Daily</a></article><a href="?page=2">Next</a>`,
 				"/cn/weekly-hot":        `<article data-rank="27"><a href="/cn/test-102">Weekly</a></article><a href="?page=2">Next</a>`,
 				"/cn/weekly-hot?page=2": `<article><a href="/cn/test-102">Repeated</a></article><article><a href="/cn/test-103">Third</a></article>`,
 				"/ja/weekly-hot":        `<article><a href="/ja/test-104">Japanese</a></article>`,
-			}
+			})
 			o := a.onlineModel()
 			o.channel(webmedia.MissAV, "popular", false)
 			tt := ui.NewTester(func() {
@@ -256,9 +297,9 @@ func TestOnlineChartSelection(t *testing.T) {
 			if !tt.HasExactText("27") || tt.HasText("TEST-101") || !tt.HasText("TEST-102") {
 				t.Fatal("selected chart or original rank missing", tt.Texts())
 			}
-			mustClick(t, tt, L.MobLoadMore())
+			mustClick(t, tt, L.ActionNextPage())
 			frame()
-			if tt.HasText("Repeated") || !tt.HasText("Third") {
+			if tt.HasText("Repeated") || tt.HasText("TEST-102") || !tt.HasText("Third") {
 				t.Fatal("bad second chart page")
 			}
 			shoot(t, tt, fmt.Sprint("online-chart-", width))
@@ -311,6 +352,15 @@ func TestOnlineCoverLimits(t *testing.T) {
 	if onlineBitmap(b.Bytes()) == nil || onlineBitmap([]byte("not an image")) != nil {
 		t.Fatal("unexpected thumbnail decode")
 	}
+}
+
+// saveOnlineFavorites builds the prior local-only format for migration tests.
+func saveOnlineFavorites(dir string, rows []onlineFavorite) error {
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, onlineFavoriteFile), data, 0600)
 }
 
 // TestOnlineFavoriteFile checks profile isolation, redaction and safe failure on corrupt data.
@@ -392,13 +442,14 @@ func TestOnlineScopeCancelsHistory(t *testing.T) {
 func TestOnlineFavoriteRemoval(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
 		t.Run(fmt.Sprint(mobile), func(t *testing.T) {
-			dir := t.TempDir()
-			a := New(nil, "", dir)
-			defer a.Stop()
-			a.async = func(fn func()) { fn() }
+			a, n := newTestApp(t, false)
+			dir := n.DataDir()
 			a.setSiteEnabled(webmedia.MissAV, false)
 			first, other, last := sampleOnlineFilm(webmedia.MissAV, 1), sampleOnlineFilm(webmedia.Jable, 2), sampleOnlineFilm(webmedia.MissAV, 3)
 			if err := saveOnlineFavorites(dir, []onlineFavorite{favoriteRecord(first), favoriteRecord(other), favoriteRecord(last)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := ImportOnlineFavorites(t.Context(), n); err != nil {
 				t.Fatal(err)
 			}
 			width := float32(1024)
@@ -439,15 +490,80 @@ func TestOnlineFavoriteRemoval(t *testing.T) {
 			if w.HasText(last.Title) {
 				t.Fatal("hidden title visible")
 			}
-			rows, err := readOnlineFavorites(dir)
+			if err := ImportOnlineFavorites(t.Context(), n); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := n.Store().ListOnlineFavorites(t.Context())
 			if err != nil || len(rows) != 2 || rows[0].Ref != other.Ref {
-				t.Fatal("unexpected saved list")
+				t.Fatal("another import changed the order or revived a deleted favorite")
 			}
 		})
 	}
 }
 
-// TestOnlinePaneWidth checks when the category directory fits beside the grid.
+// TestOnlineFavoriteDelivery verifies live updates, offline changes and acknowledgement
+// visibility with no website requests, polling or reliance on a last-sync timestamp.
+func TestOnlineFavoriteDelivery(t *testing.T) {
+	a, n := newTestApp(t, false)
+	ctx := t.Context()
+	peer := seedPairedPeerForUI(t, n, "Sample phone", "127.0.0.1:19911", "android", storage.DeviceKindMobile)
+	peer.CanSyncUserdata, peer.Online = true, false
+	if err := n.Store().UpsertPairedPeer(ctx, peer); err != nil {
+		t.Fatal(err)
+	}
+	a.page = pageFavorites
+	a.peerOverview.Paired = []storage.PairedPeer{peer}
+	a.onlineModel().selectedFavorites = true
+	a.setSiteEnabled(webmedia.Jable, false)
+	w := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(a.rev.Get, func(uint64) { a.onlineFavorites(true, false) }) })
+	}, 390, 844)
+	defer w.Close()
+	frame := func() {
+		for range 4 {
+			w.Frame()
+		}
+	}
+	frame()
+	f := sampleOnlineFilm(webmedia.Jable, 8)
+	if err := n.SetOnlineFavorite(ctx, favoriteRecord(f), true); err != nil {
+		t.Fatal(err)
+	}
+	frame()
+	if !w.HasText(f.Title) || !w.HasText(L.WebSavedPending()) {
+		t.Fatalf("unacknowledged selection missing: %v", w.Texts())
+	}
+	mustClick(t, w, L.WebSavedPending())
+	frame()
+	if !w.HasText(peer.DisplayName) {
+		t.Fatal("delivery detail missing")
+	}
+	shoot(t, w, "online-favorites-pending")
+	log, err := n.Store().UserdataOpsSince(ctx, 0, 10)
+	if err != nil || len(log) != 1 || log[0].EntityKind != "online_favorite" {
+		t.Fatal("unexpected operations", err)
+	}
+	if err := n.Store().SetUserdataPushCursor(ctx, peer.NodeID, log[0].Seq); err != nil {
+		t.Fatal(err)
+	}
+	mustClick(t, w, L.PairDone())
+	frame()
+	a.Refresh()
+	frame()
+	if !w.HasText(L.StatusSynced()) || w.HasText(L.WebSavedPending()) {
+		t.Fatal("acknowledged change still pending", w.Texts())
+	}
+	if err := n.SetOnlineFavorite(ctx, favoriteRecord(f), false); err != nil {
+		t.Fatal(err)
+	}
+	frame()
+	if w.HasText(f.Title) || !w.HasText(L.WebSavedPending()) || a.siteClient().Enabled(webmedia.Jable) {
+		t.Fatal("stale favorites or deletion lost", w.Texts())
+	}
+}
+
+// TestOnlinePaneWidth checks one directory grid across window resizing. Short,
+// long and trailing entries retain the same bounds and independent hit targets.
 func TestOnlinePaneWidth(t *testing.T) {
 	a := New(nil, "", t.TempDir())
 	defer a.Stop()
@@ -455,19 +571,34 @@ func TestOnlinePaneWidth(t *testing.T) {
 	a.prefs.SidebarRail = false
 	a.siteClient().SetEnabled(webmedia.MissAV, true)
 	a.onlineModel().channel(webmedia.MissAV, "categories", false)
-	width := sidebarW + paneMargin + onlineWide
+	r := a.online.top()
+	var terms []webmedia.Term
+	for i := range 17 {
+		terms = append(terms, webmedia.Term{Kind: "genre", Ref: online.Ref{AdapterID: webmedia.MissAV, ItemID: fmt.Sprint("test-", i)}, Name: fmt.Sprint(i, strings.Repeat("abc", i%5))})
+	}
+	r.accept(onlineResponse{terms: terms}, false)
 	w := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.onlinePage(false, false) })
-	}, width-1, 768)
+	}, 1024, 768)
 	defer w.Close()
-	w.Frame()
-	if w.HasText(L.WebDirectory()) {
-		t.Fatal("directory opened without enough pane width")
-	}
-	w.Resize(width, 768)
-	w.Frame()
-	if !w.HasText(L.WebDirectory()) {
-		t.Fatal("roomy pane missing category directory")
+	for _, width := range []float32{1024, 1440, 920} {
+		w.Resize(width, 820)
+		w.Frame()
+		w.Frame()
+		first, ok := w.AccessByRole(ui.RoleButton, terms[0].Name)
+		if !ok || first.Bounds.W <= 0 {
+			t.Fatal("missing directory entry")
+		}
+		for _, term := range terms {
+			b, found := w.AccessByRole(ui.RoleButton, term.Name)
+			if !found || b.Bounds.W < first.Bounds.W-1 || b.Bounds.W > first.Bounds.W+1 || b.Bounds.H != first.Bounds.H || b.Bounds.X+b.Bounds.W > width {
+				t.Fatalf("window %v category %s has bounds %v, first %v", width, term.Name, b.Bounds, first.Bounds)
+			}
+		}
+		if !w.HasText(L.WebAllCategories()) {
+			t.Fatal("directory has no searchable grid heading")
+		}
+		shoot(t, w, fmt.Sprint("online-directory-", width))
 	}
 }
 
@@ -496,9 +627,6 @@ func TestOnlineNestedViews(t *testing.T) {
 			film.Terms = []webmedia.Term{genre, series}
 			o.channel(webmedia.MissAV, "discover", false)
 			o.top().accept(onlineResponse{films: []webmedia.Film{film}, terms: []webmedia.Term{genre}}, false)
-			for _, rail := range o.top().sections {
-				rail.accept(onlineResponse{films: []webmedia.Film{sampleOnlineFilm(webmedia.MissAV, 8), sampleOnlineFilm(webmedia.MissAV, 9)}}, false)
-			}
 			w := ui.NewTester(view, size.w, size.h)
 			defer w.Close()
 			w.Frame()
@@ -534,7 +662,7 @@ func TestOnlineNestedViews(t *testing.T) {
 					t.Fatal("player returned to a different route")
 				}
 			}
-			click(L.WebSeeAll())
+			click(L.WebNew())
 			click(L.WebWeek())
 			newest := o.top()
 			if newest.query.Range != "7d" || newest.query.Text != "" {
@@ -554,7 +682,7 @@ func TestOnlineNestedViews(t *testing.T) {
 			last := rows[len(rows)-1]
 			click(last.Title)
 			playAndReturn()
-			if !a.back() || o.top() != newest || len(newest.films) != 30 || newest.selected != last.Ref {
+			if !a.back() || o.top() != newest || newest.pages != 2 || len(newest.films) != len(rows) || newest.selected != last.Ref {
 				t.Fatal("newest page or anchor lost")
 			}
 			w.Frame()
@@ -569,7 +697,7 @@ func TestOnlineNestedViews(t *testing.T) {
 			click(genre.Name)
 			term := o.top()
 			term.options = []webmedia.Term{{Kind: "genre", Ref: online.Ref{AdapterID: webmedia.MissAV, ItemID: "synthetic"}, Name: "Synthetic"}}
-			click(L.LibFilters() + " · " + L.LibOrder())
+			click(L.LibFilters())
 			click(L.WebMedium())
 			click("Synthetic")
 			shoot(t, w, fmt.Sprint("online-filters-", size.w))

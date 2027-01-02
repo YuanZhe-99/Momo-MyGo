@@ -6,7 +6,7 @@ Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependen
 
 | Component | License | Role | Obligations |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.7.1`) | AGPL-3.0-only | Shared node core, three-database storage, unified 3-way mTLS peer networking (including Android in-process `libeasytier_ffi.so` driver), sync, downloads, streaming, FFmpeg manager, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.7.2`) | AGPL-3.0-only | Shared node core, three-database storage, unified 3-way mTLS peer networking (including Android in-process `libeasytier_ffi.so` driver), sync, website sessions, downloads, streaming, FFmpeg manager, AV1 optimizer, and Android host bridge | Retain license/notices and provide corresponding source under AGPL-3.0-only |
 | `github.com/YuanZhe-99/MyGo-Network` (`v0.4.0`) | MIT | Shared 4×4 `NodeID` consensus, lifecycle-aware `bridge.Manager`, unified Channel 1/2/3 `peerdisc` & `_mygo._tcp.local.` `landisc` discovery, dynamic TCP port allocation, duplicate-mesh arbitration, `netaddr` interface/DNS filtering, and on-demand `easytier-core` downloader | Retain copyright and MIT permission notice |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.3.1`) | MIT | Shared frameless desktop shell, reactive signals, centered forms, setup tour primitives, tray helpers, and mobile navigation | Retain copyright and MIT permission notice |
 | `EasyTier` (`v2.7.2`: Android `libeasytier_ffi.so` / desktop `easytier-core`) | LGPL-3.0-only | Bundled `libeasytier_ffi.so` in the unified Android package for in-process non-VPN networking; optional on-demand desktop standalone `--no-tun` binary downloaded when a user joins a built-in EasyTier network | Distribute matching EasyTier `v2.7.2` source archive, build script, and LGPL-3.0-only license in Android `-sources.tar`; retain LGPL-3.0-only notice |
@@ -18,6 +18,7 @@ Momo MyGo is licensed under **AGPL-3.0-only** (`LICENSE`). Every direct dependen
 | OpenSSL (`3.5.10`) & zlib (`1.3.1`) | Apache-2.0 / zlib | Linked into the bundled `libaria2c.so` executable in the unified Android package | Include license notices and corresponding sources in the Android `-sources.tar` archive |
 | `androidx.media3` (`1.11.2`) & `androidx.window` (`1.5.1` / `1.4.0`) | Apache-2.0 | Android Media3 / ExoPlayer video playback, track selection, foldable hinge posture (`1.5.1` in `MyGo-MediaCore/androidhost`), and window metrics (`1.4.0` via `MyGo-UI/mobile/androidstyle`) | Retain copyright, Apache-2.0 license, and NOTICE |
 | `androidx.webkit:webkit` (`1.18.0`) | Apache-2.0 | Separate WebView profiles, document rendering and website playback (`MyGo-MediaCore/androidhost`) | Retain copyright, Apache-2.0 license and applicable notices |
+| [Chromium](https://chromium.googlesource.com/chromium/src/+/main/LICENSE) | BSD-3-Clause and component-specific licenses | Separate browser for headless website requests. The Docker image installs Debian's `chromium` and `chromium-sandbox` packages. | Preserve package copyright files, component notices and any required corresponding source. Separately installed Chrome and Edge are subject to their vendors' terms. |
 | `com.journeyapps:zxing-android-embedded` (`4.3.0`) & `com.google.zxing:core` (`3.6.0`) | Apache-2.0 | Offline Android camera QR-code pairing without Google Play Services | Retain copyright, Apache-2.0 license, and NOTICE |
 | Lucide icons | ISC | Vector interface icons in `internal/momo/gui` | Retain copyright and ISC permission notice |
 | Kyokai & Nextcloud MyGo setup tour helpers | AGPL-3.0-only | 3D projected computer/device geometry helpers in `internal/momo/gui/tourart.go` (same author) | Retain license and notices under AGPL-3.0-only |
@@ -32,5 +33,6 @@ Note: The twin-leaf peach emblem (`packaging/icon.png`, `packaging/android/foreg
 | Kyokai & Nextcloud MyGo | Go/MyGo UI shell conventions, tray templates, release signing patterns, and `tourart.go` helpers | AGPL-3.0-only (same author; Rust `kyokai-core` and privileged helper excluded) |
 | MyAnime | Field/progress merge behavior and foldable layout breakpoint reference only (zero Dart code copied) | GPL-3.0 |
 | MyVidComp | Perceptual quality gate workflow reference only (clean-room Go implementation; zero Rust code copied) | GPL (archived repository) |
-| Peach & amane | Metadata source matrix, NFO tags, and read-only SQLite/TOML schema reference only (zero Python/SQL code copied) | AGPL-3.0-or-later / GPL-3.0 |
+| Peach | Metadata normalization, review, NFO tags and read-only SQLite/TOML migration reference | AGPL-3.0-or-later |
+| [amane](https://github.com/sqzw-x/amane) | Independent reference for content routes, per-field priorities, site access, caching and NFO conventions. No code or runtime bundled. | GPL-3.0 |
 | Jellyfin | Read-only REST API contract reference only (zero C# code copied) | GPL-2.0 |

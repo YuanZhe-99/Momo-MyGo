@@ -15,6 +15,7 @@ import (
 func (a *App) onMobileForeground() {
 	ms := a.ensureMobile()
 	ms.background = false
+	a.resumeBrowser()
 	if ms.playing && ms.host != nil && ms.brightness > 0 && !a.locked {
 		ms.host.SetWindowBrightness(ms.brightness)
 	}

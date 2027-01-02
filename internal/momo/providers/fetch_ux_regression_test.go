@@ -256,10 +256,10 @@ func TestFetchSpeedProfilesAndChallengeLifecycle(t *testing.T) {
 		wantGap time.Duration
 		wantCon int
 	}{
-		{"gentle", SpeedGentle, 1500 * time.Millisecond, 1},
-		{"balanced", SpeedBalanced, 750 * time.Millisecond, 2},
-		{"fast", SpeedFast, 350 * time.Millisecond, 4},
-		{"unknown", SpeedBalanced, 750 * time.Millisecond, 2},
+		{"gentle", SpeedGentle, 4 * time.Second, 1},
+		{"balanced", SpeedBalanced, 2 * time.Second, 1},
+		{"fast", SpeedFast, time.Second, 2},
+		{"unknown", SpeedBalanced, 2 * time.Second, 1},
 	} {
 		eng.SetSpeedProfile(tc.in)
 		if eng.SpeedProfile() != tc.want || eng.Concurrency() != tc.wantCon || eng.MinGap() != tc.wantGap {

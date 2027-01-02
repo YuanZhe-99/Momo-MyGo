@@ -225,7 +225,10 @@ func TestVerifiedSiteAcrossWorks(t *testing.T) {
 	var renewed bool
 	st.openCheck = func(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 		prompts++
-		v := &verificationWindow{challenge: ch}
+		_, rev := n.WebsiteLogins().Load("fetch:"+sp.ID, "www.avbase.net")
+		v := &verificationWindow{challenge: ch, site: "fetch:" + sp.ID, revision: rev, host: "www.avbase.net", domains: verificationDomains(sp), readCookies: func() ([]mygo.Cookie, error) {
+			return []mygo.Cookie{{Name: "session", Value: "synthetic", Domain: ".avbase.net", HTTPOnly: true}}, nil
+		}}
 		v.recheck = func() {
 			a.recheckInWindow(v, v.challenge, func(_ context.Context, target string, _ int64) (string, int, error) {
 				reads++
@@ -273,6 +276,9 @@ func TestVerifiedSiteAcrossWorks(t *testing.T) {
 		}
 		if len(ready) != 1 {
 			t.Fatal("no result for work", i)
+		}
+		if cookies, _ := n.WebsiteLogins().Load("fetch:"+spec.ID, "www.avbase.net"); len(cookies) != 1 || cookies[0].Domain != "www.avbase.net" || !cookies[0].HttpOnly {
+			t.Fatal("successful browser lookup did not retain a host-only session")
 		}
 		if result, err := (<-ready).Resume(); err != nil || !result.Updated {
 			t.Fatal("no update", err)
@@ -346,6 +352,10 @@ func TestVerificationArrival(t *testing.T) {
 				t.Fatal("cannot open a standalone check")
 			}
 			opened = nil
+			// A batch prompt on the same site can be replaced between UI frames.
+			st.verifyPending = []fetch.PendingChallenge{{SiteID: "avbase", Generation: "suspended", TaskIDs: []string{"batch"}, AffectedWorks: 1}}
+			st.verifyOffered = map[string]bool{"avbase": true}
+			st.verifyFailure["avbase"] = L.VerifyFlowFailed()
 			var worker func()
 			async := a.async
 			a.async = func(fn func()) { worker = fn }
@@ -639,6 +649,37 @@ func TestVerifyBatchSelection(t *testing.T) {
 	w.Frame()
 }
 
+// TestVerificationWindowSharing guards the OS capture and window ownership
+// contract for both metadata and online verification on shared desktops.
+func TestVerificationWindowSharing(t *testing.T) {
+	main := new(mygo.Window)
+	a := &App{window: main}
+	options := a.verificationWindowOptions(&verificationWindow{})
+	if options.ContentProtection {
+		t.Error("verification is excluded from desktop capture")
+	}
+	if options.Parent != main || options.Modal || options.AlwaysOnTop {
+		t.Error("verification must stay above its own main window without blocking it or floating over other apps")
+	}
+}
+
+// TestVerificationBounds covers secondary displays, clipped owners and small
+// remote desktops with reserved space for the taskbar or menu bar.
+func TestVerificationBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		main, area, want mygo.Rectangle
+	}{
+		{"left display", mygo.Rectangle{X: -1500, Y: 60, Width: 1200, Height: 900}, mygo.Rectangle{X: -1600, Y: 24, Width: 1600, Height: 1020}, mygo.Rectangle{X: -1320, Y: 130, Width: 840, Height: 760}},
+		{"clipped owner", mygo.Rectangle{X: 2520, Y: -120, Width: 1000, Height: 800}, mygo.Rectangle{X: 1920, Y: 32, Width: 1280, Height: 900}, mygo.Rectangle{X: 2360, Y: 32, Width: 840, Height: 760}},
+		{"small desktop", mygo.Rectangle{Width: 1024, Height: 768}, mygo.Rectangle{Y: 24, Width: 800, Height: 536}, mygo.Rectangle{Y: 24, Width: 800, Height: 536}},
+	} {
+		if got := verificationBounds(tc.main, tc.area); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestVerificationNavigation separates an interactive account redirect from permission
 // to import cookies or read a document as the result of the original query.
 func TestVerificationNavigation(t *testing.T) {
@@ -754,6 +795,62 @@ func TestSitePreferences(t *testing.T) {
 	b.leaveOnline(true)
 	if b.siteClient().Name(webmedia.MissAV) != webmedia.Name(webmedia.MissAV) || b.siteClient().Enabled(webmedia.Mag18) {
 		t.Fatal("reset changed another source")
+	}
+}
+
+// TestVerificationWithoutWebView keeps the user inside Momo when the native
+// surface cannot start. A connection probe can still be skipped locally.
+func TestVerificationWithoutWebView(t *testing.T) {
+	if privateSiteAvailable() {
+		t.Skip("requires a tester without a native web view")
+	}
+	for _, width := range []float32{1240, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a, n := newTestApp(t, true)
+			mobile := width == 390
+			if mobile {
+				a.ensureMobile()
+			}
+			st := a.getManageState()
+			st.openExternalFn = func(string) error { t.Fatal("verification opened an external browser"); return nil }
+			sp, _ := fetch.SiteSpecByID("javdb")
+			n.FetchEngine().RecordChallenge(sp.ID, sp.ProbeURL)
+			ch := n.ListFetchChallenges()[0]
+			a.openVerification(ch, sp)
+			o := a.onlineModel()
+			o.channel(webmedia.MissAV, "added", false)
+			r := o.top()
+			r.err = webmedia.ErrVerification
+			w := ui.NewTester(func() {
+				ui.Column().Children(func() {
+					a.verifyPanel(a.pal(), st, "test", n.ListFetchChallenges())
+					a.fetchLoginControls(a.pal(), sp, true, mobile)
+					v := onlineView{App: a, o: o, p: a.pal(), mobile: mobile, width: width}
+					v.pageFailure(r, r)
+				})
+			}, width, 844)
+			defer w.Close()
+			w.Frame()
+			for _, item := range w.AccessAll() {
+				if item.Role != ui.RoleButton {
+					continue
+				}
+				switch item.Name {
+				case L.SourcesVerifySkip(), L.SiteLogin(), L.SiteLoginClear(), L.ActionRetry():
+				default:
+					t.Fatalf("unexpected action without native verification: %q", item.Name)
+				}
+			}
+			mustClick(t, w, L.SiteLogin())
+			w.Frame()
+			if len(n.ListFetchChallenges()) != 1 {
+				t.Fatal("failed login consumed challenge")
+			}
+			mustClick(t, w, L.SourcesVerifySkip())
+			if len(n.ListFetchChallenges()) != 0 {
+				t.Fatal("local skip failed")
+			}
+		})
 	}
 }
 

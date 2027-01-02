@@ -69,6 +69,8 @@
 | Fetch | Fetch（信息获取） | Fetch（資訊取得） |
 | source (metadata provider) | 来源 | 來源 |
 | user-assisted verification | 人工验证 | 人工驗證 |
+| Clear sign-in | 清除登录状态 | 清除登入狀態 |
+| Save cookies | 保存 Cookie | 儲存 Cookie |
 | recheck | 复查 | 重新檢查 |
 | online favorites | 在线收藏 | 線上收藏 |
 | site order | 来源排序 | 來源排序 |

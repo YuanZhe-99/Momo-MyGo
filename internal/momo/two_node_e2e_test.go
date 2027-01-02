@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	. "github.com/YuanZhe-99/MyGo-MediaCore/core"
@@ -33,6 +34,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/config"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
+	"github.com/YuanZhe-99/MyGo-MediaCore/platform"
 	"github.com/YuanZhe-99/MyGo-MediaCore/probe"
 	"github.com/YuanZhe-99/MyGo-MediaCore/resolver"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
@@ -1044,43 +1046,54 @@ func TestTwoNodeMTLSFullMatrix(t *testing.T) {
 	_ = wAfterHidden
 }
 
-func isolatedConfigDir(t *testing.T, home string) string {
+// isolatedConfigDir reserves a unique profile for each real process and removes
+// its test-only website key after the final restart, before deleting the data.
+func isolatedConfigDir(t *testing.T, home, profile string) string {
 	t.Helper()
+	var base string
 	switch runtime.GOOS {
 	case "darwin":
-		base := filepath.Join(home, "Library", "Application Support")
-		if err := os.MkdirAll(base, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return filepath.Join(base, "Momo-MyGo")
+		base = filepath.Join(home, "Library", "Application Support")
 	case "linux":
-		base := filepath.Join(home, ".config")
-		if err := os.MkdirAll(base, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return filepath.Join(base, "Momo-MyGo")
+		base = filepath.Join(home, ".config")
 	default:
-		base := filepath.Join(home, "AppData", "Roaming")
-		if err := os.MkdirAll(base, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return filepath.Join(base, "Momo-MyGo")
+		base = filepath.Join(home, "AppData", "Roaming")
 	}
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "Momo-MyGo-"+profile)
+	t.Cleanup(func() {
+		data, err := os.ReadFile(filepath.Join(dir, "node.json"))
+		var cfg config.NodeConfig
+		if err != nil || json.Unmarshal(data, &cfg) != nil || !identity.ValidID(string(cfg.NodeID)) {
+			return
+		}
+		store := platform.NewSecretStore(platform.SecretServiceName() + "." + filepath.Base(dir))
+		if store.IsAvailable() && store.Delete("website-key:"+string(cfg.NodeID)) != nil {
+			t.Error("could not remove the temporary profile's website key")
+		}
+	})
+	return dir
 }
 
+// headlessProc tracks one real node from startup through shutdown.
 type headlessProc struct {
 	cmd     *exec.Cmd
 	apiAddr string
 	waitCh  chan error
 }
 
-func startHeadlessMomo(t *testing.T, bin, home string) *headlessProc {
+// startHeadlessMomo keeps the test off the user's data directory, keychain
+// namespace and pairing settings, even with a configured shell environment.
+func startHeadlessMomo(t *testing.T, bin, home, profile string) *headlessProc {
 	t.Helper()
-	cmd := exec.Command(bin, "--headless", "--listen", "127.0.0.1:0")
+	cmd := exec.Command(bin, "--headless", "--profile", profile, "--listen", "127.0.0.1:0")
 	env := make([]string, 0, len(os.Environ())+4)
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") ||
-			strings.HasPrefix(kv, "APPDATA=") || strings.HasPrefix(kv, "MOMO_MYGO_PROFILE=") {
+		key, _, _ := strings.Cut(kv, "=")
+		key = strings.ToUpper(key)
+		if key == "HOME" || key == "XDG_CONFIG_HOME" || key == "APPDATA" || strings.HasPrefix(key, "MOMO_") {
 			continue
 		}
 		env = append(env, kv)
@@ -1193,11 +1206,12 @@ func TestTwoNodeRealHeadlessOSProcessesMTLS(t *testing.T) {
 
 	homeA := t.TempDir()
 	homeB := t.TempDir()
-	dataDirA := isolatedConfigDir(t, homeA)
-	dataDirB := isolatedConfigDir(t, homeB)
+	profileA, profileB := "e2e-"+string(identity.NewNodeID()), "e2e-"+string(identity.NewNodeID())
+	dataDirA := isolatedConfigDir(t, homeA, profileA)
+	dataDirB := isolatedConfigDir(t, homeB, profileB)
 
 	// 1. Cold-boot BOTH real OS processes once to verify first-boot initialization & local API auth wall.
-	pA := startHeadlessMomo(t, momoBin, homeA)
+	pA := startHeadlessMomo(t, momoBin, homeA, profileA)
 	respA, err := http.Get("http://" + pA.apiAddr + "/api/v1/status")
 	if err != nil {
 		pA.stop(t)
@@ -1210,7 +1224,7 @@ func TestTwoNodeRealHeadlessOSProcessesMTLS(t *testing.T) {
 	}
 	pA.stop(t)
 
-	pB := startHeadlessMomo(t, momoBin, homeB)
+	pB := startHeadlessMomo(t, momoBin, homeB, profileB)
 	respB, err := http.Get("http://" + pB.apiAddr + "/api/v1/status")
 	if err != nil {
 		pB.stop(t)
@@ -1345,9 +1359,9 @@ func TestTwoNodeRealHeadlessOSProcessesMTLS(t *testing.T) {
 	_ = nodeBInit.Close()
 
 	// 3. Launch BOTH independent real OS processes simultaneously!
-	procA := startHeadlessMomo(t, momoBin, homeA)
+	procA := startHeadlessMomo(t, momoBin, homeA, profileA)
 	t.Cleanup(func() { procA.stop(t) })
-	procB := startHeadlessMomo(t, momoBin, homeB)
+	procB := startHeadlessMomo(t, momoBin, homeB, profileB)
 	t.Cleanup(func() { procB.stop(t) })
 
 	waitForTLSListener(t, portA)
@@ -1464,7 +1478,7 @@ func TestTwoNodeRealHeadlessOSProcessesMTLS(t *testing.T) {
 	if err := config.Save(dataDirA, cfgA); err != nil {
 		t.Fatal(err)
 	}
-	procA = startHeadlessMomo(t, momoBin, homeA)
+	procA = startHeadlessMomo(t, momoBin, homeA, profileA)
 	waitForTLSListener(t, newPortA)
 
 	peerARecMoved := peerARec

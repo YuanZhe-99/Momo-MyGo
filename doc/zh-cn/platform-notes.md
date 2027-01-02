@@ -9,7 +9,7 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 | **Windows** | x64、ARM64 | Win32 `MoveFileExW`（禁止覆盖）、`LockFileEx` 实例锁、NTFS 大小写 / UNC 根目录保护 | Windows 凭据管理器；`HKCU\...\Run`（`CREATE_NO_WINDOW`） | MyGo `ui/video`（`Media Foundation`）、Win32 屏幕常亮请求、可选 `ffmpeg`（`NVENC`/`QSV`/`AMF`/`SVT-AV1`） | 当前用户 NSIS `.exe` 安装包与便携 `.zip` |
 | **macOS** | Apple silicon (`arm64`)、Intel (`x64`) | `renameatx_np(..., RENAME_EXCL)`、`flock` 实例锁、APFS NFC/NFD 与符号链接前缀保护 | macOS 钥匙串；`~/Library/LaunchAgents/io.momomygo.momo.plist` | MyGo `ui/video`（`AVFoundation`）、VideoToolbox H.264/HEVC 实时转码、可选 `ffmpeg`（`SVT-AV1`、`libvmaf`） | 签名 `.app` 应用包与 `.dmg` 磁盘映像（macOS 14+） |
 | **Linux** | x64、ARM64 | `renameat2(..., RENAME_NOREPLACE)`、`flock` 实例锁、挂载点与 `.momo-root-id` 保护 | Secret Service 钥匙串（缺失时回退仅内存）；`~/.config/autostart/momo-mygo.desktop` | MyGo `ui/video`（`GStreamer`）、可选 `ffmpeg`（`NVENC`/`QSV`/`AMF`/`SVT-AV1`、`libvmaf`） | `.deb` 软件包与免 root `.tar.gz`（`install.sh`） |
-| **无界面 / Docker** | x64、ARM64 | `renameat2(..., RENAME_NOREPLACE)`、`flock` 数据目录锁 | `MOMO_API_TOKEN` 内存态 Bearer 鉴权；无钥匙串时站点凭据仅驻留内存 | 源节点 HTTP `206` Range、`ffmpeg` 直接串流与实时转码、本机 / 协同节点 AV1 | `momo --headless`（`CGO_ENABLED=0`）与非特权 `Dockerfile`（`debian:bookworm-slim` + `ffmpeg`） |
+| **无界面 / Docker** | x64、ARM64 | `renameat2(..., RENAME_NOREPLACE)`、`flock` 数据目录锁 | `MOMO_API_TOKEN` 内存态 Bearer 鉴权，无钥匙串时站点凭据仅驻留内存 | 源节点 HTTP `206` Range、`ffmpeg` 直接串流与实时转码、本机 / 协同节点 AV1 | `momo --headless`（`CGO_ENABLED=0`）与非特权 `Dockerfile`（`debian:bookworm-slim`、FFmpeg、Chromium 及其沙箱） |
 | **Android** | ARM64（Android 8.0+） | 应用沙盒原子写入、SAF 校验导出**归档副本** | Android Keystore（`AES/GCM/NoPadding`）+ `BiometricPrompt` | AndroidX Media3 / ExoPlayer（`1.11.2`）、`MediaCodec` AV1/HEVC/H.264 探测、`FLAG_KEEP_SCREEN_ON` | 统一 16 KB 页对齐 `.apk` 与 `.aab`（含 `libmygoapp.so`、`libaria2c.so` 与 `libeasytier_ffi.so`） |
 
 ## Windows
@@ -45,9 +45,13 @@ Momo MyGo 支持 **Windows**、**macOS**、**Linux**、**无界面 Linux / NAS /
 
 ## 已知限制
 
-- **在线来源**：Windows 使用 WebView2，macOS 使用 WKWebView，Linux 使用 WebKitGTK 6.0，Android 使用系统 WebView，各自保留原生用户代理。隔离视图支持渲染文档、人工验证和[网站播放](webmedia.md)。没有可用的隔离内核时，应用直接读取 HTML，标明应用和操作系统，网站播放交给系统浏览器：
+- **在线来源**：Windows 使用 WebView2，macOS 使用 WKWebView，Linux 使用 WebKitGTK 6.0，Android 使用系统 WebView，各自保留原生用户代理。隔离视图支持渲染文档、人工验证和[网站播放](webmedia.md)。站点登录和验证需要隔离视图。若视图无法打开，应用会提示该功能不可用。
+  - 无界面节点的 Fetch 使用已安装的 Chromium、Chrome 或 Edge，保留浏览器沙箱，通过专用管道控制浏览器，每次使用临时配置。Linux 上的可执行文件须位于 `PATH` 中。每个渲染器最多同时处理两个请求，25 秒的超时时间包含排队等待时间。浏览器连接到通过校验的公网 IP 地址，只允许同源 GET 请求，依赖跨站脚本或表单提交的页面可能显示不完整。无界面节点无法显示交互式登录窗口。
+  - Windows ARM64 上的无界面 Chrome 实测覆盖 HTML、合成 JSON 和图片文档、取消操作及临时配置清理。Linux ARM64 竞态测试使用模拟数据，Linux 和 macOS 上的无界面浏览器仍待实测。
+  - Windows ARM64 上的 WebView2 测试使用系统凭据存储，在三个独立进程中依次保存、恢复和清除登录状态。合成站点响应还覆盖 JSON 和 WebP 图片读取。
+  - 桌面验证窗口允许正常截屏和录屏。Momo MyGo 沿用 Windows 的默认窗口捕获策略及 macOS 的默认窗口共享策略。Wayland 上的窗口位置由窗口管理器决定。仅共享单个窗口时，可能看不到独立的验证窗口。
   - Linux 按需加载 `libwebkitgtk-6.0.so.4`（Debian 与 Ubuntu 的包名为 `libwebkitgtk-6.0-4`）。请按媒体格式安装相应的 GStreamer 解码器。ARM64 已验证有无 WebKitGTK 两种环境下的启动、独立存储、实网列表和详情，以及合成 WebM 的播放。
-  - Android 需要 AndroidX WebKit 的 `MULTI_PROFILE` 和 `DELETE_BROWSING_DATA` 能力，移交 Cookie 还需要 `GET_COOKIE_INFO`。桥接支持在验证视图内读取元数据时，Fetch 可以沿用原会话，无需导出 Cookie。每个视图使用全新的配置。关闭、锁定和切到后台时销毁视图，异步清除 Cookie、缓存和站点存储。Chromium 可能将配置保留在磁盘上，直到下次进程初始化浏览器。Android 16 ARM64 模拟器验证覆盖 Cookie 与存储隔离、动态文档、控件布局和清理。设备解码能力、厂商 WebView 及折叠屏切换仍需真机验证。
+  - Android 需要 AndroidX WebKit 的 `MULTI_PROFILE` 和 `DELETE_BROWSING_DATA` 能力，保存和更新站点 Cookie 还需支持 `GET_COOKIE_INFO` 且成功读取 Cookie。图片快照使用独立配置，不载入已保存的 Cookie，并阻止子资源加载。桥接支持在验证视图内读取元数据时，Fetch 可以沿用原会话，无需导出 Cookie。每个视图使用全新的配置。关闭、锁定和切到后台时销毁视图，异步清除 Cookie、缓存和站点存储。Chromium 可能将配置保留在磁盘上，直到下次进程初始化浏览器。Android 16 ARM64 模拟器验证覆盖 Cookie 与存储隔离、动态文档、控件布局和清理。设备解码能力、厂商 WebView 及折叠屏切换仍需真机验证。
   - ARM64 上的 WebView2、WebKitGTK 和 Android 桥接均已读取两个站点的列表并播放合成 WebM 短片。桌面端由宿主计时，限制隐藏网页等待动态元素的时间。Windows ARM64 验证覆盖两站实网分类目录、跳转到来源账号页，以及合成 Fetch 任务通过原生操作栏从另一主机返回并将结果写回原作品。真实登录和条目匹配仍取决于站点。第三方网站实际音视频和 WKWebView 运行情况需要另行验证。
 - **桌面内置播放器的音轨与字幕**。MyGo `ui/video`（`v1.0.0-beta.20`）在桌面端尚未提供音轨与字幕轨切换接口。桌面端可在应用内切换版本与转码画质，也可将多轨道影片交给 MPV、VLC 等外部播放器播放。Android 端通过 Media3 支持应用内音轨与字幕轨切换。
 - **Windows ARM64 播放停顿**。对端在 MP4 传输中停止发送数据时，Media Foundation 可能仍报告正在播放，位置却不再推进，也没有报错。可见播放器会独立于缓冲信号检查播放进度。使用合成视频和绑定证书的回环端点时，原生播放器在首帧前断流和播放中途断流后均能恢复。实体局域网表现还取决于实际路径和源设备。

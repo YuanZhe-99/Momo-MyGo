@@ -78,18 +78,22 @@ type manageOpsState struct {
 	srcNoticeTone     string // "ok", "warn", "danger"
 
 	// User-assisted verification & single-work fetch transient state.
-	verification   *verificationWindow
-	verified       mediagui.VerificationSessions[*verificationWindow]
-	openCheck      func(fetch.PendingChallenge, fetch.SiteSpec)
-	verifyOffered  map[string]bool
-	verifyPending  []fetch.PendingChallenge
-	verifyManual   string
-	verifyCookie   *ui.Signal[string]
-	siteInputs     map[string]*ui.Signal[string]
-	verifyBusy     map[string]bool
-	verifyFailure  map[string]string
-	openExternalFn func(string) error
-	workFetchBusy  map[identity.MediaID]bool
+	verification      *verificationWindow
+	confirmLoginClear string
+	loginNotice       string
+	clearingLogin     bool
+	credentialBusy    bool
+	verified          mediagui.VerificationSessions[*verificationWindow]
+	openCheck         func(fetch.PendingChallenge, fetch.SiteSpec)
+	verifyOffered     map[string]bool
+	verifyPending     []fetch.PendingChallenge
+	verifyManual      string
+	verifyCookie      *ui.Signal[string]
+	siteInputs        map[string]*ui.Signal[string]
+	verifyBusy        map[string]bool
+	verifyFailure     map[string]string
+	openExternalFn    func(string) error
+	workFetchBusy     map[identity.MediaID]bool
 
 	// Persistent scroll offsets survive DynamicOn/region rebuilds across
 	// collapsible cards, toggles, and background refreshes; scrollScope resets
@@ -3443,6 +3447,7 @@ func (a *App) sourceContent(p *palette, mobile, split bool) {
 											})
 										}
 									})
+									a.fetchLoginControls(p, sp, pr.Enabled, mobile)
 									if a.fetchCredProv == sp.ID {
 										a.renderCredentialEditor(p, st, sp.ID, sLabel)
 									}
@@ -3675,6 +3680,49 @@ func (a *App) sourceContent(p *palette, mobile, split bool) {
 // renderCredentialEditor renders an inline password input bound strictly to
 // credID (a single site ID or custom provider ID) with Save and Clear actions.
 func (a *App) renderCredentialEditor(p *palette, st *manageOpsState, credID, displayName string) {
+	busy := func() bool {
+		return a.node == nil || a.locked || st.credentialBusy || st.clearingLogin || st.verification != nil && st.verification.site == "fetch:"+credID && st.verification.checking
+	}
+	// Serialize keychain writes with browser replacement and clear-all. A
+	// delayed pasted credential must never reappear after a confirmed clear.
+	update := func(remove bool) {
+		if busy() || a.fetchCredProv != credID {
+			return
+		}
+		secret := strings.TrimSpace(a.fetchCredKey.Peek())
+		if remove {
+			secret = ""
+		} else if secret == "" {
+			return
+		}
+		node := a.node
+		st.credentialBusy = true
+		a.forgetVerification(credID)
+		a.fetchCredKey.Set("")
+		a.fetchCredProv = ""
+		a.changed()
+		a.async(func() {
+			err := node.SetFetchCredential(a.ctx, credID, secret)
+			a.later(func() {
+				st.credentialBusy = false
+				if a.locked || a.node != node {
+					return
+				}
+				if err != nil {
+					st.srcNotice, st.srcNoticeTone = uiErr(err), "warn"
+				} else if !remove {
+					msg := L.FetchKeySaved()
+					if node.SecretsBackedByOS() {
+						msg = L.FetchKeySavedOS()
+					}
+					a.fetchCredNotice = ""
+					st.srcNotice, st.srcNoticeTone = displayName+" · "+msg, "ok"
+				}
+				a.syncFetchVerification()
+				a.changed()
+			})
+		})
+	}
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.hairline))
 	ui.Row().Key("src-cred-row-"+credID).Style(
 		s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Align(s.Center), s.Wrap(true),
@@ -3683,62 +3731,18 @@ func (a *App) renderCredentialEditor(p *palette, st *manageOpsState, credID, dis
 		ui.Text(displayName).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.muted), s.NoWrap(true))
 		ui.TextInput(a.fetchCredKey).Placeholder(L.FetchCredPlaceholder()).Password(true).Key("src-cred-in-"+credID).Style(s.Grow(1), s.MinWidth(160))
 		btn(p, btnOpts{
-			key:     "src-cred-save-" + credID,
-			label:   L.ActionSave(),
-			variant: btnPrimary,
-			small:   true,
-			onClick: func() {
-				if a.node == nil {
-					return
-				}
-				secret := strings.TrimSpace(a.fetchCredKey.Peek())
-				pid := credID
-				a.forgetVerification(pid)
-				pname := displayName
-				a.fetchCredKey.Set("")
-				a.fetchCredProv = ""
-				a.async(func() {
-					if err := a.node.SetFetchCredential(a.ctx, pid, secret); err != nil {
-						a.later(func() {
-							st.srcNotice = uiErr(err)
-							st.srcNoticeTone = "warn"
-						})
-						return
-					}
-					msg := L.FetchKeySaved()
-					if a.node.SecretsBackedByOS() {
-						msg = L.FetchKeySavedOS()
-					}
-					a.later(func() {
-						a.fetchCredNotice = ""
-						st.srcNotice = pname + ": " + msg
-						st.srcNoticeTone = "ok"
-					})
-				})
-			},
+			key:      "src-cred-save-" + credID,
+			label:    L.ActionSave(),
+			variant:  btnPrimary,
+			small:    true,
+			disabled: busy(), onClick: func() { update(false) },
 		})
 		btn(p, btnOpts{
-			key:     "src-cred-clear-" + credID,
-			label:   L.FetchClearKey(),
-			variant: btnDefault,
-			small:   true,
-			onClick: func() {
-				if a.node == nil {
-					return
-				}
-				pid := credID
-				a.forgetVerification(pid)
-				a.fetchCredKey.Set("")
-				a.fetchCredProv = ""
-				a.async(func() {
-					if err := a.node.DeleteFetchCredential(a.ctx, pid); err != nil {
-						a.later(func() {
-							st.srcNotice = uiErr(err)
-							st.srcNoticeTone = "warn"
-						})
-					}
-				})
-			},
+			key:      "src-cred-clear-" + credID,
+			label:    L.FetchClearKey(),
+			variant:  btnDefault,
+			small:    true,
+			disabled: busy(), onClick: func() { update(true) },
 		})
 	})
 }
@@ -4302,6 +4306,8 @@ func (a *App) tasksPage() {
 											if d := storage.RedactLog(t.Detail); d != "" {
 												if strings.EqualFold(strings.TrimSpace(t.Detail), "verification_required") {
 													d = L.TaskDetailVerifyRequired()
+												} else if t.Detail == "waiting_for_manual_fetch" {
+													d = L.TaskWaitManualFetch()
 												}
 												ui.Text(d).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 											}
@@ -4310,7 +4316,7 @@ func (a *App) tasksPage() {
 										statusPill(p, tone, stLbl)
 										if t.Kind == "fetch" && t.Detail == "verification_required" {
 											btn(p, btnOpts{key: "task-verify-" + tid, label: L.SourcesVerifyBtn(), variant: btnPrimary, small: true, onClick: func() { a.showFetchVerification(tid) }})
-										} else {
+										} else if t.Detail != "waiting_for_manual_fetch" {
 											btn(p, btnOpts{
 												key:      "task-resume-" + tid,
 												icon:     icPlayFilled,

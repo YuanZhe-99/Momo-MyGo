@@ -18,13 +18,17 @@
 
 ## Peach 表结构与元数据来源矩阵
 
-每次对比时，按发布时间从 [Peach 发行列表](https://github.com/peach-mitao/peach/releases)选取最新公开版本（含预发布版）。GitHub 的 `/releases/latest` 接口会忽略预发布版。另行核对默认分支最新代码，分别读取两份源码的 `tools/amane-bridge/uv.lock`，随对比结果记录实际版本，单列尚未发布的差异。导入兼容范围以下方已核验的表结构为准。
+每次对比时，按发布时间从 [Peach 发行列表](https://github.com/peach-mitao/peach/releases)选取最新公开版本（含预发布版），另行核对默认分支。`tools/amane-bridge/uv.lock` 用于确认 Peach 的桥接版本。参考 [amane](https://github.com/sqzw-x/amane/releases) 时，单独查询上游最新服务发行版及默认分支。Android 客户端有独立的发行周期。记录实际核对的版本，单列尚未发布的差异。
+
+[amane 服务](https://github.com/sqzw-x/amane/tree/main/docs)按内容类型决定查询哪些站点，再按字段优先级与排除规则取值。任务图将可独立查询的来源与需要前序结果的来源分开，缓存的站点快照可以再次参与字段取舍。Go 命令行客户端连接 Python 服务。Momo MyGo 使用自身的适配器，在本地保存规范化候选值和字段来源，无需部署 amane 服务，也不保存站点原始响应。
 
 ### `Peach Data` 存储契约（`0000`–`0060`）
 - **SQLite 账本库（`database/ledger.db`）**：跨越 `0000_legacy_schema.sql` 至 `0060_asset_content_translation.sql` 共 61 个迁移（58 张表），活跃本地视频满足 `medium = 'video' AND disposal IS NULL AND location != 'online'`。同一番号的不同剪辑版本在 `asset` 表中可作为时长（`duration`）不同的独立行并存（含 `catalog_title`、`original_title`、`name`、`play_count`、`watch_ratio`、`leave_ratio`、`0–100` 制 `rating`、`field_owners`、`mutation_revision`）。配置档收藏保存在 `asset_preference`（默认配置档 `local-default`），带时间戳的播放进度事件保存在 `activity_event`（`position_seconds`、`duration_seconds`、`occurred_at`）。
 - **配置文件与生成资源**：`config.toml` 在 `[directories]`、`[media.library_catalog.*]`、`[media.storage_roots.*]` 及旧版 `[media.locations]` / `[media.mounts]` / `[media.libraries]` 中声明存储根路径（而 `[tunnel].token` 与 `secrets/` 存放敏感凭据，Momo MyGo 一律跳过不读）。生成图片位于 `generated/covers/`、`generated/covers/front/`、`generated/cover-thumbs/`、`generated/posters/`、`generated/snapshots/`（3×3 九宫格截图）、`generated/avatars/performer-<id>.img`（按文件魔数识别真实位图格式）与 `generated/logos/`。
 
 ### 元数据路由矩阵
+
+Peach 根据本机文件名、番号和厂商线索选择查询阶段。每阶段补齐所需字段后可以提前停止。站点适配器和 amane 桥接层先生成统一记录。`metadata.py` 核对返回的作品身份，统一发行日期格式，对人物名称去重并映射类别。`library_processing.py` 按作品和字段汇总候选，`metadata_auto_apply.py` 根据别名对应的实体判断取值是否一致，保护用户修改并记录决定。例如，Peach 会先核对推算的 DMM 商品编号，未命中时再搜索结构化目录，检查返回的标识并按日本时间提取发行日期。[Momo MyGo 适配器](automation-and-fetch.md)目前读取推算的商品页。仅凭连接成功无法确认作品匹配。
 Peach 分别定义查询顺序和停止条件（`src/peach/metadata_routes.py`）以及字段优先级（`metadata_policy.py`）。对部分来源，`scraping_access.py` 和 `browser_transport.py` 可让浏览器在用户完成验证后继续读取文档。逐站对比时还需检查字段不全和重试时的行为。下表列出 Momo MyGo 在 `internal/momo/providers` 中实现的八类内置来源，此外还支持用户定义的 `custom` JSON 目录。候选选择和重试规则见 [Fetch](automation-and-fetch.md)。
 
 | 路由分组 | 覆盖来源 | 契约说明 |

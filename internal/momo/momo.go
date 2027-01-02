@@ -10,6 +10,7 @@ import (
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/migrate"
 	_ "github.com/YuanZhe-99/Momo-MyGo/internal/momo/providers"
+	_ "github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/server"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"

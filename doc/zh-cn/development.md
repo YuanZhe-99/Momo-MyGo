@@ -11,6 +11,7 @@ Momo MyGo 支持在 **Windows**、**macOS** 与 **Linux**（`x64` 与 `ARM64`）
   - **Linux**（`x64` / `ARM64`）：GTK 4.14 或更高版本开发包。运行时按需加载 WebKitGTK 6.0（`libwebkitgtk-6.0-4`）以支持内嵌浏览和网站播放（`mygo.json` 保持 `linux.webview: false` 以避免引入强制软件包依赖；传入 `-tags mygo_nowebview` 构建标签可完全移除网页视图支持）。
 - **Android 构建依赖**（`arm64-v8a`）：JDK 17、Android SDK（Platform 36、Build Tools `36.0.0`）、Android NDK `29.0.14206865`（配置 `ANDROID_HOME` 与 `ANDROID_NDK_HOME`）、Rust（`stable` 与 `aarch64-linux-android` 目标）、`protobuf-compiler`、`libclang`、Bash 与 Python 3。
 - **可选运行时媒体工具**：在 `PATH` 中安装 `ffmpeg` 与 `ffprobe`，用于运行实时转码、无损重封装与永久 AV1 编码实测用例。
+- **无界面节点访问网站**需要可正常启用沙箱的 Chromium、Chrome 或 Edge。Linux 上的可执行文件须位于 `PATH` 中。Docker 镜像已安装 Chromium 及其沙箱。设置 `MEDIACORE_TEST_BROWSER=1` 后运行 `go test -count=1 -run TestHeadless github.com/YuanZhe-99/MyGo-MediaCore/mediagui`，可实测已安装的浏览器。
 
 ## 验证命令
 
@@ -72,7 +73,7 @@ GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps ./cmd/momo
 
 Android 构建以实际解析到的 `androidhost/kotlin/build.gradle.kts` 为准，该文件声明 Media3 `1.11.2`、WebKit `1.18.0` 和 Window `1.5.1`。在设备上测试 `PlaybackUpdate.WaitingForMedia` 和 `SiteView.ReadVerification` 前，请核对原生绑定并用 Gradle 编译 Kotlin 库。
 
-- **在线浏览与网站播放**。通用的源站策略校验、隔离会话管理与播放流中继位于 `MyGo-MediaCore/online/web`，原生浏览器视图与内嵌网站播放器的生命周期位于 `MyGo-MediaCore/mediagui`（详见上游 [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.7.1/doc/zh-cn/online-adapters.md) 契约）。`internal/momo/webmedia` 负责站点域名、路由与选择器，`internal/momo/gui` 负责偏好设置与本地化视图。条目标识仅用于原站点，临时串流地址仅保存在内存中。
+- **在线浏览与网站播放**。通用的源站策略校验、登录状态保存、隔离会话管理与播放流中继位于 `MyGo-MediaCore/online/web`，原生浏览器视图与内嵌网站播放器的生命周期位于 `MyGo-MediaCore/mediagui`（详见上游 [`online-adapters.md`](https://github.com/YuanZhe-99/MyGo-MediaCore/blob/v0.7.2/doc/zh-cn/online-adapters.md) 契约）。`internal/momo/webmedia` 负责站点域名、路由与选择器，`internal/momo/gui` 负责偏好设置与本地化视图。条目标识仅用于原站点，临时串流地址仅保存在内存中。
 - **元数据补全与在线浏览 / 资源检索隔离**：在线功能与 `internal/momo/providers` 元数据补全严格分开。浏览栏目无需输入关键词，提交搜索则要求输入非空；切换来源或关闭页面时立即取消过时请求。播放前须核验来源授权、有效期、重定向与播放器支持能力；磁力候选需经独立复核并由用户确认目标媒体库后，再进入常规下载权限与来源校验；检索词、完整临时地址与凭据绝不写入 `catalog.db`、同步记录或诊断包。
 
 ## 本地运行与打包
@@ -102,6 +103,8 @@ docker build -t momo-mygo:local .
 
 - **界面视觉核验**：界面预览统一使用虚构合成数据，对照 [interface.md](interface.md) 检查导航栏切换、浅色与深色主题、模糊封面以及 [Android 自适应布局](mobile-client.md)。
 - **契约与并发回归准则**：
+  - 使用匹配的共享模块运行 `go test -count=1 -run '^(TestPairedOnlineFavorites|TestOnlineFavoriteSourcePolicy)$' ./internal/momo`。两个节点通过真实回环监听器和固定指纹的双向 TLS 通信，分别测试桌面与移动设备身份。用例覆盖无媒体库导入、变更通知、离线操作、重连、取消收藏、旧配对拒绝及来源校验。移动设备身份用于验证协议行为。Android 界面和生命周期需另行在设备上检查。
+  - 在 `MyGo-MediaCore` 中运行 `GOWORK=off go test -count=1 -run OnlineFavorite ./storage ./backup`，检查个人数据库升级、并发操作、重复和过期操作、权限过滤、旧设备兼容性以及撤销配对后迟到的响应。
   - 优先采用表驱动测试覆盖产品核心契约、安全边界、番号标准化、时间轴与版本匹配、路径模板渲染、目录 / 文件 / 用户数据多机同步收敛、异常熔断保护以及数据库迁移与回退。
   - 刷新合并回归测试将后台工作线程准入与界面接收结果解耦（首次读取期间连续发起 100 次重叠刷新请求，最多只允许执行一次初始读取加一次尾随补读）。双节点断点续传测试在观测到部分字节落盘后取消任务、核验 `.momo-staging` 保留的分块文件、恢复传输后逐字节比对完成文件与原始样本。
   - 每个缺陷修复均须附带回归测试；涉及推进时间的运行态节点测试将可控时钟 `syncTestClock.Now` 传入 `Open` 并通过 `Advance` 推进（确保文件监听器与后台任务共享无竞态时钟）；修改多节点协议与同步逻辑时在支持竞态检测的平台上执行 `go test -race -run '^TestTwoNode' ./internal/momo`；测试夹具严格仅使用合成或拥有合法许可的样本（绝不包含真实商业影片标题、封面或个人路径）。

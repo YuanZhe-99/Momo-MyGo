@@ -13,6 +13,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,6 +32,7 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 	"github.com/YuanZhe-99/MyGo-MediaCore/optimizer"
 	"github.com/YuanZhe-99/MyGo-MediaCore/organize"
 	"github.com/YuanZhe-99/MyGo-MediaCore/peer"
@@ -377,11 +379,14 @@ type App struct {
 	lastActivity     time.Time
 	diagNotice       string
 
-	mobile    *mobileState
-	online    *onlineState
-	resources *resourceState
-	webPlayer *webPlayerState
-	webClient *webmedia.Client
+	mobile         *mobileState
+	online         *onlineState
+	resources      *resourceState
+	webPlayer      *webPlayerState
+	webClient      *webmedia.Client
+	pageRenderer   web.PageRenderer
+	activeRenderer atomic.Pointer[web.PageRenderer]
+	stopRenderer   context.CancelFunc
 
 	refreshMu               sync.Mutex
 	refreshInFlight         bool
@@ -1250,6 +1255,60 @@ func (a *App) clearLibraryFilter() {
 	a.refreshNow(loadCatalog)
 }
 
+// UnavailablePage prevents a graphical node from silently issuing direct
+// website requests while its browser is locked or has no native host.
+func UnavailablePage(context.Context, string, []*http.Cookie) (string, string, int, error) {
+	return "", "", 0, web.ErrNoRenderer
+}
+
+// bindPageRenderer publishes a single renderer to both web browsing and Fetch.
+// Retiring a browser lifetime also cancels reads held by older tasks.
+func (a *App) bindPageRenderer(render web.PageRenderer) {
+	a.activeRenderer.Store(nil)
+	if a.stopRenderer != nil {
+		a.stopRenderer()
+		a.stopRenderer = nil
+	}
+	if a.pageRenderer == nil {
+		a.pageRenderer = func(ctx context.Context, raw string, cookies []*http.Cookie) (string, string, int, error) {
+			if current := a.activeRenderer.Load(); current != nil {
+				return (*current)(ctx, raw, cookies)
+			}
+			return UnavailablePage(ctx, raw, cookies)
+		}
+		if a.node != nil {
+			a.node.FetchEngine().SetPageRenderer(a.pageRenderer)
+		}
+	}
+	if render != nil {
+		lifetime, stop := context.WithCancel(a.ctx)
+		a.stopRenderer = stop
+		var current web.PageRenderer = func(ctx context.Context, raw string, cookies []*http.Cookie) (string, string, int, error) {
+			if err := lifetime.Err(); err != nil {
+				return "", "", 0, err
+			}
+			read, cancel := context.WithCancel(ctx)
+			defer cancel()
+			detach := context.AfterFunc(lifetime, cancel)
+			defer detach()
+			body, landed, status, err := render(read, raw, cookies)
+			if lifetime.Err() != nil {
+				return "", "", 0, context.Canceled
+			}
+			return body, landed, status, err
+		}
+		a.activeRenderer.Store(&current)
+	}
+}
+
+// resumeBrowser attaches a new browser lifetime after unlock or foregrounding.
+func (a *App) resumeBrowser() {
+	if a.window == nil || a.locked || a.quitting || a.screenLocked || a.suspended || a.stopRenderer != nil || a.mobile != nil && a.mobile.background {
+		return
+	}
+	a.bindPageRenderer(mediagui.NewPageRenderer(a.window))
+}
+
 // Focus opens or brings the main window to the foreground (main thread).
 func (a *App) Focus() {
 	if runtime.GOOS == "darwin" {
@@ -1257,6 +1316,9 @@ func (a *App) Focus() {
 	}
 	if a.window == nil {
 		a.keepAwakeFn = mygo.Power.KeepAwake
+		if a.pageRenderer == nil {
+			a.bindPageRenderer(nil)
+		}
 		if runtime.GOOS == "android" {
 			a.window = mygo.NewWindow(mygo.WindowOptions{
 				Title:   L.AppTitle(),
@@ -1275,16 +1337,19 @@ func (a *App) Focus() {
 				a.later(func() { a.onWindowLeaveFullScreen(false) })
 			})
 		}
+		a.resumeBrowser()
 		a.observeWindow(a.window, true)
 		a.window.OnClose(func(e *mygo.CloseEvent) {
 			a.clearVerifications()
 			a.flushDockedPlayer()
 			if a.quitting {
+				a.bindPageRenderer(nil)
 				a.window = nil
 				return
 			}
 			if a.tray == nil || a.prefs.CloseQuits {
 				a.quitting = true
+				a.bindPageRenderer(nil)
 				a.window = nil
 				mygo.App.Quit()
 				return
@@ -1334,6 +1399,9 @@ func (a *App) flushDockedPlayer() {
 // onMobileBackground stops foreground-only requests, notifies the network
 // manager to enter Android BackgroundSuspend idle policy, and saves playback.
 func (a *App) onMobileBackground() {
+	if a.stopRenderer != nil {
+		a.bindPageRenderer(nil)
+	}
 	a.getManageState().verified.Clear()
 	if a.getManageState().verification != nil {
 		a.closeVerification()

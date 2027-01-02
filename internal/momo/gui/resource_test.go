@@ -20,6 +20,35 @@ func sampleResource(n int, title string) webmedia.Resource {
 	return webmedia.Resource{Magnet: online.Magnet{Ref: online.Ref{AdapterID: webmedia.Mag18, ItemID: fmt.Sprint(n)}, Title: title, URI: online.NewLink(fmt.Sprintf("magnet:?xt=urn:btih:%040x", n))}, Quality: "1080p"}
 }
 
+// TestResourceFailureStaysInApp checks that a failed resource request can be
+// retried without offering an external sign-in or opening the system browser.
+func TestResourceFailureStaysInApp(t *testing.T) {
+	for _, width := range []float32{1240, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a, _ := newTestApp(t, false)
+			a.getManageState().openExternalFn = func(string) error { t.Fatal("external handoff from resource search"); return nil }
+			for _, problem := range []error{webmedia.ErrVerification, webmedia.ErrRestricted, online.ErrUnauthorized} {
+				tries := 0
+				w := ui.NewTester(func() {
+					v := resourceView{App: a, r: &resourceState{}, p: a.pal(), mobile: width == 390}
+					ui.Column().Children(func() { v.failure(problem, func() { tries++ }) })
+				}, width, 844)
+				defer w.Close()
+				w.Frame()
+				for _, item := range w.AccessAll() {
+					if item.Role == ui.RoleButton && item.Name != L.DlRetry() {
+						t.Fatalf("unexpected resource action %q", item.Name)
+					}
+				}
+				mustClick(t, w, L.DlRetry())
+				if tries != 1 {
+					t.Fatal("local retry did not run exactly once")
+				}
+			}
+		})
+	}
+}
+
 // TestResourceMerge checks repeated pages, alternate encodings, match order and unknown measurements.
 func TestResourceMerge(t *testing.T) {
 	const code = "MOMO-104"

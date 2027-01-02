@@ -55,7 +55,7 @@ func TestBackgroundAutoFetchSpeedAndChallengePauseResume(t *testing.T) {
 	if cfg.EffectiveFetchSpeed() != config.FetchSpeedFast || cfg.EffectiveFetchBackgroundEnabled() {
 		t.Fatalf("unexpected saved cfg: %+v", cfg)
 	}
-	if node.FetchEngine().SpeedProfile() != fetch.SpeedFast || node.FetchEngine().Concurrency() != 4 {
+	if node.FetchEngine().SpeedProfile() != fetch.SpeedFast || node.FetchEngine().Concurrency() != 2 {
 		t.Fatalf("engine speed not updated: profile=%q con=%d", node.FetchEngine().SpeedProfile(), node.FetchEngine().Concurrency())
 	}
 

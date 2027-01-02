@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/avidentity"
 	. "github.com/YuanZhe-99/MyGo-MediaCore/fetchcore"
@@ -110,6 +109,19 @@ func (p *fc2Metadata) Lookup(ctx context.Context, q LookupQuery) (Candidate, err
 	return p.LookupVerified(ctx, q, "")
 }
 
+// javtenDetail accepts only the requested article on a known detail route.
+func javtenDetail(raw, id string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Opaque != "" || u.RawPath != "" || u.Scheme != "" && u.Scheme != "https" || u.Host != "" && u.Host != "javten.com" {
+		return ""
+	}
+	m := javtenWork.FindStringSubmatch(u.Path)
+	if len(m) != 2 || m[1] != id || strings.HasSuffix(u.Path, "/..") || strings.HasSuffix(u.Path, "/.") {
+		return ""
+	}
+	return javtenOrigin + u.EscapedPath()
+}
+
 // LookupVerified reuses a checked JAVten detail only for the same numeric article ID.
 func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verified string) (Candidate, error) {
 	id := FC2NumericID(q.Code)
@@ -121,7 +133,17 @@ func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verifie
 		if p.HeaderFn != nil {
 			headers = p.HeaderFn()
 		}
-		raw, err := DoMetadataGET(ctx, p.Client, p.Limiter, target, headers)
+		var raw []byte
+		var err error
+		if p.ID() == "javten" {
+			var final string
+			raw, final, err = DoMetadataDetail(ctx, p.Client, p.Limiter, target, headers)
+			if err == nil && final != "" && final != target && javtenDetail(final, id) == "" {
+				return nil, &ChallengeError{SiteID: p.ID(), URL: target, IsChallenge: true}
+			}
+		} else {
+			raw, err = DoMetadataPage(ctx, p.Client, p.Limiter, target, headers)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -136,18 +158,7 @@ func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verifie
 		}
 		return articleCandidate(doc, id)
 	} else if p.ID() == "javten" {
-		detail := func(raw string) string {
-			u, e := url.Parse(raw)
-			if e != nil || u.User != nil || u.Opaque != "" || u.RawPath != "" || u.Scheme != "" && u.Scheme != "https" || u.Host != "" && u.Host != "javten.com" {
-				return ""
-			}
-			m := javtenWork.FindStringSubmatch(u.Path)
-			if len(m) != 2 || m[1] != id || strings.HasSuffix(u.Path, "/..") || strings.HasSuffix(u.Path, "/.") {
-				return ""
-			}
-			return javtenOrigin + u.EscapedPath()
-		}
-		target := detail(verified)
+		target := javtenDetail(verified, id)
 		search := target == "" || target != verified
 		if search {
 			target = javtenOrigin + "/search?kw=" + id
@@ -163,7 +174,7 @@ func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verifie
 				if a.Data != "a" {
 					continue
 				}
-				if target = detail(fc2Attr(a, "href")); target != "" {
+				if target = javtenDetail(fc2Attr(a, "href"), id); target != "" {
 					break
 				}
 			}
@@ -207,11 +218,7 @@ func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verifie
 				value := fc2Attr(n, "content")
 				switch fc2Attr(n, "property") {
 				case "videos:published_time":
-					if len(value) >= 10 {
-						if d, e := time.Parse(time.DateOnly, value[:10]); e == nil {
-							c.ReleaseDate = d.Format(time.DateOnly)
-						}
-					}
+					c.ReleaseDate = catalogDate(value)
 				case "og:image":
 					if strings.HasPrefix(value, "https://") {
 						c.CoverURL = value
@@ -236,9 +243,7 @@ func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verifie
 					continue
 				}
 				if sib.Data == "p" {
-					if d, e := time.Parse("2006年1月2日", fc2Text(sib)); e == nil {
-						c.ReleaseDate = d.Format(time.DateOnly)
-					}
+					c.ReleaseDate = catalogDate(fc2Text(sib))
 				}
 				break
 			}
@@ -272,6 +277,8 @@ func (p *fc2Metadata) LookupVerified(ctx context.Context, q LookupQuery, verifie
 			}
 		}
 	}
+	c.Performers = catalogNames(c.Performers)
+	c.Tags = catalogNames(c.Tags)
 	return c, nil
 }
 
@@ -310,9 +317,7 @@ func articleCandidate(doc *html.Node, id string) (Candidate, error) {
 			return Candidate{}, ErrNotFound
 		}
 		c := Candidate{ProviderID: "fc2cmadb", ExternalID: id, Title: strings.TrimSpace(item.Title), Confidence: 0.85}
-		if _, err := time.Parse(time.DateOnly, item.Date); err == nil {
-			c.ReleaseDate = item.Date
-		}
+		c.ReleaseDate = catalogDate(item.Date)
 		if u, err := url.Parse(item.Image); err == nil && u.Scheme == "https" && u.User == nil && u.Hostname() == u.Host && strings.HasSuffix(u.Host, ".fc2.com") && u.RawQuery == "" && u.Fragment == "" {
 			c.CoverURL = u.String()
 		}
@@ -326,6 +331,8 @@ func articleCandidate(doc *html.Node, id string) (Candidate, error) {
 				c.Performers = append(c.Performers, name)
 			}
 		}
+		c.Performers = catalogNames(c.Performers)
+		c.Tags = catalogNames(c.Tags)
 		return c, nil
 	}
 	return Candidate{}, ErrLayoutChanged

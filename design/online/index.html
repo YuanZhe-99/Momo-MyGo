@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; connect-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>在线 · Momo MyGo 交互设计稿</title>
+  <link rel="icon" href="momo.png">
+  <link rel="stylesheet" href="online.css">
+  <script src="online.js" defer></script>
+</head>
+<body>
+  <header id="review" aria-label="设计稿预览工具">
+    <div class="review-label"><span class="wide">在线页设计稿</span><div id="jump"></div></div>
+    <div id="device" class="switch"></div>
+    <div class="review-actions"><button id="link" data-do="link"></button><button id="help" data-do="help" title="操作说明" aria-label="操作说明"></button></div>
+  </header>
+  <div id="stage"><div id="shell">
+    <aside id="side"></aside>
+    <main>
+      <div id="titlebar"></div>
+      <nav id="channels" aria-label="在线栏目"></nav>
+      <div id="results" tabindex="0">
+        <div id="content"></div>
+      </div>
+      <nav id="pages" aria-label="分页"></nav>
+      <nav id="bottom" aria-label="应用导航"></nav>
+    </main>
+    <section id="watch" aria-label="观看界面" hidden></section>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div id="scrim" hidden><section id="sheet" aria-modal="true" role="dialog" aria-labelledby="dialog-title"></section></div>
+  </div></div>
+</body>
+</html>

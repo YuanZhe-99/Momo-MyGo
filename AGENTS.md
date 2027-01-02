@@ -385,7 +385,11 @@ and the latest MyGo tag (`go list -m -versions github.com/egoist/mygo`), migrati
 `github.com/YuanZhe-99/MyGo-MediaCore`. Players, FFmpeg, encoders, `aria2`, EasyTier, and SQLite
 drivers are documented in `doc/en-us/upstream.md`. For each Peach comparison, resolve the newest
 public [Peach release](https://github.com/peach-mitao/peach/releases) (include prereleases) and
-the current default branch tip. Check the amane version used by each. Compare released behavior
+the current default branch tip. Check the amane version used by each for Peach compatibility.
+For amane references, independently resolve the newest public [amane service release](https://github.com/sqzw-x/amane/releases)
+and default branch tip each time. Distinguish service releases from Android client tags. Use the
+upstream service as the baseline for routing, parsing, aggregation, credentials, browser sessions,
+rate limits, caching, foreground scheduling, review, artwork and NFO behavior. Compare released behavior
 against the release and report any unreleased differences separately. Record the versions inspected
 with the results and resolve them afresh next time. At release time, record all checked upstream
 versions in `doc/en-us/version-history.md` (including `"checked, unchanged"`).

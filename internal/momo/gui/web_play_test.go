@@ -12,7 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestWebsitePlaybackHandoff checks the fallback URL, one-shot return and stale callbacks.
+// TestWebsitePlaybackHandoff keeps login challenges inside the app and
+// limits external playback handoff to the selected website-only item.
 func TestWebsitePlaybackHandoff(t *testing.T) {
 	a := New(nil, "", t.TempDir())
 	defer a.Stop()
@@ -22,19 +23,25 @@ func TestWebsitePlaybackHandoff(t *testing.T) {
 	item := sampleOnlineFilm(webmedia.Jable, 8)
 	var opened []string
 	a.getManageState().openExternalFn = func(raw string) error { opened = append(opened, raw); return nil }
-	for _, reason := range []error{webmedia.ErrWebsite, webmedia.ErrVerification} {
-		a.playWeb(item, "en")
-		p := a.webPlayer
-		ctx := p.ctx
-		a.webFailure(p, reason)
-		a.webFailure(p, reason)
-		if a.webPlayerActive() || ctx.Err() == nil || len(opened) != 1 || opened[0] != "https://video.example.com/videos/sample-8/" {
-			t.Fatal("website handoff did not restore the caller")
-		}
-		opened = nil
-	}
 	a.playWeb(item, "en")
 	p := a.webPlayer
+	ctx := p.ctx
+	a.webFailure(p, webmedia.ErrWebsite)
+	a.webFailure(p, webmedia.ErrWebsite)
+	if a.webPlayerActive() || ctx.Err() == nil || len(opened) != 1 || opened[0] != "https://video.example.com/videos/sample-8/" {
+		t.Fatal("website handoff did not restore the caller")
+	}
+	opened = nil
+	for _, reason := range []error{webmedia.ErrVerification, online.ErrUnauthorized} {
+		a.playWeb(item, "en")
+		a.webFailure(a.webPlayer, reason)
+		if !a.webPlayerActive() || len(opened) != 0 {
+			t.Fatal("login was handed off to an unrelated browser profile")
+		}
+		a.closeWebPlayer()
+	}
+	a.playWeb(item, "en")
+	p = a.webPlayer
 	a.webFailure(p, webmedia.ErrRestricted)
 	a.enterLock()
 	a.webFailure(p, webmedia.ErrWebsite)
@@ -130,9 +137,7 @@ func TestWebPlaybackContinuity(t *testing.T) {
 func TestWebPlayerRecommendations(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
 		t.Run(fmt.Sprint(mobile), func(t *testing.T) {
-			a := New(nil, "", t.TempDir())
-			defer a.Stop()
-			a.async = func(func()) {}
+			a, _ := newTestApp(t, false)
 			w, h := float32(1180), float32(720)
 			if mobile {
 				w, h = 390, 844
@@ -147,7 +152,10 @@ func TestWebPlayerRecommendations(t *testing.T) {
 			parent.film = item
 			parent.accept(onlineResponse{films: []webmedia.Film{item}}, false)
 			o.push(parent)
+			async := a.async
+			a.async = func(func()) {}
 			a.playWeb(item, "en")
+			a.async = async
 			p := a.webPlayer
 			vp, err := ui.NewVideoPlayer(&stubVideoDecoder{dur: item.Duration})
 			if err != nil {
@@ -169,6 +177,13 @@ func TestWebPlayerRecommendations(t *testing.T) {
 				t.Fatal("expected active playback with visible controls")
 			}
 			lookup := p.ctx
+			if err := tt.Click(L.ActionFavorite()); err != nil {
+				t.Fatal(err)
+			}
+			frame()
+			if _, ok := tt.Find(L.ActionUnfavorite()); !ok || !vp.Playing() || lookup.Err() != nil || a.webPlayer != p {
+				t.Fatal("saving the current film failed or interrupted playback")
+			}
 			if err := tt.Click(L.WebHideRelated()); err != nil {
 				t.Fatal(err)
 			}
@@ -265,6 +280,21 @@ func TestWebPlayerView(t *testing.T) {
 			click(L.PlayerPause())
 			if vp.Playing() {
 				t.Fatal("pause ignored")
+			}
+			click(L.PlayerSpeed())
+			if vp.Rate() != 1.25 || vp.Playing() {
+				t.Fatal("changing playback speed failed or resumed a paused film")
+			}
+			if !mobile {
+				before := p.position
+				click(L.PlayerForward10())
+				if p.position != before+10*time.Second {
+					t.Fatalf("forward control did not seek by ten seconds: %v -> %v", before, p.position)
+				}
+				click(L.PlayerRewind10())
+				if p.position != before {
+					t.Fatalf("rewind control lost the prior position: %v -> %v", before, p.position)
+				}
 			}
 			click(L.PlayerFullscreen())
 			click(L.PlayerQualityAndSource())

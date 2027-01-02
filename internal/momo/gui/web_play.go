@@ -31,6 +31,7 @@ type webPlayerState struct {
 	cancel                                       context.CancelFunc
 	choices                                      []online.Stream
 	selected                                     int
+	rate                                         float64
 	problem                                      error
 	menu, fullscreen, wasFull, relatedHidden     bool
 	paused, buffering, ended, retried, suspended bool
@@ -79,7 +80,8 @@ func (a *App) playWeb(item webmedia.Film, locale string) {
 		a.videoPlayer.Pause()
 		a.savePlayerProgress()
 	}
-	p := &webPlayerState{ref: item.Ref, title: item.Title, locale: locale, advertised: item.Duration, position: a.webResume(item), duration: item.Duration, clock: ui.NewSignal(""), seek: ui.NewSignal(0.0)}
+	title, _ := filmCaption(item)
+	p := &webPlayerState{ref: item.Ref, title: title, locale: locale, advertised: item.Duration, position: a.webResume(item), duration: item.Duration, rate: 1, clock: ui.NewSignal(""), seek: ui.NewSignal(0.0)}
 	a.webPlayer = p
 	p.updateClock()
 	a.openWebStream(p, nil, 0)
@@ -189,6 +191,9 @@ func (a *App) attachWebDecoder(p *webPlayerState, addr string) {
 		ctx := p.ctx
 		v.SetVolume(ms.volume)
 		v.Load(addr, p.position.Milliseconds())
+		if p.rate != 1 {
+			v.SetSpeed(p.rate)
+		}
 		if p.paused {
 			v.Pause()
 		}
@@ -212,6 +217,9 @@ func (a *App) attachWebDecoder(p *webPlayerState, addr string) {
 			return
 		}
 		p.vp = vp
+		if p.rate != 1 {
+			vp.SetRate(p.rate)
+		}
 		if p.pending {
 			vp.SetVolume(0)
 		} else {
@@ -227,7 +235,8 @@ func (a *App) attachWebDecoder(p *webPlayerState, addr string) {
 }
 
 // webFailure retries transient failures once and hands website-only playback
-// to the original film page. A revoked or hidden player cannot open a browser.
+// to the original film page. Login challenges stay in the verification flow
+// so the app can retry with the approved session.
 func (a *App) webFailure(p *webPlayerState, err error) {
 	if a.webPlayer != p || p.suspended || p.embedded() || a.locked || a.ctx.Err() != nil || !a.siteClient().Enabled(p.ref.AdapterID) {
 		return
@@ -240,7 +249,7 @@ func (a *App) webFailure(p *webPlayerState, err error) {
 	p.release()
 	p.problem = err
 	a.setPlaybackAwake(false)
-	if mediagui.NeedsWebsite(err) {
+	if errors.Is(err, webmedia.ErrWebsite) {
 		p.choices, p.menu = nil, false
 		a.websitePlayback(p)
 	}
@@ -349,6 +358,26 @@ func (a *App) seekWeb(p *webPlayerState, pos time.Duration) {
 		}
 	} else if p.exo != nil {
 		p.exo.SeekTo(p.position.Milliseconds())
+	}
+}
+
+// cycleWebSpeed uses the library player's speed choices, keeping the selection
+// local to this film across quality changes and connection retries.
+func (a *App) cycleWebSpeed(p *webPlayerState) {
+	if a.webPlayer != p || p.vp == nil && p.exo == nil {
+		return
+	}
+	for i, rate := range a.playerRates {
+		if rate == p.rate {
+			p.rate = a.playerRates[(i+1)%len(a.playerRates)]
+			if p.vp != nil {
+				p.vp.SetRate(p.rate)
+			} else {
+				p.exo.SetSpeed(p.rate)
+			}
+			a.changed()
+			return
+		}
 	}
 }
 

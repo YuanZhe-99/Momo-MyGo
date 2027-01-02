@@ -45,11 +45,14 @@ Android contacts paired computers when the app first appears, returns to the for
 - **Paired default grants & explicit two-way sync**: Once paired, devices automatically receive streaming (`stream`), delegated downloads (`can_download`), personal-data sync (`can_sync_userdata`), and desktop AV1 worker assistance (`can_av1`) across all regular local libraries (excluding internal `<dataDir>/cache/offline` caches) until the device is revoked (`RevokePeer`). `peer_library_permissions.sync_mode` switches between `stream | sync` on computers (mobile peers remain in `stream` and reject `sync`). Delegated downloads use `/peer/v1/downloads/*` without ever exposing an `aria2` RPC port to peers.
 - **Zero `root_path` exposure**: No `/peer/v1` endpoint ever returns a host's filesystem `root_path`. `Stream` endpoints (`catalog/changes`, `metadata/browse`, `metadata/summaries`, `works/{mediaID}`, `search`, `files/{fileID}/stream`) expose neither `root_path` nor `rel_path`; `Sync` endpoints exchange only normalized NFC forward-slash paths relative to the linked library root and transfer bytes strictly by `FileID` or `SidecarPathHash`.
 - **Paused-guard signaling**: When a synced library holds an active outage or removal guard, `/peer/v1/sync/*` routes return `HTTP 423 Locked` with a redacted `GuardPayload` to authorized or previously bound peers (`HTTP 403` to unauthorized callers).
-- **Symmetric sync endpoints (`peersync.Engine.RegisterPeerRoutes`)**:
+- **Personal data**. `backup.RegisterPeerRoutesWithNotify` mounts the [user data routes](backup-and-sync.md#user-data-op-log-sync) on the pinned mutual TLS listener. Both routes require the current pairing and `can_sync_userdata`. Missing permission returns HTTP 403. A response from a revoked or replaced pairing cannot commit a replay or advance that pairing's cursor. Online favorites can sync without any library binding.
+- **Compatibility**. A push response with `onlineFavorites: true` advertises support for `online_favorite`. An older peer can still process other operations. Without that flag the sender retains the first online favorite for retry, even if the peer acknowledged the page.
 
 | Route | Auth gate | Purpose |
 |---|---|---|
 | `POST /peer/v1/unpair` | paired | Notify an online peer to symmetrically remove pairing and clear caches while preserving local media files |
+| `GET /peer/v1/userdata/ops` | `can_sync_userdata` | Pull authorized operations using `afterSeq`, `permVersion` and `limit` (default 500, maximum 1,000) |
+| `POST /peer/v1/userdata/push` | `can_sync_userdata` | Apply authorized operations and return `applied`, `rejected` and `onlineFavorites` |
 | `GET /peer/v1/sync/libraries` | paired | List authorized libraries, `deleteRecoveryDays`, and `library_removed` guards for bound callers |
 | `POST /peer/v1/sync/libraries/{libraryID}/bind` | `sync` | Bind `sync_group_id` and `remoteLibraryId` (supports empty-side auto-merge) |
 | `GET /peer/v1/sync/libraries/{libraryID}/policy` | `sync` | Credential-free library Fetch overrides, organize template settings, and library AV1 rules |

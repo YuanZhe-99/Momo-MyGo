@@ -59,6 +59,11 @@ func (a *App) requestNodeChange(kind core.ChangeKind) {
 		}
 	}
 	if kind&core.DataChanged != 0 {
+		// A paired favorite can change while the user is on a film or playing.
+		// Unrelated task updates must not cause a new database read.
+		if o := a.online; o != nil && !a.locked && o.loaded && !o.writing && !o.reading && a.onlineRoute() && a.node != nil && o.favoriteRevision != a.node.Store().OnlineFavoritesRevision() {
+			a.changed()
+		}
 		a.syncFetchVerification()
 		if st := a.getManageState(); st.srcFetchBusy && len(st.verifyPending) > 0 {
 			d |= loadTasks

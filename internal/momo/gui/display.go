@@ -56,6 +56,9 @@ func (a *App) saveDetailLock(mid identity.MediaID, field string, locked bool) {
 
 // applyPeerOverview reconciles selection only after an authoritative read.
 func (a *App) applyPeerOverview(peerOv core.PeerOverview, err error) {
+	if a.online != nil {
+		a.online.delivery = nil
+	}
 	if err != nil {
 		a.peerReadError = uiErr(err)
 		return

@@ -1,13 +1,54 @@
 package gui
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 )
+
+// TestBrowserLifetime checks that a late document cannot escape App Lock and
+// an existing client can use the fresh renderer after returning to the app.
+func TestBrowserLifetime(t *testing.T) {
+	a := New(nil, "", t.TempDir())
+	defer a.Stop()
+	entered := make(chan struct{})
+	a.bindPageRenderer(func(ctx context.Context, raw string, cookies []*http.Cookie) (string, string, int, error) {
+		close(entered)
+		<-ctx.Done()
+		return "late", raw, 200, nil
+	})
+	client := a.siteClient()
+	const page = "https://site.example.org/"
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		body, _, _, err := client.RenderPage(ctx, page, nil)
+		done <- body == "" && errors.Is(err, context.Canceled)
+	}()
+	<-entered
+	a.enterLock()
+	if !<-done || !client.BrowserOnly {
+		t.Fatal("late page or fallback after lock")
+	}
+	if _, _, _, err := client.RenderPage(ctx, page, nil); !errors.Is(err, web.ErrNoRenderer) {
+		t.Fatal("locked renderer was reachable")
+	}
+	a.locked = false
+	a.bindPageRenderer(func(_ context.Context, raw string, _ []*http.Cookie) (string, string, int, error) {
+		return "new", raw, 200, nil
+	})
+	if body, _, _, err := a.siteClient().RenderPage(ctx, page, nil); err != nil || body != "new" {
+		t.Fatal("fresh renderer missing")
+	}
+}
 
 func TestPrefsWriteLifetime(t *testing.T) {
 	dir := t.TempDir()

@@ -18,13 +18,19 @@ Momo MyGo separates **Work** (`MediaID`), **Edition** (`EditionID`), and **Media
 
 ## Three-database isolation
 
-Schema migrations across all three databases are strictly additive and non-destructive (current schema versions: `catalog.db` **v3**, `media.db` **v22**, `userdata.db` **v5**):
+The three databases have independent schema versions. Upgrades preserve existing records and take a verified snapshot before applying schema changes.
 
 | Database | Current schema & core tables | Boundary contract |
 |---|---|---|
 | `catalog.db` | **v3**: `catalog_entries` (including `sync_group_id`), `peer_cursors`, `node_seq`, `catalog_fts` | Lightweight identity and availability index only; zero title, cover, synopsis, download-link, or file-path columns |
 | `media.db` | **v22**: `libraries`, `library_roots`, `works` (including `domain_meta_json`), `work_field_revs`, `field_locks`, `editions` (`unit_kind`, `unit_index`), `media_files` (`unit_kind`, `unit_index`, `fast_hash`, `missing_streak`, AV1 lineage, sync columns), `media_sidecars`, `studios`, `performers`, `series`, `tags`, `entity_aliases`, `review_items`, `paired_peers`, `peer_library_permissions` (paired defaults for streaming, downloads, AV1, and `stream \| sync`), `sync_requests`, `download_tasks`, `download_outbox`, `download_targets`, `download_files`, `sync_peer_library_state`, `sync_file_tombstones`, `sync_deferred_ops`, `sync_recovery`, `sync_move_journal`, `sync_library_guards`, `fetch_providers`, `library_fetch_providers`, `library_fetch_field_priorities`, `fetch_provenance`, `organize_batches`, `organize_ops`, `import_batches`, `external_identities`, `optimizer_policies`, `optimizer_jobs`, `optimizer_recovery`, `backup_*`, `restore_drills`, `tasks`, `works_fts` | Authoritative local metadata, file bindings, and task state. User-locked and reviewed fields take precedence over Fetch, imports, and sync; scoped metadata exports omit device-local transfer queues, peer grants, sync state, recovery journals, and guards |
-| `userdata.db` | **v5**: `favorites`, `edition_progress`, `watch_history` (`deleted`, `logical_rev`, `updated_at`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Private user state; playback progress is keyed strictly by `EditionID`, with explicit tombstones for unfavorites and deleted watch-history rows |
+| `userdata.db` | **v6** · `favorites`, `online_favorites`, `edition_progress`, `watch_history` (`deleted`, `logical_rev`, `updated_at`), `custom_lists`, `userdata_oplog`, `userdata_peer_cursors` | Progress uses `EditionID`. Online favorites use a source and item reference. Removed favorites and deleted history leave tombstones. |
+
+`online_favorites` uses `AdapterID:ItemID` as `entity_id`. The same item ID on two sites identifies two independent selections. Active rows sort by `saved_us` descending and then by `entity_id`. The source's release and listing dates do not determine save order. A removal keeps only the deletion marker and ordering information for replay. No library work, edition or catalog entry is created.
+
+At startup `gui.ImportOnlineFavorites` reads the profile's existing `online-favorites.json` without modifying it. It rejects nonregular files, invalid references and duplicate entries. Titles must contain nonblank UTF-8 text within 1,024 bytes. An optional code starts with an ASCII letter or digit and accepts ASCII letters, digits, `_` and `-` up to 160 bytes. An invalid record leaves the whole import unapplied.
+
+The node imports the list newest first in one transaction, inserting only missing entries at revision 1. It skips existing rows, including tombstones. Explicit changes start at revision 2. The larger `(logical_rev, device_id)` pair wins, so a delayed import cannot restore a removed favorite. A schema upgrade to v6 resets the pull cursors once for [idempotent replay](backup-and-sync.md#user-data-op-log-sync).
 
 ## Watch history coalescing and 3-PC replay
 

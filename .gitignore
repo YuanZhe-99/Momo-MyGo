@@ -3,6 +3,7 @@
 /.mygo/
 mygo_windows_*.syso
 /.dev/
+/design/online/preview/
 # Stray build outputs at the repository root
 /momo
 /momo.exe

@@ -49,6 +49,7 @@ func (a *App) sourcePurpose(p *palette, st *manageOpsState, mobile bool) {
 			control := btn(p, btnOpts{key: "purpose-" + tab.id, label: tab.label, variant: variant, small: !mobile, onClick: a.act(func() {
 				if st.srcTab != tab.id {
 					st.srcTab = tab.id
+					st.confirmLoginClear = ""
 					st.verifyManual = ""
 					st.verifyCookie.Set("")
 					a.fetchCredKey.Set("")
@@ -61,6 +62,9 @@ func (a *App) sourcePurpose(p *palette, st *manageOpsState, mobile bool) {
 			}
 		}
 	})
+	if a.node != nil {
+		a.loginControls(p, "", "", "", nil, false, mobile)
+	}
 	if st.srcTab == "" {
 		return
 	}
@@ -80,6 +84,7 @@ func (a *App) sourcePurpose(p *palette, st *manageOpsState, mobile bool) {
 			})
 			toggleSwitch("source-access-"+source, a.siteClient().Enabled(source), a.locked, func(enabled bool) { a.setSiteEnabled(source, enabled) }).Label(name)
 		})
+		a.loginControls(p, "online:"+source, name, a.siteClient().Website(source), nil, a.siteClient().Enabled(source), mobile)
 		if source == webmedia.Mag18 {
 			continue
 		}
@@ -167,23 +172,31 @@ func (a *App) siteLookupRow(p *palette, sp fetch.SiteSpec, status fetch.SiteStat
 	ui.Row().Key("lookup-"+sp.ID).Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(onlineSmallGap, onlinePad), s.Wrap(true), s.Gap(onlineSmallGap)).Children(func() {
 		ui.Text(localizedSiteLabel(sp)).Style(s.FontWeight(600), s.TextColor(p.text))
 		ui.Text(label).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
+		a.fetchLoginControls(p, sp, true, a.mobile != nil)
 	})
 }
 
 // verificationWindow associates one untrusted webview with one outstanding site generation.
 type verificationWindow struct {
-	window    *mygo.Window
-	web       *mygo.WebView
-	mobile    *mediagui.SiteVerification
-	label     string
-	status    ui.Signal[string]
-	done      func([]mygo.Cookie, error)
-	cancel    func()
-	challenge fetch.PendingChallenge
-	recheck   func()
-	checking  bool
-	idle      bool
-	reusing   bool
+	site        string
+	host        string
+	domains     []string
+	revision    uint64
+	signIn      bool
+	request     context.Context
+	readCookies func() ([]mygo.Cookie, error)
+	window      *mygo.Window
+	web         *mygo.WebView
+	mobile      *mediagui.SiteVerification
+	label       string
+	status      ui.Signal[string]
+	done        func([]mygo.Cookie, error)
+	cancel      func()
+	challenge   fetch.PendingChallenge
+	recheck     func()
+	checking    bool
+	idle        bool
+	reusing     bool
 }
 
 // Close cancels calls into a private view before releasing its native profile.
@@ -281,7 +294,9 @@ func (a *App) closeVerification() {
 
 // clearVerifications retires both visible and idle sessions at a privacy boundary.
 func (a *App) clearVerifications() {
-	a.getManageState().verified.Clear()
+	st := a.getManageState()
+	st.confirmLoginClear, st.loginNotice = "", ""
+	st.verified.Clear()
 	a.closeVerification()
 }
 
@@ -292,7 +307,7 @@ func (a *App) forgetVerification(id string) {
 	for _, sp := range fetch.SiteSpecsByGroup()[id] {
 		st.verified.Forget(sp.ID)
 	}
-	if v := st.verification; v != nil && (v.challenge.SiteID == id || v.challenge.GroupID == id) {
+	if v := st.verification; v != nil && (v.challenge.SiteID == id || v.challenge.GroupID == id || v.site == "fetch:"+id || strings.HasPrefix(v.site, "fetch:") && fetch.GroupForSite(strings.TrimPrefix(v.site, "fetch:")) == id) {
 		a.closeVerification()
 		a.changed()
 	}
@@ -323,12 +338,7 @@ func (a *App) openVerification(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 		return
 	}
 	if v := st.verification; v != nil {
-		if v.window != nil && !v.reusing {
-			if !v.checking {
-				v.window.Show()
-			}
-			v.window.Focus()
-		}
+		a.showVerificationWindow(v)
 		return
 	}
 	delete(st.verifyFailure, ch.SiteID)
@@ -337,10 +347,14 @@ func (a *App) openVerification(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 	ch.Label = localizedSiteLabel(sp)
 	if ch.AffectedWorks > 0 {
 		if v := st.verified.Take(ch.SiteID, ch.URL); v != nil {
-			v.idle, v.reusing, v.challenge = false, true, ch
-			st.verification = v
-			v.recheck()
-			return
+			if _, current := a.node.WebsiteLogins().Load(v.site, v.host); v.site != "" && current != v.revision {
+				_ = v.Close()
+			} else {
+				v.idle, v.reusing, v.challenge = false, true, ch
+				st.verification = v
+				v.recheck()
+				return
+			}
 		}
 	}
 	if st.openCheck != nil {
@@ -348,7 +362,7 @@ func (a *App) openVerification(ch fetch.PendingChallenge, sp fetch.SiteSpec) {
 		return
 	}
 	domains := verificationDomains(sp)
-	if a.openPrivateSite(ch.Label, ch.URL, domains, func(cookies []mygo.Cookie, err error) {
+	if a.openPrivateSite(ch.Label, ch.URL, domains, "fetch:"+sp.ID, false, func(cookies []mygo.Cookie, err error) {
 		a.later(func() {
 			if a.locked || a.ctx.Err() != nil {
 				return
@@ -426,6 +440,16 @@ func (a *App) syncFetchVerification() {
 	st := a.getManageState()
 	list := a.node.ListFetchChallenges()
 	if !reflect.DeepEqual(list, st.verifyPending) {
+		// A manual task can replace a suspended batch without an intervening
+		// empty queue. Keep dismissals only for the same pending request.
+		for _, next := range list {
+			if !slices.ContainsFunc(st.verifyPending, func(old fetch.PendingChallenge) bool {
+				return old.SiteID == next.SiteID && (old.Generation == next.Generation || old.DetectedAt.Equal(next.DetectedAt) && slices.Equal(old.TaskIDs, next.TaskIDs))
+			}) {
+				delete(st.verifyOffered, next.SiteID)
+				delete(st.verifyFailure, next.SiteID)
+			}
+		}
 		st.verifyPending = list
 		for site := range st.verifyOffered {
 			if !slices.ContainsFunc(list, func(ch fetch.PendingChallenge) bool { return ch.SiteID == site && ch.AffectedWorks > 0 }) {
@@ -447,7 +471,7 @@ func (a *App) syncFetchVerification() {
 		}
 		a.changed()
 	}
-	if len(list) == 0 || st.verification != nil || len(st.workFetchBusy) == 0 && !st.srcFetchBusy || a.webPlayerActive() || a.page == pagePlayer || a.mobile != nil && a.mobile.playing || a.hasOverlayOpen() {
+	if len(list) == 0 || st.verification != nil || st.clearingLogin || st.credentialBusy || len(st.workFetchBusy) == 0 && !st.srcFetchBusy || a.webPlayerActive() || a.page == pagePlayer || a.mobile != nil && a.mobile.playing || a.hasOverlayOpen() {
 		return
 	}
 	for _, ch := range list {
@@ -515,12 +539,11 @@ func (a *App) recheckInWindow(v *verificationWindow, ch fetch.PendingChallenge, 
 				st.srcNotice, st.srcNoticeTone = ch.Label+" · "+L.SourceStatusReady(), "ok"
 			}
 			if err != nil {
-				st.verifyFailure[ch.SiteID] = L.VerifyFlowFailed()
 				st.srcNoticeTone = "warn"
 				// Keep a failed attempt attached to the same pending request.
 				// Only a completed item check can authorize later work.
 				for _, next := range a.node.ListFetchChallenges() {
-					if next.SiteID != ch.SiteID || next.Generation == ch.Generation || next.Rechecking || !next.DetectedAt.Equal(ch.DetectedAt) || errors.Is(err, context.Canceled) {
+					if next.SiteID != ch.SiteID || next.Generation == ch.Generation || next.Rechecking || !next.DetectedAt.Equal(ch.DetectedAt) || !slices.Equal(next.TaskIDs, ch.TaskIDs) || errors.Is(err, context.Canceled) {
 						continue
 					}
 					spec, known := fetch.SiteSpecByID(next.SiteID)
@@ -528,6 +551,7 @@ func (a *App) recheckInWindow(v *verificationWindow, ch fetch.PendingChallenge, 
 						break
 					}
 					cancel()
+					st.verifyFailure[ch.SiteID] = L.VerifyFlowFailed()
 					next.Label = ch.Label
 					v.challenge, v.checking, v.cancel = next, false, nil
 					v.recheck = func() { a.recheckInWindow(v, v.challenge, read) }
@@ -542,10 +566,7 @@ func (a *App) recheckInWindow(v *verificationWindow, ch fetch.PendingChallenge, 
 					}
 					if v.reusing {
 						v.reusing = false
-						if v.window != nil {
-							v.window.Show()
-							v.window.Focus()
-						}
+						a.showVerificationWindow(v)
 					}
 					a.changed()
 					return
@@ -554,29 +575,45 @@ func (a *App) recheckInWindow(v *verificationWindow, ch fetch.PendingChallenge, 
 			// A successful item lookup can serve another work at the same site.
 			// Unload the document so its scripts stop and each item starts fresh.
 			if err == nil && ch.AffectedWorks > 0 && matched+missed > 0 && a.canReadPage() && v.recheck != nil {
-				cancel()
-				st.verification = nil
-				delete(st.verifyOffered, ch.SiteID)
-				v.idle, v.reusing, v.checking, v.cancel = true, false, false, nil
-				v.challenge = fetch.PendingChallenge{SiteID: ch.SiteID, GroupID: ch.GroupID}
-				var unload error
-				if v.web != nil {
-					v.window.Hide()
-					unload = v.web.Page().LoadURL("about:blank")
-				} else if v.mobile != nil {
-					unload = v.mobile.View().IdleVerification()
+				keep := func(saveErr error) {
+					if saveErr != nil {
+						st.loginNotice = L.SiteLoginFailed()
+					}
+					cancel()
+					st.verification = nil
+					delete(st.verifyOffered, ch.SiteID)
+					v.idle, v.reusing, v.checking, v.cancel = true, false, false, nil
+					v.challenge = fetch.PendingChallenge{SiteID: ch.SiteID, GroupID: ch.GroupID}
+					var unload error
+					if v.web != nil {
+						v.window.Hide()
+						unload = v.web.Page().LoadURL("about:blank")
+					} else if v.mobile != nil {
+						unload = v.mobile.View().IdleVerification()
+					}
+					if unload == nil {
+						st.verified.Keep(ch.SiteID, ch.URL, v, a.laterQuiet)
+					} else {
+						_ = v.Close()
+					}
+					a.syncFetchVerification()
+					a.Refresh()
 				}
-				if unload == nil {
-					st.verified.Keep(ch.SiteID, ch.URL, v, a.laterQuiet)
-				} else {
-					_ = v.Close()
+				if v.readCookies != nil {
+					values, readErr := v.readCookies()
+					if st.verification != v || ctx.Err() != nil || a.locked {
+						return
+					}
+					if readErr == nil && len(values) > 0 {
+						a.saveBrowserLogin(v, values, keep)
+						return
+					}
 				}
-			} else {
-				a.closeVerification()
+				keep(nil)
+				return
 			}
-			if err == nil {
-				a.syncFetchVerification()
-			}
+			a.closeVerification()
+			a.syncFetchVerification()
 			a.Refresh()
 		})
 	})
@@ -595,49 +632,12 @@ func (a *App) verificationHint() string {
 	return L.VerifyFlowPrivateHint()
 }
 
-// openPrivateSite opens a caller-approved HTTPS origin in an isolated, untrusted view.
-// Optional source domains are for interactive navigation only. Cookie handoff
-// and metadata reads remain restricted to the original target.
-func (a *App) openPrivateSite(label, target string, domains []string, done func([]mygo.Cookie, error)) bool {
-	if a.locked || !privateSiteAvailable() || a.ctx.Err() != nil {
-		return false
-	}
-	u, err := url.Parse(target)
-	if err != nil || !verificationNavigation(u.Host, nil, target) || u.Host != u.Hostname() {
-		return false
-	}
-	st := a.getManageState()
-	if st.verification != nil {
-		if st.verification.window != nil && !st.verification.reusing {
-			st.verification.window.Focus()
-		}
-		return false
-	}
-	if a.mobile != nil {
-		if a.mobile.background {
-			return false
-		}
-		v := &verificationWindow{label: label, done: done}
-		failed := func() {
-			if v.idle {
-				st.verified.Forget(v.challenge.SiteID)
-				return
-			}
-			a.finishMobileCheck(v, webmedia.ErrNetwork)
-		}
-		view := new(mediagui.SiteVerification)
-		if err = view.Open(target, domains, a.laterQuiet, failed); err != nil {
-			return false
-		}
-		v.mobile = view
-		st.verification = v
-		a.changed()
-		return true
-	}
-	v := &verificationWindow{label: label}
-	v.status.Set(L.WebLoading())
-	w := privateSiteWindow(mygo.WindowOptions{
-		Title: label + " · " + L.SourcesVerifyBannerTitle(), ContentProtection: true,
+// verificationWindowOptions configures the desktop host shared by Fetch and online checks.
+// The ephemeral web profile isolates site data. Keep normal window capture so
+// a person using a remote desktop can see the page and its native controls.
+func (a *App) verificationWindowOptions(v *verificationWindow) mygo.WindowOptions {
+	return mygo.WindowOptions{
+		Title: v.label + " · " + L.SourcesVerifyBannerTitle(), Parent: a.window, Hidden: true,
 		Width: onlineWide, Height: verifyWindowHeight, MinWidth: onlineSheetW, MinHeight: onlineSheetBodyH,
 		Content: ui.View(func() {
 			applyDesktopThemes(a.prefs.Accent)
@@ -650,18 +650,112 @@ func (a *App) openPrivateSite(label, target string, domains []string, done func(
 				})
 			})
 		}),
-	})
+	}
+}
+
+// verificationBounds centers a check over the main window on its current
+// display, keeping the title bar and actions inside the available work area.
+func verificationBounds(main, area mygo.Rectangle) mygo.Rectangle {
+	w, h := min(onlineWide, area.Width), min(verifyWindowHeight, area.Height)
+	return mygo.Rectangle{
+		X:     max(area.X, min(main.X+(main.Width-w)/2, area.X+area.Width-w)),
+		Y:     max(area.Y, min(main.Y+(main.Height-h)/2, area.Y+area.Height-h)),
+		Width: w, Height: h,
+	}
+}
+
+// showVerificationWindow brings an interactive desktop check back into view.
+// The main window can change displays while a verified session is idle.
+func (a *App) showVerificationWindow(v *verificationWindow) {
+	w := v.window
+	if w == nil || v.reusing || v.idle {
+		return
+	}
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	if a.window != nil && !w.IsVisible() {
+		main := a.window.Bounds()
+		area := mygo.Screen.DisplayMatching(main).WorkArea
+		if area.Width > 0 && area.Height > 0 {
+			w.SetBounds(verificationBounds(main, area))
+		}
+	}
+	w.Show()
+	w.Focus()
+}
+
+// openPrivateSite opens a caller-approved HTTPS origin in an isolated, untrusted view.
+// Optional source domains are for interactive navigation only. Cookie handoff
+// and metadata reads remain restricted to the original target.
+func (a *App) openPrivateSite(label, target string, domains []string, site string, signIn bool, done func([]mygo.Cookie, error)) bool {
+	if a.locked || !privateSiteAvailable() || !a.canReadPage() {
+		return false
+	}
+	u, err := url.Parse(target)
+	if err != nil || !verificationNavigation(u.Host, nil, target) || u.Host != u.Hostname() {
+		return false
+	}
+	st := a.getManageState()
+	if st.clearingLogin || st.credentialBusy || a.node == nil {
+		return false
+	}
+	if st.verification != nil {
+		a.showVerificationWindow(st.verification)
+		return false
+	}
+	seed, rev := a.node.WebsiteLogins().Load(site, u.Hostname())
+	v := &verificationWindow{label: label, done: done, site: site, host: u.Hostname(), domains: domains, revision: rev, signIn: signIn}
+	if a.mobile != nil {
+		if a.mobile.background {
+			return false
+		}
+		failed := func() {
+			if v.idle {
+				st.verified.Forget(v.challenge.SiteID)
+				return
+			}
+			a.finishMobileCheck(v, webmedia.ErrNetwork)
+		}
+		view := new(mediagui.SiteVerification)
+		if err = view.OpenWithCookies(target, domains, seed, a.laterQuiet, failed); err != nil {
+			return false
+		}
+		v.mobile = view
+		v.readCookies = view.Cookies
+		st.verification = v
+		a.changed()
+		return true
+	}
+	session := mygo.NewEphemeralSession()
+	// Cookie writes can pump native events. Reserve ownership before seeding
+	// so that a lock, change of host or revocation can retire this attempt.
+	st.verification = v
+	defer func() {
+		if st.verification == v && v.web == nil {
+			st.verification = nil
+		}
+	}()
+	for _, c := range seed {
+		if err := session.Cookies.Set(mediagui.BrowserCookie(c)); err != nil || a.locked || !a.canReadPage() || st.verification != v || st.clearingLogin {
+			return false
+		}
+	}
+	if _, current := a.node.WebsiteLogins().Load(site, u.Hostname()); current != rev {
+		return false
+	}
+	v.readCookies = func() ([]mygo.Cookie, error) { return session.Cookies.List(mygo.CookieFilter{}) }
+	v.status.Set(L.WebLoading())
+	w := privateSiteWindow(a.verificationWindowOptions(v))
 	if w == nil {
 		return false
 	}
-	session := mygo.NewEphemeralSession()
 	view, err := w.NewWebView(mygo.WebViewOptions{URL: target, Page: mygo.PageOptions{Session: session, Untrusted: true}})
-	if err != nil {
+	if err != nil || st.verification != v || a.locked {
 		w.Destroy()
 		return false
 	}
 	v.window, v.web = w, view
-	st.verification = v
 	page := view.Page()
 	status := func(msg string) {
 		if st.verification == v && !v.checking {
@@ -701,16 +795,15 @@ func (a *App) openPrivateSite(label, target string, domains []string, done func(
 	// Browsing hands off only the bounded cookie records. Fetch replaces this
 	// action with a reader of the original document in the live view.
 	v.recheck = func() {
+		if st.verification != v || a.locked || a.ctx.Err() != nil || v.checking {
+			return
+		}
+		v.checking = true
+		cookies, err := v.readCookies()
 		if st.verification != v || a.locked || a.ctx.Err() != nil {
 			return
 		}
-		cookies, err := session.Cookies.List(mygo.CookieFilter{URL: target})
-		if st.verification != v || a.locked || a.ctx.Err() != nil {
-			return
-		}
-		st.verification = nil
-		w.Destroy()
-		done(cookies, err)
+		a.finishCookieCheck(v, cookies, err)
 	}
 	w.OnClose(func(*mygo.CloseEvent) {
 		if st.verification == v && v.cancel != nil {
@@ -731,8 +824,7 @@ func (a *App) openPrivateSite(label, target string, domains []string, done func(
 		}
 	})
 	a.changed()
-	w.Show()
-	w.Focus()
+	a.showVerificationWindow(v)
 	return true
 }
 
@@ -740,6 +832,10 @@ func (a *App) openPrivateSite(label, target string, domains []string, done func(
 func (a *App) finishMobileCheck(v *verificationWindow, err error) {
 	st := a.getManageState()
 	if st.verification != v || a.locked || a.mobile == nil || a.mobile.background || a.ctx.Err() != nil {
+		return
+	}
+	if v.checking && v.recheck == nil {
+		// A page event during a confirmed cookie save cannot submit it again.
 		return
 	}
 	if v.recheck != nil {
@@ -752,14 +848,11 @@ func (a *App) finishMobileCheck(v *verificationWindow, err error) {
 		}
 		return
 	}
-	st.verification = nil
 	var values []mygo.Cookie
 	if err == nil {
 		values, err = v.mobile.Cookies()
 	}
-	v.mobile.Close()
-	a.changed()
-	v.done(values, err)
+	a.finishCookieCheck(v, values, err)
 }
 
 // verificationBar keeps native controls outside the site's page and in reach
@@ -778,6 +871,9 @@ func (a *App) verificationBar(v *verificationWindow) {
 		if state.fetch {
 			dismiss = L.VerifyFlowDismiss()
 		}
+		if v.signIn {
+			confirm = L.SiteLoginSave()
+		}
 		ui.Column().Key("verification-bar").Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(onlineGap, onlinePad), s.Gap(onlineSmallGap), s.Background(p.surface)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(onlineGap)).Children(func() {
 				ui.Text(v.label).Style(s.FontWeight(600), s.TextColor(p.text))
@@ -792,10 +888,16 @@ func (a *App) verificationBar(v *verificationWindow) {
 			if state.fetch && state.works > 0 {
 				ui.Text(L.VerifyFlowReuse()).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
 			}
+			if v.signIn || !state.fetch || state.works > 0 {
+				ui.Text(a.loginStorageHint()).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(p.muted))
+			}
 			ui.Text(func() string {
 				msg := v.status.Get()
 				if state.checking {
 					return L.VerifyFlowChecking()
+				}
+				if v.signIn && msg != L.VerifyFlowFailed() && msg != L.VerifyFlowRedirectBlocked() && msg != L.WebLoading() {
+					return L.SiteLoginHint()
 				}
 				if msg != "" {
 					return msg
@@ -868,14 +970,19 @@ func (a *App) submitVerification(ch fetch.PendingChallenge, cookie string, skip 
 	a.async(func() {
 		var err error
 		if skip {
-			err = a.node.SkipFetchChallenge(a.ctx, ch.SiteID)
+			err = a.node.SkipFetchChallengeGeneration(a.ctx, ch.SiteID, ch.Generation)
 		} else {
 			err = a.node.RecheckFetchChallenge(a.ctx, ch.SiteID, ch.Generation, cookie)
 		}
 		a.later(func() {
 			delete(st.verifyBusy, ch.SiteID)
 			if err != nil {
-				st.verifyFailure[ch.SiteID] = L.VerifyFlowFailed()
+				if slices.ContainsFunc(a.node.ListFetchChallenges(), func(next fetch.PendingChallenge) bool {
+					return next.SiteID == ch.SiteID && next.DetectedAt.Equal(ch.DetectedAt) && slices.Equal(next.TaskIDs, ch.TaskIDs)
+				}) {
+					st.verifyFailure[ch.SiteID] = L.VerifyFlowFailed()
+				}
+				a.syncFetchVerification()
 			} else if skip {
 				st.srcNotice, st.srcNoticeTone = L.SourcesVerifySkipped(ch.Label), "warn"
 			} else {
@@ -915,10 +1022,8 @@ func (a *App) verifyPanel(p *palette, st *manageOpsState, key string, list []fet
 					ui.Text(L.VerifyFlowAffected(ch.AffectedWorks)).Style(s.FontSize(fontSmall), s.TextColor(p.muted))
 				}
 			})
-			hint := L.VerifyFlowFallback()
-			if target == "" {
-				hint = L.SourcesVerifyNeededHint()
-			} else if private {
+			hint := L.SourcesVerifyNeededHint()
+			if private {
 				hint = a.verificationHint()
 			} else if canVerifySite(ch, sp) {
 				hint = L.VerifyFlowUnavailable()
@@ -942,9 +1047,6 @@ func (a *App) verifyPanel(p *palette, st *manageOpsState, key string, list []fet
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineSmallGap), s.Wrap(true)).Children(func() {
 				if private {
 					btn(p, btnOpts{key: prefix + "-private", label: L.VerifyFlowPrivate(), variant: btnPrimary, disabled: busy, onClick: func() { a.openVerification(ch, sp) }})
-				}
-				if target != "" {
-					btn(p, btnOpts{key: prefix + "-browser", label: L.SourcesVerifyOpenBrowser(), icon: icExternal, disabled: busy, onClick: func() { a.openExternalHTTP(target); st.verifyFailure[ch.SiteID] = L.VerifyFlowFallback(); a.changed() }})
 				}
 				if ch.AffectedWorks > 0 {
 					btn(p, btnOpts{key: prefix + "-resume", label: L.SourcesVerifyResume(), variant: btnDefault, disabled: busy, onClick: func() {

@@ -196,6 +196,9 @@ func (a *App) checkIdleLock(now time.Time) bool {
 // Stop unsubscribes from node events, flushes any active playback progress,
 // closes video players, and cancels background work.
 func (a *App) Stop() {
+	if a.stopRenderer != nil {
+		a.bindPageRenderer(nil)
+	}
 	a.clearVerifications()
 	a.leaveWebRoutes(true)
 	a.clearInvite()

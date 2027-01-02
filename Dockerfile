@@ -15,7 +15,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/momo ./cmd/momo
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg chromium chromium-sandbox \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 momo \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin momo \

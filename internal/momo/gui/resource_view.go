@@ -2,7 +2,6 @@ package gui
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/download"
 	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
-	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/YuanZhe-99/MyGo-UI/forms"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -280,9 +278,6 @@ func (v resourceView) failure(err error, retry func()) {
 		v.siteVerification(webmedia.Mag18, err, &v.r.cancel, retry)
 		if retry != nil {
 			ui.Button(L.DlRetry()).Key("mag-retry").OnClick(retry)
-		}
-		if errors.Is(err, webmedia.ErrVerification) || errors.Is(err, webmedia.ErrRestricted) || errors.Is(err, online.ErrUnauthorized) {
-			ui.Button(L.MagWebsite()).Key("mag-open").OnClick(func() { v.openExternalHTTP(webmedia.Website(webmedia.Mag18)) })
 		}
 	})
 }

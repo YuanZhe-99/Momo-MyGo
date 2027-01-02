@@ -4989,7 +4989,7 @@ func (a *App) resolveHistoryView(st *pagesViewState) (items []core.HistoryWorkIt
 	return items, len(items), totalSessions, inProgressCount, 1, 24
 }
 
-// favoritesPage switches between personal lists and this device's online favorites.
+// favoritesPage switches between personal lists and paired online favorites.
 func (a *App) favoritesPage() {
 	p := a.pal()
 	if a.onlineFavoriteSelected() {

@@ -421,13 +421,13 @@ func (msgs Messages) MagCheckTitle() string {
 	return Catalog.Format(msgs.locale, "MagCheckTitle", nil)
 }
 
-// MagNotice says "Only the query is shared. No history, playback links or sign-in details are sent. Search never contacts trackers."
+// MagNotice says "Search sends your query and this site’s cookies, if saved. It never sends viewing history or playback links, or con…"
 // in the language the app shows.
 func MagNotice() string {
 	return Catalog.Say("MagNotice", nil)
 }
 
-// MagNotice says "Only the query is shared. No history, playback links or sign-in details are sent. Search never contacts trackers."
+// MagNotice says "Search sends your query and this site’s cookies, if saved. It never sends viewing history or playback links, or con…"
 // in the language of msgs.
 func (msgs Messages) MagNotice() string {
 	return Catalog.Format(msgs.locale, "MagNotice", nil)
@@ -839,18 +839,6 @@ func MagAdded() string {
 // in the language of msgs.
 func (msgs Messages) MagAdded() string {
 	return Catalog.Format(msgs.locale, "MagAdded", nil)
-}
-
-// MagWebsite says "Open site"
-// in the language the app shows.
-func MagWebsite() string {
-	return Catalog.Say("MagWebsite", nil)
-}
-
-// MagWebsite says "Open site"
-// in the language of msgs.
-func (msgs Messages) MagWebsite() string {
-	return Catalog.Format(msgs.locale, "MagWebsite", nil)
 }
 
 // DlEmpty says "No downloads yet"
@@ -2413,16 +2401,88 @@ func (msgs Messages) WebLibrary() string {
 	return Catalog.Format(msgs.locale, "WebLibrary", nil)
 }
 
-// WebSaved says "Online favorites stay on this device."
+// WebSaved says "Online favorites"
 // in the language the app shows.
 func WebSaved() string {
 	return Catalog.Say("WebSaved", nil)
 }
 
-// WebSaved says "Online favorites stay on this device."
+// WebSaved says "Online favorites"
 // in the language of msgs.
 func (msgs Messages) WebSaved() string {
 	return Catalog.Format(msgs.locale, "WebSaved", nil)
+}
+
+// WebSavedSync says "Paired devices sync favorites when connected. Site sign-ins and playback addresses stay on this device."
+// in the language the app shows.
+func WebSavedSync() string {
+	return Catalog.Say("WebSavedSync", nil)
+}
+
+// WebSavedSync says "Paired devices sync favorites when connected. Site sign-ins and playback addresses stay on this device."
+// in the language of msgs.
+func (msgs Messages) WebSavedSync() string {
+	return Catalog.Format(msgs.locale, "WebSavedSync", nil)
+}
+
+// WebSavedPending says "Waiting to sync"
+// in the language the app shows.
+func WebSavedPending() string {
+	return Catalog.Say("WebSavedPending", nil)
+}
+
+// WebSavedPending says "Waiting to sync"
+// in the language of msgs.
+func (msgs Messages) WebSavedPending() string {
+	return Catalog.Format(msgs.locale, "WebSavedPending", nil)
+}
+
+// WebLeft says "Scroll left"
+// in the language the app shows.
+func WebLeft() string {
+	return Catalog.Say("WebLeft", nil)
+}
+
+// WebLeft says "Scroll left"
+// in the language of msgs.
+func (msgs Messages) WebLeft() string {
+	return Catalog.Format(msgs.locale, "WebLeft", nil)
+}
+
+// WebRight says "Scroll right"
+// in the language the app shows.
+func WebRight() string {
+	return Catalog.Say("WebRight", nil)
+}
+
+// WebRight says "Scroll right"
+// in the language of msgs.
+func (msgs Messages) WebRight() string {
+	return Catalog.Format(msgs.locale, "WebRight", nil)
+}
+
+// WebAllCategories says "All categories"
+// in the language the app shows.
+func WebAllCategories() string {
+	return Catalog.Say("WebAllCategories", nil)
+}
+
+// WebAllCategories says "All categories"
+// in the language of msgs.
+func (msgs Messages) WebAllCategories() string {
+	return Catalog.Format(msgs.locale, "WebAllCategories", nil)
+}
+
+// WebFilmDetails says "Film details"
+// in the language the app shows.
+func WebFilmDetails() string {
+	return Catalog.Say("WebFilmDetails", nil)
+}
+
+// WebFilmDetails says "Film details"
+// in the language of msgs.
+func (msgs Messages) WebFilmDetails() string {
+	return Catalog.Format(msgs.locale, "WebFilmDetails", nil)
 }
 
 // WebSaveError says "Couldn’t update online favorites. Your saved list is unchanged."
@@ -2651,18 +2711,6 @@ func WebQuery() string {
 // in the language of msgs.
 func (msgs Messages) WebQuery() string {
 	return Catalog.Format(msgs.locale, "WebQuery", nil)
-}
-
-// WebSeeAll says "See all"
-// in the language the app shows.
-func WebSeeAll() string {
-	return Catalog.Say("WebSeeAll", nil)
-}
-
-// WebSeeAll says "See all"
-// in the language of msgs.
-func (msgs Messages) WebSeeAll() string {
-	return Catalog.Format(msgs.locale, "WebSeeAll", nil)
 }
 
 // WebAllSources says "All sources"
@@ -3061,18 +3109,6 @@ func (msgs Messages) WebNoResults() string {
 	return Catalog.Format(msgs.locale, "WebNoResults", nil)
 }
 
-// WebEnd says "End of results"
-// in the language the app shows.
-func WebEnd() string {
-	return Catalog.Say("WebEnd", nil)
-}
-
-// WebEnd says "End of results"
-// in the language of msgs.
-func (msgs Messages) WebEnd() string {
-	return Catalog.Format(msgs.locale, "WebEnd", nil)
-}
-
 // WebFind says "Find download resources"
 // in the language the app shows.
 func WebFind() string {
@@ -3133,25 +3169,25 @@ func (msgs Messages) WebBlocked() string {
 	return Catalog.Format(msgs.locale, "WebBlocked", nil)
 }
 
-// WebLogin says "Sign in on the site to view this page."
+// WebLogin says "Sign in to this site in Sources, then retry."
 // in the language the app shows.
 func WebLogin() string {
 	return Catalog.Say("WebLogin", nil)
 }
 
-// WebLogin says "Sign in on the site to view this page."
+// WebLogin says "Sign in to this site in Sources, then retry."
 // in the language of msgs.
 func (msgs Messages) WebLogin() string {
 	return Catalog.Format(msgs.locale, "WebLogin", nil)
 }
 
-// WebVerify says "The site requested a browser check. Open the website if the check cannot finish here."
+// WebVerify says "This site requires verification. Complete the check in Momo’s private window, then retry."
 // in the language the app shows.
 func WebVerify() string {
 	return Catalog.Say("WebVerify", nil)
 }
 
-// WebVerify says "The site requested a browser check. Open the website if the check cannot finish here."
+// WebVerify says "This site requires verification. Complete the check in Momo’s private window, then retry."
 // in the language of msgs.
 func (msgs Messages) WebVerify() string {
 	return Catalog.Format(msgs.locale, "WebVerify", nil)
@@ -17029,18 +17065,6 @@ func (msgs Messages) VerifyFlowManual() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowManual", nil)
 }
 
-// VerifyFlowFallback says "The external browser cannot share its session. Retry here or skip this site."
-// in the language the app shows.
-func VerifyFlowFallback() string {
-	return Catalog.Say("VerifyFlowFallback", nil)
-}
-
-// VerifyFlowFallback says "The external browser cannot share its session. Retry here or skip this site."
-// in the language of msgs.
-func (msgs Messages) VerifyFlowFallback() string {
-	return Catalog.Format(msgs.locale, "VerifyFlowFallback", nil)
-}
-
 // VerifyFlowProbe says "This check only tests the connection. No works are waiting."
 // in the language the app shows.
 func VerifyFlowProbe() string {
@@ -17053,13 +17077,13 @@ func (msgs Messages) VerifyFlowProbe() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowProbe", nil)
 }
 
-// VerifyFlowUnavailable says "The private window could not open. Check your system web viewer, retry here or skip this site."
+// VerifyFlowUnavailable says "Momo couldn’t open the private window. Check your system web viewer and try again later."
 // in the language the app shows.
 func VerifyFlowUnavailable() string {
 	return Catalog.Say("VerifyFlowUnavailable", nil)
 }
 
-// VerifyFlowUnavailable says "The private window could not open. Check your system web viewer, retry here or skip this site."
+// VerifyFlowUnavailable says "Momo couldn’t open the private window. Check your system web viewer and try again later."
 // in the language of msgs.
 func (msgs Messages) VerifyFlowUnavailable() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowUnavailable", nil)
@@ -17161,16 +17185,160 @@ func (msgs Messages) VerifyFlowCheckOnly() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowCheckOnly", nil)
 }
 
-// VerifyFlowReuse says "Other works on this site can use this session. It closes after 15 minutes of inactivity."
+// VerifyFlowReuse says "After a successful check, other works on this site can use this session."
 // in the language the app shows.
 func VerifyFlowReuse() string {
 	return Catalog.Say("VerifyFlowReuse", nil)
 }
 
-// VerifyFlowReuse says "Other works on this site can use this session. It closes after 15 minutes of inactivity."
+// VerifyFlowReuse says "After a successful check, other works on this site can use this session."
 // in the language of msgs.
 func (msgs Messages) VerifyFlowReuse() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowReuse", nil)
+}
+
+// SiteLogin says "Sign in"
+// in the language the app shows.
+func SiteLogin() string {
+	return Catalog.Say("SiteLogin", nil)
+}
+
+// SiteLogin says "Sign in"
+// in the language of msgs.
+func (msgs Messages) SiteLogin() string {
+	return Catalog.Format(msgs.locale, "SiteLogin", nil)
+}
+
+// SiteLoginSave says "Save cookies"
+// in the language the app shows.
+func SiteLoginSave() string {
+	return Catalog.Say("SiteLoginSave", nil)
+}
+
+// SiteLoginSave says "Save cookies"
+// in the language of msgs.
+func (msgs Messages) SiteLoginSave() string {
+	return Catalog.Format(msgs.locale, "SiteLoginSave", nil)
+}
+
+// SiteLoginHint says "Sign in on the site, then save its cookies. Momo never reads your password."
+// in the language the app shows.
+func SiteLoginHint() string {
+	return Catalog.Say("SiteLoginHint", nil)
+}
+
+// SiteLoginHint says "Sign in on the site, then save its cookies. Momo never reads your password."
+// in the language of msgs.
+func (msgs Messages) SiteLoginHint() string {
+	return Catalog.Format(msgs.locale, "SiteLoginHint", nil)
+}
+
+// SiteLoginPersistent says "Confirming saves site cookies encrypted on this device for future visits."
+// in the language the app shows.
+func SiteLoginPersistent() string {
+	return Catalog.Say("SiteLoginPersistent", nil)
+}
+
+// SiteLoginPersistent says "Confirming saves site cookies encrypted on this device for future visits."
+// in the language of msgs.
+func (msgs Messages) SiteLoginPersistent() string {
+	return Catalog.Format(msgs.locale, "SiteLoginPersistent", nil)
+}
+
+// SiteLoginTemporary says "Secure storage is unavailable. Confirmed cookies last until you quit."
+// in the language the app shows.
+func SiteLoginTemporary() string {
+	return Catalog.Say("SiteLoginTemporary", nil)
+}
+
+// SiteLoginTemporary says "Secure storage is unavailable. Confirmed cookies last until you quit."
+// in the language of msgs.
+func (msgs Messages) SiteLoginTemporary() string {
+	return Catalog.Format(msgs.locale, "SiteLoginTemporary", nil)
+}
+
+// SiteLoginStored says "Cookies saved"
+// in the language the app shows.
+func SiteLoginStored() string {
+	return Catalog.Say("SiteLoginStored", nil)
+}
+
+// SiteLoginStored says "Cookies saved"
+// in the language of msgs.
+func (msgs Messages) SiteLoginStored() string {
+	return Catalog.Format(msgs.locale, "SiteLoginStored", nil)
+}
+
+// SiteLoginClear says "Clear sign-in"
+// in the language the app shows.
+func SiteLoginClear() string {
+	return Catalog.Say("SiteLoginClear", nil)
+}
+
+// SiteLoginClear says "Clear sign-in"
+// in the language of msgs.
+func (msgs Messages) SiteLoginClear() string {
+	return Catalog.Format(msgs.locale, "SiteLoginClear", nil)
+}
+
+// SiteLoginClearAll says "Clear all site sign-ins"
+// in the language the app shows.
+func SiteLoginClearAll() string {
+	return Catalog.Say("SiteLoginClearAll", nil)
+}
+
+// SiteLoginClearAll says "Clear all site sign-ins"
+// in the language of msgs.
+func (msgs Messages) SiteLoginClearAll() string {
+	return Catalog.Format(msgs.locale, "SiteLoginClearAll", nil)
+}
+
+// SiteLoginConfirm says "Confirm"
+// in the language the app shows.
+func SiteLoginConfirm() string {
+	return Catalog.Say("SiteLoginConfirm", nil)
+}
+
+// SiteLoginConfirm says "Confirm"
+// in the language of msgs.
+func (msgs Messages) SiteLoginConfirm() string {
+	return Catalog.Format(msgs.locale, "SiteLoginConfirm", nil)
+}
+
+// SiteLoginCleared says "Site cookies cleared, including pasted cookies."
+// in the language the app shows.
+func SiteLoginCleared() string {
+	return Catalog.Say("SiteLoginCleared", nil)
+}
+
+// SiteLoginCleared says "Site cookies cleared, including pasted cookies."
+// in the language of msgs.
+func (msgs Messages) SiteLoginCleared() string {
+	return Catalog.Format(msgs.locale, "SiteLoginCleared", nil)
+}
+
+// SiteLoginFailed says "Could not update site cookies. Check the site and try again."
+// in the language the app shows.
+func SiteLoginFailed() string {
+	return Catalog.Say("SiteLoginFailed", nil)
+}
+
+// SiteLoginFailed says "Could not update site cookies. Check the site and try again."
+// in the language of msgs.
+func (msgs Messages) SiteLoginFailed() string {
+	return Catalog.Format(msgs.locale, "SiteLoginFailed", nil)
+}
+
+// TaskWaitManualFetch says "Waiting for the manual lookup to finish. This task will resume automatically."
+// in the language the app shows.
+func TaskWaitManualFetch() string {
+	return Catalog.Say("TaskWaitManualFetch", nil)
+}
+
+// TaskWaitManualFetch says "Waiting for the manual lookup to finish. This task will resume automatically."
+// in the language of msgs.
+func (msgs Messages) TaskWaitManualFetch() string {
+	return Catalog.Format(msgs.locale, "TaskWaitManualFetch", nil)
 }
 
 // VerifyFlowAgain says "The site still needs verification. Finish it before rechecking"
@@ -17209,28 +17377,16 @@ func (msgs Messages) VerifyFlowInterrupted() string {
 	return Catalog.Format(msgs.locale, "VerifyFlowInterrupted", nil)
 }
 
-// SourcesVerifyBannerBody says "Complete the check on {site} yourself. Your external browser cannot share its session with Momo."
+// SourcesVerifyBannerBody says "Complete the check for {site} in Momo’s private window, then recheck here."
 // in the language the app shows.
 func SourcesVerifyBannerBody(site string) string {
 	return Catalog.Say("SourcesVerifyBannerBody", map[string]any{"site": site})
 }
 
-// SourcesVerifyBannerBody says "Complete the check on {site} yourself. Your external browser cannot share its session with Momo."
+// SourcesVerifyBannerBody says "Complete the check for {site} in Momo’s private window, then recheck here."
 // in the language of msgs.
 func (msgs Messages) SourcesVerifyBannerBody(site string) string {
 	return Catalog.Format(msgs.locale, "SourcesVerifyBannerBody", map[string]any{"site": site})
-}
-
-// SourcesVerifyOpenBrowser says "Open in browser"
-// in the language the app shows.
-func SourcesVerifyOpenBrowser() string {
-	return Catalog.Say("SourcesVerifyOpenBrowser", nil)
-}
-
-// SourcesVerifyOpenBrowser says "Open in browser"
-// in the language of msgs.
-func (msgs Messages) SourcesVerifyOpenBrowser() string {
-	return Catalog.Format(msgs.locale, "SourcesVerifyOpenBrowser", nil)
 }
 
 // SourcesVerifyCookiePlaceholder says "Site-approved session cookie for this retry only"

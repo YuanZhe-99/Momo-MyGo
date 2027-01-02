@@ -15,6 +15,9 @@ import (
 // screen replaces the current view. Callers notify the window after the transition.
 func (a *App) enterLock() {
 	a.locked = true
+	if a.stopRenderer != nil {
+		a.bindPageRenderer(nil)
+	}
 	a.suspendPlayerLoads()
 	if a.videoPlayer != nil {
 		a.videoPlayer.Pause()
@@ -144,6 +147,7 @@ func (a *App) lockWallBody() {
 							a.laterQuiet(func() {
 								if ok {
 									a.locked = false
+									a.resumeBrowser()
 									a.Refresh()
 									a.lockPINBuf = ""
 									a.lockErr = ""
@@ -206,6 +210,7 @@ func (a *App) attemptUnlock() {
 		return
 	}
 	a.locked = false
+	a.resumeBrowser()
 	a.Refresh()
 	a.lockPINBuf = ""
 	a.lockErr = ""

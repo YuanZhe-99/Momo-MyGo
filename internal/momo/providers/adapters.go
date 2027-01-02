@@ -29,6 +29,35 @@ import (
 
 const gfriendsMetadataMaxBytes = 32 << 20
 
+// catalogNames keeps the first spelling of each name or tag in source order.
+func catalogNames(values []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		name := strings.Join(strings.Fields(value), " ")
+		key := strings.ToLower(name)
+		if name != "" && name != "----" && !seen[key] {
+			seen[key] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// catalogDate validates the calendar day before it can displace another source's date.
+func catalogDate(raw string) string {
+	value := strings.TrimSpace(raw)
+	if i := strings.IndexAny(value, "T "); i > 0 {
+		value = value[:i]
+	}
+	for _, layout := range []string{"2006-1-2", "2006/1/2", "2006年1月2日"} {
+		if day, err := time.Parse(layout, value); err == nil && day.Year() > 0 {
+			return day.Format(time.DateOnly)
+		}
+	}
+	return ""
+}
+
 func normFetchNS(ns string) string {
 	switch strings.ToLower(strings.TrimSpace(ns)) {
 	case "", "std", "standard":
@@ -74,7 +103,7 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 	if p.HeaderFn != nil {
 		hdrs = p.HeaderFn()
 	}
-	body, err := DoMetadataGET(ctx, p.Client, p.Limiter, base+"/videos/vod/movies/detail/-/dvd_id="+url.PathEscape(strings.ToLower(code))+"/json", hdrs)
+	body, err := DoMetadataPage(ctx, p.Client, p.Limiter, base+"/videos/vod/movies/detail/-/dvd_id="+url.PathEscape(strings.ToLower(code))+"/json", hdrs)
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -102,7 +131,15 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return Candidate{}, fmt.Errorf("%w: r18dev json", ErrLayoutChanged)
 	}
-	if wire.DVDID != "" && !sameCatalogCode(wire.DVDID, code) {
+	if strings.TrimSpace(wire.DVDID) == "" {
+		id := strings.TrimSpace(wire.ContentID)
+		if id == "" {
+			return Candidate{}, ErrLayoutChanged
+		}
+		if !strings.EqualFold(id, formatDMMCID(code, "")) && !sameCatalogCode(id, code) {
+			return Candidate{}, ErrNotFound
+		}
+	} else if !sameCatalogCode(wire.DVDID, code) {
 		return Candidate{}, ErrNotFound
 	}
 	title := firstNonEmpty(wire.TitleEN, wire.TitleJA)
@@ -128,11 +165,11 @@ func (p *R18DevProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, 
 		Title:       title,
 		Studio:      firstNonEmpty(wire.MakerNameEN, wire.MakerNameJA),
 		Series:      firstNonEmpty(wire.SeriesNameEN, wire.SeriesNameJA),
-		ReleaseDate: strings.TrimSpace(wire.ReleaseDate),
+		ReleaseDate: catalogDate(wire.ReleaseDate),
 		Synopsis:    strings.TrimSpace(wire.CommentEN),
 		CoverURL:    strings.TrimSpace(wire.JacketFullURL),
-		Performers:  perfs,
-		Tags:        tags,
+		Performers:  catalogNames(perfs),
+		Tags:        catalogNames(tags),
 	}, nil
 }
 
@@ -172,7 +209,7 @@ func (p *OnePondoProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	if p.HeaderFn != nil {
 		hdrs = p.HeaderFn()
 	}
-	body, err := DoMetadataGET(ctx, p.Client, p.Limiter, base+"/dyn/phpauto/movie_details/movie_id/"+url.PathEscape(code)+".json", hdrs)
+	body, err := DoMetadataPage(ctx, p.Client, p.Limiter, base+"/dyn/phpauto/movie_details/movie_id/"+url.PathEscape(code)+".json", hdrs)
 	if err != nil {
 		return Candidate{}, err
 	}
@@ -191,33 +228,29 @@ func (p *OnePondoProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return Candidate{}, fmt.Errorf("%w: onepondo json", ErrLayoutChanged)
 	}
-	if strings.ReplaceAll(wire.MovieID, "-", "_") != code {
+	if strings.ReplaceAll(strings.TrimSpace(wire.MovieID), "-", "_") != code {
 		return Candidate{}, ErrNotFound
 	}
 	title := firstNonEmpty(wire.TitleEN, wire.Title)
 	if title == "" {
 		return Candidate{}, ErrNotFound
 	}
-	perfs := wire.Actresses
+	perfs := catalogNames(wire.Actresses)
 	if len(perfs) == 0 && strings.TrimSpace(wire.Actor) != "" {
-		for _, part := range strings.Split(wire.Actor, ",") {
-			if s := strings.TrimSpace(part); s != "" {
-				perfs = append(perfs, s)
-			}
-		}
+		perfs = catalogNames(strings.Split(wire.Actor, ","))
 	}
 	return Candidate{
 		ProviderID:  "category",
-		ExternalID:  firstNonEmpty(wire.MovieID, code),
+		ExternalID:  code,
 		Confidence:  0.93,
 		Title:       title,
 		Studio:      "1pondo",
 		Series:      strings.TrimSpace(wire.Series),
-		ReleaseDate: strings.TrimSpace(wire.Release),
+		ReleaseDate: catalogDate(wire.Release),
 		Synopsis:    strings.TrimSpace(wire.Desc),
 		CoverURL:    strings.TrimSpace(wire.MovieThumb),
 		Performers:  perfs,
-		Tags:        wire.UCNAME,
+		Tags:        catalogNames(wire.UCNAME),
 	}, nil
 }
 
@@ -295,15 +328,15 @@ func (p *ThePornDBProvider) Lookup(ctx context.Context, q LookupQuery) (Candidat
 	}
 	return Candidate{
 		ProviderID:  "western",
-		ExternalID:  sc.ID,
+		ExternalID:  strings.TrimSpace(sc.ID),
 		Confidence:  0.92,
 		Title:       strings.TrimSpace(sc.Title),
 		Studio:      strings.TrimSpace(sc.Site.Name),
-		ReleaseDate: strings.TrimSpace(sc.Date),
+		ReleaseDate: catalogDate(sc.Date),
 		Synopsis:    strings.TrimSpace(sc.Description),
 		CoverURL:    strings.TrimSpace(sc.Poster),
-		Performers:  perfs,
-		Tags:        tags,
+		Performers:  catalogNames(perfs),
+		Tags:        catalogNames(tags),
 	}, nil
 }
 
@@ -320,7 +353,7 @@ type StructuredHTMLProvider struct {
 	DecodeEUCJP       bool
 	QueryPerformer    bool // when true, iterate all q.Performers instead of q.Code
 	VerifyCodeMatch   bool // require positive item identity on search-to-detail lookups
-	RequireHeader     bool // when true, return ErrUnauthorized unless HeaderFn supplies credentials
+	RequireHeader     bool // require a manual cookie or an approved login for this URL
 	Namespaces        map[string]bool
 	StudioHint        string
 	Confidence        float64
@@ -436,32 +469,19 @@ func (p *StructuredHTMLProvider) LookupVerified(ctx context.Context, q LookupQue
 	if p.HeaderFn != nil {
 		hdrs = p.HeaderFn()
 	}
-	if p.RequireHeader && len(hdrs) == 0 {
-		return Candidate{}, ErrMissingCredential
-	}
 	conf := p.Confidence
 	if conf <= 0 {
 		conf = 0.85
 	}
 	if p.QueryPerformer {
-		seen := map[string]bool{}
 		avatars := map[string]string{}
 		var matched []string
 		var firstAvatar string
 		var lastErr error = ErrNotFound
-		for _, rawPerf := range q.Performers {
+		for _, perf := range catalogNames(q.Performers) {
 			if err := ctx.Err(); err != nil {
 				return Candidate{}, err
 			}
-			perf := strings.TrimSpace(rawPerf)
-			if perf == "" {
-				continue
-			}
-			key := strings.ToLower(perf)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
 			cand, err := p.lookupSingle(ctx, perf, hdrs, true, "")
 			if err != nil {
 				if ctx.Err() != nil {
@@ -607,8 +627,8 @@ func catalogDocument(page string, site, target string) (*xhtml.Node, error) {
 }
 
 // catalogHTML keeps only item-bearing markup for the structured-data and search-link parsers.
-func catalogHTML(body []byte, euc bool, site, target string) (string, error) {
-	root, err := catalogDocument(decodeHTMLBytes(body, euc), site, target)
+func catalogHTML(page, site, target string) (string, error) {
+	root, err := catalogDocument(page, site, target)
 	if err != nil {
 		return "", err
 	}
@@ -632,8 +652,25 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 		}
 	}
 	rawURL := formatTemplateURL(p.URLTemplate, lookupCode)
+	if p.RequireHeader && strings.TrimSpace(hdrs["Cookie"]) == "" && !HasMetadataLogin(ctx, rawURL) {
+		return Candidate{}, ErrMissingCredential
+	}
+	var directDetail bool
 	read := func(target string) (string, error) {
-		body, err := DoMetadataGET(ctx, p.Client, p.Limiter, target, hdrs)
+		var body []byte
+		var err error
+		if p.ProviderID == "javdb" && p.VerifyCodeMatch && p.SearchLinkPattern != nil {
+			var final string
+			body, final, err = DoMetadataDetail(ctx, p.Client, p.Limiter, target, hdrs)
+			if err == nil && final != "" && final != target {
+				if !javDBDetail.MatchString(strings.TrimSuffix(final, "/")) {
+					return "", &ChallengeError{SiteID: p.ProviderID, URL: target, IsChallenge: true}
+				}
+				directDetail = target == rawURL
+			}
+		} else {
+			body, err = DoMetadataPage(ctx, p.Client, p.Limiter, target, hdrs)
+		}
 		if err != nil {
 			var ce *ChallengeError
 			if errors.As(err, &ce) && ce.SiteID == "" {
@@ -646,10 +683,14 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 			}
 			return "", err
 		}
-		return catalogHTML(body, p.DecodeEUCJP, p.ProviderID, target)
+		// WebView serializes the DOM as UTF-8 even when the original charset tag survives.
+		if PageRenderer(ctx) != nil {
+			return catalogHTML(string(body), p.ProviderID, target)
+		}
+		return catalogHTML(decodeHTMLBytes(body, p.DecodeEUCJP), p.ProviderID, target)
 	}
 	parsePage := func(doc string) (Candidate, error) {
-		cand, hadParseErr := parseStructuredHTMLWithStatus(doc)
+		cand, hadParseErr := parseStructuredHTMLWithStatus(doc, p.ProviderID)
 		if cand.Title == "" && (!isPerformer || cand.CoverURL == "") {
 			if hadParseErr {
 				return Candidate{}, fmt.Errorf("%w: malformed structured metadata", ErrLayoutChanged)
@@ -671,8 +712,10 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 						Product string `json:"productID"`
 					}
 					if json.Unmarshal([]byte(m[1]), &item) == nil {
-						if id := firstNonEmpty(item.SKU, item.Product); id != "" && !strings.EqualFold(id, lookupCode) && !sameCatalogCode(id, requested) {
-							return Candidate{}, ErrNotFound
+						for _, id := range []string{strings.TrimSpace(item.SKU), strings.TrimSpace(item.Product)} {
+							if id != "" && !strings.EqualFold(id, lookupCode) && !sameCatalogCode(id, requested) {
+								return Candidate{}, ErrNotFound
+							}
 						}
 					}
 				}
@@ -705,6 +748,9 @@ func (p *StructuredHTMLProvider) lookupSingle(ctx context.Context, lookupCode st
 	page, err := read(rawURL)
 	if err != nil {
 		return Candidate{}, err
+	}
+	if directDetail {
+		return parsePage(page)
 	}
 	// Multi-step search-to-detail resolution for catalogs whose entry point is
 	// a search listing page (e.g. JavDB, AVSOX, minnano-av).
@@ -801,7 +847,7 @@ func detailMatchesRequestedCode(page, title, requestedCode string) (bool, bool) 
 				v := stripHTMLText(m[2])
 				got := identity.ParseCode(strings.ReplaceAll(v, "/", " "))
 				if got.Matched {
-					return strings.EqualFold(got.Code, want.Code), true
+					return got.Namespace == want.Namespace && strings.EqualFold(got.Code, want.Code), true
 				}
 			}
 		}
@@ -817,7 +863,7 @@ func detailMatchesRequestedCode(page, title, requestedCode string) (bool, bool) 
 		return m, true
 	}
 	if got := identity.ParseCode(strings.ReplaceAll(title, "/", " ")); got.Matched {
-		return strings.EqualFold(got.Code, want.Code), true
+		return got.Namespace == want.Namespace && strings.EqualFold(got.Code, want.Code), true
 	}
 	return false, false
 }
@@ -849,7 +895,7 @@ var (
 	reSpanHeaderKV = regexp.MustCompile(`(?is)<span[^>]*class=["'][^"']*header[^"']*["'][^>]*>(.*?)</span>(.*?)</p>`)
 	reAnchorText   = regexp.MustCompile(`(?is)<a[^>]*>(.*?)</a>`)
 	reHTMLTags     = regexp.MustCompile(`(?is)<[^>]+>`)
-	reDateISO      = regexp.MustCompile(`\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b`)
+	reDateISO      = regexp.MustCompile(`\b\d{4}(?:[-/]\d{1,2}[-/]\d{1,2}\b|年\d{1,2}月\d{1,2}日)`)
 )
 
 func extractJSONLDLogoURL(raw any) string {
@@ -871,11 +917,12 @@ func extractJSONLDLogoURL(raw any) string {
 }
 
 func parseStructuredHTML(page string) Candidate {
-	cand, _ := parseStructuredHTMLWithStatus(page)
+	cand, _ := parseStructuredHTMLWithStatus(page, "")
 	return cand
 }
 
-func parseStructuredHTMLWithStatus(page string) (Candidate, bool) {
+// parseStructuredHTMLWithStatus reads structured fields first and fills gaps from visible metadata.
+func parseStructuredHTMLWithStatus(page, site string) (Candidate, bool) {
 	var cand Candidate
 	hadParseErr := false
 	for _, m := range reJSONLD.FindAllStringSubmatch(page, 4) {
@@ -896,7 +943,12 @@ func parseStructuredHTMLWithStatus(page string) (Candidate, bool) {
 		}
 		if cand.ReleaseDate == "" {
 			if s, ok := obj["datePublished"].(string); ok {
-				cand.ReleaseDate = strings.TrimSpace(s)
+				cand.ReleaseDate = catalogDate(s)
+				if site == "dmm" {
+					if stamp, err := time.Parse(time.RFC3339, strings.TrimSpace(s)); err == nil {
+						cand.ReleaseDate = stamp.In(time.FixedZone("JST", 9*3600)).Format(time.DateOnly)
+					}
+				}
 			}
 		}
 		if cand.CoverURL == "" {
@@ -920,25 +972,12 @@ func parseStructuredHTMLWithStatus(page string) (Candidate, bool) {
 			}
 		}
 		if len(cand.Performers) == 0 {
-			if actors, ok := obj["actor"].([]any); ok {
-				for _, a := range actors {
-					if am, ok := a.(map[string]any); ok {
-						if nm, ok := am["name"].(string); ok && strings.TrimSpace(nm) != "" {
-							cand.Performers = append(cand.Performers, strings.TrimSpace(html.UnescapeString(nm)))
-						}
-					} else if nm, ok := a.(string); ok && strings.TrimSpace(nm) != "" {
-						cand.Performers = append(cand.Performers, strings.TrimSpace(html.UnescapeString(nm)))
-					}
-				}
-			}
+			cand.Performers = structuredNames(obj["actor"], false)
 		}
 		if len(cand.Tags) == 0 {
-			if kw, ok := obj["keywords"].(string); ok && strings.TrimSpace(kw) != "" {
-				for _, part := range strings.Split(kw, ",") {
-					if t := strings.TrimSpace(html.UnescapeString(part)); t != "" {
-						cand.Tags = append(cand.Tags, t)
-					}
-				}
+			cand.Tags = structuredNames(obj["keywords"], true)
+			if len(cand.Tags) == 0 {
+				cand.Tags = structuredNames(obj["genre"], true)
 			}
 		}
 	}
@@ -972,7 +1011,32 @@ func parseStructuredHTMLWithStatus(page string) (Candidate, bool) {
 		applyMeta(m[2], m[1])
 	}
 	parseSiteDOMMetadata(&cand, page)
+	cand.Performers = catalogNames(cand.Performers)
+	cand.Tags = catalogNames(cand.Tags)
 	return cand, hadParseErr
+}
+
+// structuredNames handles JSON-LD strings, named objects and arrays without splitting person names.
+func structuredNames(raw any, tags bool) []string {
+	items, ok := raw.([]any)
+	if !ok {
+		items = []any{raw}
+	}
+	var values []string
+	for _, item := range items {
+		if obj, ok := item.(map[string]any); ok {
+			item = obj["name"]
+		}
+		if name, ok := item.(string); ok {
+			name = html.UnescapeString(name)
+			if tags {
+				values = append(values, strings.FieldsFunc(name, func(r rune) bool { return strings.ContainsRune(",，、", r) })...)
+			} else {
+				values = append(values, name)
+			}
+		}
+	}
+	return catalogNames(values)
 }
 
 func stripHTMLText(raw string) string {
@@ -1010,15 +1074,7 @@ func parseSiteDOMMetadata(cand *Candidate, page string) {
 		switch {
 		case strings.Contains(k, "発売日") || strings.Contains(k, "配信開始日") || strings.Contains(k, "發行日期") || strings.Contains(k, "日期") || k == "date" || k == "release date":
 			if cand.ReleaseDate == "" {
-				if dm := reDateISO.FindStringSubmatch(v); len(dm) == 4 {
-					if len(dm[2]) == 1 {
-						dm[2] = "0" + dm[2]
-					}
-					if len(dm[3]) == 1 {
-						dm[3] = "0" + dm[3]
-					}
-					cand.ReleaseDate = dm[1] + "-" + dm[2] + "-" + dm[3]
-				}
+				cand.ReleaseDate = catalogDate(reDateISO.FindString(v))
 			}
 		case strings.Contains(k, "メーカー") || strings.Contains(k, "製作商") || strings.Contains(k, "發行商") || strings.Contains(k, "片商") || k == "maker" || k == "studio":
 			if cand.Studio == "" {
@@ -1098,7 +1154,7 @@ func mergeNextDataCandidate(cand *Candidate, rawJSON string) bool {
 		cand.Title = strings.TrimSpace(w.Title)
 	}
 	if cand.ReleaseDate == "" {
-		cand.ReleaseDate = strings.TrimSpace(w.MinDate)
+		cand.ReleaseDate = catalogDate(w.MinDate)
 	}
 	if cand.Synopsis == "" {
 		cand.Synopsis = strings.TrimSpace(w.Note)
@@ -1351,7 +1407,8 @@ func (p *GfriendsProvider) loadIndex(ctx context.Context) (map[string]string, er
 }
 
 func (p *GfriendsProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate, error) {
-	if len(q.Performers) == 0 || strings.TrimSpace(p.IndexURL) == "" {
+	performers := catalogNames(q.Performers)
+	if len(performers) == 0 || strings.TrimSpace(p.IndexURL) == "" {
 		return Candidate{}, ErrNotFound
 	}
 	idx, err := p.loadIndex(ctx)
@@ -1361,8 +1418,7 @@ func (p *GfriendsProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate
 	avatars := map[string]string{}
 	var matched []string
 	var firstAvatar string
-	for _, perf := range q.Performers {
-		trimmed := strings.TrimSpace(perf)
+	for _, trimmed := range performers {
 		want := strings.ToLower(trimmed)
 		if rel, ok := idx[want]; ok {
 			avatar := strings.TrimRight(p.BaseURL, "/") + rel

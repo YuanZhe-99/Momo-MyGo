@@ -6,7 +6,7 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 
 | 组件 | 许可证 | 用途 | 合规义务 |
 |---|---|---|---|
-| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.7.1`) | AGPL-3.0-only | 共享节点核心、三库存储、统一三通道双向 TLS 节点网络（含 Android 进程内 `libeasytier_ffi.so` 驱动）、同步、下载引擎、串流、FFmpeg 管理、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
+| `github.com/YuanZhe-99/MyGo-MediaCore` (`v0.7.2`) | AGPL-3.0-only | 共享节点核心、三库存储、统一三通道双向 TLS 节点网络（含 Android 进程内 `libeasytier_ffi.so` 驱动）、同步、网站会话、下载引擎、串流、FFmpeg 管理、AV1 优化器与 Android 原生桥接层 | 保留版权与许可证声明，并按 AGPL-3.0-only 提供对应源码 |
 | `github.com/YuanZhe-99/MyGo-Network` (`v0.4.0`) | MIT | 共享 4×4 `NodeID` 共识、生命周期感知 `bridge.Manager`、统一三通道 `peerdisc` 与 `_mygo._tcp.local.` `landisc` 发现、动态 TCP 端口分配、防重复组网仲裁、`netaddr` 网卡/域名过滤与按需 `easytier-core` 下载器 | 保留版权声明与 MIT 许可文本 |
 | `github.com/YuanZhe-99/MyGo-UI` (`v0.3.1`) | MIT | 共享无边框桌面外壳、响应式信号、居中表单、首次引导原语、托盘辅助与移动端导航组件 | 保留版权声明与 MIT 许可文本 |
 | `EasyTier`（`v2.7.2`：Android `libeasytier_ffi.so` / 桌面 `easytier-core`） | LGPL-3.0-only | Android 统一发行包内置 `libeasytier_ffi.so` 实现进程内非 VPN 组网；桌面端加入内置 EasyTier 网络时按需下载校验独立 `--no-tun` 核心 | 随 Android `-sources.tar` 一并分发对应的 EasyTier `v2.7.2` 源码包、构建脚本与 LGPL-3.0-only 许可声明；保留 LGPL-3.0-only 声明 |
@@ -18,6 +18,7 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 | OpenSSL (`3.5.10`) 与 zlib (`1.3.1`) | Apache-2.0 / zlib | 链接至 Android 统一发行包内置 `libaria2c.so` 可执行文件中 | 在 Android `-sources.tar` 源码包中包含其许可证声明与对应源码 |
 | `androidx.media3` (`1.11.2`) 与 `androidx.window` (`1.5.1` / `1.4.0`) | Apache-2.0 | Android Media3 / ExoPlayer 视频播放、轨道切换、折叠屏铰链姿态检测（`MyGo-MediaCore/androidhost` 中的 `1.5.1`）与窗口度量（`MyGo-UI/mobile/androidstyle` 中的 `1.4.0`） | 保留版权声明、Apache-2.0 许可证与 NOTICE |
 | `androidx.webkit:webkit` (`1.18.0`) | Apache-2.0 | 独立 WebView 配置、文档渲染和网站播放（`MyGo-MediaCore/androidhost`） | 保留版权声明、Apache-2.0 许可证及适用的声明文件 |
+| [Chromium](https://chromium.googlesource.com/chromium/src/+/main/LICENSE) | BSD-3-Clause 及各组件的许可证 | 无界面节点以独立浏览器进程访问网站。Docker 镜像安装 Debian 的 `chromium` 和 `chromium-sandbox` 软件包。 | 保留软件包版权文件与组件声明，按要求提供对应源码。另行安装的 Chrome 和 Edge 遵循各自厂商的许可条款。 |
 | `com.journeyapps:zxing-android-embedded` (`4.3.0`) 与 `com.google.zxing:core` (`3.6.0`) | Apache-2.0 | 不依赖 Google Play 服务的 Android 离线相机二维码配对扫描 | 保留版权声明、Apache-2.0 许可证与 NOTICE |
 | Lucide 图标集 | ISC | `internal/momo/gui` 中使用的矢量线性图标 | 保留版权声明与 ISC 许可文本 |
 | Kyokai 与 Nextcloud MyGo 首次引导几何辅助 | AGPL-3.0-only | `internal/momo/gui/tourart.go` 中的 3D 电脑与设备投影几何辅助代码（同作者） | 按 AGPL-3.0-only 保留许可证与版权声明 |
@@ -32,5 +33,6 @@ Momo MyGo 采用 **AGPL-3.0-only** 许可证（`LICENSE`）。本文件记录所
 | Kyokai 与 Nextcloud MyGo | Go/MyGo 窗口外壳模式、托盘模板、发布签名流程及 `tourart.go` 几何辅助 | AGPL-3.0-only（同作者；不含 Rust `kyokai-core` 与系统特权助手） |
 | MyAnime | 多源字段合并、播放进度水位规则与折叠屏分栏断点行为参考（未复制任何 Dart 代码） | GPL-3.0 |
 | MyVidComp | 感知画质门槛与试编码流程参考（以纯 Go 洁净室重写，未复制任何 Rust 代码） | GPL（已归档仓库） |
-| Peach 与 amane | 元数据来源矩阵、NFO 标签及只读 SQLite / TOML 结构参考（未复制任何 Python 或 SQL 代码） | AGPL-3.0-or-later / GPL-3.0 |
+| Peach | 元数据规范化、审核、NFO 标签与只读 SQLite / TOML 迁移参考 | AGPL-3.0-or-later |
+| [amane](https://github.com/sqzw-x/amane) | 单独参考类型路由、字段优先级、站点访问、缓存与 NFO 规则，未打包其代码或运行环境 | GPL-3.0 |
 | Jellyfin | 只读 REST 接口协议契约参考（未复制任何 C# 代码） | GPL-2.0 |

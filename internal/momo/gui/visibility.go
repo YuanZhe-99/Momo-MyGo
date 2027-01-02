@@ -58,10 +58,17 @@ func (a *App) syncForeground() {
 	a.syncKeepRunning()
 	if !on {
 		if a.suspended || a.screenLocked {
+			if a.stopRenderer != nil {
+				a.bindPageRenderer(nil)
+				a.pauseWebPlayer()
+			}
 			a.clearVerifications()
 		}
 		a.cancelRefresh()
 		a.setPlaybackAwake(false)
+	}
+	if on {
+		a.resumeBrowser()
 	}
 	if a.node.BackgroundWorkAllowed() == on {
 		return

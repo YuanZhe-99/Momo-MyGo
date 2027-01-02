@@ -169,11 +169,15 @@ func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate,
 	if p.Endpoint == "" || q.Code == "" {
 		return Candidate{}, ErrNotFound
 	}
-	if u, err := url.Parse(p.Endpoint); err == nil {
-		if err := p.Limiter.Wait(ctx, strings.ToLower(u.Host)); err != nil {
-			return Candidate{}, err
-		}
+	u, err := url.Parse(p.Endpoint)
+	if err != nil {
+		return Candidate{}, ErrLayoutChanged
 	}
+	release, err := p.Limiter.Acquire(ctx, u.Host)
+	if err != nil {
+		return Candidate{}, err
+	}
+	defer release()
 	cli := p.Client
 	if cli == nil {
 		cli = NewSafeHTTPClient(10 * time.Second)
@@ -197,6 +201,7 @@ func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate,
 		return Candidate{}, ErrUnauthorized
 	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		p.Limiter.Observe(u.Host, resp.StatusCode, resp.Header)
 		return Candidate{}, ErrRateLimited
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -252,14 +257,14 @@ func (p *GraphQLProvider) Lookup(ctx context.Context, q LookupQuery) (Candidate,
 	}
 	return Candidate{
 		ProviderID:  p.ProviderID,
-		ExternalID:  sc.ID,
+		ExternalID:  strings.TrimSpace(sc.ID),
 		Confidence:  0.94,
 		Title:       strings.TrimSpace(sc.Title),
 		Studio:      strings.TrimSpace(sc.Studio.Name),
-		ReleaseDate: strings.TrimSpace(sc.ReleaseDate),
+		ReleaseDate: catalogDate(sc.ReleaseDate),
 		Synopsis:    strings.TrimSpace(sc.Details),
 		CoverURL:    coverURL,
-		Performers:  perfs,
-		Tags:        tags,
+		Performers:  catalogNames(perfs),
+		Tags:        catalogNames(tags),
 	}, nil
 }

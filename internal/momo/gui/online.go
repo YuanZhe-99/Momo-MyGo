@@ -12,8 +12,8 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/webmedia"
 	L "github.com/YuanZhe-99/Momo-MyGo/locales"
 	"github.com/YuanZhe-99/MyGo-MediaCore/identity"
-	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
+	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/egoist/mygo/ui"
 )
@@ -44,6 +44,9 @@ type onlineState struct {
 	selectedFavorites        bool
 	favorites                *onlineRoute
 	saved                    []onlineFavorite
+	favoriteRevision         uint64
+	delivery                 *favoriteDelivery
+	syncingFavorites         bool
 	reading, loaded, writing bool
 	readErr, writeErr        error
 	covers                   map[online.Link]*onlineCover
@@ -52,29 +55,25 @@ type onlineState struct {
 
 // onlineRoute keeps every parent list alive while a child result or player is open.
 type onlineRoute struct {
-	query                         webmedia.Query
-	film                          webmedia.Film
-	films                         []webmedia.Film
-	terms, options                []webmedia.Term
-	next                          string
-	cursors                       map[string]bool
-	pages                         int
-	pending                       *onlineResponse
-	selected                      online.Ref
-	scroll, horizontal, directory *ui.ScrollState
-	preview                       *ui.ScrollState
-	sections                      map[string]*onlineRoute
-	parentDirectory               *onlineRoute
-	selectedSection               string
-	draft                         *ui.Signal[string]
-	scope                         webmedia.Term
-	local                         map[online.Ref]bool
-	focus, restore                bool
-	strictLanguage                bool
-	err                           error
-	request                       context.Context
-	cancel                        context.CancelFunc
-	refresh                       bool
+	*onlinePage
+	query           webmedia.Query
+	film            webmedia.Film
+	visited         []*onlinePage
+	seen            map[online.Ref]bool
+	cursors         map[string]bool
+	pages           int // Active page, numbered from one after the first successful read.
+	pending         *onlineResponse
+	preview         *ui.ScrollState
+	sections        map[string]*onlineRoute
+	parentDirectory *onlineRoute
+	draft           *ui.Signal[string]
+	scope           webmedia.Term
+	focus, restore  bool
+	strictLanguage  bool
+	err             error
+	request         context.Context
+	cancel          context.CancelFunc
+	refresh         bool
 }
 
 // onlineResponse contains one source page, with no playback or transfer addresses resolved.
@@ -95,10 +94,19 @@ type sitePreference struct {
 }
 
 // siteClient restores local switches without making any network requests.
+// Sources may need the client before the first window. Bind the stable renderer
+// immediately so documents, resource search and covers always require a browser.
 func (a *App) siteClient() *webmedia.Client {
 	if a.webClient == nil {
+		if a.pageRenderer == nil {
+			a.bindPageRenderer(nil)
+		}
 		a.webClient = webmedia.New()
-		a.webClient.RenderPage = mediagui.NewPageRenderer(a.window)
+		a.webClient.RenderPage = a.pageRenderer
+		a.webClient.BrowserOnly = true
+		if a.node != nil {
+			a.webClient.Logins = a.node.WebsiteLogins()
+		}
 		for _, id := range []string{webmedia.MissAV, webmedia.Jable, webmedia.Mag18} {
 			pref := a.prefs.Sites[id]
 			a.webClient.SetStrictLanguage(id, pref.StrictLanguage)
@@ -125,6 +133,9 @@ func (a *App) saveSite(source, host string, enabled bool) {
 	changed := host != c.Name(source)
 	if changed && !c.SetDomain(source, host) {
 		return
+	}
+	if v := a.getManageState().verification; (changed || !enabled) && v != nil && v.site == "online:"+source {
+		a.closeVerification()
 	}
 	c.SetEnabled(source, enabled)
 	p := a.prefs
@@ -228,19 +239,11 @@ func (a *App) onlineModel() *onlineState {
 
 // newOnlineRoute attaches independent scroll positions to a source-scoped request.
 func newOnlineRoute(source, channel string) *onlineRoute {
-	r := &onlineRoute{query: webmedia.Query{Source: source, Channel: channel}, scroll: ui.NewScrollState(), horizontal: ui.NewScrollState(), directory: ui.NewScrollState()}
+	r := &onlineRoute{query: webmedia.Query{Source: source, Channel: channel}, onlinePage: newOnlinePage()}
 	if channel == "categories" {
 		r.draft = ui.NewSignal("")
 		if kinds := webmedia.CapabilitiesFor(source).Kinds; len(kinds) > 0 {
 			r.query.Term.Kind = kinds[0]
-		}
-	}
-	if channel == "discover" {
-		r.sections = make(map[string]*onlineRoute)
-		for _, ch := range webmedia.CapabilitiesFor(source).Channels {
-			if ch == "popular" || ch == "collections" || ch == "released" {
-				r.sections[ch] = newOnlineRoute(source, ch)
-			}
 		}
 	}
 	if channel == "search" {
@@ -267,6 +270,11 @@ func (r *onlineRoute) stop() {
 		section.stop()
 	}
 	r.parentDirectory.stop()
+	r.cancelRead()
+}
+
+// cancelRead retires just this page's request or verification, leaving the parent directory alone.
+func (r *onlineRoute) cancelRead() {
 	if r.cancel != nil {
 		r.cancel()
 		r.cancel = nil
@@ -281,6 +289,7 @@ func (o *onlineState) reset() {
 	}
 	o.stack = nil
 	o.menu = ""
+	o.delivery = nil
 }
 
 // push opens a nested page and suspends its parent until Back.
@@ -456,22 +465,19 @@ func (o *onlineState) submit(r *onlineRoute) {
 
 // restart invalidates cursors when the user changes the request.
 func (r *onlineRoute) restart() {
-	r.stop()
-	for _, section := range r.sections {
-		section.restart()
-	}
-	r.films = nil
-	r.local = nil
-	r.terms = nil
+	r.cancelRead()
+	// Preserve the open filter sheet until the replacement page arrives.
+	options := r.options
+	r.onlinePage = newOnlinePage()
+	r.options = options
+	r.visited = nil
+	r.seen = nil
 	r.cursors = nil
 	r.pending = nil
 	r.err = nil
 	r.pages = 0
-	r.next = ""
 	r.refresh = false
-	r.scroll = ui.NewScrollState()
-	r.horizontal = ui.NewScrollState()
-	r.selected = online.Ref{}
+	r.preview = nil
 	r.restore = false
 }
 
@@ -518,39 +524,51 @@ func (r *onlineRoute) applyPending() {
 	r.accept(data, false)
 }
 
-// accept commits a completed page once, retaining previous pages on error or refresh.
+// accept advances only after a successful read. Date lists check the first page
+// for new arrivals without moving the reader or invalidating visited pages.
 func (r *onlineRoute) accept(data onlineResponse, refresh bool) {
 	r.err = data.err
 	if data.err != nil {
 		return
 	}
-	if refresh && r.pages > 0 && len(r.films) > 0 && (r.query.Channel == "discover" || r.query.Channel == "released" || r.query.Channel == "added") {
-		if len(data.films) > 0 && data.films[0].Ref != r.films[0].Ref {
-			r.pending = &data
-		} else {
+	if refresh && len(r.visited) > 0 {
+		switch r.query.Channel {
+		case "discover", "released", "added":
+			first := r.visited[0].films
+			// Local filters can leave page one empty while later pages have matches.
 			r.pending = nil
+			if len(first) > 0 || len(r.visited) > 1 {
+				if len(data.films) > 0 && (len(first) == 0 || data.films[0].Ref != first[0].Ref) {
+					r.pending = &data
+				}
+				return
+			}
 		}
-		return
 	}
 	if refresh {
 		r.restart()
 	}
-	if r.cursors == nil {
+	priorOptions := r.options
+	if len(r.visited) == 0 {
+		r.options = nil
 		r.cursors = make(map[string]bool)
+		r.seen = make(map[online.Ref]bool)
+	} else {
+		cursor := r.visited[len(r.visited)-1].next
+		if cursor == "" {
+			return
+		}
+		r.onlinePage = newOnlinePage()
+		r.cursor = cursor
+		r.restore = false
 	}
-	if r.local == nil || r.query.Channel == "detail" {
-		r.local = make(map[online.Ref]bool)
-	}
-	r.cursors[r.next] = true
-	seen := make(map[online.Ref]bool, len(r.films))
-	for _, f := range r.films {
-		seen[f.Ref] = true
-	}
+	r.cursors[r.cursor] = true
+	r.local = make(map[online.Ref]bool)
 	for _, f := range data.films {
-		if f.Ref.Validate(r.query.Source) != nil || seen[f.Ref] || r.query.Channel == "released" && f.Released.IsZero() {
+		if f.Ref.Validate(r.query.Source) != nil || r.seen[f.Ref] || r.query.Channel == "released" && f.Released.IsZero() {
 			continue
 		}
-		seen[f.Ref] = true
+		r.seen[f.Ref] = true
 		r.films = append(r.films, f)
 		r.local[f.Ref] = data.local[f.Ref]
 		if r.query.Channel == "detail" && r.film.Ref == f.Ref {
@@ -568,12 +586,33 @@ func (r *onlineRoute) accept(data onlineResponse, refresh bool) {
 			}
 		}
 	}
-	r.terms = appendOnlineTerms(r.terms, data.terms...)
-	r.pages++
-	r.next = data.next
-	if r.cursors[r.next] {
-		r.next = ""
+	// Keep selected filters removable even when a later page has no matches.
+	for _, filter := range r.query.Filters {
+		if idx := onlineTermIndex(priorOptions, filter); idx >= 0 {
+			r.options = appendOnlineTerms(r.options, priorOptions[idx])
+		}
 	}
+	switch r.query.Channel {
+	case "discover":
+		if len(r.visited) == 0 {
+			r.terms = appendOnlineTerms(nil, data.terms...)
+		} else {
+			r.terms = r.visited[0].terms
+		}
+	case "categories":
+		// A directory query has one kind. Switching kind restarts its cursor chain.
+		for _, term := range data.terms {
+			if term.Ref.Validate(r.query.Source) == nil && term.Kind == r.query.Term.Kind && term.Name != "" && !r.seen[term.Ref] {
+				r.seen[term.Ref] = true
+				r.terms = append(r.terms, term)
+			}
+		}
+	}
+	if !r.cursors[data.next] {
+		r.next = data.next
+	}
+	r.visited = append(r.visited, r.onlinePage)
+	r.pages = len(r.visited)
 }
 
 // owns accepts the active list, its category directory and its visible sections.
@@ -621,7 +660,7 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 	}
 	c := a.siteClient()
 	q := r.query
-	// Discovery sections and the fallback category directory use their parent page's language.
+	// A category directory uses its parent page's language.
 	q.Locale = o.top().query.Locale
 	r.query.Locale = q.Locale
 	discovery := q.Channel == "discover"
@@ -631,16 +670,19 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 	if !c.Enabled(q.Source) || q.Channel == "search" && q.Text == "" {
 		return
 	}
+	if !refresh && len(r.visited) > 0 {
+		q.Cursor = r.visited[len(r.visited)-1].next
+		if q.Cursor == "" {
+			return
+		}
+	}
 	ctx, cancel, ok := a.pageContext()
 	if !ok {
 		cancel()
 		return
 	}
-	r.stop()
+	r.cancelRead()
 	r.request, r.cancel, r.refresh, r.err = ctx, cancel, refresh, nil
-	if !refresh {
-		q.Cursor = r.next
-	}
 	ref := r.film.Ref
 	post := ui.Current().Post
 	store := a.node.Store()
@@ -696,6 +738,8 @@ func (a *App) requestOnline(r *onlineRoute, refresh bool) {
 // onlineError exposes only actionable, translated status categories.
 func onlineError(err error) string {
 	switch {
+	case errors.Is(err, web.ErrNoRenderer):
+		return L.VerifyFlowUnavailable()
 	case errors.Is(err, webmedia.ErrLanguage):
 		return L.WebLanguageMismatch()
 	case errors.Is(err, webmedia.ErrVerification):

@@ -45,11 +45,14 @@ Android 应用首次显示、回到前台、完成配对或发现可用路径时
 - **配对默认授权与显式双向同步**：设备配对后即自动对所有常规本地媒体库（排除内部 `<dataDir>/cache/offline` 离线缓存）开放串流（`stream`）、委托下载（`can_download`）、个人资料同步（`can_sync_userdata`）与桌面 AV1 算力协作（`can_av1`），直至移除设备（`RevokePeer`）。电脑节点在 `stream | sync` 间切换 `peer_library_permissions.sync_mode`（手机节点保持 `stream` 并拒绝 `sync`）；委托下载通过 `/peer/v1/downloads/*` 通信，从不向对端暴露任何 `aria2` 控制端口。
 - **零 `root_path` 暴露**：任何 `/peer/v1` 接口均不返回宿主机的 `root_path`。`Stream` 串流类接口（`catalog/changes`、`metadata/browse`、`metadata/summaries`、`works/{mediaID}`、`search`、`files/{fileID}/stream`）既不返回 `root_path` 也不返回 `rel_path`；`Sync` 同步类接口仅传递相对于绑定媒体库根目录的 NFC 正斜杠相对路径 `relPath`，且文件字节始终仅凭 `FileID` 或 `SidecarPathHash` 传输。
 - **熔断暂停状态返回**：当某个同步媒体库处于异常或删库保护暂停状态时，所有 `/peer/v1/sync/*` 路由对已授权或曾绑定节点返回携带脱敏 `GuardPayload` 的 `HTTP 423 Locked`（对未授权调用方仍返回 `HTTP 403`）。
-- **对称同步路由表（`peersync.Engine.RegisterPeerRoutes`）**：
+- **个人数据**。`backup.RegisterPeerRoutesWithNotify` 在固定证书指纹的双向 TLS 监听器上注册[个人数据接口](backup-and-sync.md#用户数据操作日志同步)。两个接口都要求当前配对有效且具有 `can_sync_userdata` 授权，缺少授权时返回 HTTP 403。配对被撤销或替换后，旧响应无法提交重放结果或推进该配对的游标。在线收藏无需绑定媒体库即可同步。
+- **兼容性**。推送响应中的 `onlineFavorites: true` 表示接收方支持 `online_favorite`。旧版设备仍可处理其他操作。若响应中没有该标记，即使对端确认收到整页，发送方也会保留首条在线收藏操作以便重试。
 
 | 路由 | 权限要求 | 用途 |
 |---|---|---|
 | `POST /peer/v1/unpair` | 已配对 | 通知在线对端对称解除配对并清理缓存，同时完整保留双方本地媒体文件 |
+| `GET /peer/v1/userdata/ops` | `can_sync_userdata` | 按 `afterSeq`、`permVersion` 和 `limit` 分页拉取已授权操作，每页默认 500 条，最多 1,000 条 |
+| `POST /peer/v1/userdata/push` | `can_sync_userdata` | 应用已授权操作，返回 `applied`、`rejected` 和 `onlineFavorites` |
 | `GET /peer/v1/sync/libraries` | 已配对 | 列出当前节点已获授权的媒体库、`deleteRecoveryDays` 及关联的 `library_removed` 保护状态 |
 | `POST /peer/v1/sync/libraries/{libraryID}/bind` | `sync` | 绑定 `sync_group_id` 与 `remoteLibraryId`（支持空库一侧自动进入合并） |
 | `GET /peer/v1/sync/libraries/{libraryID}/policy` | `sync` | 获取剔除凭据后的按库 Fetch 覆盖规则、整理模板设置与媒体库级 AV1 策略 |

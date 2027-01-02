@@ -13,6 +13,7 @@ import (
 	"github.com/YuanZhe-99/Momo-MyGo/internal/momo/avidentity"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online"
 	"github.com/YuanZhe-99/MyGo-MediaCore/online/web"
+	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"golang.org/x/net/html"
 )
 
@@ -22,6 +23,10 @@ var (
 	calendar  = regexp.MustCompile(`\b\d{4}[-/]\d{2}[-/]\d{2}`)
 	termCount = regexp.MustCompile(`(?i)^\s*[(（]?[0-9][0-9,. ]*[)）]?\s*(?:videos?|items?|部|本|作品|影片)?\s*$`)
 )
+
+// init applies the same source policy to locally saved and incoming favorites
+// before a desktop, mobile or headless node can accept paired changes.
+func init() { storage.InstallOnlineFavoriteValidator(ValidFilmRef) }
 
 // ValidFilmRef validates a source-scoped identifier independently of the display language.
 func ValidFilmRef(ref online.Ref) bool {

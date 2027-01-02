@@ -28,6 +28,7 @@ import (
 	"github.com/YuanZhe-99/MyGo-MediaCore/androidhost"
 	"github.com/YuanZhe-99/MyGo-MediaCore/config"
 	"github.com/YuanZhe-99/MyGo-MediaCore/core"
+	"github.com/YuanZhe-99/MyGo-MediaCore/mediagui"
 	"github.com/YuanZhe-99/MyGo-MediaCore/platform"
 	"github.com/YuanZhe-99/MyGo-MediaCore/storage"
 	"github.com/YuanZhe-99/MyGo-MediaCore/updater"
@@ -128,12 +129,20 @@ func main() {
 		}
 	}()
 
-	// A GUI launch may stay in the tray without ever showing a surface.
-	node, err := core.OpenWithForeground(ctx, dir, nil, *headless)
+	// Hold automatic lookups until the browser policy and credentials are in
+	// place. A graphical launch may remain in the tray without a window.
+	node, err := core.OpenWithForeground(ctx, dir, nil, false)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer node.Close()
+	if *headless {
+		node.FetchEngine().SetPageRenderer(mediagui.NewHeadlessPageRenderer())
+	} else {
+		// A tray-only launch has no browser window yet. Keep website requests
+		// on the browser path even before the first foreground activation.
+		node.FetchEngine().SetPageRenderer(gui.UnavailablePage)
+	}
 	activeNode.Store(node)
 	if converged, ok := pendingNodeID.Load().(string); ok && converged != "" {
 		node.UpdateMyGoNodeID(converged)
@@ -156,6 +165,12 @@ func main() {
 	if ss.IsAvailable() {
 		node.SetSecretStore(&ss)
 		node.LoadSavedFetchCredentials(ctx)
+	}
+	if err := gui.ImportOnlineFavorites(ctx, node); err != nil {
+		log.Print("momo: could not import previous online favorites, original list retained")
+	}
+	if *headless {
+		node.SetForeground(true)
 	}
 
 	netOpts := core.NetworkOptions{

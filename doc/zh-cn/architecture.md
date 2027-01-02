@@ -40,7 +40,7 @@ cmd/momo (desktop / Android / --headless)
 
 - **数据目录与配置档隔离**：`--data-dir`（或 `MOMO_DATA_DIR`）指定持久化数据目录，`--profile`（或 `MOMO_MYGO_PROFILE`）隔离多套命名配置档。
 - **远程访问与首选节点端口**：`--remote-access` 开启[对等节点监听](peer-network.md)，`--peer-listen` 设置首选监听地址而不覆盖持久化开关状态（可通过无界面启动输出中的 `peerAddr` 核对实际绑定端口）。
-- **初始活动状态与延后自动配对**：`core.OpenWithForeground` 让无界面节点启动即处于活动状态，图形界面节点则等待窗口可见后再启动常规前台任务。设置 `MOMO_AUTOPAIR_URI` 后，无界面节点在下载服务启动后尝试配对，图形界面节点在首次进入前台时尝试（配对即启动目录与个人数据交换，双向文件同步仍须另行接受）。
+- **启动与自动配对**。`core.OpenWithForeground` 会先暂停常规任务，等待应用配置浏览器并恢复凭据。随后无界面节点进入活动状态，图形界面节点在窗口可见时进入活动状态。设置 `MOMO_AUTOPAIR_URI` 后，无界面节点在下载服务启动后尝试配对，图形界面节点在首次进入前台时尝试。配对即启动目录与个人数据交换，双向文件同步仍须另行接受。
 - **可见性绑定读取与节点/网络任务租约**：`Node.BackgroundWorkContext` 使常规界面读取随窗口隐藏而取消，`Node.RunNodeTask` 跟踪包括下载调度器在内的节点级任务直至干净关闭，获准的传输则通过 `BeginNetworkTask` 独立持有网络资源而不依赖页面是否可见（详见[页面刷新与封面](interface.md)、[下载服务管理](downloads.md)与[进度提交](library-and-playback.md)）。
 - **仅驻留内存的 API Bearer 令牌**：`MOMO_API_TOKEN`（不少于 32 位非空白可见 ASCII 字符，仅驻留内存，从不写入磁盘或日志）供本机运维脚本向 `/api/v1/*` 发起鉴权请求。
 

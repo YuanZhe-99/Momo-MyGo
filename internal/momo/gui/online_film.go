@@ -21,9 +21,22 @@ const (
 	onlineCoverPixels = 12_000_000
 	onlineCoverSide   = 640
 	onlineCoverCache  = 48
-	onlineWideCard    = 220
-	onlineSmallCard   = 164
-	onlineBadgePad    = 5
+	onlineBadgePad    = 6
+	filmCaptionH      = 48
+	filmHeartSize     = 34
+	filmHeartIcon     = 18
+	filmWideGap       = 18
+	filmSmallGap      = 12
+	filmThreeColumns  = 600
+	filmFourColumns   = 960
+	filmDetailColumns = 720
+	filmPosterGrow    = 1.15
+	filmActionsMin    = 328
+	filmLongActions   = 430
+	filmResumeActions = 550
+	filmPlaySize      = 56
+	filmTitleSize     = 28
+	filmProgressH     = 4
 )
 
 // onlineCover is shared by visible cards only inside the current unlocked session.
@@ -120,8 +133,9 @@ func (v onlineView) watchCover(f webmedia.Film) {
 	})
 }
 
-// cover draws a neutral placeholder, real site image and a verified duration when known.
-func (v onlineView) cover(f webmedia.Film, rank int) {
+// cover keeps a fixed poster ratio while artwork loads. The feature poster
+// shows a play affordance and session progress only for a known timeline.
+func (v onlineView) cover(f webmedia.Film, rank int, feature bool) {
 	box := ui.Box().Style(s.Width(s.Fill), s.AspectRatio(onlinePosterRatio), s.Background(v.p.surface2), s.Radius(radiusCard), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip))
 	shown := box.InView(ui.InViewOptions{})
 	box.Children(func() {
@@ -129,10 +143,20 @@ func (v onlineView) cover(f webmedia.Film, rank int) {
 			ui.Icon(icEyeOff).Style(s.Size(fontTitle), s.TextColor(v.p.muted))
 			return
 		}
-		ui.Icon(icFilm).Style(s.Size(fontTitle), s.TextColor(v.p.muted))
+		if !feature {
+			ui.Icon(icFilm).Style(s.Size(fontTitle), s.TextColor(v.p.muted))
+		}
 		ui.Show(shown.Get, func() { v.watchCover(f) })
+		if feature {
+			ui.Box().Style(s.Size(filmPlaySize), s.Radius(filmPlaySize/2), s.Background(mobilePlayerBg.Alpha(.55)), s.BorderWidth(1), s.BorderColor(webPlayerText.Alpha(.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icPlayFilled).Style(s.Size(fontTitle), s.TextColor(webPlayerText))
+			})
+			if pos := v.webResume(f); pos > 0 && pos < f.Duration {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Height(filmProgressH), s.Width(s.Percent(100*float32(pos)/float32(f.Duration))), s.Background(v.p.accent))
+			}
+		}
 		if f.Duration > 0 {
-			ui.Text(formatClock(f.Duration)).Style(s.Position(s.Absolute), s.Right(onlineBadgePad), s.Bottom(onlineBadgePad), s.FontSize(fontSmall), s.FontWeight(600), s.Padding(2, onlineBadgePad), s.Radius(radiusCtl), s.Background(v.p.pane), s.TextColor(v.p.text))
+			ui.Text(formatClock(f.Duration)).Style(s.Position(s.Absolute), s.Right(onlineBadgePad), s.Bottom(onlineBadgePad), s.FontSize(fontSmall-1), s.FontWeight(600), s.Padding(2, onlineBadgePad), s.Radius(onlineBadgePad), s.Background(mobilePlayerBg.Alpha(.78)), s.TextColor(webPlayerText))
 		}
 		if rank > 0 {
 			ui.Text(strconv.Itoa(rank)).Style(s.Position(s.Absolute), s.Left(onlineBadgePad), s.Top(onlineBadgePad), s.FontWeight(700), s.Padding(onlineBadgePad), s.Radius(radiusCtl), s.Background(v.p.accent), s.TextColor(v.p.onAccent))
@@ -140,68 +164,52 @@ func (v onlineView) cover(f webmedia.Film, rank int) {
 	})
 }
 
-// filmDate always labels dates by meaning and preserves the original year for older uploads.
-func filmDate(f webmedia.Film, added bool) string {
-	if added && !f.Added.IsZero() {
-		s := L.WebPosted() + " " + f.Added.Format(time.DateOnly)
-		if f.Released.IsZero() {
-			return s + " · " + L.WebUnknown()
-		}
-		if f.Added.Sub(f.Released) > 60*24*time.Hour {
-			s += " · " + L.WebRelease() + " " + f.Released.Format("2006")
-		}
-		return s
+// filmDate distinguishes a site posting from a film release, even when the
+// preferred date is missing. Details show both full dates when available.
+func filmDate(f webmedia.Film, releaseFirst bool) string {
+	if !f.Added.IsZero() && (!releaseFirst || f.Released.IsZero()) {
+		return L.WebPosted() + " " + f.Added.Format(time.DateOnly)
 	}
 	if !f.Released.IsZero() {
 		return L.WebRelease() + " " + f.Released.Format(time.DateOnly)
 	}
-	if !f.Added.IsZero() {
-		return L.WebPosted() + " " + f.Added.Format(time.DateOnly)
-	}
 	return L.WebUnknown()
 }
 
-// grid keeps partial rows aligned and groups dated film pages by day in source order.
-func (v onlineView) grid(r *onlineRoute, films []webmedia.Film) {
-	cols := max(2, int(v.width/onlineWideCard))
+// filmColumns matches the number of posters to the pane, including a split pane.
+func (v onlineView) filmColumns() int {
+	switch {
+	case v.width >= filmFourColumns:
+		return 4
+	case v.width >= filmThreeColumns:
+		return 3
+	default:
+		return 2
+	}
+}
+
+// filmGap keeps a horizontal strip aligned with the grid at the same width.
+func (v onlineView) filmGap() float32 {
 	if v.width < onlineWide {
-		cols = max(2, int(v.width/onlineSmallCard))
+		return filmSmallGap
 	}
-	channel := r.query.Channel
-	day := func(f webmedia.Film) string {
-		d := f.Released
-		if channel == "added" {
-			d = f.Added
-		}
-		if d.IsZero() {
-			return ""
-		}
-		return d.Format(time.DateOnly)
-	}
-	for start := 0; start < len(films); {
-		end := len(films)
-		if (channel == "released" || channel == "added") && (r.query.Sort == "" || r.query.Sort == "default") {
-			date := day(films[start])
-			end = start + 1
-			for end < len(films) && day(films[end]) == date {
-				end++
-			}
-			if date != "" {
-				v.heading(date + " · " + strconv.Itoa(end-start))
-			}
-		}
-		for i := start; i < end; i += cols {
-			ui.Row().Key(fmt.Sprint("web-row-", i)).Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(onlineGap)).Children(func() {
-				for j := range cols {
-					if i+j < end {
-						v.card(r, r, films[i+j], i+j)
-					} else {
-						ui.Box().Style(s.Grow(1), s.Basis(0))
-					}
+	return filmWideGap
+}
+
+// grid lays out cards in source order across date boundaries. Empty cells
+// preserve the poster width and aspect ratio on the last row.
+func (v onlineView) grid(r *onlineRoute, films []webmedia.Film) {
+	cols := v.filmColumns()
+	for i := 0; i < len(films); i += cols {
+		ui.Row().Key(fmt.Sprint("web-row-", i)).Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(v.filmGap())).Children(func() {
+			for j := range cols {
+				if i+j < len(films) {
+					v.card(r, r, films[i+j], i+j)
+				} else {
+					ui.Box().Style(s.Grow(1), s.Basis(0))
 				}
-			})
-		}
-		start = end
+			}
+		})
 	}
 }
 
@@ -217,38 +225,104 @@ func filmCardTitle(f webmedia.Film) string {
 	return f.Title
 }
 
-// card restores the stable selected film after returning or changing posture.
+// filmCaption moves a leading catalog code to the metadata line without
+// stripping words that happen to begin with the same letters.
+func filmCaption(f webmedia.Film) (title, code string) {
+	title, code = f.Title, f.Code
+	if f.Ref.AdapterID == webmedia.MissAV && strings.HasPrefix(strings.ToLower(title), strings.ToLower(f.Ref.ItemID)) {
+		code = strings.ToUpper(f.Ref.ItemID)
+	}
+	if code != "" && len(title) >= len(code) && strings.EqualFold(title[:len(code)], code) {
+		rest := title[len(code):]
+		if name := strings.TrimLeft(rest, " \t·:：|"); name != "" && name != rest {
+			title = name
+		} else if rest == "" {
+			code = ""
+		}
+	}
+	return title, code
+}
+
+// filmHeart names each grid action with its own film and keeps the selected
+// state tied to the last successfully saved list on all three surfaces.
+func (v onlineView) filmHeart(f webmedia.Film, key, subject string, withText bool) ui.Element {
+	saved := slices.ContainsFunc(v.o.saved, func(row onlineFavorite) bool { return row.Ref == f.Ref })
+	label, caption, icon, ink := L.ActionFavorite(), L.ActionFavorite(), icHeart, v.p.muted
+	if saved {
+		label, caption, icon, ink = L.ActionUnfavorite(), L.WorkFavorited(), icHeartFilled, mobileFavRed
+	}
+	name := label
+	if subject != "" {
+		name += " · " + subject
+	}
+	return ui.ButtonBase().Key(key).Label(name).Tooltip(label).AccessSelected(saved).Disabled(!v.o.loaded || v.o.writing || v.o.reading || v.o.readErr != nil).
+		Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(radiusCtl), s.Hover(s.Background(v.p.hover))).
+		OnClick(func() { v.toggleOnlineFavorite(f) }).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(onlineSmallGap)).Children(func() {
+			ui.Icon(icon).Style(s.Size(filmHeartIcon), s.TextColor(ink))
+			if withText {
+				ui.Text(caption).Style(s.TextColor(ink), s.FontSize(fontBody-1), s.FontWeight(500))
+			}
+		})
+	})
+}
+
+// card keeps the favorite button a sibling of the open action, so keyboard
+// navigation and a tap on the heart can never activate the film underneath.
 func (v onlineView) card(r, section *onlineRoute, f webmedia.Film, index int) {
 	label := v.private(filmCardTitle(f))
+	key := fmt.Sprint("web-card-", section.query.Channel, "-", index)
 	selected := f.Ref == r.selected && (r.selectedSection == "" || r.selectedSection == section.query.Channel)
 	bg := s.Transparent
 	if selected {
 		bg = v.p.tint
 	}
-	el := ui.ButtonBase().Key(fmt.Sprint("web-card-", section.query.Channel, "-", index)).Label(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(2), s.Radius(radiusCard), s.Background(bg), s.Hover(s.Background(v.p.hover))).OnClick(v.act(func() { r.selectedSection = section.query.Channel; v.o.detail(r, f) }))
-	if selected {
-		el.Style(s.BorderColor(v.p.accent), s.BorderWidth(2), s.Padding(0))
+	tile := ui.Column().Style(s.Position(s.Relative), s.MinWidth(0))
+	if section == r {
+		tile.Style(s.Grow(1), s.Basis(0))
+	} else {
+		tile.Style(s.Width(s.Fill))
 	}
-	if selected && r.restore {
-		if v.o.top() == r {
-			el.AutoFocus(ui.FocusOptions{PreventScroll: true})
+	tile.Children(func() {
+		el := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(2), s.Radius(radiusCard), s.Background(bg), s.Hover(s.Background(v.p.hover))).OnClick(v.act(func() { r.selectedSection = section.query.Channel; v.o.detail(r, f) }))
+		if selected {
+			el.Style(s.BorderColor(v.p.accent), s.BorderWidth(2), s.Padding(0))
 		}
-		el.ScrollIntoView(ui.ScrollIntoViewOptions{})
-		r.restore = false
-	}
-	el.Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(onlineSmallGap)).Children(func() {
-			v.cover(f, f.Rank)
-			ui.Text(label).Style(s.Width(s.Fill), s.FontSize(fontBody), s.FontWeight(600), s.TextColor(v.p.text), s.MaxLines(2), s.Ellipsis("…"))
-			meta := filmDate(f, section.query.Channel == "added" || section.query.Channel == "discover")
-			if section.local[f.Ref] && !v.prefs.PrivacyBlur {
-				meta = L.WebLocal() + " · " + meta
+		if selected && r.restore {
+			if v.o.top() == r {
+				el.AutoFocus(ui.FocusOptions{PreventScroll: true})
 			}
-			if r.query.Channel == "favorites" {
-				v.note(siteLabel(f.Ref.AdapterID))
-			}
-			ui.Text(meta).Style(s.Width(s.Fill), s.FontSize(fontSmall), s.TextColor(v.p.muted), s.SingleLine(true), s.Ellipsis("…"))
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			r.restore = false
+		}
+		el.Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+				v.cover(f, f.Rank, false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(filmCaptionH), s.Justify(s.Center), s.Gap(2)).Children(func() {
+					title, code := filmCaption(f)
+					ui.Text(v.private(title)).Style(s.Width(s.Fill), s.Padding(0, filmHeartSize, 0, 0), s.FontSize(fontBody), s.FontWeight(600), s.TextColor(v.p.text), s.SingleLine(true), s.Ellipsis("…"))
+					if v.prefs.PrivacyBlur {
+						return
+					}
+					var parts []string
+					if section.local[f.Ref] {
+						parts = append(parts, L.WebLocal())
+					}
+					if r.query.Channel == "favorites" {
+						parts = append(parts, siteLabel(f.Ref.AdapterID))
+					}
+					if code != "" {
+						parts = append(parts, code)
+					}
+					if r.query.Channel != "favorites" || code == "" {
+						parts = append(parts, filmDate(f, section.query.Channel == "released"))
+					}
+					meta := strings.Join(parts, " · ")
+					ui.Text(meta).Style(s.Width(s.Fill), s.FontSize(fontSmall-1), s.TextColor(v.p.muted), s.SingleLine(true), s.Ellipsis("…"))
+				})
+			})
 		})
+		v.filmHeart(f, key+"-favorite", label, false).Style(s.Position(s.Absolute), s.Bottom(filmCaptionH-filmHeartSize), s.Right(0), s.Size(filmHeartSize), s.Radius(filmHeartSize/2))
 	})
 }
 
@@ -256,36 +330,69 @@ func (v onlineView) card(r, section *onlineRoute, f webmedia.Film, index int) {
 func (v onlineView) detailView(r *onlineRoute) {
 	v.loadOnlineFavorites()
 	f := r.film
-	// Two columns fit before there is enough room for a directory and a grid.
-	const detailColumnsMin = 720
-	wide := v.width >= detailColumnsMin
-	poster := func() { v.cover(f, 0) }
+	// Keep Play beside the cover on small landscape windows where a stacked
+	// 16:9 poster would push the actions below the initial viewport.
+	wide := v.width >= filmDetailColumns
+	infoWidth := v.width - 2*onlinePad
+	if wide {
+		infoWidth = (infoWidth - 2*onlinePad) / (1 + filmPosterGrow)
+	}
+	play := L.ActionPlay()
+	if pos := v.webResume(f); pos > 0 && !v.prefs.PrivacyBlur {
+		play = L.MobResumeAt(formatClock(pos))
+	}
+	start := func() { r.stop(); v.playWeb(f, r.query.Locale) }
+	disabled := !v.siteClient().Enabled(f.Ref.AdapterID)
+	poster := func() {
+		ui.ButtonBase().Key("web-play-cover").Label(play+" · "+v.private(filmCardTitle(f))).Disabled(disabled).Style(s.Width(s.Fill), s.Radius(radiusCard)).OnClick(start).Children(func() {
+			v.cover(f, 0, true)
+		})
+	}
+	source := func() {
+		ui.Text(siteLabel(f.Ref.AdapterID)).Style(s.NoShrink(true), s.Background(v.p.tint), s.TextColor(v.p.accentText), s.FontWeight(650), s.FontSize(fontSmall), s.Radius(radiusCtl), s.Padding(onlineSmallGap, onlineGap))
+	}
 	body := func() {
-		if f.Code != "" && !v.prefs.PrivacyBlur {
-			v.note(f.Code)
+		title, code := filmCaption(f)
+		if wide {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(onlineGap)).Children(func() {
+				source()
+				if f.Duration > 0 && !v.prefs.PrivacyBlur {
+					v.note(formatClock(f.Duration))
+				}
+			})
+			ui.Text(v.private(title)).Style(s.Width(s.Fill), s.FontSize(filmTitleSize), s.FontWeight(700), s.TextColor(v.p.text))
+		} else {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(onlineGap)).Children(func() {
+				ui.Text(v.private(title)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(fontTitle), s.FontWeight(700), s.TextColor(v.p.text))
+				source()
+			})
 		}
-		ui.Text(v.private(f.Title)).Style(s.Width(s.Fill), s.FontSize(fontTitle), s.FontWeight(700), s.TextColor(v.p.text))
-		meta := filmDate(f, false)
-		if !f.Released.IsZero() && !f.Added.IsZero() {
-			meta += " · " + L.WebPosted() + " " + f.Added.Format(time.DateOnly)
-		}
-		v.note(meta)
-		if r.local[f.Ref] && !v.prefs.PrivacyBlur {
-			statusPill(v.p, "success", L.WebLocal())
+		if !v.prefs.PrivacyBlur {
+			meta := filmDate(f, false)
+			if !f.Released.IsZero() && !f.Added.IsZero() {
+				meta += " · " + filmDate(f, true)
+			}
+			if code != "" {
+				meta = code + " · " + meta
+			}
+			v.note(meta)
+			if r.local[f.Ref] {
+				statusPill(v.p, "success", L.WebLocal())
+			}
 		}
 		v.favoriteStatus()
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(onlineSmallGap), s.Align(s.Center)).Children(func() {
-			play := L.ActionPlay()
-			if pos := v.webResume(f); pos > 0 && !v.prefs.PrivacyBlur {
-				play = L.MobResumeAt(formatClock(pos))
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Padding(onlineSmallGap, 0), s.Gap(onlineSmallGap), s.Align(s.Center)).Children(func() {
+			primary := btn(v.p, btnOpts{key: "web-play", icon: icPlayFilled, label: play, variant: btnPrimary, disabled: disabled, onClick: start}).Style(s.Height(onlineTouchH), s.MinWidth(onlineSearchMin))
+			if !wide {
+				primary.Style(s.Grow(1))
 			}
-			btn(v.p, btnOpts{key: "web-play", icon: icPlayFilled, label: play, variant: btnPrimary, disabled: !v.siteClient().Enabled(f.Ref.AdapterID), onClick: func() { r.stop(); v.playWeb(f, r.query.Locale) }}).Style(s.Height(v.controlH()))
-			btn(v.p, btnOpts{key: "web-resources", icon: icDownload, label: L.WebFind(), onClick: func() { r.stop(); v.findResources("web:"+f.Ref.AdapterID+":"+f.Ref.ItemID, f.Code, f.Title) }}).Style(s.Height(v.controlH()))
-			fav, icon := L.ActionFavorite(), icStar
-			if slices.ContainsFunc(v.o.saved, func(v onlineFavorite) bool { return v.Ref == f.Ref }) {
-				fav, icon = L.ActionUnfavorite(), icStarFilled
+			compact := infoWidth < filmActionsMin || infoWidth < filmResumeActions && play != L.ActionPlay()
+			v.filmHeart(f, "web-favorite", "", !compact).Style(s.MinWidth(onlineTouchH), s.Height(onlineTouchH), s.Padding(0, onlineGap), s.BorderWidth(1), s.BorderColor(v.p.border))
+			find := L.WebFind()
+			if compact || infoWidth < filmLongActions && len([]rune(find)) > 10 {
+				find = ""
 			}
-			btn(v.p, btnOpts{key: "web-favorite", icon: icon, variant: btnGhost, disabled: !v.o.loaded, busy: v.o.writing, onClick: func() { v.toggleOnlineFavorite(f) }}).Label(fav).Tooltip(fav).Style(s.Size(v.controlH()))
+			btn(v.p, btnOpts{key: "web-resources", icon: icDownload, label: find, onClick: func() { r.stop(); v.findResources("web:"+f.Ref.AdapterID+":"+f.Ref.ItemID, f.Code, f.Title) }}).Label(L.WebFind()).Tooltip(L.WebFind()).Style(s.Height(onlineTouchH), s.MinWidth(onlineTouchH), s.Padding(0, onlineGap), s.Background(v.p.pane))
 		})
 		for _, kind := range webmedia.CapabilitiesFor(f.Ref.AdapterID).Kinds {
 			if !slices.ContainsFunc(f.Terms, func(t webmedia.Term) bool { return t.Kind == kind }) {
@@ -300,21 +407,24 @@ func (v onlineView) detailView(r *onlineRoute) {
 				}
 			})
 		}
-		if f.Summary != "" && !v.prefs.PrivacyBlur {
-			v.note(f.Summary)
-		}
 	}
 	if wide {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(onlinePad), s.Align(s.Start)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(poster)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(2*onlinePad), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(filmPosterGrow), s.Basis(0), s.MinWidth(0)).Children(poster)
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(onlineGap)).Children(body)
 		})
 	} else {
 		poster()
-		body()
+		ui.Column().Style(s.Width(s.Fill), s.Gap(onlineGap)).Children(body)
+	}
+	if f.Summary != "" && !v.prefs.PrivacyBlur {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(onlineSmallGap)).Children(func() {
+			v.heading(L.WorkSynopsis())
+			ui.Text(f.Summary).Style(s.Width(s.Fill), s.TextColor(v.p.muted), s.FontSize(fontBody))
+		})
 	}
 	if section := r.sections["related"]; section != nil && len(section.films) != 0 {
-		v.heading(L.WebRelated())
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(v.p.border))
 		v.rail(r, section)
 	}
 }

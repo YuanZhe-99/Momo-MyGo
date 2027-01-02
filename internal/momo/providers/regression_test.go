@@ -285,8 +285,12 @@ func TestSourceIdentity(t *testing.T) {
 		want       error
 	}{
 		{"r18dev", `{"dvd_id":"TEST-902","title_ja":"Unrelated"}`, ErrNotFound},
+		{"r18dev", `{"content_id":"test00902","title_ja":"Unrelated"}`, ErrNotFound},
+		{"r18dev", `{"content_id":"test00901","title_ja":"Fixture"}`, nil},
+		{"r18dev", `{"title_ja":"Unknown"}`, ErrLayoutChanged},
 		{"dmm", `<script type="application/ld+json">{"name":"Unrelated","sku":"test00902"}</script>`, ErrNotFound},
 		{"dmm", `<script type="application/ld+json">{"name":"Fixture","sku":"test00901"}</script>`, nil},
+		{"dmm", `<script type="application/ld+json">{"name":"Fixture","sku":"test00901","productID":"test00902"}</script>`, ErrNotFound},
 		{"javbus", `<h1>TEST-902 Unrelated</h1>`, ErrNotFound},
 		{"minnano_av", `<a href="/actress1.html">Unrelated</a><h1>Another Person</h1><meta property="og:image" content="https://example.invalid/a.jpg">`, ErrNotFound},
 	} {
